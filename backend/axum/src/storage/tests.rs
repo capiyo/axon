@@ -110,8 +110,8 @@ mod tests {
         let database_url = format!("sqlite://{}", database_path.display());
         let storage = SqliteStorage::connect(&database_url).await.unwrap();
         let (first, second) = tokio::join!(
-            storage.ensure_google_user("same-google-sub", "same-firebase-uid@example.com", None, None),
-            storage.ensure_google_user("same-firebase-uid", "same-firebase-uid@example.com", None, None),
+            storage.ensure_google_user("same-google-sub", "same-google-sub@example.com", None, None),
+            storage.ensure_google_user("same-google-sub", "same-google-sub@example.com", None, None),
         );
         let first = first.unwrap();
         let second = second.unwrap();
