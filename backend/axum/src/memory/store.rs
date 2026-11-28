@@ -398,7 +398,7 @@ mod tests {
     use super::*;
     use crate::{
         memory_system::{MemoryScope, MemorySensitivity, Verification},
-        storage::{SqliteStorage, Storage},
+        storage::SqliteStorage,
     };
     use chrono::Duration;
     use std::collections::BTreeSet;
