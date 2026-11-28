@@ -276,9 +276,7 @@ impl MongoMemoryDocumentRepository {
         if collection_name.trim().is_empty() {
             return Err(MemoryDocumentError::InvalidDocument);
         }
-        let collection = backend.collection::<MemoryDocument>(Box::leak(
-            collection_name.to_owned().into_boxed_str(),
-        ));
+        let collection = backend.collection::<MemoryDocument>(collection_name);
 
         let unique_version = IndexModel::builder()
             .keys(doc! { "memory_id": 1, "version": 1 })

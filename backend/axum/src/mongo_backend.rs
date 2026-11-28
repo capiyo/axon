@@ -59,7 +59,7 @@ impl MongoBackend {
         Ok(backend)
     }
 
-    pub fn collection<T>(&self, name: &'static str) -> Collection<T>
+    pub fn collection<T>(&self, name: &str) -> Collection<T>
     where
         T: Serialize + DeserializeOwned + Unpin + Send + Sync,
     {
@@ -78,7 +78,7 @@ impl MongoBackend {
     /// Fetch one typed document using a BSON filter.
     pub async fn find_one<T>(
         &self,
-        collection: &'static str,
+        collection: &str,
         filter: Document,
     ) -> Result<Option<T>, MongoBackendError>
     where
