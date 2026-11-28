@@ -99,7 +99,7 @@ impl MongoBackend {
         limit: i64,
     ) -> Result<Vec<T>, MongoBackendError>
     where
-        T: DeserializeOwned + Unpin + Send + Sync,
+        T: Serialize + DeserializeOwned + Unpin + Send + Sync,
     {
         let options = mongodb::options::FindOptions::builder()
             .sort(sort)
@@ -140,7 +140,7 @@ impl MongoBackend {
         value: T,
     ) -> Result<ReplaceOneResult, MongoBackendError>
     where
-        T: Serialize + Send + Sync,
+        T: Serialize + DeserializeOwned + Unpin + Send + Sync,
     {
         let options = ReplaceOptions::builder().upsert(true).build();
         Ok(self

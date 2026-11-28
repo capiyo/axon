@@ -88,8 +88,8 @@ pub async fn health(State(state): State<AppState>) -> Json<Health> {
         } else {
             "development_memory_only"
         },
-        authentication: if state.firebase_verifier.is_some() {
-            "firebase_id_token"
+        authentication: if state.google_verifier.is_some() {
+            "google_id_token"
         } else {
             "not_configured"
         },
