@@ -411,4 +411,3 @@ impl SqliteStorage {
     }
 }
 
-#[async_trait]
