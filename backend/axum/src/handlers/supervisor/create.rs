@@ -281,7 +281,7 @@ pub async fn create_run(
     };
     match assignment {
         Ok(plan) => {
-            run.assignment_level = Some(plan.level.clone());
+            run.assignment_level = Some(plan.level);
             if plan.level == TaskLevel::Quick {
                 run.status = SupervisorRunStatus::ReadyForWorkers;
             }

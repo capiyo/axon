@@ -126,7 +126,7 @@ async fn update_model_outcomes(
                     "Model outcome statistics could not be persisted.",
                 )
             })?;
-        updated_keys.push((decision.chosen_model_id, decision.role.clone()));
+        updated_keys.push((decision.chosen_model_id, decision.role));
     }
     Ok(())
 }
