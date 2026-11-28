@@ -220,7 +220,7 @@ pub fn assign_models(
     {
         return Err(AssignmentError::InvalidConfiguration);
     }
-    let mut level = profile.level.clone();
+    let mut level = profile.level;
     let mut notices = Vec::new();
     let mut budget_downgraded = false;
     let mut diversity_degraded = false;
@@ -304,7 +304,7 @@ pub fn assign_models(
                 decisions.push(AssignmentDecision {
                     id: Uuid::new_v4(),
                     run_id: profile.run_id,
-                    role: role.clone(),
+                    role,
                     slot: slot as u8,
                     candidates_considered: considered,
                     filters_applied: vec![
@@ -452,7 +452,7 @@ pub fn recover_assignment(
         .iter()
         .position(|decision| decision.chosen_model_id == failed_model_id)
         .ok_or(AssignmentError::InvalidConfiguration)?;
-    let role = plan.decisions[index].role.clone();
+    let role = plan.decisions[index].role;
     let provider_for = |model_id: Uuid| {
         models
             .iter()

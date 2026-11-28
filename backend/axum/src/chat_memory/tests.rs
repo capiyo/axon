@@ -7,7 +7,7 @@ mod tests {
     async fn resume_brief_uses_only_approved_memory_and_invalidates_after_mutation() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "memory-test-user-1")
+            .ensure_google_user("memory-test-user-1", "memory-test-user-1@example.com", None, None)
             .await
             .unwrap();
         let store = storage.chat_memory_store();
@@ -142,7 +142,7 @@ mod tests {
     async fn memory_event_and_audit_write_share_one_transaction() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "memory-atomicity-user")
+            .ensure_google_user("memory-atomicity-user", "memory-atomicity-user@example.com", None, None)
             .await
             .unwrap();
         let store = storage.chat_memory_store();
@@ -197,7 +197,7 @@ mod tests {
     async fn chat_reads_are_workspace_scoped_and_archived_chats_disappear_from_list() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "memory-test-user")
+            .ensure_google_user("memory-test-user", "memory-test-user@example.com", None, None)
             .await
             .unwrap();
         let store = storage.chat_memory_store();
@@ -235,7 +235,7 @@ mod tests {
     async fn chat_summary_tracks_messages_reads_and_likes_per_user() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "chat-summary-user")
+            .ensure_google_user("chat-summary-user", "chat-summary-user@example.com", None, None)
             .await
             .unwrap();
         let store = storage.chat_memory_store();
@@ -318,7 +318,7 @@ mod tests {
     async fn memory_event_log_rejects_updates_and_deletes() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "memory-test-user-3")
+            .ensure_google_user("memory-test-user-3", "memory-test-user-3@example.com", None, None)
             .await
             .unwrap();
         let store = storage.chat_memory_store();

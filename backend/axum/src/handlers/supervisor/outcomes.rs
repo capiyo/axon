@@ -71,7 +71,7 @@ async fn update_model_outcomes(
                     id: Uuid::new_v4(),
                     model_id: decision.chosen_model_id,
                     category: category.to_string(),
-                    role: decision.role.clone(),
+                    role: decision.role,
                     runs: 0,
                     completion_rate: 0.5,
                     supervisor_pass_rate: 0.5,

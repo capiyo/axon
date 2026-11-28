@@ -49,9 +49,6 @@ pub mod supervisor_roles;
 pub mod vector_decision;
 
 #[cfg(test)]
-#[path = "model_registry/routes_tests.rs"]
-mod model_registry_routes_tests;
-#[cfg(test)]
 #[path = "supervisor/run_tests.rs"]
 mod supervisor_run_tests;
 

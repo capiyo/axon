@@ -398,7 +398,7 @@ mod tests {
     use super::*;
     use crate::{
         memory_system::{MemoryScope, MemorySensitivity, Verification},
-        storage::{SqliteStorage, Storage},
+        storage::SqliteStorage,
     };
     use chrono::Duration;
     use std::collections::BTreeSet;
@@ -427,7 +427,7 @@ mod tests {
     async fn private_agent_memory_requires_an_explicit_grant_and_returns_context() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("memory-test", "memory-store-user")
+            .ensure_google_user("memory-store-user", "memory-store-user@example.com", None, None)
             .await
             .unwrap();
         let store = MemoryStore::new(storage.sqlite_pool());
@@ -467,7 +467,7 @@ mod tests {
     async fn review_promotes_a_proposal_as_a_new_immutable_version() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("memory-test", "memory-store-review-user")
+            .ensure_google_user("memory-store-review-user", "memory-store-review-user@example.com", None, None)
             .await
             .unwrap();
         let store = MemoryStore::new(storage.sqlite_pool());
@@ -493,7 +493,7 @@ mod tests {
     async fn expired_memory_is_purged_before_it_can_be_allocated() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("memory-test", "memory-store-expiry-user")
+            .ensure_google_user("memory-store-expiry-user", "memory-store-expiry-user@example.com", None, None)
             .await
             .unwrap();
         let store = MemoryStore::new(storage.sqlite_pool());
@@ -528,7 +528,7 @@ mod tests {
     async fn memory_grants_cannot_cross_workspace_boundaries() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("memory-test", "memory-store-user-2")
+            .ensure_google_user("memory-store-user-2", "memory-store-user-2@example.com", None, None)
             .await
             .unwrap();
         let store = MemoryStore::new(storage.sqlite_pool());

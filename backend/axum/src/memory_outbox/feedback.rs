@@ -1,4 +1,5 @@
 impl MemoryOutbox {
+    #[allow(clippy::too_many_arguments)]
     pub async fn record_retrieval_feedback(
         &self,
         workspace_id: Uuid,
