@@ -368,10 +368,7 @@ mod tests {
     async fn workspace_and_audit_survive_runtime_reconstruction() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
         let state = AppState::with_storage(storage.clone()).await.unwrap();
-        let account = state
-            .ensure_test_user("axon-test", "user-1")
-            .await
-            .unwrap();
+        let account = state.ensure_test_user("axon-test", "user-1").await.unwrap();
         let user = Arc::new(AuthenticatedUser {
             user_id: account.user_id,
             identity_subject: "test:axon-test:user-1".into(),
@@ -406,10 +403,7 @@ mod tests {
     async fn workspace_creation_validates_and_persists_in_process() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
         let state = AppState::with_storage(storage.clone()).await.unwrap();
-        let account = state
-            .ensure_test_user("axon-test", "user-2")
-            .await
-            .unwrap();
+        let account = state.ensure_test_user("axon-test", "user-2").await.unwrap();
         let user = Arc::new(AuthenticatedUser {
             user_id: account.user_id,
             identity_subject: "test:axon-test:user-2".into(),

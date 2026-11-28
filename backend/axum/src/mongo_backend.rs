@@ -244,9 +244,24 @@ impl MongoBackend {
             false,
         )
         .await?;
-        self.ensure_index("chats", doc! { "id": 1 }, true).await?;
-        self.ensure_index("chat_read_states", doc! { "chat_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("chat_reactions", doc! { "chat_id": 1, "user_id": 1, "reaction": 1 }, true).await?;
+        self.ensure_index(
+            "chats",
+            doc! { "id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "chat_read_states",
+            doc! { "chat_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "chat_reactions",
+            doc! { "chat_id": 1, "user_id": 1, "reaction": 1 },
+            true,
+        )
+        .await?;
         self.ensure_index(
             "chat_messages",
             doc! { "chat_id": 1, "created_at": 1, "id": 1 },
@@ -309,12 +324,42 @@ impl MongoBackend {
             false,
         )
         .await?;
-        self.ensure_index("agent_listings", doc! { "id": 1 }, true).await?;
-        self.ensure_index("agent_listing_likes", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("agent_listing_follows", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("agent_comments", doc! { "id": 1 }, true).await?;
-        self.ensure_index("agent_comment_likes", doc! { "comment_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("agent_reports", doc! { "id": 1 }, true).await?;
+        self.ensure_index(
+            "agent_listings",
+            doc! { "id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "agent_listing_likes",
+            doc! { "listing_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "agent_listing_follows",
+            doc! { "listing_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "agent_comments",
+            doc! { "id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "agent_comment_likes",
+            doc! { "comment_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "agent_reports",
+            doc! { "id": 1 },
+            true,
+        )
+        .await?;
         self.ensure_index(
             "agent_comments",
             doc! { "listing_id": 1, "created_at": 1 },

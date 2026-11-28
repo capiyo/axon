@@ -316,7 +316,8 @@ impl AppState {
     ) -> Result<UserWorkspace, StorageError> {
         let identity_subject = format!("test:{namespace}:{subject}");
         let email = format!("{subject}@example.invalid");
-        self.ensure_google_user(&identity_subject, &email, Some(subject), None).await
+        self.ensure_google_user(&identity_subject, &email, Some(subject), None)
+            .await
     }
 
     pub async fn ensure_google_user(
