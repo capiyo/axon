@@ -10,7 +10,7 @@ mod chat_index_tests {
     async fn original_chat_messages_are_snapshotted_and_retrievable() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-chat-index-test", "chat-index-user")
+            .ensure_test_user("axon-chat-index-test", "chat-index-user")
             .await
             .unwrap();
         let chats = storage.chat_memory_store();

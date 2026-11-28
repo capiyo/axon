@@ -247,11 +247,11 @@ mod epoch_document_tests {
     {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let owner = storage
-            .ensure_firebase_user("axon-test", "project-memory-owner")
+            .ensure_test_user("axon-test", "project-memory-owner")
             .await
             .unwrap();
         let member = storage
-            .ensure_firebase_user("axon-test", "project-memory-member")
+            .ensure_test_user("axon-test", "project-memory-member")
             .await
             .unwrap();
         storage
@@ -373,7 +373,7 @@ mod epoch_document_tests {
     async fn retrieval_feedback_is_session_pinned_authorized_and_audited() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "feedback-owner")
+            .ensure_test_user("axon-test", "feedback-owner")
             .await
             .unwrap();
         let agent = crate::model::Agent {
@@ -516,7 +516,7 @@ mod epoch_document_tests {
     async fn archive_restore_and_delete_create_new_versions_and_control_current_retrieval() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "lifecycle-user")
+            .ensure_test_user("axon-test", "lifecycle-user")
             .await
             .unwrap();
         let outbox = storage.memory_outbox();
