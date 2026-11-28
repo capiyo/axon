@@ -8,7 +8,7 @@ use chrono::Utc;
 use futures_util::TryStreamExt;
 use mongodb::{
     bson::{doc, to_document},
-    options::{FindOptions, FindOneAndUpdateOptions, ReturnDocument},
+    options::{FindOneAndUpdateOptions, FindOptions, ReturnDocument},
     Collection,
 };
 use serde::{Deserialize, Serialize};
@@ -65,10 +65,17 @@ impl MongoEntityRepository {
         let entities = backend.collection("entities");
         let audit_events = backend.collection("audit_events");
         let task_leases = backend.collection("task_execution_leases");
-        Self { backend, entities, audit_events, task_leases }
+        Self {
+            backend,
+            entities,
+            audit_events,
+            task_leases,
+        }
     }
 
-    pub fn backend(&self) -> &MongoBackend { &self.backend }
+    pub fn backend(&self) -> &MongoBackend {
+        &self.backend
+    }
 
     pub async fn ping(&self) -> Result<(), MongoEntityError> {
         self.backend.ping().await?;
@@ -95,7 +102,9 @@ impl MongoEntityRepository {
                 .replace_one_with_session(
                     doc! { "kind": &stored.kind, "id": &stored.id },
                     stored,
-                    mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+                    mongodb::options::ReplaceOptions::builder()
+                        .upsert(true)
+                        .build(),
                     &mut session,
                 )
                 .await?;
@@ -127,7 +136,11 @@ impl MongoEntityRepository {
         }
         let options = FindOptions::builder()
             .sort(doc! { "created_at": 1, "id": 1 })
-            .limit(Some(requested_limit.unwrap_or(MAX_LIST_LIMIT).clamp(1, MAX_LIST_LIMIT)))
+            .limit(Some(
+                requested_limit
+                    .unwrap_or(MAX_LIST_LIMIT)
+                    .clamp(1, MAX_LIST_LIMIT),
+            ))
             .build();
         let mut cursor = self.entities.find(filter, options).await?;
         let mut items = Vec::new();
@@ -146,7 +159,8 @@ impl MongoEntityRepository {
             .sort(doc! { "occurred_at": 1, "event_id": 1 })
             .limit(Some(requested_limit.unwrap_or(MAX_LIST_LIMIT).clamp(1, MAX_LIST_LIMIT)))
             .build();
-        let mut cursor = self.audit_events
+        let mut cursor = self
+            .audit_events
             .find(doc! { "workspace_id": workspace_id.to_string() }, options)
             .await?;
         let mut events = Vec::new();
@@ -166,7 +180,8 @@ impl MongoEntityRepository {
         let now = Utc::now();
         let task_id = task_id.to_string();
         let owner_token = owner_token.to_string();
-        let expires_at = (now + chrono::Duration::from_std(lease_duration).unwrap_or_default()).to_rfc3339();
+        let expires_at =
+            (now + chrono::Duration::from_std(lease_duration).unwrap_or_default()).to_rfc3339();
         let filter = doc! {
             "task_id": &task_id,
             "$or": [
@@ -185,7 +200,11 @@ impl MongoEntityRepository {
             .upsert(true)
             .return_document(ReturnDocument::After)
             .build();
-        match self.task_leases.find_one_and_update(filter, update, options).await {
+        match self
+            .task_leases
+            .find_one_and_update(filter, update, options)
+            .await
+        {
             Ok(Some(lease)) => Ok(lease.owner_token == owner_token),
             Ok(None) => Ok(false),
             Err(error) if error.to_string().contains("E11000") => Ok(false),
