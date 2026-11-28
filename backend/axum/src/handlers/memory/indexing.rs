@@ -285,4 +285,3 @@ pub async fn progressive_retrieval(
     Ok(Json(result))
 }
 
-#[derive(Debug, Deserialize)]

@@ -467,5 +467,3 @@ pub struct MemoryEpochDocumentResponse {
     pub documents: Vec<MemoryDocument>,
 }
 
-/// Returns MongoDB values from the immutable epoch already pinned to this
-/// agent session. The caller cannot choose a different epoch.

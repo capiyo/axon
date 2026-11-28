@@ -1,8 +1,8 @@
-//! Deterministic vector retrieval and historical reconstruction primitives.
-//!
-//! The immutable event log remains the source of truth. Vectors are a
-//! searchable index, never the only surviving representation of a memory.
-//! Encryption belongs at the storage/KMS boundary; no custom cipher is used.
+// Deterministic vector retrieval and historical reconstruction primitives.
+//
+// The immutable event log remains the source of truth. Vectors are a
+// searchable index, never the only surviving representation of a memory.
+// Encryption belongs at the storage/KMS boundary; no custom cipher is used.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
