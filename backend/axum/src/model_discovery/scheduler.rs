@@ -32,11 +32,3 @@ pub async fn run_discovery_scheduler(storage: Arc<dyn Storage>) {
 }
 
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        audit::AuditEvent,
-        model_registry::ProviderDataTerms,
-        storage::{SqliteStorage, StorageMutation},
-    };

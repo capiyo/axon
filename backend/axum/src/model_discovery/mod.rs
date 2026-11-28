@@ -19,4 +19,12 @@ include!("refresh.rs");
 include!("scheduler.rs");
 
 #[cfg(test)]
-include!("tests.rs");
+mod tests {
+    use super::*;
+    use crate::{
+        audit::AuditEvent,
+        model_registry::ProviderDataTerms,
+        storage::{SqliteStorage, StorageMutation},
+    };
+    include!("tests.rs");
+}

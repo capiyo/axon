@@ -195,5 +195,3 @@
             .unwrap();
         assert!(flags.iter().any(|entity| matches!(entity, StoredEntity::ModelChangeFlag(flag) if flag.change_kind == "retired")));
     }
-}
-
