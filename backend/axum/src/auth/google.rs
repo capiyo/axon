@@ -142,9 +142,7 @@ impl GoogleVerifier {
         let keys: Vec<Jwk> = document
             .keys
             .into_iter()
-            .filter(|key| {
-                key.kty == "RSA" && key.alg.as_deref().unwrap_or("RS256") == "RS256"
-            })
+            .filter(|key| key.kty == "RSA" && key.alg.as_deref().unwrap_or("RS256") == "RS256")
             .collect();
         if keys.is_empty() {
             return Err(GoogleAuthError::KeyService);
@@ -162,7 +160,7 @@ impl GoogleVerifier {
     pub(crate) fn test_verifier() -> Self {
         Self {
             client_ids: Arc::from(vec![
-                "axon-test-client.apps.googleusercontent.com".to_owned(),
+                "axon-test-client.apps.googleusercontent.com".to_owned()
             ]),
             client: reqwest::Client::new(),
             cache: Arc::new(RwLock::new(None)),

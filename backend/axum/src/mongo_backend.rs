@@ -84,7 +84,10 @@ impl MongoBackend {
     where
         T: DeserializeOwned + Unpin + Send + Sync,
     {
-        Ok(self.collection::<T>(collection).find_one(filter, None).await?)
+        Ok(self
+            .collection::<T>(collection)
+            .find_one(filter, None)
+            .await?)
     }
 
     /// Fetch a bounded, deterministically sorted set of typed documents.
@@ -102,7 +105,10 @@ impl MongoBackend {
             .sort(sort)
             .limit(Some(limit.clamp(1, 10_000)))
             .build();
-        let mut cursor = self.collection::<T>(collection).find(filter, options).await?;
+        let mut cursor = self
+            .collection::<T>(collection)
+            .find(filter, options)
+            .await?;
         let mut documents = Vec::new();
         while let Some(document) = cursor.try_next().await? {
             documents.push(document);
@@ -120,7 +126,10 @@ impl MongoBackend {
     where
         T: Serialize + Send + Sync,
     {
-        Ok(self.collection::<T>(collection).insert_one(value, None).await?)
+        Ok(self
+            .collection::<T>(collection)
+            .insert_one(value, None)
+            .await?)
     }
 
     /// Upsert a complete document by its stable natural/business key.
@@ -169,50 +178,186 @@ impl MongoBackend {
 
     async fn ensure_indexes(&self) -> Result<(), MongoBackendError> {
         // Stable natural keys make retryable writes idempotent across restarts.
-        self.ensure_index("entities", doc! { "kind": 1, "id": 1 }, true).await?;
-        self.ensure_index("entities", doc! { "workspace_id": 1, "kind": 1, "created_at": 1 }, false).await?;
-        self.ensure_index("users", doc! { "provider": 1, "subject": 1 }, true).await?;
-        self.ensure_index("users", doc! { "email": 1 }, false).await?;
-        self.ensure_index("audit_events", doc! { "event_id": 1 }, true).await?;
-        self.ensure_index("audit_events", doc! { "workspace_id": 1, "occurred_at": 1 }, false).await?;
-        self.ensure_index("task_execution_leases", doc! { "task_id": 1 }, true).await?;
-        self.ensure_index("task_execution_leases", doc! { "expires_at": 1 }, false).await?;
-        self.ensure_index("workspace_memberships", doc! { "workspace_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("workspace_memberships", doc! { "user_id": 1, "revoked_at": 1 }, false).await?;
-        self.ensure_index("projects", doc! { "workspace_id": 1, "created_at": 1 }, false).await?;
-        self.ensure_index("project_memberships", doc! { "project_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("agent_credentials", doc! { "credential_id": 1 }, true).await?;
-        self.ensure_index("agent_credentials", doc! { "workspace_id": 1, "agent_id": 1, "revoked_at": 1 }, false).await?;
-        self.ensure_index("model_spend", doc! { "user_id": 1, "usage_date": 1 }, true).await?;
+        self.ensure_index("entities", doc! { "kind": 1, "id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "entities",
+            doc! { "workspace_id": 1, "kind": 1, "created_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index("users", doc! { "provider": 1, "subject": 1 }, true)
+            .await?;
+        self.ensure_index("users", doc! { "email": 1 }, false)
+            .await?;
+        self.ensure_index("audit_events", doc! { "event_id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "audit_events",
+            doc! { "workspace_id": 1, "occurred_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index("task_execution_leases", doc! { "task_id": 1 }, true)
+            .await?;
+        self.ensure_index("task_execution_leases", doc! { "expires_at": 1 }, false)
+            .await?;
+        self.ensure_index(
+            "workspace_memberships",
+            doc! { "workspace_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "workspace_memberships",
+            doc! { "user_id": 1, "revoked_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "projects",
+            doc! { "workspace_id": 1, "created_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "project_memberships",
+            doc! { "project_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index("agent_credentials", doc! { "credential_id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "agent_credentials",
+            doc! { "workspace_id": 1, "agent_id": 1, "revoked_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index("model_spend", doc! { "user_id": 1, "usage_date": 1 }, true)
+            .await?;
 
         // Chat and long-term memory collections.
-        self.ensure_index("chats", doc! { "workspace_id": 1, "owner_id": 1, "updated_at": -1 }, false).await?;
-        self.ensure_index("chat_messages", doc! { "chat_id": 1, "created_at": 1, "message_id": 1 }, true).await?;
-        self.ensure_index("agent_memories", doc! { "workspace_id": 1, "id": 1 }, true).await?;
-        self.ensure_index("agent_memory_versions", doc! { "memory_id": 1, "version": 1 }, true).await?;
-        self.ensure_index("agent_memory_grants", doc! { "memory_id": 1, "agent_id": 1 }, true).await?;
-        self.ensure_index("agent_memory_allocations", doc! { "workspace_id": 1, "created_at": -1 }, false).await?;
-        self.ensure_index("memory_epochs", doc! { "workspace_id": 1, "agent_id": 1, "epoch": -1 }, true).await?;
-        self.ensure_index("memory_epoch_items", doc! { "epoch_id": 1, "memory_id": 1 }, true).await?;
-        self.ensure_index("memory_outbox", doc! { "event_id": 1 }, true).await?;
-        self.ensure_index("memory_outbox", doc! { "status": 1, "available_at": 1, "lease_expires_at": 1 }, false).await?;
-        self.ensure_index("memory_retrieval_feedback", doc! { "workspace_id": 1, "created_at": -1 }, false).await?;
+        self.ensure_index(
+            "chats",
+            doc! { "workspace_id": 1, "owner_id": 1, "updated_at": -1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "chat_messages",
+            doc! { "chat_id": 1, "created_at": 1, "message_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index("agent_memories", doc! { "workspace_id": 1, "id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "agent_memory_versions",
+            doc! { "memory_id": 1, "version": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "agent_memory_grants",
+            doc! { "memory_id": 1, "agent_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "agent_memory_allocations",
+            doc! { "workspace_id": 1, "created_at": -1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "memory_epochs",
+            doc! { "workspace_id": 1, "agent_id": 1, "epoch": -1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "memory_epoch_items",
+            doc! { "epoch_id": 1, "memory_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index("memory_outbox", doc! { "event_id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "memory_outbox",
+            doc! { "status": 1, "available_at": 1, "lease_expires_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "memory_retrieval_feedback",
+            doc! { "workspace_id": 1, "created_at": -1 },
+            false,
+        )
+        .await?;
 
         // Explore/community and model-registry collections.
-        self.ensure_index("agent_listings", doc! { "agent_id": 1 }, true).await?;
-        self.ensure_index("agent_listings", doc! { "category": 1, "updated_at": -1 }, false).await?;
-        self.ensure_index("explore_comments", doc! { "listing_id": 1, "created_at": 1 }, false).await?;
-        self.ensure_index("explore_comment_likes", doc! { "comment_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("explore_listing_likes", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("explore_follows", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
-        self.ensure_index("moderation_reports", doc! { "status": 1, "created_at": 1 }, false).await?;
-        self.ensure_index("notifications", doc! { "recipient_id": 1, "created_at": -1 }, false).await?;
-        self.ensure_index("model_providers", doc! { "id": 1 }, true).await?;
-        self.ensure_index("model_records", doc! { "id": 1 }, true).await?;
-        self.ensure_index("model_evaluations", doc! { "id": 1 }, true).await?;
-        self.ensure_index("model_stats", doc! { "model_id": 1, "category": 1, "role": 1 }, true).await?;
-        self.ensure_index("model_assignment_decisions", doc! { "id": 1 }, true).await?;
-        self.ensure_index("model_change_flags", doc! { "id": 1 }, true).await?;
+        self.ensure_index("agent_listings", doc! { "agent_id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "agent_listings",
+            doc! { "category": 1, "updated_at": -1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_comments",
+            doc! { "listing_id": 1, "created_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_comment_likes",
+            doc! { "comment_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_listing_likes",
+            doc! { "listing_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_follows",
+            doc! { "listing_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "moderation_reports",
+            doc! { "status": 1, "created_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "notifications",
+            doc! { "recipient_id": 1, "created_at": -1 },
+            false,
+        )
+        .await?;
+        self.ensure_index("model_providers", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index("model_records", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index("model_evaluations", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "model_stats",
+            doc! { "model_id": 1, "category": 1, "role": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index("model_assignment_decisions", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index("model_change_flags", doc! { "id": 1 }, true)
+            .await?;
         Ok(())
     }
 

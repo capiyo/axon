@@ -24,7 +24,6 @@ pub mod identity;
 pub mod memory;
 pub mod memory_architecture;
 pub mod memory_documents;
-pub mod mongo_backend;
 pub mod memory_intelligence;
 pub mod memory_outbox;
 #[path = "memory/store.rs"]
@@ -36,6 +35,7 @@ pub mod memory_vector_provider;
 pub mod model_discovery;
 pub mod model_registry;
 pub mod models;
+pub mod mongo_backend;
 #[path = "vectors/qoin.rs"]
 pub mod qoin_vectors;
 pub mod robotics;
