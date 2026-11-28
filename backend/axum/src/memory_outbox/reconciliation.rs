@@ -1,6 +1,5 @@
 impl MemoryOutbox {
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::too_many_arguments)]
     pub async fn list_authorized_document_versions(
         &self,
         workspace_id: Uuid,

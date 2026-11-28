@@ -19,9 +19,5 @@ include!("persistence.rs");
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        audit::AuditEvent,
-        storage::{SqliteStorage, StorageMutation},
-    };
     include!("tests.rs");
 }
