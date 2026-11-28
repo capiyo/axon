@@ -82,7 +82,7 @@ impl MongoBackend {
         filter: Document,
     ) -> Result<Option<T>, MongoBackendError>
     where
-        T: DeserializeOwned + Unpin + Send + Sync,
+        T: Serialize + DeserializeOwned + Unpin + Send + Sync,
     {
         Ok(self
             .collection::<T>(collection)
@@ -124,7 +124,7 @@ impl MongoBackend {
         value: T,
     ) -> Result<InsertOneResult, MongoBackendError>
     where
-        T: Serialize + Send + Sync,
+        T: Serialize + DeserializeOwned + Unpin + Send + Sync,
     {
         Ok(self
             .collection::<T>(collection)
