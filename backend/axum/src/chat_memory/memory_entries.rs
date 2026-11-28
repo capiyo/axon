@@ -237,4 +237,3 @@ impl ChatMemoryStore {
         Ok(brief)
     }
 }
-}
