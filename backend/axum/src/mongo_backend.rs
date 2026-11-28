@@ -234,8 +234,12 @@ impl MongoBackend {
             false,
         )
         .await?;
-        self.ensure_index("model_daily_spend", doc! { "user_id": 1, "usage_date": 1 }, true)
-            .await?;
+        self.ensure_index(
+            "model_daily_spend",
+            doc! { "user_id": 1, "usage_date": 1 },
+            true,
+        )
+        .await?;
 
         // Chat and long-term memory collections.
         self.ensure_index(
