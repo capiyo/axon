@@ -103,7 +103,7 @@ pub enum EntityKind {
 }
 
 impl EntityKind {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Workspace => "workspace",
             Self::Agent => "agent",
@@ -137,7 +137,7 @@ pub enum StoredEntity {
 }
 
 impl StoredEntity {
-    fn kind(&self) -> EntityKind {
+    pub(crate) fn kind(&self) -> EntityKind {
         match self {
             Self::Workspace(_) => EntityKind::Workspace,
             Self::Agent(_) => EntityKind::Agent,
@@ -153,7 +153,7 @@ impl StoredEntity {
         }
     }
 
-    fn id(&self) -> Uuid {
+    pub(crate) fn id(&self) -> Uuid {
         match self {
             Self::Workspace(record) => record.id,
             Self::Agent(record) => record.id,
@@ -169,7 +169,7 @@ impl StoredEntity {
         }
     }
 
-    fn workspace_id(&self) -> Option<Uuid> {
+    pub(crate) fn workspace_id(&self) -> Option<Uuid> {
         match self {
             Self::Workspace(_) => None,
             Self::Agent(record) => Some(record.workspace_id),
@@ -185,7 +185,7 @@ impl StoredEntity {
         }
     }
 
-    fn created_at(&self) -> DateTime<Utc> {
+    pub(crate) fn created_at(&self) -> DateTime<Utc> {
         match self {
             Self::Workspace(record) => record.created_at,
             Self::Agent(record) => record.created_at,
