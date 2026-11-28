@@ -398,6 +398,4 @@ impl MemoryOutbox {
         }
         Ok(())
     }
-
-    /// Polls durable work until the supplied shutdown channel is closed or set.
 }

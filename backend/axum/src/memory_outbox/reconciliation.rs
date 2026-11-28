@@ -346,8 +346,4 @@ impl MemoryOutbox {
         transaction.commit().await?;
         Ok(true)
     }
-
-    /// Lists only approved, synchronized document versions visible to an
-    /// agent/task pair. Project-scoped documents remain excluded until project
-    /// membership authorization is available.
 }

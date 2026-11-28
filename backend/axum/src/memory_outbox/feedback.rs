@@ -243,9 +243,4 @@ impl MemoryOutbox {
             })
             .collect())
     }
-
-    /// Returns only approved, synchronized versions visible to this
-    /// workspace-owned agent. The query runs against SQLite before MongoDB
-    /// content is hydrated by the API layer.
-    #[allow(clippy::too_many_arguments)]
 }

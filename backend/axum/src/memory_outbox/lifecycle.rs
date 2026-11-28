@@ -250,9 +250,4 @@ impl MemoryOutbox {
         self.enqueue(&mut document, actor_user_id).await?;
         Ok(true)
     }
-
-    /// Records feedback only for the exact memory version pinned to the
-    /// caller's authenticated agent session. Feedback never mutates a memory
-    /// version or an already-published epoch.
-    #[allow(clippy::too_many_arguments)]
 }
