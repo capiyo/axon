@@ -73,4 +73,3 @@ impl MemoryOutbox {
         }
     }
 }
-}
