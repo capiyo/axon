@@ -127,7 +127,7 @@ async fn supervisor_run_is_restored_from_sqlite_after_restart() {
     let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
     let state = AppState::with_storage(storage.clone()).await.unwrap();
     let workspace = state
-        .ensure_firebase_user("axon-supervisor-test", "supervisor-user")
+        .ensure_test_user("axon-supervisor-test", "supervisor-user")
         .await
         .unwrap()
         .workspace;
