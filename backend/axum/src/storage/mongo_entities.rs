@@ -157,7 +157,11 @@ impl MongoEntityRepository {
     ) -> Result<Vec<AuditEvent>, MongoEntityError> {
         let options = FindOptions::builder()
             .sort(doc! { "occurred_at": 1, "event_id": 1 })
-            .limit(Some(requested_limit.unwrap_or(MAX_LIST_LIMIT).clamp(1, MAX_LIST_LIMIT)))
+            .limit(Some(
+                requested_limit
+                    .unwrap_or(MAX_LIST_LIMIT)
+                    .clamp(1, MAX_LIST_LIMIT),
+            ))
             .build();
         let mut cursor = self
             .audit_events
@@ -217,14 +221,21 @@ impl MongoEntityRepository {
         task_id: Uuid,
         owner_token: Uuid,
     ) -> Result<(), MongoEntityError> {
-        self.task_leases.delete_one(doc! {
-            "task_id": task_id.to_string(),
-            "owner_token": owner_token.to_string(),
-        }, None).await?;
+        self.task_leases
+            .delete_one(
+                doc! {
+                    "task_id": task_id.to_string(),
+                    "owner_token": owner_token.to_string(),
+                },
+                None,
+            )
+            .await?;
         Ok(())
     }
 
-    pub fn entity_document(entity: &StoredEntity) -> Result<mongodb::bson::Document, MongoEntityError> {
+    pub fn entity_document(
+        entity: &StoredEntity,
+    ) -> Result<mongodb::bson::Document, MongoEntityError> {
         Ok(to_document(entity)?)
     }
 }
