@@ -234,7 +234,7 @@ impl MongoBackend {
             false,
         )
         .await?;
-        self.ensure_index("model_spend", doc! { "user_id": 1, "usage_date": 1 }, true)
+        self.ensure_index("model_daily_spend", doc! { "user_id": 1, "usage_date": 1 }, true)
             .await?;
 
         // Chat and long-term memory collections.
@@ -244,10 +244,13 @@ impl MongoBackend {
             false,
         )
         .await?;
+        self.ensure_index("chats", doc! { "id": 1 }, true).await?;
+        self.ensure_index("chat_read_states", doc! { "chat_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("chat_reactions", doc! { "chat_id": 1, "user_id": 1, "reaction": 1 }, true).await?;
         self.ensure_index(
             "chat_messages",
-            doc! { "chat_id": 1, "created_at": 1, "message_id": 1 },
-            true,
+            doc! { "chat_id": 1, "created_at": 1, "id": 1 },
+            false,
         )
         .await?;
         self.ensure_index("agent_memories", doc! { "workspace_id": 1, "id": 1 }, true)
@@ -306,32 +309,38 @@ impl MongoBackend {
             false,
         )
         .await?;
+        self.ensure_index("agent_listings", doc! { "id": 1 }, true).await?;
+        self.ensure_index("agent_listing_likes", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("agent_listing_follows", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("agent_comments", doc! { "id": 1 }, true).await?;
+        self.ensure_index("agent_comment_likes", doc! { "comment_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("agent_reports", doc! { "id": 1 }, true).await?;
         self.ensure_index(
-            "explore_comments",
+            "agent_comments",
             doc! { "listing_id": 1, "created_at": 1 },
             false,
         )
         .await?;
         self.ensure_index(
-            "explore_comment_likes",
+            "agent_comment_likes",
             doc! { "comment_id": 1, "user_id": 1 },
             true,
         )
         .await?;
         self.ensure_index(
-            "explore_listing_likes",
+            "agent_listing_likes",
             doc! { "listing_id": 1, "user_id": 1 },
             true,
         )
         .await?;
         self.ensure_index(
-            "explore_follows",
+            "agent_listing_follows",
             doc! { "listing_id": 1, "user_id": 1 },
             true,
         )
         .await?;
         self.ensure_index(
-            "moderation_reports",
+            "agent_reports",
             doc! { "status": 1, "created_at": 1 },
             false,
         )
@@ -344,7 +353,7 @@ impl MongoBackend {
         .await?;
         self.ensure_index("model_providers", doc! { "id": 1 }, true)
             .await?;
-        self.ensure_index("model_records", doc! { "id": 1 }, true)
+        self.ensure_index("models", doc! { "id": 1 }, true)
             .await?;
         self.ensure_index("model_evaluations", doc! { "id": 1 }, true)
             .await?;
@@ -354,7 +363,7 @@ impl MongoBackend {
             true,
         )
         .await?;
-        self.ensure_index("model_assignment_decisions", doc! { "id": 1 }, true)
+        self.ensure_index("assignment_decisions", doc! { "id": 1 }, true)
             .await?;
         self.ensure_index("model_change_flags", doc! { "id": 1 }, true)
             .await?;
