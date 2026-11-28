@@ -10,7 +10,7 @@ mod persistence_tests {
     async fn hourly_epoch_pins_pareto_handover_and_progressive_context() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-memory-test", "epoch-user")
+            .ensure_test_user("axon-memory-test", "epoch-user")
             .await
             .unwrap();
         let chats: ChatMemoryStore = storage.chat_memory_store();
@@ -167,7 +167,7 @@ mod persistence_tests {
     async fn proposed_memory_cannot_enter_the_qoin_index() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-memory-test", "proposed-user")
+            .ensure_test_user("axon-memory-test", "proposed-user")
             .await
             .unwrap();
         let chats = storage.chat_memory_store();

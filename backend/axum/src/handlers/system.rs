@@ -369,13 +369,13 @@ mod tests {
         let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
         let state = AppState::with_storage(storage.clone()).await.unwrap();
         let account = state
-            .ensure_firebase_user("axon-test", "user-1")
+            .ensure_test_user("axon-test", "user-1")
             .await
             .unwrap();
         let user = Arc::new(AuthenticatedUser {
             user_id: account.user_id,
-            firebase_uid: "user-1".into(),
-            project_id: "axon-test".into(),
+            identity_subject: "test:axon-test:user-1".into(),
+            email: Some("user-1@example.invalid".into()),
             personal_workspace_id: account.workspace.id,
             is_platform_admin: false,
         });
@@ -407,13 +407,13 @@ mod tests {
         let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
         let state = AppState::with_storage(storage.clone()).await.unwrap();
         let account = state
-            .ensure_firebase_user("axon-test", "user-2")
+            .ensure_test_user("axon-test", "user-2")
             .await
             .unwrap();
         let user = Arc::new(AuthenticatedUser {
             user_id: account.user_id,
-            firebase_uid: "user-2".into(),
-            project_id: "axon-test".into(),
+            identity_subject: "test:axon-test:user-2".into(),
+            email: Some("user-2@example.invalid".into()),
             personal_workspace_id: account.workspace.id,
             is_platform_admin: false,
         });

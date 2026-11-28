@@ -227,11 +227,11 @@ mod tests {
         let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
         let state = AppState::with_storage(storage).await.unwrap();
         let owner = state
-            .ensure_firebase_user("axon-test", "project-owner")
+            .ensure_test_user("axon-test", "project-owner")
             .await
             .unwrap();
         let member = state
-            .ensure_firebase_user("axon-test", "project-member")
+            .ensure_test_user("axon-test", "project-member")
             .await
             .unwrap();
         state
@@ -293,11 +293,11 @@ mod tests {
         let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
         let state = AppState::with_storage(storage).await.unwrap();
         let owner = state
-            .ensure_firebase_user("axon-test", "project-owner-3")
+            .ensure_test_user("axon-test", "project-owner-3")
             .await
             .unwrap();
         let member = state
-            .ensure_firebase_user("axon-test", "project-member-3")
+            .ensure_test_user("axon-test", "project-member-3")
             .await
             .unwrap();
         state
@@ -345,15 +345,15 @@ mod tests {
         let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
         let state = AppState::with_storage(storage).await.unwrap();
         let owner = state
-            .ensure_firebase_user("axon-test", "project-owner-2")
+            .ensure_test_user("axon-test", "project-owner-2")
             .await
             .unwrap();
         let admin = state
-            .ensure_firebase_user("axon-test", "project-admin-2")
+            .ensure_test_user("axon-test", "project-admin-2")
             .await
             .unwrap();
         let target = state
-            .ensure_firebase_user("axon-test", "project-target-2")
+            .ensure_test_user("axon-test", "project-target-2")
             .await
             .unwrap();
         state
