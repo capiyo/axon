@@ -69,12 +69,52 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn with_mongo_entity_repository(
+    pub async fn with_mongo_entity_repository(
         mut self,
         repository: Option<Arc<MongoEntityRepository>>,
-    ) -> Self {
+    ) -> Result<Self, StorageError> {
         self.mongo_entities = repository;
-        self
+        if let Some(repository) = &self.mongo_entities {
+            self.workspaces.write().await.clear();
+            self.agents.write().await.clear();
+            self.artifacts.write().await.clear();
+            self.tasks.write().await.clear();
+            self.supervisor_runs.write().await.clear();
+
+            for entity in repository.list_entities(EntityKind::Workspace, None, None).await? {
+                if let StoredEntity::Workspace(item) = entity {
+                    self.workspaces.write().await.insert(item.id, item);
+                }
+            }
+            for entity in repository.list_entities(EntityKind::Agent, None, None).await? {
+                if let StoredEntity::Agent(item) = entity {
+                    self.agents.write().await.insert(item.id, item);
+                }
+            }
+            for entity in repository.list_entities(EntityKind::Artifact, None, None).await? {
+                if let StoredEntity::Artifact(item) = entity {
+                    self.artifacts.write().await.insert(item.id, item);
+                }
+            }
+            for entity in repository.list_entities(EntityKind::Task, None, None).await? {
+                if let StoredEntity::Task(item) = entity {
+                    self.tasks.write().await.insert(item.id, item);
+                }
+            }
+            for entity in repository.list_entities(EntityKind::SupervisorRun, None, None).await? {
+                if let StoredEntity::SupervisorRun(item) = entity {
+                    self.supervisor_runs.write().await.insert(item.id, item);
+                }
+            }
+
+            let workspace_ids: Vec<_> = self.workspaces.read().await.keys().copied().collect();
+            let mut events = Vec::new();
+            for workspace_id in workspace_ids {
+                events.extend(repository.list_audit_events(workspace_id, None).await?);
+            }
+            self.audit.write().await.restore(events);
+        }
+        Ok(self)
     }
 
     pub fn with_explore_store(mut self, store: Arc<ExploreStore>) -> Self {
@@ -220,7 +260,12 @@ impl AppState {
         task_id: Uuid,
         owner_token: Uuid,
     ) -> Result<bool, StorageError> {
-        if let Some(storage) = &self.storage {
+        if let Some(repository) = &self.mongo_entities {
+            repository
+                .claim_task_execution(task_id, owner_token, std::time::Duration::from_secs(240))
+                .await
+                .map_err(StorageError::from)
+        } else if let Some(storage) = &self.storage {
             storage
                 .claim_task_execution(task_id, owner_token, 240)
                 .await
@@ -242,7 +287,12 @@ impl AppState {
         task_id: Uuid,
         owner_token: Uuid,
     ) -> Result<(), StorageError> {
-        if let Some(storage) = &self.storage {
+        if let Some(repository) = &self.mongo_entities {
+            repository
+                .release_task_execution(task_id, owner_token)
+                .await
+                .map_err(StorageError::from)
+        } else if let Some(storage) = &self.storage {
             storage.release_task_execution(task_id, owner_token).await
         } else {
             {
@@ -260,9 +310,13 @@ impl AppState {
         kind: EntityKind,
         workspace_id: Option<Uuid>,
     ) -> Result<Vec<StoredEntity>, StorageError> {
-        match &self.storage {
-            Some(storage) => storage.list_entities(kind, workspace_id).await,
-            None => Ok(Vec::new()),
+        if let Some(repository) = &self.mongo_entities {
+            repository.list_entities(kind, workspace_id, None).await.map_err(StorageError::from)
+        } else {
+            match &self.storage {
+                Some(storage) => storage.list_entities(kind, workspace_id).await,
+                None => Ok(Vec::new()),
+            }
         }
     }
 
@@ -272,14 +326,15 @@ impl AppState {
         related_entities: Vec<StoredEntity>,
         event: AuditEvent,
     ) -> Result<(), StorageError> {
-        if let Some(storage) = &self.storage {
-            storage
-                .apply(StorageMutation {
-                    entity,
-                    related_entities,
-                    audit: event.clone(),
-                })
-                .await?;
+        let mutation = StorageMutation {
+            entity,
+            related_entities,
+            audit: event.clone(),
+        };
+        if let Some(repository) = &self.mongo_entities {
+            repository.apply(mutation).await?;
+        } else if let Some(storage) = &self.storage {
+            storage.apply(mutation).await?;
         }
 
         self.audit.write().await.append_event(event);
@@ -574,20 +629,29 @@ impl AppState {
         &self,
         workspace_id: uuid::Uuid,
     ) -> Result<Vec<AuditEvent>, StorageError> {
-        match &self.storage {
-            Some(storage) => storage.list_audit_events(workspace_id).await,
-            None => Ok(self.audit.read().await.list_workspace(workspace_id)),
+        if let Some(repository) = &self.mongo_entities {
+            repository.list_audit_events(workspace_id, None).await.map_err(StorageError::from)
+        } else {
+            match &self.storage {
+                Some(storage) => storage.list_audit_events(workspace_id).await,
+                None => Ok(self.audit.read().await.list_workspace(workspace_id)),
+            }
         }
     }
 
     pub fn storage_is_durable(&self) -> bool {
-        self.storage.is_some()
+        self.mongo_entities.is_some() || self.storage.is_some()
     }
 
     pub async fn storage_is_ready(&self) -> bool {
-        match &self.storage {
+        let mongo_ready = match &self.mongo_entities {
+            Some(repository) => repository.ping().await.is_ok(),
+            None => true,
+        };
+        let legacy_ready = match &self.storage {
             Some(storage) => storage.ping().await.is_ok(),
             None => false,
-        }
+        };
+        mongo_ready && legacy_ready
     }
 }

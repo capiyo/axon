@@ -135,6 +135,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?
         .with_explore_store(explore_store)
         .with_mongo_entity_repository(mongo_entity_repository)
+        .await?
         .with_agent_memory_store(Some(agent_memory_store))
         .with_memory_document_repository(memory_documents)
         .with_memory_repository(capability_memory)

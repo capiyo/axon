@@ -26,6 +26,8 @@ use uuid::Uuid;
 
 #[derive(Debug, Error)]
 pub enum StorageError {
+    #[error("MongoDB entity persistence error: {0}")]
+    MongoEntity(#[from] crate::storage::mongo_entities::MongoEntityError),
     #[error("SQLite storage error: {0}")]
     Sqlx(#[from] sqlx::Error),
     #[error("SQLite migration error: {0}")]
