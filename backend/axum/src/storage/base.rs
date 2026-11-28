@@ -406,6 +406,17 @@ impl SqliteStorage {
     }
 
     #[cfg(test)]
+    pub async fn ensure_test_user(
+        &self,
+        namespace: &str,
+        subject: &str,
+    ) -> Result<UserWorkspace, StorageError> {
+        let identity_subject = format!("test:{namespace}:{subject}");
+        let email = format!("{subject}@example.invalid");
+        Storage::ensure_google_user(self, &identity_subject, &email, Some(subject), None).await
+    }
+
+    #[cfg(test)]
     pub(crate) fn test_pool(&self) -> &SqlitePool {
         &self.pool
     }
