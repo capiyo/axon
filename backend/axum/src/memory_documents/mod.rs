@@ -4,14 +4,14 @@
 //! synchronization state. This module stores immutable document versions only;
 //! it deliberately does not make authorization decisions.
 
-use crate::memory_architecture::QoinVector;
+use crate::{memory_architecture::QoinVector, mongo_backend::{MongoBackend, MongoBackendError}};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::{
     bson::doc,
-    options::{ClientOptions, IndexOptions},
-    Client, Collection, Database, IndexModel,
+    options::IndexOptions,
+    Collection, IndexModel,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -166,6 +166,8 @@ impl MemoryDocument {
 pub enum MemoryDocumentError {
     #[error("MongoDB operation failed: {0}")]
     Mongo(#[from] mongodb::error::Error),
+    #[error("MongoDB backend connection failed: {0}")]
+    Backend(#[from] MongoBackendError),
     #[error("memory document is invalid")]
     InvalidDocument,
     #[error("memory document content hash does not match its content")]
@@ -215,9 +217,8 @@ pub trait MemoryDocumentRepository: Send + Sync {
 
 #[derive(Clone)]
 pub struct MongoMemoryDocumentRepository {
-    _client: Client,
+    _backend: MongoBackend,
     collection: Collection<MemoryDocument>,
-    database: Database,
 }
 
 impl MongoMemoryDocumentRepository {
@@ -255,14 +256,29 @@ impl MongoMemoryDocumentRepository {
             return Err(MemoryDocumentError::InvalidDocument);
         }
 
-        let mut options = ClientOptions::parse(uri).await?;
-        options.connect_timeout = Some(connect_timeout);
-        options.server_selection_timeout = Some(server_selection_timeout);
-        options.max_pool_size = Some(max_pool_size);
-        let client = Client::with_options(options)?;
-        let database = client.database(database_name);
-        database.run_command(doc! { "ping": 1 }, None).await?;
-        let collection = database.collection::<MemoryDocument>(collection_name);
+        let backend = MongoBackend::connect(
+            uri,
+            database_name,
+            connect_timeout,
+            server_selection_timeout,
+            max_pool_size,
+        )
+        .await?;
+        Self::from_backend(backend, collection_name).await
+    }
+
+    /// Reuse the process-wide MongoDB connection so backend repositories share
+    /// one pool, one health check, and one database configuration.
+    pub async fn from_backend(
+        backend: MongoBackend,
+        collection_name: &str,
+    ) -> Result<Self, MemoryDocumentError> {
+        if collection_name.trim().is_empty() {
+            return Err(MemoryDocumentError::InvalidDocument);
+        }
+        let collection = backend.collection::<MemoryDocument>(Box::leak(
+            collection_name.to_owned().into_boxed_str(),
+        ));
 
         let unique_version = IndexModel::builder()
             .keys(doc! { "memory_id": 1, "version": 1 })
@@ -275,9 +291,8 @@ impl MongoMemoryDocumentRepository {
         collection.create_index(workspace_scope, None).await?;
 
         Ok(Self {
-            _client: client,
+            _backend: backend,
             collection,
-            database,
         })
     }
 }
@@ -386,7 +401,7 @@ impl MemoryDocumentRepository for MongoMemoryDocumentRepository {
     }
 
     async fn ping(&self) -> Result<(), MemoryDocumentError> {
-        self.database.run_command(doc! { "ping": 1 }, None).await?;
+        self._backend.ping().await?;
         Ok(())
     }
 }
