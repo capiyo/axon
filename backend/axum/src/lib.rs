@@ -23,7 +23,7 @@ pub mod identity;
 #[path = "memory/repository.rs"]
 pub mod memory;
 pub mod memory_architecture;
-pub mod memory_documents;
+pub mod memory_documents;\npub mod mongo_backend;
 pub mod memory_intelligence;
 pub mod memory_outbox;
 #[path = "memory/store.rs"]
