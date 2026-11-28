@@ -1,12 +1,13 @@
-//! Shared MongoDB connection and collection bootstrap for Axon's backend persistence.
+//! Shared MongoDB connection, collection registry, and persistence primitives.
 //!
-//! Backend subsystems use this database as their durable store. Collection names
-//! are centralized here so the storage adapters cannot silently create divergent
-//! collections or depend on SQLite-specific connection state.
+//! MongoDB is the backend's durable document store. Collection names and
+//! indexes live here so backend repositories share one database contract.
 
+use futures_util::TryStreamExt;
 use mongodb::{
-    bson::doc,
-    options::{ClientOptions, IndexOptions},
+    bson::{doc, Document},
+    options::{ClientOptions, IndexOptions, ReplaceOptions, UpdateOptions},
+    results::{DeleteResult, InsertOneResult, ReplaceOneResult, UpdateResult},
     Client, Collection, Database, IndexModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
@@ -74,110 +75,161 @@ impl MongoBackend {
         Ok(())
     }
 
+    /// Fetch one typed document using a BSON filter.
+    pub async fn find_one<T>(
+        &self,
+        collection: &'static str,
+        filter: Document,
+    ) -> Result<Option<T>, MongoBackendError>
+    where
+        T: DeserializeOwned + Unpin + Send + Sync,
+    {
+        Ok(self.collection::<T>(collection).find_one(filter, None).await?)
+    }
+
+    /// Fetch a bounded, deterministically sorted set of typed documents.
+    pub async fn find_many<T>(
+        &self,
+        collection: &'static str,
+        filter: Document,
+        sort: Option<Document>,
+        limit: i64,
+    ) -> Result<Vec<T>, MongoBackendError>
+    where
+        T: DeserializeOwned + Unpin + Send + Sync,
+    {
+        let options = mongodb::options::FindOptions::builder()
+            .sort(sort)
+            .limit(Some(limit.clamp(1, 10_000)))
+            .build();
+        let mut cursor = self.collection::<T>(collection).find(filter, options).await?;
+        let mut documents = Vec::new();
+        while let Some(document) = cursor.try_next().await? {
+            documents.push(document);
+        }
+        Ok(documents)
+    }
+
+    /// Insert an immutable event/document. Duplicate keys remain visible to
+    /// callers so they can distinguish an idempotent replay from a new write.
+    pub async fn insert_one<T>(
+        &self,
+        collection: &'static str,
+        value: T,
+    ) -> Result<InsertOneResult, MongoBackendError>
+    where
+        T: Serialize + Send + Sync,
+    {
+        Ok(self.collection::<T>(collection).insert_one(value, None).await?)
+    }
+
+    /// Upsert a complete document by its stable natural/business key.
+    pub async fn replace_one<T>(
+        &self,
+        collection: &'static str,
+        filter: Document,
+        value: T,
+    ) -> Result<ReplaceOneResult, MongoBackendError>
+    where
+        T: Serialize + Send + Sync,
+    {
+        let options = ReplaceOptions::builder().upsert(true).build();
+        Ok(self
+            .collection::<T>(collection)
+            .replace_one(filter, value, options)
+            .await?)
+    }
+
+    /// Apply an atomic update. Callers must scope filters by tenant/workspace
+    /// whenever the record belongs to a workspace.
+    pub async fn update_one(
+        &self,
+        collection: &'static str,
+        filter: Document,
+        update: Document,
+        upsert: bool,
+    ) -> Result<UpdateResult, MongoBackendError> {
+        let options = UpdateOptions::builder().upsert(upsert).build();
+        Ok(self
+            .collection::<Document>(collection)
+            .update_one(filter, update, options)
+            .await?)
+    }
+
+    pub async fn delete_one(
+        &self,
+        collection: &'static str,
+        filter: Document,
+    ) -> Result<DeleteResult, MongoBackendError> {
+        Ok(self
+            .collection::<Document>(collection)
+            .delete_one(filter, None)
+            .await?)
+    }
+
     async fn ensure_indexes(&self) -> Result<(), MongoBackendError> {
-        // Stable IDs make writes idempotent across retries and process restarts.
-        let entities = self.database.collection::<mongodb::bson::Document>("entities");
-        entities
+        // Stable natural keys make retryable writes idempotent across restarts.
+        self.ensure_index("entities", doc! { "kind": 1, "id": 1 }, true).await?;
+        self.ensure_index("entities", doc! { "workspace_id": 1, "kind": 1, "created_at": 1 }, false).await?;
+        self.ensure_index("users", doc! { "provider": 1, "subject": 1 }, true).await?;
+        self.ensure_index("users", doc! { "email": 1 }, false).await?;
+        self.ensure_index("audit_events", doc! { "event_id": 1 }, true).await?;
+        self.ensure_index("audit_events", doc! { "workspace_id": 1, "occurred_at": 1 }, false).await?;
+        self.ensure_index("task_execution_leases", doc! { "task_id": 1 }, true).await?;
+        self.ensure_index("task_execution_leases", doc! { "expires_at": 1 }, false).await?;
+        self.ensure_index("workspace_memberships", doc! { "workspace_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("workspace_memberships", doc! { "user_id": 1, "revoked_at": 1 }, false).await?;
+        self.ensure_index("projects", doc! { "workspace_id": 1, "created_at": 1 }, false).await?;
+        self.ensure_index("project_memberships", doc! { "project_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("agent_credentials", doc! { "credential_id": 1 }, true).await?;
+        self.ensure_index("agent_credentials", doc! { "workspace_id": 1, "agent_id": 1, "revoked_at": 1 }, false).await?;
+        self.ensure_index("model_spend", doc! { "user_id": 1, "usage_date": 1 }, true).await?;
+
+        // Chat and long-term memory collections.
+        self.ensure_index("chats", doc! { "workspace_id": 1, "owner_id": 1, "updated_at": -1 }, false).await?;
+        self.ensure_index("chat_messages", doc! { "chat_id": 1, "created_at": 1, "message_id": 1 }, true).await?;
+        self.ensure_index("agent_memories", doc! { "workspace_id": 1, "id": 1 }, true).await?;
+        self.ensure_index("agent_memory_versions", doc! { "memory_id": 1, "version": 1 }, true).await?;
+        self.ensure_index("agent_memory_grants", doc! { "memory_id": 1, "agent_id": 1 }, true).await?;
+        self.ensure_index("agent_memory_allocations", doc! { "workspace_id": 1, "created_at": -1 }, false).await?;
+        self.ensure_index("memory_epochs", doc! { "workspace_id": 1, "agent_id": 1, "epoch": -1 }, true).await?;
+        self.ensure_index("memory_epoch_items", doc! { "epoch_id": 1, "memory_id": 1 }, true).await?;
+        self.ensure_index("memory_outbox", doc! { "event_id": 1 }, true).await?;
+        self.ensure_index("memory_outbox", doc! { "status": 1, "available_at": 1, "lease_expires_at": 1 }, false).await?;
+        self.ensure_index("memory_retrieval_feedback", doc! { "workspace_id": 1, "created_at": -1 }, false).await?;
+
+        // Explore/community and model-registry collections.
+        self.ensure_index("agent_listings", doc! { "agent_id": 1 }, true).await?;
+        self.ensure_index("agent_listings", doc! { "category": 1, "updated_at": -1 }, false).await?;
+        self.ensure_index("explore_comments", doc! { "listing_id": 1, "created_at": 1 }, false).await?;
+        self.ensure_index("explore_comment_likes", doc! { "comment_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("explore_listing_likes", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("explore_follows", doc! { "listing_id": 1, "user_id": 1 }, true).await?;
+        self.ensure_index("moderation_reports", doc! { "status": 1, "created_at": 1 }, false).await?;
+        self.ensure_index("notifications", doc! { "recipient_id": 1, "created_at": -1 }, false).await?;
+        self.ensure_index("model_providers", doc! { "id": 1 }, true).await?;
+        self.ensure_index("model_records", doc! { "id": 1 }, true).await?;
+        self.ensure_index("model_evaluations", doc! { "id": 1 }, true).await?;
+        self.ensure_index("model_stats", doc! { "model_id": 1, "category": 1, "role": 1 }, true).await?;
+        self.ensure_index("model_assignment_decisions", doc! { "id": 1 }, true).await?;
+        self.ensure_index("model_change_flags", doc! { "id": 1 }, true).await?;
+        Ok(())
+    }
+
+    async fn ensure_index(
+        &self,
+        collection: &'static str,
+        keys: Document,
+        unique: bool,
+    ) -> Result<(), MongoBackendError> {
+        let options = IndexOptions::builder().unique(unique).build();
+        self.database
+            .collection::<Document>(collection)
             .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "kind": 1, "id": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
+                IndexModel::builder().keys(keys).options(options).build(),
                 None,
             )
             .await?;
-        entities
-            .create_index(IndexModel::builder().keys(doc! { "workspace_id": 1, "kind": 1, "created_at": 1 }).build(), None)
-            .await?;
-
-        let users = self.database.collection::<mongodb::bson::Document>("users");
-        users
-            .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "provider": 1, "subject": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            )
-            .await?;
-
-        let audit = self.database.collection::<mongodb::bson::Document>("audit_events");
-        audit
-            .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "event_id": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            )
-            .await?;
-        audit
-            .create_index(IndexModel::builder().keys(doc! { "workspace_id": 1, "occurred_at": 1 }).build(), None)
-            .await?;
-
-        let leases = self.database.collection::<mongodb::bson::Document>("task_execution_leases");
-        leases
-            .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "task_id": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            )
-            .await?;
-        leases
-            .create_index(IndexModel::builder().keys(doc! { "expires_at": 1 }).build(), None)
-            .await?;
-
-        let memberships = self.database.collection::<mongodb::bson::Document>("workspace_memberships");
-        memberships
-            .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "workspace_id": 1, "user_id": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            )
-            .await?;
-
-        let projects = self.database.collection::<mongodb::bson::Document>("projects");
-        projects
-            .create_index(IndexModel::builder().keys(doc! { "workspace_id": 1, "created_at": 1 }).build(), None)
-            .await?;
-
-        let project_memberships = self.database.collection::<mongodb::bson::Document>("project_memberships");
-        project_memberships
-            .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "project_id": 1, "user_id": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            )
-            .await?;
-
-        let credentials = self.database.collection::<mongodb::bson::Document>("agent_credentials");
-        credentials
-            .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "credential_id": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            )
-            .await?;
-
-        let spend = self.database.collection::<mongodb::bson::Document>("model_spend");
-        spend
-            .create_index(
-                IndexModel::builder()
-                    .keys(doc! { "user_id": 1, "usage_date": 1 })
-                    .options(IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            )
-            .await?;
-
         Ok(())
     }
 
