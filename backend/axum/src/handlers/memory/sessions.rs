@@ -1,3 +1,4 @@
+#[derive(Debug, Deserialize)]
 pub struct AgentSessionContextRequest {
     #[serde(flatten)]
     pub progressive: ProgressiveRetrievalRequest,

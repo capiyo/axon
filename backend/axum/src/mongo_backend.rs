@@ -7,7 +7,7 @@ use futures_util::TryStreamExt;
 use mongodb::{
     bson::{doc, Document},
     options::{ClientOptions, IndexOptions, ReplaceOptions, UpdateOptions},
-    results::{DeleteResult, InsertOneResult, ReplaceOneResult, UpdateResult},
+    results::{DeleteResult, InsertOneResult, UpdateResult},
     Client, Collection, Database, IndexModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
@@ -138,7 +138,7 @@ impl MongoBackend {
         collection: &'static str,
         filter: Document,
         value: T,
-    ) -> Result<ReplaceOneResult, MongoBackendError>
+    ) -> Result<UpdateResult, MongoBackendError>
     where
         T: Serialize + DeserializeOwned + Unpin + Send + Sync,
     {

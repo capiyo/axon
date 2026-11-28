@@ -1,3 +1,4 @@
+#[derive(Debug, Deserialize)]
 pub struct MemoryDocumentVersionHistoryQuery {
     pub task_id: Option<Uuid>,
     pub project_id: Option<Uuid>,

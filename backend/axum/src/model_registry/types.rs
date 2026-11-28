@@ -22,7 +22,7 @@ pub struct ModelProvider {
     pub pricing_source_url: Option<String>,
     pub api_key_env: Option<String>,
     pub discovery_enabled: bool,
-    pub rate_limit_per_minute: u32,
+    pub rate_limit_per_minute: u16,
     pub status: String,
     pub data_terms: ProviderDataTerms,
     pub terms_reviewed_at: Option<DateTime<Utc>>,
@@ -95,7 +95,7 @@ pub struct AssignmentProfile {
     pub curated_model_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AssignmentDecision {
     pub id: Uuid,
     pub run_id: Uuid,

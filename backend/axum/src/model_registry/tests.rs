@@ -415,5 +415,3 @@
         assert!(plan.diversity_degraded);
         assert!(!plan.notices.is_empty());
     }
-}
-
