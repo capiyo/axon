@@ -142,7 +142,7 @@ mod tests {
             .await
             .unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "agent-route-owner")
+            .ensure_test_user("axon-test", "agent-route-owner")
             .await
             .unwrap();
         let agent = Agent {
@@ -273,7 +273,7 @@ mod tests {
     async fn credentials_are_hashed_scoped_rotatable_and_revocable() {
         let storage = SqliteStorage::connect_in_memory().await.unwrap();
         let account = storage
-            .ensure_firebase_user("axon-test", "agent-credential-owner")
+            .ensure_test_user("axon-test", "agent-credential-owner")
             .await
             .unwrap();
         let agent = Agent {

@@ -389,6 +389,16 @@ impl SqliteStorage {
         Ok(Self { pool })
     }
 
+    pub async fn ensure_google_user(
+        &self,
+        identity_subject: &str,
+        email: &str,
+        display_name: Option<&str>,
+        avatar_url: Option<&str>,
+    ) -> Result<UserWorkspace, StorageError> {
+        Storage::ensure_google_user(self, identity_subject, email, display_name, avatar_url).await
+    }
+
     pub fn sqlite_pool(&self) -> SqlitePool {
         self.pool.clone()
     }
