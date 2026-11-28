@@ -9,7 +9,8 @@ use axon_api::{
     memory_vector_provider::LexicalMemoryVectorProvider,
     model_discovery::run_discovery_scheduler,
     qoin_vectors::QoinVectorClient,
-    storage::SqliteStorage,
+    storage::{mongo_entities::MongoEntityRepository, SqliteStorage},
+    mongo_backend::MongoBackend,
     AppState,
 };
 use std::{env, net::SocketAddr, sync::Arc};
@@ -65,41 +66,54 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let memory_outbox = storage.memory_outbox();
 
     let mut capability_memory: Option<Arc<MemoryRepository>> = None;
-    let memory_documents: Option<Arc<dyn MemoryDocumentRepository>> = match config.mongo {
-        Some(settings) => {
-            capability_memory = Some(Arc::new(
-                MemoryRepository::connect(&settings.uri, &settings.database).await
-                    .map_err(|_| {
-                        "MongoDB capability and imported-memory repository failed its connection check"
-                    })?,
-            ));
-            let repository = MongoMemoryDocumentRepository::connect_with_options(
+    let mut mongo_entity_repository: Option<Arc<MongoEntityRepository>> = None;
+    let memory_documents: Option<Arc<dyn MemoryDocumentRepository>> =
+        match config.mongo.as_ref() {
+            Some(settings) => {
+                capability_memory = Some(Arc::new(
+                    MemoryRepository::connect(&settings.uri, &settings.database)
+                        .await
+                        .map_err(|_| {
+                            "MongoDB capability and imported-memory repository failed its connection check"
+                        })?,
+                ));
+                let mongo_backend = MongoBackend::connect(
                     &settings.uri,
                     &settings.database,
-                    &settings.collection,
                     settings.connect_timeout,
                     settings.server_selection_timeout,
                     settings.max_pool_size,
                 )
                 .await
                 .map_err(|_| {
-                    "MongoDB memory document connection or health check failed; verify the configured URI, network, and TLS settings"
+                    "MongoDB backend connection or health check failed; verify the configured URI, network, and TLS settings"
                 })?;
-            tracing::info!(
-                database = %settings.database,
-                collection = %settings.collection,
-                max_pool_size = settings.max_pool_size,
-                "MongoDB memory document repository connected"
-            );
-            Some(Arc::new(repository))
-        }
-        None => {
-            tracing::warn!(
-                "MongoDB memory documents are disabled; SQLite-only mode remains active"
-            );
-            None
-        }
-    };
+                mongo_entity_repository = Some(Arc::new(MongoEntityRepository::new(
+                    mongo_backend.clone(),
+                )));
+                let repository = MongoMemoryDocumentRepository::from_backend(
+                    mongo_backend,
+                    &settings.collection,
+                )
+                .await
+                .map_err(|_| {
+                    "MongoDB memory document indexes could not be initialized"
+                })?;
+                tracing::info!(
+                    database = %settings.database,
+                    collection = %settings.collection,
+                    max_pool_size = settings.max_pool_size,
+                    "Shared MongoDB backend connected"
+                );
+                Some(Arc::new(repository))
+            }
+            None => {
+                tracing::warn!(
+                    "MongoDB is not configured; SQLite remains the active backend store"
+                );
+                None
+            }
+        };
 
     let simulator_enabled = env::var("AXON_ENABLE_SIMULATOR")
         .map(|value| value.eq_ignore_ascii_case("true"))
@@ -120,6 +134,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::with_storage(storage.shared())
         .await?
         .with_explore_store(explore_store)
+        .with_mongo_entity_repository(mongo_entity_repository)
         .with_agent_memory_store(Some(agent_memory_store))
         .with_memory_document_repository(memory_documents)
         .with_memory_repository(capability_memory)
@@ -132,11 +147,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind(address).await?;
     tracing::info!(
         %address,
-        storage = "sqlite",
+        storage = "sqlite_legacy",
+        mongo_entity_repository = state.mongo_entities.is_some(),
         mongo_memory_documents = state.memory_documents.is_some(),
         simulator_enabled,
         qoin_vectors = env::var("QOIN_API_URL").is_ok(),
-        "Axon API listening with Google authentication and durable SQLite storage"
+        "Axon API listening with Google authentication, legacy SQLite storage, and shared MongoDB repositories"
     );
     let serve_result = axum::serve(listener, app(state))
         .with_graceful_shutdown(async {

@@ -17,8 +17,8 @@ use crate::{
     qoin_vectors::QoinVectorClient,
     robotics::TelemetryEvent,
     storage::{
-        AgentCredentialIdentity, EntityKind, IssuedAgentCredential, Storage, StorageError,
-        StorageMutation, StoredEntity, UserWorkspace,
+        mongo_entities::MongoEntityRepository, AgentCredentialIdentity, EntityKind,
+        IssuedAgentCredential, Storage, StorageError, StorageMutation, StoredEntity, UserWorkspace,
     },
     supervisor::SupervisorRun,
 };
@@ -52,6 +52,8 @@ pub struct AppState {
     /// Runtime cache backed by the append-only audit table when SQLite is configured.
     pub audit: Arc<RwLock<AuditStore>>,
     storage: Option<Arc<dyn Storage>>,
+    /// Shared MongoDB entity/audit repository during the SQLite-to-Mongo transition.
+    pub mongo_entities: Option<Arc<MongoEntityRepository>>,
     pub chat_memory: Option<ChatMemoryStore>,
     pub memory_store: Option<crate::memory_store::MemoryStore>,
     pub memory_epochs: Option<MemoryEpochCoordinator>,
@@ -67,6 +69,14 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn with_mongo_entity_repository(
+        mut self,
+        repository: Option<Arc<MongoEntityRepository>>,
+    ) -> Self {
+        self.mongo_entities = repository;
+        self
+    }
+
     pub fn with_explore_store(mut self, store: Arc<ExploreStore>) -> Self {
         self.explore = Some(store);
         self
