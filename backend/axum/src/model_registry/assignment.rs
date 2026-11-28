@@ -510,4 +510,3 @@ pub fn recover_assignment(
     Ok(next)
 }
 
-#[derive(Debug, Clone, Copy)]

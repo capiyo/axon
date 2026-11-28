@@ -240,7 +240,3 @@ pub fn provider_event_metadata(provider: &ModelProvider) -> serde_json::Value {
     json!({ "provider_id": provider.id, "status": provider.status, "terms_reviewed": provider.terms_reviewed_at.is_some() })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
