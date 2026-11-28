@@ -4,15 +4,14 @@
 //! synchronization state. This module stores immutable document versions only;
 //! it deliberately does not make authorization decisions.
 
-use crate::{memory_architecture::QoinVector, mongo_backend::{MongoBackend, MongoBackendError}};
+use crate::{
+    memory_architecture::QoinVector,
+    mongo_backend::{MongoBackend, MongoBackendError},
+};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
-use mongodb::{
-    bson::doc,
-    options::IndexOptions,
-    Collection, IndexModel,
-};
+use mongodb::{bson::doc, options::IndexOptions, Collection, IndexModel};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
