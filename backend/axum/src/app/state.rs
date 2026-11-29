@@ -81,27 +81,42 @@ impl AppState {
             self.tasks.write().await.clear();
             self.supervisor_runs.write().await.clear();
 
-            for entity in repository.list_entities(EntityKind::Workspace, None, None).await? {
+            for entity in repository
+                .list_entities(EntityKind::Workspace, None, None)
+                .await?
+            {
                 if let StoredEntity::Workspace(item) = entity {
                     self.workspaces.write().await.insert(item.id, item);
                 }
             }
-            for entity in repository.list_entities(EntityKind::Agent, None, None).await? {
+            for entity in repository
+                .list_entities(EntityKind::Agent, None, None)
+                .await?
+            {
                 if let StoredEntity::Agent(item) = entity {
                     self.agents.write().await.insert(item.id, item);
                 }
             }
-            for entity in repository.list_entities(EntityKind::Artifact, None, None).await? {
+            for entity in repository
+                .list_entities(EntityKind::Artifact, None, None)
+                .await?
+            {
                 if let StoredEntity::Artifact(item) = entity {
                     self.artifacts.write().await.insert(item.id, item);
                 }
             }
-            for entity in repository.list_entities(EntityKind::Task, None, None).await? {
+            for entity in repository
+                .list_entities(EntityKind::Task, None, None)
+                .await?
+            {
                 if let StoredEntity::Task(item) = entity {
                     self.tasks.write().await.insert(item.id, item);
                 }
             }
-            for entity in repository.list_entities(EntityKind::SupervisorRun, None, None).await? {
+            for entity in repository
+                .list_entities(EntityKind::SupervisorRun, None, None)
+                .await?
+            {
                 if let StoredEntity::SupervisorRun(item) = entity {
                     self.supervisor_runs.write().await.insert(item.id, item);
                 }
@@ -311,7 +326,10 @@ impl AppState {
         workspace_id: Option<Uuid>,
     ) -> Result<Vec<StoredEntity>, StorageError> {
         if let Some(repository) = &self.mongo_entities {
-            repository.list_entities(kind, workspace_id, None).await.map_err(StorageError::from)
+            repository
+                .list_entities(kind, workspace_id, None)
+                .await
+                .map_err(StorageError::from)
         } else {
             match &self.storage {
                 Some(storage) => storage.list_entities(kind, workspace_id).await,
@@ -630,7 +648,10 @@ impl AppState {
         workspace_id: uuid::Uuid,
     ) -> Result<Vec<AuditEvent>, StorageError> {
         if let Some(repository) = &self.mongo_entities {
-            repository.list_audit_events(workspace_id, None).await.map_err(StorageError::from)
+            repository
+                .list_audit_events(workspace_id, None)
+                .await
+                .map_err(StorageError::from)
         } else {
             match &self.storage {
                 Some(storage) => storage.list_audit_events(workspace_id).await,
