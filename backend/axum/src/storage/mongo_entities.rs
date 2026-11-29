@@ -68,6 +68,14 @@ struct WorkspaceMembershipDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct DailySpendDocument {
+    user_id: String,
+    usage_date: String,
+    spent_micros: i64,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct AuditSequenceDocument {
     workspace_id: String,
     sequence: i64,
@@ -217,6 +225,82 @@ impl MongoEntityRepository {
             events.push(document.event);
         }
         Ok(events)
+    }
+
+    pub async fn daily_model_spend(
+        &self,
+        user_id: Uuid,
+        usage_date: &str,
+    ) -> Result<u64, MongoEntityError> {
+        let spend = self.backend.collection::<DailySpendDocument>("model_daily_spend");
+        let record = spend.find_one(doc! {
+            "user_id": user_id.to_string(),
+            "usage_date": usage_date,
+        }, None).await?;
+        Ok(record.map(|value| value.spent_micros.max(0) as u64).unwrap_or(0))
+    }
+
+    /// Reserve budget with a single conditional increment. Competing requests
+    /// cannot push the daily total above the caller's configured limit.
+    pub async fn reserve_model_spend(
+        &self,
+        user_id: Uuid,
+        workspace_id: Uuid,
+        usage_date: &str,
+        amount_micros: u64,
+        daily_limit_micros: u64,
+    ) -> Result<bool, MongoEntityError> {
+        let Ok(amount) = i64::try_from(amount_micros) else { return Ok(false) };
+        let Ok(limit) = i64::try_from(daily_limit_micros) else { return Ok(false) };
+        if amount > limit { return Ok(false) }
+
+        let now = Utc::now().to_rfc3339();
+        let spend = self.backend.collection::<DailySpendDocument>("model_daily_spend");
+        let result = spend.find_one_and_update(
+            doc! {
+                "user_id": user_id.to_string(),
+                "usage_date": usage_date,
+                "spent_micros": { "$lte": limit - amount },
+            },
+            doc! {
+                "$inc": { "spent_micros": amount },
+                "$set": { "updated_at": &now },
+                "$setOnInsert": {
+                    "user_id": user_id.to_string(),
+                    "usage_date": usage_date,
+                }
+            },
+            FindOneAndUpdateOptions::builder()
+                .upsert(true)
+                .return_document(ReturnDocument::After)
+                .build(),
+        ).await;
+        let Some(record) = (match result {
+            Ok(value) => value,
+            Err(error) if error.to_string().contains("E11000") => return Ok(false),
+            Err(error) => return Err(error.into()),
+        }) else { return Ok(false) };
+
+        let mut event = AuditEvent::attributed(
+            format!("human:{user_id}"),
+            Some(workspace_id),
+            "assignment_budget.reserved",
+            "daily_model_budget",
+            format!("{user_id}:{usage_date}"),
+            serde_json::json!({
+                "reserved_micros": amount_micros,
+                "daily_limit_micros": daily_limit_micros,
+                "spent_micros": record.spent_micros,
+            }),
+        );
+        event.sequence = self.next_audit_sequence(workspace_id).await?;
+        self.audit_events.insert_one(AuditDocument {
+            event_id: event.event_id,
+            workspace_id: Some(workspace_id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(),
+            event,
+        }, None).await?;
+        Ok(true)
     }
 
     /// Provision or refresh a Google identity and its canonical personal workspace.
