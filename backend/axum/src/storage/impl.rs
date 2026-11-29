@@ -1126,6 +1126,9 @@ impl Storage for SqliteStorage {
         name: String,
         actor: String,
     ) -> Result<Workspace, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.create_workspace_for_user(user_id, name, actor).await?);
+        }
         let mut tx = self.pool.begin().await?;
         let workspace = Workspace {
             id: Uuid::new_v4(),
