@@ -141,7 +141,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent_memory_store = if let Some(repository) = mongo_entity_repository.as_ref() {
         MemoryStore::new(repository.backend().clone())
     } else {
-        return Err("MongoDB-backed agent memory store requires the configured MongoDB repository".into())
+        return Err(
+            "MongoDB-backed agent memory store requires the configured MongoDB repository".into(),
+        );
     };
     let state = AppState::with_storage(storage.shared())
         .await?

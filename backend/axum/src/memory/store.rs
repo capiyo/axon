@@ -1,5 +1,8 @@
 //! MongoDB-backed persistence for scoped agent memory and allocation audit records.
-use crate::memory_system::{allocate_context, lexical_relevance, MemoryAllocation, MemoryError, MemoryRecord, RetrievalContext};
+use crate::memory_system::{
+    allocate_context, lexical_relevance, MemoryAllocation, MemoryError, MemoryRecord,
+    RetrievalContext,
+};
 use chrono::Utc;
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
@@ -52,33 +55,67 @@ fn verification_label(value: crate::memory_system::Verification) -> &'static str
     }
 }
 
-
 impl MemoryStore {
     pub fn new(backend: crate::mongo_backend::MongoBackend) -> Self {
-        Self { repository: Arc::new(MongoMemoryRepository::new(backend)) }
+        Self {
+            repository: Arc::new(MongoMemoryRepository::new(backend)),
+        }
     }
 
     pub async fn put(&self, record: MemoryRecord, actor: &str) -> Result<(), MemoryStoreError> {
         self.repository.put(record, actor).await
     }
 
-    pub async fn grant(&self, workspace_id: Uuid, memory_id: Uuid, agent_id: Uuid, actor: &str) -> Result<(), MemoryStoreError> {
-        self.repository.grant(workspace_id, memory_id, agent_id, actor).await
+    pub async fn grant(
+        &self,
+        workspace_id: Uuid,
+        memory_id: Uuid,
+        agent_id: Uuid,
+        actor: &str,
+    ) -> Result<(), MemoryStoreError> {
+        self.repository
+            .grant(workspace_id, memory_id, agent_id, actor)
+            .await
     }
 
-    pub async fn revoke(&self, workspace_id: Uuid, memory_id: Uuid, agent_id: Uuid, actor: &str) -> Result<bool, MemoryStoreError> {
-        self.repository.revoke(workspace_id, memory_id, agent_id, actor).await
+    pub async fn revoke(
+        &self,
+        workspace_id: Uuid,
+        memory_id: Uuid,
+        agent_id: Uuid,
+        actor: &str,
+    ) -> Result<bool, MemoryStoreError> {
+        self.repository
+            .revoke(workspace_id, memory_id, agent_id, actor)
+            .await
     }
 
-    pub async fn review(&self, workspace_id: Uuid, memory_id: Uuid, approved: bool, actor: &str) -> Result<MemoryRecord, MemoryStoreError> {
-        self.repository.review(workspace_id, memory_id, approved, actor).await
+    pub async fn review(
+        &self,
+        workspace_id: Uuid,
+        memory_id: Uuid,
+        approved: bool,
+        actor: &str,
+    ) -> Result<MemoryRecord, MemoryStoreError> {
+        self.repository
+            .review(workspace_id, memory_id, approved, actor)
+            .await
     }
 
-    pub async fn purge_expired(&self, workspace_id: Uuid, now: chrono::DateTime<Utc>) -> Result<u64, MemoryStoreError> {
+    pub async fn purge_expired(
+        &self,
+        workspace_id: Uuid,
+        now: chrono::DateTime<Utc>,
+    ) -> Result<u64, MemoryStoreError> {
         self.repository.purge_expired(workspace_id, now).await
     }
 
-    pub async fn allocate(&self, context: &RetrievalContext, query: &str, token_budget: usize) -> Result<MemoryAllocation, MemoryStoreError> {
+    pub async fn allocate(
+        &self,
+        context: &RetrievalContext,
+        query: &str,
+        token_budget: usize,
+    ) -> Result<MemoryAllocation, MemoryStoreError> {
         self.repository.allocate(context, query, token_budget).await
     }
 }
