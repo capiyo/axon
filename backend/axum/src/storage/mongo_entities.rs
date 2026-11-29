@@ -68,6 +68,12 @@ struct WorkspaceMembershipDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct AuditSequenceDocument {
+    workspace_id: String,
+    sequence: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct TaskLeaseDocument {
     task_id: String,
     owner_token: String,
@@ -104,6 +110,20 @@ impl MongoEntityRepository {
         Ok(())
     }
 
+    async fn next_audit_sequence(&self, workspace_id: Uuid) -> Result<u64, MongoEntityError> {
+        let counters = self.backend.collection::<AuditSequenceDocument>("audit_sequences");
+        let counter = counters.find_one_and_update(
+            doc! { "workspace_id": workspace_id.to_string() },
+            doc! { "$inc": { "sequence": 1_i64 }, "$setOnInsert": { "workspace_id": workspace_id.to_string() } },
+            FindOneAndUpdateOptions::builder()
+                .upsert(true)
+                .return_document(ReturnDocument::After)
+                .build(),
+        ).await?.ok_or(MongoEntityError::InvalidDocument("audit sequence counter was not returned"))?;
+        u64::try_from(counter.sequence)
+            .map_err(|_| MongoEntityError::InvalidDocument("audit sequence is negative"))
+    }
+
     /// Entity changes and their audit record commit in one MongoDB transaction.
     pub async fn apply(&self, mutation: StorageMutation) -> Result<(), MongoEntityError> {
         let mut session = self.backend.client().start_session(None).await?;
@@ -132,7 +152,10 @@ impl MongoEntityRepository {
                 .await?;
         }
 
-        let event = mutation.audit;
+        let mut event = mutation.audit;
+        if let Some(workspace_id) = event.workspace_id {
+            event.sequence = self.next_audit_sequence(workspace_id).await?;
+        }
         let audit = AuditDocument {
             event_id: event.event_id,
             workspace_id: event.workspace_id.map(|id| id.to_string()),
@@ -178,7 +201,7 @@ impl MongoEntityRepository {
         requested_limit: Option<i64>,
     ) -> Result<Vec<AuditEvent>, MongoEntityError> {
         let options = FindOptions::builder()
-            .sort(doc! { "occurred_at": 1, "event_id": 1 })
+            .sort(doc! { "event.sequence": 1 })
             .limit(Some(
                 requested_limit
                     .unwrap_or(MAX_LIST_LIMIT)
@@ -266,7 +289,7 @@ impl MongoEntityRepository {
             ).await?;
             match linked.and_then(|record| record.personal_workspace_id) {
                 Some(id) if id == candidate.id.to_string() => {
-                    let event = AuditEvent::attributed(
+                    let mut event = AuditEvent::attributed(
                         format!("human:{user_id}"),
                         Some(candidate.id),
                         "workspace.personal_created",
@@ -274,6 +297,7 @@ impl MongoEntityRepository {
                         candidate.id.to_string(),
                         serde_json::json!({"provisioned_by":"google_oauth"}),
                     );
+                    event.sequence = self.next_audit_sequence(candidate.id).await?;
                     self.audit_events.insert_one(AuditDocument {
                         event_id: event.event_id,
                         workspace_id: event.workspace_id.map(|id| id.to_string()),
