@@ -107,6 +107,7 @@ impl MongoChatMemoryRepository {
         sqlx::Error::Protocol(error.to_string())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn append_audit(
         &self,
         session: &mut mongodb::ClientSession,
@@ -547,5 +548,3 @@ impl MongoChatMemoryRepository {
         })
     }
 }
-
-fn chat_mongo_error(error: sqlx::Error) -> sqlx::Error { error }
