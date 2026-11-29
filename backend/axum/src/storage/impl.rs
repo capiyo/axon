@@ -1,6 +1,15 @@
 #[async_trait]
-impl Storage for SqliteStorage {
-    async fn ping(&self) -> Result<(), StorageError> {
+impl Storage for SqliteStorage {        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.is_project_member(workspace_id, project_id, user_id).await?);
+        }
+
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.list_user_projects(workspace_id, user_id).await?);
+        }
+    a        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.create_project_for_user(workspace_id, user_id, name).await?);
+        }
+sync fn ping(&self) -> Result<(), StorageError> {
         if let Some(repository) = &self.mongo_entities {
             repository.ping().await?;
         }
