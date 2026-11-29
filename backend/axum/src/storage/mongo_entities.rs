@@ -665,8 +665,8 @@ impl MongoEntityRepository {
             &mut session,
         ).await?;
         let mut project_ids = Vec::new();
-        while let Some(project) = project_cursor.try_next().await? {
-            if let Some(id) = project.get_str("id").ok() {
+        while project_cursor.advance(&mut session).await? {
+            if let Some(id) = project_cursor.current().get_str("id").ok() {
                 project_ids.push(id.to_owned());
             }
         }
