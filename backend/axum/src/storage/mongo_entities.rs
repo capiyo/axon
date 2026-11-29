@@ -68,6 +68,24 @@ struct WorkspaceMembershipDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct ProjectDocument {
+    id: String,
+    workspace_id: String,
+    name: String,
+    created_by_user_id: String,
+    created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ProjectMembershipDocument {
+    project_id: String,
+    user_id: String,
+    role: String,
+    created_at: String,
+    revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct DailySpendDocument {
     user_id: String,
     usage_date: String,
@@ -423,6 +441,96 @@ impl MongoEntityRepository {
             StoredEntity::Workspace(workspace) => Ok(workspace),
             _ => Err(MongoEntityError::InvalidDocument("workspace document has invalid entity kind")),
         }
+    }
+
+    pub async fn create_project_for_user(
+        &self,
+        workspace_id: Uuid,
+        user_id: Uuid,
+        name: String,
+    ) -> Result<crate::model::Project, MongoEntityError> {
+        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        if memberships.find_one(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": user_id.to_string(),
+            "role": "owner",
+        }, None).await?.is_none() {
+            return Err(MongoEntityError::InvalidDocument("workspace owner authorization required to create project"));
+        }
+        let project = crate::model::Project {
+            id: Uuid::new_v4(), workspace_id, name, created_by_user_id: user_id, created_at: Utc::now(),
+        };
+        let document = ProjectDocument {
+            id: project.id.to_string(), workspace_id: workspace_id.to_string(),
+            name: project.name.clone(), created_by_user_id: user_id.to_string(),
+            created_at: project.created_at.to_rfc3339(),
+        };
+        let membership = ProjectMembershipDocument {
+            project_id: project.id.to_string(), user_id: user_id.to_string(),
+            role: "owner".to_owned(), created_at: project.created_at.to_rfc3339(), revoked_at: None,
+        };
+        let mut event = AuditEvent::attributed(
+            format!("human:{user_id}"), Some(workspace_id), "project.created", "project",
+            project.id.to_string(), serde_json::json!({"name": project.name}),
+        );
+        event.sequence = self.next_audit_sequence(workspace_id).await?;
+        let audit = AuditDocument {
+            event_id: event.event_id, workspace_id: Some(workspace_id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(), event,
+        };
+        let mut session = self.backend.client().start_session(None).await?;
+        session.start_transaction(None).await?;
+        self.backend.collection::<ProjectDocument>("projects")
+            .insert_one_with_session(document, None, &mut session).await?;
+        self.backend.collection::<ProjectMembershipDocument>("project_memberships")
+            .insert_one_with_session(membership, None, &mut session).await?;
+        self.audit_events.insert_one_with_session(audit, None, &mut session).await?;
+        session.commit_transaction().await?;
+        Ok(project)
+    }
+
+    pub async fn list_user_projects(
+        &self, workspace_id: Uuid, user_id: Uuid,
+    ) -> Result<Vec<crate::model::Project>, MongoEntityError> {
+        let memberships = self.backend.collection::<ProjectMembershipDocument>("project_memberships");
+        let mut cursor = memberships.find(doc! {
+            "user_id": user_id.to_string(), "revoked_at": mongodb::bson::Bson::Null,
+        }, None).await?;
+        let mut ids = Vec::new();
+        while let Some(membership) = cursor.try_next().await? { ids.push(membership.project_id); }
+        if ids.is_empty() { return Ok(Vec::new()); }
+        let projects = self.backend.collection::<ProjectDocument>("projects");
+        let mut cursor = projects.find(doc! {
+            "workspace_id": workspace_id.to_string(), "id": { "$in": ids },
+        }, None).await?;
+        let mut result = Vec::new();
+        while let Some(project) = cursor.try_next().await? {
+            result.push(crate::model::Project {
+                id: Uuid::parse_str(&project.id).map_err(|_| MongoEntityError::InvalidDocument("project id is invalid"))?,
+                workspace_id: Uuid::parse_str(&project.workspace_id).map_err(|_| MongoEntityError::InvalidDocument("project workspace id is invalid"))?,
+                name: project.name,
+                created_by_user_id: Uuid::parse_str(&project.created_by_user_id).map_err(|_| MongoEntityError::InvalidDocument("project creator id is invalid"))?,
+                created_at: chrono::DateTime::parse_from_rfc3339(&project.created_at)
+                    .map_err(|_| MongoEntityError::InvalidDocument("project timestamp is invalid"))?.with_timezone(&Utc),
+            });
+        }
+        result.sort_by_key(|project| (project.created_at, project.id));
+        Ok(result)
+    }
+
+    pub async fn is_project_member(
+        &self, workspace_id: Uuid, project_id: Uuid, user_id: Uuid,
+    ) -> Result<bool, MongoEntityError> {
+        if self.backend.collection::<ProjectDocument>("projects").find_one(doc! {
+            "id": project_id.to_string(), "workspace_id": workspace_id.to_string(),
+        }, None).await?.is_none() { return Ok(false); }
+        if self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships").find_one(doc! {
+            "workspace_id": workspace_id.to_string(), "user_id": user_id.to_string(),
+        }, None).await?.is_none() { return Ok(false); }
+        Ok(self.backend.collection::<ProjectMembershipDocument>("project_memberships").find_one(doc! {
+            "project_id": project_id.to_string(), "user_id": user_id.to_string(),
+            "revoked_at": mongodb::bson::Bson::Null,
+        }, None).await?.is_some())
     }
 
     pub async fn add_workspace_member(
