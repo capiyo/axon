@@ -389,7 +389,7 @@ impl SqliteStorage {
             .connect_with(options)
             .await?;
         sqlx::migrate!("./migrations").run(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self { pool, mongo_entities: None })
     }
 
     pub async fn ensure_google_user(
