@@ -507,6 +507,7 @@ impl MongoMemoryRepository {
         MemoryStoreError::Database(sqlx::Error::Protocol(error.to_string()))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn audit(
         &self,
         session: &mut mongodb::ClientSession,
