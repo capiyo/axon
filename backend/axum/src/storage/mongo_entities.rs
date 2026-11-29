@@ -425,6 +425,129 @@ impl MongoEntityRepository {
         }
     }
 
+    pub async fn add_workspace_member(
+        &self,
+        workspace_id: Uuid,
+        actor_user_id: Uuid,
+        target_user_id: Uuid,
+    ) -> Result<crate::model::WorkspaceMembership, MongoEntityError> {
+        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        let owner = memberships.find_one(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": actor_user_id.to_string(),
+            "role": "owner",
+        }, None).await?;
+        if owner.is_none() {
+            return Err(MongoEntityError::InvalidDocument("workspace owner authorization required"));
+        }
+        let users = self.backend.collection::<UserDocument>("users");
+        if users.find_one(doc! { "id": target_user_id.to_string() }, None).await?.is_none() {
+            return Err(MongoEntityError::InvalidDocument("workspace member user does not exist"));
+        }
+        let now = Utc::now();
+        let membership = memberships.find_one_and_update(
+            doc! {
+                "workspace_id": workspace_id.to_string(),
+                "user_id": target_user_id.to_string(),
+            },
+            doc! { "$setOnInsert": {
+                "workspace_id": workspace_id.to_string(),
+                "user_id": target_user_id.to_string(),
+                "role": "member",
+                "created_at": now.to_rfc3339(),
+            }},
+            FindOneAndUpdateOptions::builder()
+                .upsert(true)
+                .return_document(ReturnDocument::After)
+                .build(),
+        ).await?.ok_or(MongoEntityError::InvalidDocument("workspace membership upsert returned no document"))?;
+        let role = membership.role.clone();
+        let created_at = chrono::DateTime::parse_from_rfc3339(&membership.created_at)
+            .map_err(|_| MongoEntityError::InvalidDocument("workspace membership timestamp is invalid"))?
+            .with_timezone(&Utc);
+        if membership.created_at == now.to_rfc3339() && role == "member" {
+            let mut event = AuditEvent::attributed(
+                format!("human:{actor_user_id}"),
+                Some(workspace_id),
+                "workspace.member_added",
+                "workspace",
+                workspace_id.to_string(),
+                serde_json::json!({"user_id": target_user_id, "role": role}),
+            );
+            event.sequence = self.next_audit_sequence(workspace_id).await?;
+            self.audit_events.insert_one(AuditDocument {
+                event_id: event.event_id,
+                workspace_id: Some(workspace_id.to_string()),
+                occurred_at: event.occurred_at.to_rfc3339(),
+                event,
+            }, None).await?;
+        }
+        Ok(crate::model::WorkspaceMembership {
+            workspace_id,
+            user_id: target_user_id,
+            role,
+            created_at,
+        })
+    }
+
+    pub async fn revoke_workspace_member(
+        &self,
+        workspace_id: Uuid,
+        actor_user_id: Uuid,
+        target_user_id: Uuid,
+    ) -> Result<bool, MongoEntityError> {
+        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        if memberships.find_one(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": actor_user_id.to_string(),
+            "role": "owner",
+        }, None).await?.is_none() {
+            return Err(MongoEntityError::InvalidDocument("workspace owner authorization required"));
+        }
+        let removed = memberships.delete_one(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": target_user_id.to_string(),
+            "role": "member",
+        }, None).await?;
+        if removed.deleted_count == 0 {
+            return Ok(false);
+        }
+        let now = Utc::now().to_rfc3339();
+        self.backend.collection::<mongodb::bson::Document>("agent_credentials").update_many(
+            doc! {
+                "workspace_id": workspace_id.to_string(),
+                "owner_user_id": target_user_id.to_string(),
+                "revoked_at": mongodb::bson::Bson::Null,
+            },
+            doc! { "$set": { "revoked_at": &now } },
+            None,
+        ).await?;
+        self.backend.collection::<mongodb::bson::Document>("project_memberships").update_many(
+            doc! {
+                "user_id": target_user_id.to_string(),
+                "revoked_at": mongodb::bson::Bson::Null,
+            },
+            doc! { "$set": { "revoked_at": &now } },
+            None,
+        ).await?;
+        let mut event = AuditEvent::attributed(
+            format!("human:{actor_user_id}"),
+            Some(workspace_id),
+            "workspace.member_revoked",
+            "workspace",
+            workspace_id.to_string(),
+            serde_json::json!({"user_id": target_user_id}),
+        );
+        event.sequence = self.next_audit_sequence(workspace_id).await?;
+        self.audit_events.insert_one(AuditDocument {
+            event_id: event.event_id,
+            workspace_id: Some(workspace_id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(),
+            event,
+        }, None).await?;
+        Ok(true)
+    }
+
     pub async fn create_workspace_for_user(
         &self,
         user_id: Uuid,
