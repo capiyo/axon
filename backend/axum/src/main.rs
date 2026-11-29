@@ -54,10 +54,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = BackendConfig::from_env()?;
     let mut storage = SqliteStorage::connect(&config.database_url).await?;
     let explore_store = Arc::new(ExploreStore::new(storage.sqlite_pool()));
-    // Model catalog discovery runs independently from request handling and
-    // persists candidates as unapproved records for explicit admin review.
-    let discovery_storage = storage.clone().shared();
-    let discovery_worker = tokio::spawn(run_discovery_scheduler(discovery_storage));
     let memory_epochs = storage
         .memory_epoch_coordinator()
         .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
@@ -118,6 +114,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(repository) = mongo_entity_repository.as_ref() {
         storage.set_mongo_entity_repository(repository.clone());
     }
+
+    // Start discovery only after MongoDB is attached so catalog writes use
+    // the same durable repository as request-driven entity mutations.
+    let discovery_storage = storage.clone().shared();
+    let discovery_worker = tokio::spawn(run_discovery_scheduler(discovery_storage));
 
     let simulator_enabled = env::var("AXON_ENABLE_SIMULATOR")
         .map(|value| value.eq_ignore_ascii_case("true"))
