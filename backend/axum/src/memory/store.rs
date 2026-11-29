@@ -4,6 +4,8 @@ use crate::memory_system::{
     RetrievalContext,
 };
 use chrono::Utc;
+use futures_util::TryStreamExt;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
 use std::sync::Arc;
