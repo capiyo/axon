@@ -216,6 +216,8 @@ impl MongoBackend {
             false,
         )
         .await?;
+        self.ensure_index("projects", doc! { "id": 1 }, true)
+            .await?;
         self.ensure_index(
             "projects",
             doc! { "workspace_id": 1, "created_at": 1 },
