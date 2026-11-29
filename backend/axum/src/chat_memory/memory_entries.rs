@@ -6,6 +6,11 @@ impl ChatMemoryStore {
         actor: &str,
         input: CreateMemoryEntry,
     ) -> Result<Option<MemoryEntry>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.create_memory_entry(workspace_id, chat_id, actor, input).await?
+                .map_err(chat_mongo_error)
+                .map(|value| value);
+        }
         let now = Utc::now();
         let entry = MemoryEntry {
             id: Uuid::new_v4(),
@@ -73,6 +78,11 @@ impl ChatMemoryStore {
         operation: &str,
         edit: Option<EditMemoryEntry>,
     ) -> Result<Option<MemoryEntry>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.mutate_memory_entry(workspace_id, chat_id, entry_id, actor, operation, edit).await?
+                .map_err(chat_mongo_error)
+                .map(|value| value);
+        }
         let mut tx = self.pool.begin().await?;
         let mut current = replay_memory(&mut *tx, chat_id).await?.remove(&entry_id);
         let Some(mut entry) = current.take() else {
