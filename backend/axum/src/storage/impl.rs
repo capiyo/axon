@@ -1,6 +1,9 @@
 #[async_trait]
 impl Storage for SqliteStorage {
     async fn ping(&self) -> Result<(), StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            repository.ping().await?;
+        }
         sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
     }
@@ -14,6 +17,10 @@ impl Storage for SqliteStorage {
     }
 
     async fn apply(&self, mutation: StorageMutation) -> Result<(), StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            repository.apply(mutation).await?;
+            return Ok(());
+        }
         let mut transaction = self.pool.begin().await?;
         for entity in std::iter::once(mutation.entity).chain(mutation.related_entities) {
             let payload = serde_json::to_string(&entity)?;
@@ -63,6 +70,12 @@ impl Storage for SqliteStorage {
         owner_token: Uuid,
         lease_seconds: u64,
     ) -> Result<bool, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            let seconds = lease_seconds.clamp(30, 600);
+            return Ok(repository.claim_task_execution(
+                task_id, owner_token, std::time::Duration::from_secs(seconds),
+            ).await?);
+        }
         let now = Utc::now();
         let lease_seconds = i64::try_from(lease_seconds.clamp(30, 600)).unwrap_or(240);
         let expires_at = now + ChronoDuration::seconds(lease_seconds);
@@ -100,6 +113,10 @@ impl Storage for SqliteStorage {
         task_id: Uuid,
         owner_token: Uuid,
     ) -> Result<(), StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            repository.release_task_execution(task_id, owner_token).await?;
+            return Ok(());
+        }
         sqlx::query("DELETE FROM task_execution_leases WHERE task_id = ? AND owner_token = ?")
             .bind(task_id.to_string())
             .bind(owner_token.to_string())
@@ -113,6 +130,9 @@ impl Storage for SqliteStorage {
         kind: EntityKind,
         workspace_id: Option<Uuid>,
     ) -> Result<Vec<StoredEntity>, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.list_entities(kind, workspace_id, None).await?);
+        }
         let workspace_id = workspace_id.map(|id| id.to_string());
         let rows = sqlx::query(
             "SELECT payload_json FROM entities \
@@ -134,6 +154,9 @@ impl Storage for SqliteStorage {
     }
 
     async fn list_audit_events(&self, workspace_id: Uuid) -> Result<Vec<AuditEvent>, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.list_audit_events(workspace_id, None).await?);
+        }
         let rows = sqlx::query(
             "SELECT sequence, event_id, workspace_id, actor, event_type, entity_type, \
              entity_id, occurred_at, metadata_json FROM audit_events \
