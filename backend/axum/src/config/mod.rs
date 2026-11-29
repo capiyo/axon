@@ -48,18 +48,14 @@ impl fmt::Debug for MongoSettings {
 
 #[derive(Clone, Debug)]
 pub struct BackendConfig {
-    pub database_url: String,
     pub mongo: Option<MongoSettings>,
     pub qoin_memory_scoring: QoinScoringConfig,
 }
 
 impl BackendConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let database_url = env::var("AXON_DATABASE_URL").unwrap_or_else(|_| "sqlite://axon.db".to_owned());
-        if database_url.trim().is_empty() { return Err(ConfigError::EmptyValue("AXON_DATABASE_URL")); }
         let environment = env::var("AXON_ENV").unwrap_or_default();
-        // MongoDB is required in every environment; there is no SQLite
-        // development or test fallback.
+        // MongoDB is the required persistence backend in every environment.
         let required = mongo_is_required(
             &environment,
             env::var("AXON_MEMORY_DOCUMENTS_REQUIRED").ok().as_deref(),
@@ -102,7 +98,6 @@ impl BackendConfig {
         };
 
         Ok(Self {
-            database_url,
             mongo,
             qoin_memory_scoring,
         })
