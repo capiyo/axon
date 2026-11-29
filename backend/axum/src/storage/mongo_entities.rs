@@ -492,6 +492,12 @@ impl MongoEntityRepository {
     pub async fn list_user_projects(
         &self, workspace_id: Uuid, user_id: Uuid,
     ) -> Result<Vec<crate::model::Project>, MongoEntityError> {
+        let active_workspace_membership = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one(doc! {
+                "workspace_id": workspace_id.to_string(),
+                "user_id": user_id.to_string(),
+            }, None).await?;
+        if active_workspace_membership.is_none() { return Ok(Vec::new()); }
         let memberships = self.backend.collection::<ProjectMembershipDocument>("project_memberships");
         let mut cursor = memberships.find(doc! {
             "user_id": user_id.to_string(), "revoked_at": mongodb::bson::Bson::Null,
