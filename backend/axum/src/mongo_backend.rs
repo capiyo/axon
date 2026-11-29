@@ -312,12 +312,20 @@ impl MongoBackend {
             true,
         )
         .await?;
-        self.ensure_index("memory_epochs", doc! { "workspace_id": 1, "epoch_number": 1 }, true)
-            .await?;
+        self.ensure_index(
+            "memory_epochs",
+            doc! { "workspace_id": 1, "epoch_number": 1 },
+            true,
+        )
+        .await?;
         self.ensure_index("memory_vector_index", doc! { "memory_id": 1 }, true)
             .await?;
-        self.ensure_index("memory_vector_index", doc! { "workspace_id": 1, "status": 1 }, false)
-            .await?;
+        self.ensure_index(
+            "memory_vector_index",
+            doc! { "workspace_id": 1, "status": 1 },
+            false,
+        )
+        .await?;
         self.ensure_index(
             "memory_document_epoch_items",
             doc! { "epoch_id": 1, "memory_id": 1, "document_version": 1 },
