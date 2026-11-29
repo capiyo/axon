@@ -284,6 +284,10 @@ impl MongoBackend {
 
         self.ensure_index("agent_memories", doc! { "workspace_id": 1, "id": 1 }, true)
             .await?;
+        self.ensure_index("agent_memories", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index("agent_memory_allocations", doc! { "id": 1 }, true)
+            .await?;
         self.ensure_index(
             "agent_memory_versions",
             doc! { "memory_id": 1, "version": 1 },
