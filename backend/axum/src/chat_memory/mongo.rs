@@ -134,16 +134,18 @@ impl MongoChatMemoryRepository {
             actor.to_owned(), Some(workspace_id), event_type, entity_type, entity_id.to_string(), metadata,
         );
         event.sequence = sequence.map(|item| item.sequence.max(0) as u64).unwrap_or(1);
-        self.audits.insert_one_with_session(
-            MongoChatAuditDocument {
-                event_id: event.event_id,
-                workspace_id: Some(workspace_id.to_string()),
-                occurred_at: event.occurred_at.to_rfc3339(),
-                event,
-            },
-            None,
-            session,
-        ).await?;
+        self.audits
+            .insert_one_with_session(
+                MongoChatAuditDocument {
+                    event_id: event.event_id,
+                    workspace_id: Some(workspace_id.to_string()),
+                    occurred_at: event.occurred_at.to_rfc3339(),
+                    event,
+                },
+                None,
+                session,
+            )
+            .await?;
         Ok(())
     }
 
