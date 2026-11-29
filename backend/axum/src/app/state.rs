@@ -240,10 +240,8 @@ impl AppState {
         user_id: Uuid,
         usage_date: &str,
     ) -> Result<u64, StorageError> {
-        match &self.storage {
-            Some(storage) => storage.daily_model_spend(user_id, usage_date).await,
-            None => Ok(0),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.daily_model_spend(user_id, usage_date).await.map_err(StorageError::from)
     }
 
     pub async fn reserve_model_spend(
@@ -254,20 +252,8 @@ impl AppState {
         amount_micros: u64,
         daily_limit_micros: u64,
     ) -> Result<bool, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .reserve_model_spend(
-                        user_id,
-                        workspace_id,
-                        usage_date,
-                        amount_micros,
-                        daily_limit_micros,
-                    )
-                    .await
-            }
-            None => Ok(false),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.reserve_model_spend(user_id, workspace_id, usage_date, amount_micros, daily_limit_micros).await.map_err(StorageError::from)
     }
 
     pub async fn claim_task_execution(
@@ -410,14 +396,8 @@ impl AppState {
         display_name: Option<&str>,
         avatar_url: Option<&str>,
     ) -> Result<UserWorkspace, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .ensure_google_user(subject, email, display_name, avatar_url)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.ensure_google_user(subject, email, display_name, avatar_url).await.map_err(StorageError::from)
     }
 
     pub async fn is_agent_owner(&self, user_id: Uuid, workspace_id: Uuid, agent_id: Uuid) -> bool {
@@ -435,20 +415,16 @@ impl AppState {
         user_id: uuid::Uuid,
         workspace_id: uuid::Uuid,
     ) -> Result<bool, StorageError> {
-        match &self.storage {
-            Some(storage) => storage.is_workspace_member(user_id, workspace_id).await,
-            None => Ok(false),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.is_workspace_member(user_id, workspace_id).await.map_err(StorageError::from)
     }
 
     pub async fn list_user_workspaces(
         &self,
         user_id: uuid::Uuid,
     ) -> Result<Vec<Workspace>, StorageError> {
-        match &self.storage {
-            Some(storage) => storage.list_user_workspaces(user_id).await,
-            None => Ok(Vec::new()),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.list_user_workspaces(user_id).await.map_err(StorageError::from)
     }
 
     pub async fn create_workspace_for_user(
@@ -457,14 +433,8 @@ impl AppState {
         name: String,
         actor: String,
     ) -> Result<Workspace, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .create_workspace_for_user(user_id, name, actor)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.create_workspace_for_user(user_id, name, actor).await.map_err(StorageError::from)
     }
 
     pub async fn issue_agent_credential(
@@ -473,14 +443,8 @@ impl AppState {
         agent_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<IssuedAgentCredential, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .issue_agent_credential(workspace_id, agent_id, owner_user_id)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.issue_agent_credential(workspace_id, agent_id, owner_user_id).await.map_err(StorageError::from)
     }
 
     pub async fn rotate_agent_credential(
@@ -490,14 +454,8 @@ impl AppState {
         credential_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<Option<IssuedAgentCredential>, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .rotate_agent_credential(workspace_id, agent_id, credential_id, owner_user_id)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.rotate_agent_credential(workspace_id, agent_id, credential_id, owner_user_id).await.map_err(StorageError::from)
     }
 
     pub async fn revoke_agent_credential(
@@ -507,24 +465,16 @@ impl AppState {
         credential_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<bool, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .revoke_agent_credential(workspace_id, agent_id, credential_id, owner_user_id)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.revoke_agent_credential(workspace_id, agent_id, credential_id, owner_user_id).await.map_err(StorageError::from)
     }
 
     pub async fn authenticate_agent_credential(
         &self,
         token: &str,
     ) -> Result<Option<AgentCredentialIdentity>, StorageError> {
-        match &self.storage {
-            Some(storage) => storage.authenticate_agent_credential(token).await,
-            None => Ok(None),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.authenticate_agent_credential(token).await.map_err(StorageError::from)
     }
 
     pub async fn add_workspace_member(
@@ -533,14 +483,8 @@ impl AppState {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<WorkspaceMembership, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .add_workspace_member(workspace_id, actor_user_id, target_user_id)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.add_workspace_member(workspace_id, actor_user_id, target_user_id).await.map_err(StorageError::from)
     }
 
     pub async fn revoke_workspace_member(
@@ -549,14 +493,8 @@ impl AppState {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<bool, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .revoke_workspace_member(workspace_id, actor_user_id, target_user_id)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.revoke_workspace_member(workspace_id, actor_user_id, target_user_id).await.map_err(StorageError::from)
     }
 
     pub async fn create_project_for_user(
@@ -565,14 +503,8 @@ impl AppState {
         user_id: Uuid,
         name: String,
     ) -> Result<Project, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .create_project_for_user(workspace_id, user_id, name)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.create_project_for_user(workspace_id, user_id, name).await.map_err(StorageError::from)
     }
 
     pub async fn list_user_projects(
@@ -580,10 +512,8 @@ impl AppState {
         workspace_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<Project>, StorageError> {
-        match &self.storage {
-            Some(storage) => storage.list_user_projects(workspace_id, user_id).await,
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.list_user_projects(workspace_id, user_id).await.map_err(StorageError::from)
     }
 
     pub async fn is_project_member(
@@ -592,14 +522,8 @@ impl AppState {
         project_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .is_project_member(workspace_id, project_id, user_id)
-                    .await
-            }
-            None => Ok(false),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.is_project_member(workspace_id, project_id, user_id).await.map_err(StorageError::from)
     }
 
     pub async fn set_project_member(
@@ -610,20 +534,8 @@ impl AppState {
         target_user_id: Uuid,
         role: ProjectRole,
     ) -> Result<ProjectMembership, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .set_project_member(
-                        workspace_id,
-                        project_id,
-                        actor_user_id,
-                        target_user_id,
-                        role,
-                    )
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.set_project_member(workspace_id, project_id, actor_user_id, target_user_id, role).await.map_err(StorageError::from)
     }
 
     pub async fn revoke_project_member(
@@ -633,14 +545,8 @@ impl AppState {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<bool, StorageError> {
-        match &self.storage {
-            Some(storage) => {
-                storage
-                    .revoke_project_member(workspace_id, project_id, actor_user_id, target_user_id)
-                    .await
-            }
-            None => Err(StorageError::IdentityStorageUnavailable),
-        }
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.revoke_project_member(workspace_id, project_id, actor_user_id, target_user_id).await.map_err(StorageError::from)
     }
 
     pub async fn list_audit_events(
