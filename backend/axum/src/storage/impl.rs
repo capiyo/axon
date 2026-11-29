@@ -202,6 +202,9 @@ impl Storage for SqliteStorage {
         display_name: Option<&str>,
         avatar_url: Option<&str>,
     ) -> Result<UserWorkspace, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.ensure_google_user(subject, email, display_name, avatar_url).await?);
+        }
         let mut tx = self.pool.begin().await?;
         let now = Utc::now();
         let candidate_user_id = Uuid::new_v4();
@@ -364,6 +367,9 @@ impl Storage for SqliteStorage {
         user_id: Uuid,
         workspace_id: Uuid,
     ) -> Result<bool, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.is_workspace_member(user_id, workspace_id).await?);
+        }
         let exists: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM workspace_memberships WHERE user_id = ? AND workspace_id = ?",
         )
@@ -375,6 +381,9 @@ impl Storage for SqliteStorage {
     }
 
     async fn list_user_workspaces(&self, user_id: Uuid) -> Result<Vec<Workspace>, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.list_user_workspaces(user_id).await?);
+        }
         let rows = sqlx::query(
             "SELECT e.payload_json FROM workspace_memberships m JOIN entities e ON e.kind = 'workspace' AND e.id = m.workspace_id WHERE m.user_id = ? ORDER BY m.created_at ASC"
         )
