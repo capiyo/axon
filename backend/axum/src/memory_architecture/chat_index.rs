@@ -15,6 +15,9 @@ impl MemoryEpochCoordinator {
         &self,
         input: IndexChatMessageInput,
     ) -> Result<(), sqlx::Error> {
+        if let Some(backend) = &self.mongo {
+            return self.index_chat_message_mongo(backend, input).await;
+        }
         input
             .vector
             .validate()
@@ -51,5 +54,76 @@ impl MemoryEpochCoordinator {
             .execute(&self.pool).await?;
         Ok(())
     }
+    async fn index_chat_message_mongo(
+        &self,
+        backend: &crate::mongo_backend::MongoBackend,
+        input: IndexChatMessageInput,
+    ) -> Result<(), sqlx::Error> {
+        input.vector.validate().map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        if !input.evidence_score.is_finite() || !(0.0..=1.0).contains(&input.evidence_score) {
+            return Err(sqlx::Error::Protocol("invalid chat-message evidence score".into()));
+        }
+        let chats = backend.collection::<mongodb::bson::Document>("chats");
+        if chats.find_one(mongodb::bson::doc! {
+            "id": input.chat_id.to_string(),
+            "workspace_id": input.workspace_id.to_string(),
+        }, None).await.map_err(|error| sqlx::Error::Protocol(error.to_string()))?.is_none() {
+            return Err(sqlx::Error::RowNotFound);
+        }
+        let message = backend.collection::<mongodb::bson::Document>("chat_messages")
+            .find_one(mongodb::bson::doc! {
+                "id": input.message_id.to_string(),
+                "chat_id": input.chat_id.to_string(),
+            }, None).await.map_err(|error| sqlx::Error::Protocol(error.to_string()))?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        let role = message.get_str("role")
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let content = message.get_str("content")
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let created_at = message.get_str("created_at")
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let payload = serde_json::json!({
+            "id": input.message_id, "chat_id": input.chat_id, "role": role,
+            "content": content, "created_at": created_at, "source_kind": "chat_message"
+        }).to_string();
+        let now = Utc::now().to_rfc3339();
+        let vector_json = serde_json::to_string(&input.vector)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let tags_json = serde_json::to_string(&input.tags)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let dependencies_json = serde_json::to_string(&input.dependency_ids)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        let metadata_json = serde_json::json!({
+            "tags": &input.tags, "dependencies": &input.dependency_ids
+        }).to_string();
+        backend.collection::<mongodb::bson::Document>("memory_vector_index")
+            .update_one(
+                mongodb::bson::doc! { "memory_id": input.message_id.to_string() },
+                mongodb::bson::doc! { "$set": {
+                    "memory_id": input.message_id.to_string(),
+                    "workspace_id": input.workspace_id.to_string(),
+                    "chat_id": input.chat_id.to_string(),
+                    "task_id": mongodb::bson::Bson::Null,
+                    "project_id": mongodb::bson::Bson::Null,
+                    "owner_agent_id": mongodb::bson::Bson::Null,
+                    "visibility": "workspace_shared",
+                    "status": "approved",
+                    "qoin_vector_json": vector_json,
+                    "key_metadata_json": metadata_json,
+                    "value_payload_json": payload,
+                    "tags_json": tags_json,
+                    "dependency_ids_json": dependencies_json,
+                    "outcome_score": 0.5_f64,
+                    "evidence_score": f64::from(input.evidence_score),
+                    "source_event_sequence": 0_i64,
+                    "model_version": input.vector.model_version,
+                    "indexed_at": now,
+                    "source_kind": "chat_message",
+                }},
+                mongodb::options::UpdateOptions::builder().upsert(true).build(),
+            ).await.map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        Ok(())
+    }
+
 }
 
