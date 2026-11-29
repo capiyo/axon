@@ -306,6 +306,9 @@ impl ExploreStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<ExploreComment>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.list_comments(listing_id, user_id, limit, offset).await;
+        }
         let rows = sqlx::query(
             "SELECT c.id, c.listing_id, c.parent_comment_id, c.author_id, c.body, c.created_at, c.updated_at,
              (SELECT COUNT(*) FROM agent_comment_likes l WHERE l.comment_id = c.id) AS like_count,
@@ -332,6 +335,9 @@ impl ExploreStore {
         parent_comment_id: Option<Uuid>,
         body: &str,
     ) -> Result<Option<ExploreComment>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.create_comment(listing_id, author_id, parent_comment_id, body).await;
+        }
         if !self.listing_exists(listing_id).await? {
             return Ok(None);
         }
@@ -432,6 +438,9 @@ impl ExploreStore {
         author_id: Uuid,
         body: &str,
     ) -> Result<Option<ExploreComment>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.edit_comment(comment_id, author_id, body).await;
+        }
         let now = Utc::now();
         let result = sqlx::query(
             "UPDATE agent_comments SET body = ?, updated_at = ? WHERE id = ? AND author_id = ? AND status = 'visible'"
@@ -453,6 +462,9 @@ impl ExploreStore {
         comment_id: Uuid,
         author_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.delete_comment(comment_id, author_id).await;
+        }
         let result = sqlx::query(
             "UPDATE agent_comments SET body = '[deleted]', status = 'deleted', updated_at = ? WHERE id = ? AND author_id = ? AND status = 'visible'"
         )
@@ -536,6 +548,9 @@ impl ExploreStore {
         comment_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.toggle_comment_like(comment_id, user_id).await;
+        }
         let exists: Option<i64> =
             sqlx::query_scalar("SELECT 1 FROM agent_comments WHERE id = ? AND status = 'visible'")
                 .bind(comment_id.to_string())
@@ -586,6 +601,9 @@ impl ExploreStore {
         limit: i64,
         offset: i64,
     ) -> Result<Option<Vec<ModerationReport>>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.list_reports(listing_id, owner_id, limit, offset).await;
+        }
         let owned: Option<i64> =
             sqlx::query_scalar("SELECT 1 FROM agent_listings WHERE id = ? AND owner_id = ?")
                 .bind(listing_id.to_string())
@@ -617,6 +635,9 @@ impl ExploreStore {
         owner_id: Uuid,
         action: &str,
     ) -> Result<Option<String>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.resolve_report(report_id, owner_id, action).await;
+        }
         if action != "dismiss" && action != "hide_comment" {
             return Ok(None);
         }
@@ -664,6 +685,9 @@ impl ExploreStore {
         &self,
         notification: NotificationInput<'_>,
     ) -> Result<(), sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.notify_task_event(notification).await;
+        }
         notify_user(&self.pool, notification).await
     }
 
@@ -673,6 +697,9 @@ impl ExploreStore {
         limit: i64,
         offset: i64,
     ) -> Result<NotificationPage, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.list_notifications(user_id, limit, offset).await;
+        }
         let unread_count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM notifications WHERE recipient_id = ? AND read_at IS NULL",
         )
@@ -699,6 +726,9 @@ impl ExploreStore {
         notification_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.mark_notification_read(notification_id, user_id).await;
+        }
         let result = sqlx::query("UPDATE notifications SET read_at = ? WHERE id = ? AND recipient_id = ? AND read_at IS NULL")
             .bind(Utc::now().to_rfc3339()).bind(notification_id.to_string()).bind(user_id.to_string())
             .execute(&self.pool).await?;
@@ -706,6 +736,9 @@ impl ExploreStore {
     }
 
     pub async fn mark_all_notifications_read(&self, user_id: Uuid) -> Result<u64, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.mark_all_notifications_read(user_id).await;
+        }
         let result = sqlx::query(
             "UPDATE notifications SET read_at = ? WHERE recipient_id = ? AND read_at IS NULL",
         )
@@ -723,6 +756,9 @@ impl ExploreStore {
         reporter_id: Uuid,
         reason: &str,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.report(listing_id, comment_id, reporter_id, reason).await;
+        }
         if !self.listing_exists(listing_id).await? {
             return Ok(false);
         }
@@ -894,6 +930,343 @@ impl MongoExploreRepository {
     async fn listing_exists(&self, listing_id: Uuid) -> Result<bool, sqlx::Error> {
         Ok(self.listing(listing_id).await?.is_some())
     }
+
+
+impl MongoExploreRepository {
+    async fn notify_user(&self, notification: NotificationInput<'_>) -> Result<(), sqlx::Error> {
+        if notification.recipient_id.is_nil() || notification.recipient_id == notification.actor_id {
+            return Ok(());
+        }
+        self.backend.collection::<mongodb::bson::Document>("notifications")
+            .insert_one(mongodb::bson::doc! {
+                "id": Uuid::new_v4().to_string(),
+                "recipient_id": notification.recipient_id.to_string(),
+                "workspace_id": notification.workspace_id.map(|id| id.to_string()),
+                "event_type": notification.event_type,
+                "entity_type": notification.entity_type,
+                "entity_id": notification.entity_id.to_string(),
+                "title": notification.title,
+                "body": notification.body.chars().take(220).collect::<String>(),
+                "created_at": Utc::now().to_rfc3339(),
+                "read_at": mongodb::bson::Bson::Null,
+            }, None).await.map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    async fn notify_listing_owner(
+        &self, listing_id: Uuid, actor_id: Uuid, event_type: &str, title: &str, body: &str,
+    ) -> Result<(), sqlx::Error> {
+        if let Some(listing) = self.listing(listing_id).await? {
+            let owner = Self::parse_id(listing.get_str("owner_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+            let workspace = listing.get_str("workspace_id").ok().and_then(|value| Uuid::parse_str(value).ok());
+            self.notify_user(NotificationInput {
+                recipient_id: owner, workspace_id: workspace, event_type, entity_type: "agent_listing",
+                entity_id: listing_id, title, body, actor_id,
+            }).await?;
+        }
+        Ok(())
+    }
+
+    async fn build_comment(
+        &self, document: mongodb::bson::Document, user_id: Uuid,
+    ) -> Result<ExploreComment, sqlx::Error> {
+        let id = Self::parse_id(document.get_str("id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let listing_id = Self::parse_id(document.get_str("listing_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let author_id = Self::parse_id(document.get_str("author_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let parent_comment_id = document.get_str("parent_comment_id").ok().and_then(|value| Uuid::parse_str(value).ok());
+        let created_at = Self::parse_time(document.get_str("created_at").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let updated_at = Self::parse_time(document.get_str("updated_at").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let likes = self.backend.collection::<mongodb::bson::Document>("agent_comment_likes");
+        let comments = self.backend.collection::<mongodb::bson::Document>("agent_comments");
+        let like_count = likes.count_documents(mongodb::bson::doc! { "comment_id": id.to_string() }, None)
+            .await.map_err(Self::db_error)? as i64;
+        let reply_count = comments.count_documents(mongodb::bson::doc! {
+            "parent_comment_id": id.to_string(), "status": "visible",
+        }, None).await.map_err(Self::db_error)? as i64;
+        let is_liked = likes.find_one(mongodb::bson::doc! {
+            "comment_id": id.to_string(), "user_id": user_id.to_string(),
+        }, None).await.map_err(Self::db_error)?.is_some();
+        Ok(ExploreComment {
+            id, listing_id, parent_comment_id, author_id, author_label: "Axon member",
+            body: document.get_str("body").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+            created_at, updated_at, like_count, reply_count, is_liked, is_mine: author_id == user_id,
+        })
+    }
+
+    async fn list_comments(
+        &self, listing_id: Uuid, user_id: Uuid, limit: i64, offset: i64,
+    ) -> Result<Vec<ExploreComment>, sqlx::Error> {
+        let mut cursor = self.backend.collection::<mongodb::bson::Document>("agent_comments")
+            .find(
+                mongodb::bson::doc! { "listing_id": listing_id.to_string(), "status": "visible" },
+                mongodb::options::FindOptions::builder()
+                    .sort(mongodb::bson::doc! { "created_at": 1, "id": 1 })
+                    .skip(offset.max(0) as u64)
+                    .limit(Some(limit.clamp(1, 100)))
+                    .build(),
+            ).await.map_err(Self::db_error)?;
+        let mut comments = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            comments.push(self.build_comment(document, user_id).await?);
+        }
+        Ok(comments)
+    }
+
+    async fn create_comment(
+        &self, listing_id: Uuid, author_id: Uuid, parent_comment_id: Option<Uuid>, body: &str,
+    ) -> Result<Option<ExploreComment>, sqlx::Error> {
+        let Some(listing) = self.listing(listing_id).await? else { return Ok(None); };
+        let parent = if let Some(parent_id) = parent_comment_id {
+            let parent = self.backend.collection::<mongodb::bson::Document>("agent_comments")
+                .find_one(mongodb::bson::doc! {
+                    "id": parent_id.to_string(), "listing_id": listing_id.to_string(), "status": "visible",
+                }, None).await.map_err(Self::db_error)?;
+            if parent.is_none() { return Ok(None); }
+            parent
+        } else { None };
+        let now = Utc::now().to_rfc3339();
+        let id = Uuid::new_v4();
+        self.backend.collection::<mongodb::bson::Document>("agent_comments")
+            .insert_one(mongodb::bson::doc! {
+                "id": id.to_string(), "listing_id": listing_id.to_string(),
+                "parent_comment_id": parent_comment_id.map(|value| value.to_string()),
+                "author_id": author_id.to_string(), "body": body, "status": "visible",
+                "created_at": &now, "updated_at": &now,
+            }, None).await.map_err(Self::db_error)?;
+        let recipient = if let Some(parent) = parent {
+            parent.get_str("author_id").ok().and_then(|value| Uuid::parse_str(value).ok())
+        } else {
+            listing.get_str("owner_id").ok().and_then(|value| Uuid::parse_str(value).ok())
+        };
+        if let Some(recipient_id) = recipient {
+            let workspace_id = listing.get_str("workspace_id").ok().and_then(|value| Uuid::parse_str(value).ok());
+            self.notify_user(NotificationInput {
+                recipient_id, workspace_id,
+                event_type: if parent_comment_id.is_some() { "explore.reply" } else { "explore.comment" },
+                entity_type: "agent_listing", entity_id: listing_id,
+                title: if parent_comment_id.is_some() { "New reply on an agent discussion" } else { "New comment on your agent" },
+                body, actor_id: author_id,
+            }).await?;
+        }
+        let document = self.backend.collection::<mongodb::bson::Document>("agent_comments")
+            .find_one(mongodb::bson::doc! { "id": id.to_string() }, None)
+            .await.map_err(Self::db_error)?.ok_or(sqlx::Error::RowNotFound)?;
+        Ok(Some(self.build_comment(document, author_id).await?))
+    }
+
+    async fn get_comment(&self, comment_id: Uuid, user_id: Uuid) -> Result<Option<ExploreComment>, sqlx::Error> {
+        let document = self.backend.collection::<mongodb::bson::Document>("agent_comments")
+            .find_one(mongodb::bson::doc! {
+                "id": comment_id.to_string(), "status": "visible",
+            }, None).await.map_err(Self::db_error)?;
+        match document {
+            Some(document) => Ok(Some(self.build_comment(document, user_id).await?)),
+            None => Ok(None),
+        }
+    }
+
+    async fn edit_comment(&self, comment_id: Uuid, author_id: Uuid, body: &str) -> Result<Option<ExploreComment>, sqlx::Error> {
+        let result = self.backend.collection::<mongodb::bson::Document>("agent_comments")
+            .update_one(
+                mongodb::bson::doc! {
+                    "id": comment_id.to_string(), "author_id": author_id.to_string(), "status": "visible",
+                },
+                mongodb::bson::doc! { "$set": { "body": body, "updated_at": Utc::now().to_rfc3339() } },
+                None,
+            ).await.map_err(Self::db_error)?;
+        if result.modified_count == 0 { return Ok(None); }
+        self.get_comment(comment_id, author_id).await
+    }
+
+    async fn delete_comment(&self, comment_id: Uuid, author_id: Uuid) -> Result<bool, sqlx::Error> {
+        let result = self.backend.collection::<mongodb::bson::Document>("agent_comments")
+            .update_one(
+                mongodb::bson::doc! {
+                    "id": comment_id.to_string(), "author_id": author_id.to_string(), "status": "visible",
+                },
+                mongodb::bson::doc! { "$set": {
+                    "body": "[deleted]", "status": "deleted", "updated_at": Utc::now().to_rfc3339(),
+                }},
+                None,
+            ).await.map_err(Self::db_error)?;
+        Ok(result.modified_count == 1)
+    }
+
+    async fn toggle_comment_like(&self, comment_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
+        let comments = self.backend.collection::<mongodb::bson::Document>("agent_comments");
+        let comment = comments.find_one(mongodb::bson::doc! {
+            "id": comment_id.to_string(), "status": "visible",
+        }, None).await.map_err(Self::db_error)?;
+        let Some(comment) = comment else { return Ok(false); };
+        let liked = self.toggle_relation("agent_comment_likes", "comment_id", comment_id, user_id).await?;
+        if liked {
+            let listing_id = Self::parse_id(comment.get_str("listing_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+            let author_id = Self::parse_id(comment.get_str("author_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+            let workspace_id = self.listing(listing_id).await?
+                .and_then(|listing| listing.get_str("workspace_id").ok().and_then(|v| Uuid::parse_str(v).ok()));
+            self.notify_user(NotificationInput {
+                recipient_id: author_id, workspace_id, event_type: "explore.comment_liked",
+                entity_type: "agent_comment", entity_id: comment_id,
+                title: "Someone liked your comment", body: "Your comment received a like.",
+                actor_id: user_id,
+            }).await?;
+        }
+        Ok(liked)
+    }
+
+    async fn list_reports(
+        &self, listing_id: Uuid, owner_id: Uuid, limit: i64, offset: i64,
+    ) -> Result<Option<Vec<ModerationReport>>, sqlx::Error> {
+        let listing = self.listing(listing_id).await?;
+        if !listing.as_ref().is_some_and(|item| item.get_str("owner_id").ok() == Some(owner_id.to_string().as_str())) {
+            return Ok(None);
+        }
+        let mut cursor = self.backend.collection::<mongodb::bson::Document>("agent_reports")
+            .find(
+                mongodb::bson::doc! { "listing_id": listing_id.to_string() },
+                mongodb::options::FindOptions::builder()
+                    .sort(mongodb::bson::doc! { "created_at": -1 })
+                    .skip(offset.max(0) as u64).limit(Some(limit.clamp(1, 100))).build(),
+            ).await.map_err(Self::db_error)?;
+        let mut reports = Vec::new();
+        while let Some(doc) = cursor.try_next().await.map_err(Self::db_error)? {
+            reports.push(ModerationReport {
+                id: Self::parse_id(doc.get_str("id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?,
+                listing_id: Self::parse_id(doc.get_str("listing_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?,
+                comment_id: doc.get_str("comment_id").ok().and_then(|v| Uuid::parse_str(v).ok()),
+                reporter_id: Self::parse_id(doc.get_str("reporter_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?,
+                reason: doc.get_str("reason").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+                status: doc.get_str("status").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+                created_at: Self::parse_time(doc.get_str("created_at").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?,
+            });
+        }
+        Ok(Some(reports))
+    }
+
+    async fn resolve_report(&self, report_id: Uuid, owner_id: Uuid, action: &str) -> Result<Option<String>, sqlx::Error> {
+        if action != "dismiss" && action != "hide_comment" { return Ok(None); }
+        let reports = self.backend.collection::<mongodb::bson::Document>("agent_reports");
+        let report = reports.find_one(mongodb::bson::doc! {
+            "id": report_id.to_string(), "status": "pending",
+        }, None).await.map_err(Self::db_error)?;
+        let Some(report) = report else { return Ok(None); };
+        let listing_id = Self::parse_id(report.get_str("listing_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let listing = self.listing(listing_id).await?;
+        if !listing.as_ref().is_some_and(|item| item.get_str("owner_id").ok() == Some(owner_id.to_string().as_str())) {
+            return Ok(None);
+        }
+        if action == "hide_comment" {
+            let Some(comment_id) = report.get_str("comment_id").ok().and_then(|v| Uuid::parse_str(v).ok()) else {
+                return Ok(None);
+            };
+            let now = Utc::now().to_rfc3339();
+            self.backend.collection::<mongodb::bson::Document>("agent_comments")
+                .update_one(mongodb::bson::doc! {
+                    "id": comment_id.to_string(), "listing_id": listing_id.to_string(),
+                }, mongodb::bson::doc! { "$set": {
+                    "body": "[removed by listing owner]", "status": "deleted", "updated_at": &now,
+                }}, None).await.map_err(Self::db_error)?;
+            self.backend.collection::<mongodb::bson::Document>("agent_comments")
+                .update_many(mongodb::bson::doc! {
+                    "parent_comment_id": comment_id.to_string(), "status": "visible",
+                }, mongodb::bson::doc! { "$set": {
+                    "body": "[removed by listing owner]", "status": "deleted", "updated_at": &now,
+                }}, None).await.map_err(Self::db_error)?;
+        }
+        let status = if action == "dismiss" { "dismissed" } else { "actioned" };
+        reports.update_one(
+            mongodb::bson::doc! { "id": report_id.to_string(), "status": "pending" },
+            mongodb::bson::doc! { "$set": { "status": status } },
+            None,
+        ).await.map_err(Self::db_error)?;
+        Ok(Some(status.to_owned()))
+    }
+
+    async fn notify_task_event(&self, notification: NotificationInput<'_>) -> Result<(), sqlx::Error> {
+        self.notify_user(notification).await
+    }
+
+    async fn list_notifications(&self, user_id: Uuid, limit: i64, offset: i64) -> Result<NotificationPage, sqlx::Error> {
+        let collection = self.backend.collection::<mongodb::bson::Document>("notifications");
+        let unread_count = collection.count_documents(mongodb::bson::doc! {
+            "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null,
+        }, None).await.map_err(Self::db_error)? as i64;
+        let mut cursor = collection.find(
+            mongodb::bson::doc! { "recipient_id": user_id.to_string() },
+            mongodb::options::FindOptions::builder()
+                .sort(mongodb::bson::doc! { "created_at": -1, "id": -1 })
+                .skip(offset.max(0) as u64).limit(Some(limit.clamp(1, 50))).build(),
+        ).await.map_err(Self::db_error)?;
+        let mut items = Vec::new();
+        while let Some(doc) = cursor.try_next().await.map_err(Self::db_error)? {
+            items.push(Notification {
+                id: Self::parse_id(doc.get_str("id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?,
+                workspace_id: doc.get_str("workspace_id").ok().and_then(|v| Uuid::parse_str(v).ok()),
+                event_type: doc.get_str("event_type").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+                entity_type: doc.get_str("entity_type").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+                entity_id: Self::parse_id(doc.get_str("entity_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?,
+                title: doc.get_str("title").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+                body: doc.get_str("body").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+                created_at: Self::parse_time(doc.get_str("created_at").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?,
+                read_at: doc.get_str("read_at").ok().and_then(|v| Self::parse_time(v).ok()),
+            });
+        }
+        Ok(NotificationPage { items, unread_count })
+    }
+
+    async fn mark_notification_read(&self, notification_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
+        let result = self.backend.collection::<mongodb::bson::Document>("notifications")
+            .update_one(
+                mongodb::bson::doc! {
+                    "id": notification_id.to_string(), "recipient_id": user_id.to_string(),
+                    "read_at": mongodb::bson::Bson::Null,
+                },
+                mongodb::bson::doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
+                None,
+            ).await.map_err(Self::db_error)?;
+        Ok(result.modified_count == 1)
+    }
+
+    async fn mark_all_notifications_read(&self, user_id: Uuid) -> Result<u64, sqlx::Error> {
+        let result = self.backend.collection::<mongodb::bson::Document>("notifications")
+            .update_many(
+                mongodb::bson::doc! {
+                    "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null,
+                },
+                mongodb::bson::doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
+                None,
+            ).await.map_err(Self::db_error)?;
+        Ok(result.modified_count)
+    }
+
+    async fn report(
+        &self, listing_id: Uuid, comment_id: Option<Uuid>, reporter_id: Uuid, reason: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let Some(listing) = self.listing(listing_id).await? else { return Ok(false); };
+        if let Some(comment_id) = comment_id {
+            if self.backend.collection::<mongodb::bson::Document>("agent_comments")
+                .find_one(mongodb::bson::doc! {
+                    "id": comment_id.to_string(), "listing_id": listing_id.to_string(),
+                }, None).await.map_err(Self::db_error)?.is_none() { return Ok(false); }
+        }
+        let id = Uuid::new_v4();
+        self.backend.collection::<mongodb::bson::Document>("agent_reports")
+            .insert_one(mongodb::bson::doc! {
+                "id": id.to_string(), "listing_id": listing_id.to_string(),
+                "comment_id": comment_id.map(|value| value.to_string()),
+                "reporter_id": reporter_id.to_string(), "reason": reason,
+                "status": "pending", "created_at": Utc::now().to_rfc3339(),
+            }, None).await.map_err(Self::db_error)?;
+        let owner = Self::parse_id(listing.get_str("owner_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let workspace_id = listing.get_str("workspace_id").ok().and_then(|value| Uuid::parse_str(value).ok());
+        self.notify_user(NotificationInput {
+            recipient_id: owner, workspace_id, event_type: "explore.reported",
+            entity_type: "agent_listing", entity_id: listing_id,
+            title: "Your agent listing received a report", body: reason, actor_id: reporter_id,
+        }).await?;
+        Ok(true)
+    }
+}
 
     async fn toggle_relation(
         &self,
