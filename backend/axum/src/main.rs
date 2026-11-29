@@ -54,16 +54,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = BackendConfig::from_env()?;
     let mut storage = SqliteStorage::connect(&config.database_url).await?;
     let explore_store = Arc::new(ExploreStore::new(storage.sqlite_pool()));
-    let memory_epochs = storage
-        .memory_epoch_coordinator()
-        .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
-    let memory_epochs = if let Some(repository) = mongo_entity_repository.as_ref() {
-        memory_epochs.with_mongo_backend(repository.backend().clone())
-    } else {
-        memory_epochs
-    };
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let epoch_worker = tokio::spawn(memory_epochs.run_hourly_until(shutdown_rx.clone()));
     let memory_outbox = storage.memory_outbox();
 
     let mut capability_memory: Option<Arc<MemoryRepository>> = None;
@@ -111,6 +101,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(repository) = mongo_entity_repository.as_ref() {
         storage.set_mongo_entity_repository(repository.clone());
     }
+
+    let memory_epochs = storage
+        .memory_epoch_coordinator()
+        .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
+    let memory_epochs = if let Some(repository) = mongo_entity_repository.as_ref() {
+        memory_epochs.with_mongo_backend(repository.backend().clone())
+    } else {
+        memory_epochs
+    };
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let epoch_worker = tokio::spawn(memory_epochs.run_hourly_until(shutdown_rx.clone()));
 
     // Start discovery only after MongoDB is attached so catalog writes use
     // the same durable repository as request-driven entity mutations.
