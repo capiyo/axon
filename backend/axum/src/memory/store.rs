@@ -6,9 +6,9 @@ use crate::memory_system::{
 use chrono::Utc;
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
+use std::sync::Arc;
 use thiserror::Error;
 use uuid::Uuid;
-use std::sync::Arc;
 
 #[derive(Debug, Error)]
 pub enum MemoryStoreError {
@@ -171,7 +171,9 @@ impl MemoryStore {
         actor: &str,
     ) -> Result<(), MemoryStoreError> {
         if let Some(repository) = &self.mongo {
-            return repository.grant(workspace_id, memory_id, agent_id, actor).await;
+            return repository
+                .grant(workspace_id, memory_id, agent_id, actor)
+                .await;
         }
         let now = Utc::now().to_rfc3339();
         let mut tx = self.pool.begin().await?;
@@ -213,7 +215,9 @@ impl MemoryStore {
         actor: &str,
     ) -> Result<bool, MemoryStoreError> {
         if let Some(repository) = &self.mongo {
-            return repository.revoke(workspace_id, memory_id, agent_id, actor).await;
+            return repository
+                .revoke(workspace_id, memory_id, agent_id, actor)
+                .await;
         }
         let now = Utc::now().to_rfc3339();
         let mut tx = self.pool.begin().await?;
@@ -257,7 +261,9 @@ impl MemoryStore {
         actor: &str,
     ) -> Result<MemoryRecord, MemoryStoreError> {
         if let Some(repository) = &self.mongo {
-            return repository.review(workspace_id, memory_id, approved, actor).await;
+            return repository
+                .review(workspace_id, memory_id, approved, actor)
+                .await;
         }
         let row = sqlx::query("SELECT v.payload_json FROM agent_memory_versions v JOIN agent_memories m ON m.id=v.memory_id WHERE m.id=? AND m.workspace_id=? ORDER BY v.version DESC LIMIT 1")
             .bind(memory_id.to_string())
@@ -493,6 +499,7 @@ struct MongoMemoryRepository {
     backend: crate::mongo_backend::MongoBackend,
 }
 
+#[rustfmt::skip]
 impl MongoMemoryRepository {
     fn new(backend: crate::mongo_backend::MongoBackend) -> Self { Self { backend } }
 
