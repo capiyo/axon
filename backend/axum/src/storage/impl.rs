@@ -409,7 +409,10 @@ impl Storage for SqliteStorage {
         agent_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<IssuedAgentCredential, StorageError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin().await?;        if let Some(repository) = &self.mongo_entities {
+            return repository.issue_agent_credential(workspace_id, agent_id, owner_user_id).await;
+        }
+
         let owner_is_member: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM workspace_memberships WHERE workspace_id = ? AND user_id = ?",
         )
@@ -482,7 +485,10 @@ impl Storage for SqliteStorage {
         credential_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<Option<IssuedAgentCredential>, StorageError> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin().await?;        if let Some(repository) = &self.mongo_entities {
+            return repository.rotate_agent_credential(workspace_id, agent_id, credential_id, owner_user_id).await;
+        }
+
         let owner_is_member: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM workspace_memberships WHERE workspace_id = ? AND user_id = ?",
         )
@@ -568,7 +574,10 @@ impl Storage for SqliteStorage {
         credential_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<bool, StorageError> {
-        let now = Utc::now().to_rfc3339();
+        let now = Utc::now().to_rfc3339();        if let Some(repository) = &self.mongo_entities {
+            return repository.revoke_agent_credential(workspace_id, agent_id, credential_id, owner_user_id).await;
+        }
+
         let mut tx = self.pool.begin().await?;
         let owner_is_member: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM workspace_memberships WHERE workspace_id = ? AND user_id = ?",
@@ -626,7 +635,10 @@ impl Storage for SqliteStorage {
         &self,
         token: &str,
     ) -> Result<Option<AgentCredentialIdentity>, StorageError> {
-        let Some((credential_id, secret)) = parse_agent_credential_token(token) else {
+        let Some((credential_id, secret)) = parse_agent_credential_token(token) else {        if let Some(repository) = &self.mongo_entities {
+            return repository.authenticate_agent_credential(token).await;
+        }
+
             return Ok(None);
         };
         let now = Utc::now();
