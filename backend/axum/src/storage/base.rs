@@ -23,10 +23,6 @@ use uuid::Uuid;
 pub enum StorageError {
     #[error("MongoDB entity persistence error: {0}")]
     MongoEntity(#[from] crate::storage::mongo_entities::MongoEntityError),
-    #[error("SQLite storage error: {0}")]
-    Sqlx(#[from] sqlx::Error),
-    #[error("SQLite migration error: {0}")]
-    Migration(#[from] sqlx::migrate::MigrateError),
     #[error("record serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
     #[error("stored audit event contains an invalid identifier")]
