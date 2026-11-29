@@ -8,6 +8,7 @@ use std::time::Duration;
 pub struct MemoryEpochCoordinator {
     pool: SqlitePool,
     qoin_scoring_version: String,
+    mongo: Option<crate::mongo_backend::MongoBackend>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemoryEpoch {
@@ -24,7 +25,13 @@ impl MemoryEpochCoordinator {
         Self {
             pool,
             qoin_scoring_version: QoinScoringConfig::default().effective_version(),
+            mongo: None,
         }
+    }
+
+    pub fn with_mongo_backend(mut self, backend: crate::mongo_backend::MongoBackend) -> Self {
+        self.mongo = Some(backend);
+        self
     }
 
     pub fn with_qoin_scoring_version(mut self, version: String) -> Self {
