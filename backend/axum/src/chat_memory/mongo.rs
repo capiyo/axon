@@ -352,7 +352,7 @@ impl MongoChatMemoryRepository {
             .map_err(Self::chat_error)? as i64;
         let mut cursor = self.messages.find(
             doc! { "chat_id": chat.id.to_string() },
-            FindOptions::builder().sort(doc! { "created_at": -1, "id": -1 }).limit(1).build(),
+            FindOptions::builder().sort(doc! { "created_at": -1, "id": -1 }).limit(Some(1)).build(),
         ).await.map_err(Self::chat_error)?;
         if let Some(message) = cursor.try_next().await.map_err(Self::chat_error)? {
             chat.last_message = Some(Self::to_message(message)?);
