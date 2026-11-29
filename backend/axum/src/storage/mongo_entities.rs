@@ -341,6 +341,66 @@ impl MongoEntityRepository {
         }
     }
 
+    pub async fn create_workspace_for_user(
+        &self,
+        user_id: Uuid,
+        name: String,
+        actor: String,
+    ) -> Result<crate::model::Workspace, MongoEntityError> {
+        let users = self.backend.collection::<UserDocument>("users");
+        if users.find_one(doc! { "id": user_id.to_string() }, None).await?.is_none() {
+            return Err(MongoEntityError::InvalidDocument("workspace owner does not exist"));
+        }
+
+        let workspace = crate::model::Workspace {
+            id: Uuid::new_v4(),
+            name,
+            created_at: Utc::now(),
+        };
+        let stored = EntityDocument {
+            kind: "workspace".to_owned(),
+            id: workspace.id.to_string(),
+            workspace_id: None,
+            created_at: workspace.created_at.to_rfc3339(),
+            payload: StoredEntity::Workspace(workspace.clone()),
+        };
+        let membership = WorkspaceMembershipDocument {
+            workspace_id: workspace.id.to_string(),
+            user_id: user_id.to_string(),
+            role: "owner".to_owned(),
+            created_at: workspace.created_at.to_rfc3339(),
+        };
+        let mut event = AuditEvent::attributed(
+            actor,
+            Some(workspace.id),
+            "workspace.created",
+            "workspace",
+            workspace.id.to_string(),
+            serde_json::json!({"name": workspace.name}),
+        );
+        event.sequence = self.next_audit_sequence(workspace.id).await?;
+        let audit = AuditDocument {
+            event_id: event.event_id,
+            workspace_id: Some(workspace.id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(),
+            event,
+        };
+
+        let mut session = self.backend.client().start_session(None).await?;
+        session.start_transaction(None).await?;
+        self.entities.replace_one_with_session(
+            doc! { "kind": "workspace", "id": &stored.id },
+            stored,
+            mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+            &mut session,
+        ).await?;
+        self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .insert_one_with_session(membership, None, &mut session).await?;
+        self.audit_events.insert_one_with_session(audit, None, &mut session).await?;
+        session.commit_transaction().await?;
+        Ok(workspace)
+    }
+
     pub async fn is_workspace_member(
         &self,
         user_id: Uuid,
