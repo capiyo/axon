@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let address: SocketAddr = format!("{host}:{port}").parse()?;
 
     let config = BackendConfig::from_env()?;
-    let storage = SqliteStorage::connect(&config.database_url).await?;
+    let mut storage = SqliteStorage::connect(&config.database_url).await?;
     let explore_store = Arc::new(ExploreStore::new(storage.sqlite_pool()));
     // Model catalog discovery runs independently from request handling and
     // persists candidates as unapproved records for explicit admin review.
@@ -114,6 +114,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 None
             }
         };
+
+    if let Some(repository) = mongo_entity_repository.as_ref() {
+        storage.set_mongo_entity_repository(repository.clone());
+    }
 
     let simulator_enabled = env::var("AXON_ENABLE_SIMULATOR")
         .map(|value| value.eq_ignore_ascii_case("true"))
