@@ -57,6 +57,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let memory_epochs = storage
         .memory_epoch_coordinator()
         .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
+    let memory_epochs = if let Some(repository) = mongo_entity_repository.as_ref() {
+        memory_epochs.with_mongo_backend(repository.backend().clone())
+    } else {
+        memory_epochs
+    };
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let epoch_worker = tokio::spawn(memory_epochs.run_hourly_until(shutdown_rx.clone()));
     let memory_outbox = storage.memory_outbox();
