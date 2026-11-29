@@ -4,6 +4,7 @@ use serde_json::json;
 use sqlx::{Row, SqlitePool};
 use std::collections::HashMap;
 use uuid::Uuid;
+use std::sync::Arc;
 
 const RESUME_PROMPT_VERSION: &str = "resume-v1";
 
@@ -84,5 +85,6 @@ pub struct EditMemoryEntry {
 #[derive(Clone)]
 pub struct ChatMemoryStore {
     pool: SqlitePool,
+    mongo: Option<Arc<MongoChatMemoryRepository>>,
 }
 
