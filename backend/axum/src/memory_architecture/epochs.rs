@@ -1,4 +1,6 @@
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
+use std::collections::HashSet;
 use sqlx::{Row, SqlitePool};
 use std::time::Duration;
 
@@ -42,7 +44,7 @@ impl MemoryEpochCoordinator {
     /// Publish due workspaces. Called repeatedly by the supervised hourly
     /// worker; the one-hour guard is enforced transactionally per workspace.
     pub async fn publish_due_epochs(&self) -> Result<usize, sqlx::Error> {
-        let workspaces: Vec<String> = sqlx::query_scalar(
+        let stored_workspaces: Vec<String> = sqlx::query_scalar(
             "SELECT workspace_id FROM chats \
              UNION SELECT workspace_id FROM memory_document_versions \
              WHERE lifecycle_status = 'approved' AND sync_status IN ('stored', 'indexed') \
@@ -50,6 +52,22 @@ impl MemoryEpochCoordinator {
         )
         .fetch_all(&self.pool)
         .await?;
+        let mut workspaces = stored_workspaces.into_iter().collect::<HashSet<_>>();
+        if let Some(backend) = &self.mongo {
+            let mut chats = backend.collection::<mongodb::bson::Document>("chats")
+                .find(None, None)
+                .await
+                .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+            while let Some(chat) = chats.try_next().await
+                .map_err(|error| sqlx::Error::Protocol(error.to_string()))?
+            {
+                if let Ok(workspace_id) = chat.get_str("workspace_id") {
+                    workspaces.insert(workspace_id.to_owned());
+                }
+            }
+        }
+        let mut workspaces = workspaces.into_iter().collect::<Vec<_>>();
+        workspaces.sort();
         let mut published = 0;
         for workspace in workspaces {
             if self.publish_workspace_if_due(&workspace).await? {
