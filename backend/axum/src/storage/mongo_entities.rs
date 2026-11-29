@@ -208,14 +208,17 @@ impl MongoEntityRepository {
         let users = self.backend.collection::<UserDocument>("users");
         let candidate_id = Uuid::new_v4();
         let now = Utc::now().to_rfc3339();
+        let mut profile_update = doc! { "email": email };
+        if let Some(display_name) = display_name {
+            profile_update.insert("display_name", display_name);
+        }
+        if let Some(avatar_url) = avatar_url {
+            profile_update.insert("avatar_url", avatar_url);
+        }
         let user = users.find_one_and_update(
             doc! { "provider": "google", "subject": subject },
             doc! {
-                "$set": {
-                    "email": email,
-                    "display_name": display_name,
-                    "avatar_url": avatar_url,
-                },
+                "$set": profile_update,
                 "$setOnInsert": {
                     "id": candidate_id.to_string(),
                     "provider": "google",
