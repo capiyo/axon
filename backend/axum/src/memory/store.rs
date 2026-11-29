@@ -508,4 +508,3 @@ impl MongoMemoryRepository {
         Ok(allocation)
     }
 }
-
