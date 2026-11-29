@@ -1,9 +1,19 @@
 impl ChatMemoryStore {
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+        Self { pool, mongo: None }
+    }
+
+    pub fn new_with_mongo(pool: SqlitePool, backend: crate::mongo_backend::MongoBackend) -> Self {
+        Self {
+            pool,
+            mongo: Some(Arc::new(MongoChatMemoryRepository::new(backend))),
+        }
     }
 
     pub async fn list_chats(&self, workspace_id: Uuid) -> Result<Vec<Chat>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.list_chats(workspace_id).await.map_err(chat_mongo_error)?);
+        }
         let rows = sqlx::query("SELECT id, workspace_id, owner_id, title, created_at, updated_at, archived FROM chats WHERE workspace_id = ? AND archived = 0 ORDER BY updated_at DESC, id DESC")
             .bind(workspace_id.to_string()).fetch_all(&self.pool).await?;
         rows.iter().map(parse_chat).collect()
@@ -16,6 +26,9 @@ impl ChatMemoryStore {
         actor: &str,
         title: String,
     ) -> Result<Chat, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.create_chat(workspace_id, owner_id, actor, title).await.map_err(chat_mongo_error)?);
+        }
         let now = Utc::now();
         let chat = Chat {
             id: Uuid::new_v4(),
@@ -63,6 +76,9 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<Chat>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.list_chats_for_user(workspace_id, user_id).await.map_err(chat_mongo_error)?);
+        }
         let mut chats = self.list_chats(workspace_id).await?;
         for chat in &mut chats {
             self.enrich_chat(chat, user_id).await?;
@@ -76,6 +92,9 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<ChatDetail>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.get_chat_for_user(workspace_id, chat_id, user_id).await.map_err(chat_mongo_error)?);
+        }
         let mut detail = self.get_chat(workspace_id, chat_id).await?;
         if let Some(detail) = detail.as_mut() {
             self.enrich_chat(&mut detail.chat, user_id).await?;
@@ -120,6 +139,9 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.mark_chat_read(workspace_id, chat_id, user_id).await.map_err(chat_mongo_error)?);
+        }
         let now = Utc::now().to_rfc3339();
         let result = sqlx::query(
             "INSERT INTO chat_read_states (chat_id, user_id, last_read_at) SELECT id, ?, ? FROM chats WHERE id = ? AND workspace_id = ? ON CONFLICT(chat_id, user_id) DO UPDATE SET last_read_at = excluded.last_read_at",
@@ -140,6 +162,9 @@ impl ChatMemoryStore {
         user_id: Uuid,
         actor: &str,
     ) -> Result<Option<bool>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.toggle_chat_like(workspace_id, chat_id, user_id, actor).await.map_err(chat_mongo_error)?);
+        }
         let mut tx = self.pool.begin().await?;
         let exists: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM chats WHERE id = ? AND workspace_id = ? AND archived = 0",
@@ -197,6 +222,9 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         chat_id: Uuid,
     ) -> Result<Option<ChatDetail>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.get_chat(workspace_id, chat_id).await.map_err(chat_mongo_error)?);
+        }
         let row = sqlx::query("SELECT id, workspace_id, owner_id, title, created_at, updated_at, archived, memory_version FROM chats WHERE id = ? AND workspace_id = ?")
             .bind(chat_id.to_string()).bind(workspace_id.to_string()).fetch_optional(&self.pool).await?;
         let Some(row) = row else {
@@ -261,6 +289,9 @@ impl ChatMemoryStore {
         actor: &str,
         input: CreateMessage,
     ) -> Result<Option<ChatMessage>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.append_message(workspace_id, chat_id, actor, input).await.map_err(chat_mongo_error)?);
+        }
         let now = Utc::now();
         let message = ChatMessage {
             id: Uuid::new_v4(),
@@ -313,6 +344,9 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         actor: &str,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return Ok(repository.repository.archive_chat(workspace_id, chat_id, actor).await.map_err(chat_mongo_error)?);
+        }
         let mut tx = self.pool.begin().await?;
         let result = sqlx::query("UPDATE chats SET archived = 1, updated_at = ? WHERE id = ? AND workspace_id = ? AND archived = 0")
             .bind(Utc::now().to_rfc3339()).bind(chat_id.to_string()).bind(workspace_id.to_string()).execute(&mut *tx).await?;
