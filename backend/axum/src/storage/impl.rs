@@ -9,6 +9,9 @@ impl Storage for SqliteStorage {
     }
 
     fn chat_memory_store(&self) -> ChatMemoryStore {
+        if let Some(repository) = &self.mongo_entities {
+            return ChatMemoryStore::new_with_mongo(self.pool.clone(), repository.backend().clone());
+        }
         ChatMemoryStore::new(self.pool.clone())
     }
 
