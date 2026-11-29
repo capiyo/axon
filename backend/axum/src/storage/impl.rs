@@ -714,6 +714,9 @@ impl Storage for SqliteStorage {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<WorkspaceMembership, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.add_workspace_member(workspace_id, actor_user_id, target_user_id).await?);
+        }
         let mut tx = self.pool.begin().await?;
         let actor_is_owner: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM workspace_memberships WHERE workspace_id = ? AND user_id = ? AND role = 'owner'",
@@ -780,6 +783,9 @@ impl Storage for SqliteStorage {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<bool, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.revoke_workspace_member(workspace_id, actor_user_id, target_user_id).await?);
+        }
         let mut tx = self.pool.begin().await?;
         let actor_is_owner: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM workspace_memberships WHERE workspace_id = ? AND user_id = ? AND role = 'owner'",
