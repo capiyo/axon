@@ -1,5 +1,5 @@
 //! MongoDB-backed persistence for scoped agent memory and allocation audit records.
-use crate::memory_system::{MemoryAllocation, MemoryError, MemoryRecord, RetrievalContext};
+use crate::memory_system::{allocate_context, lexical_relevance, MemoryAllocation, MemoryError, MemoryRecord, RetrievalContext};
 use chrono::Utc;
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
