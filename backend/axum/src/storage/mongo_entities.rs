@@ -504,32 +504,8 @@ impl MongoEntityRepository {
         }, None).await?.is_none() {
             return Err(MongoEntityError::InvalidDocument("workspace owner authorization required"));
         }
-        let removed = memberships.delete_one(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": target_user_id.to_string(),
-            "role": "member",
-        }, None).await?;
-        if removed.deleted_count == 0 {
-            return Ok(false);
-        }
-        let now = Utc::now().to_rfc3339();
-        self.backend.collection::<mongodb::bson::Document>("agent_credentials").update_many(
-            doc! {
-                "workspace_id": workspace_id.to_string(),
-                "owner_user_id": target_user_id.to_string(),
-                "revoked_at": mongodb::bson::Bson::Null,
-            },
-            doc! { "$set": { "revoked_at": &now } },
-            None,
-        ).await?;
-        self.backend.collection::<mongodb::bson::Document>("project_memberships").update_many(
-            doc! {
-                "user_id": target_user_id.to_string(),
-                "revoked_at": mongodb::bson::Bson::Null,
-            },
-            doc! { "$set": { "revoked_at": &now } },
-            None,
-        ).await?;
+
+        let now = Utc::now();
         let mut event = AuditEvent::attributed(
             format!("human:{actor_user_id}"),
             Some(workspace_id),
@@ -539,12 +515,47 @@ impl MongoEntityRepository {
             serde_json::json!({"user_id": target_user_id}),
         );
         event.sequence = self.next_audit_sequence(workspace_id).await?;
-        self.audit_events.insert_one(AuditDocument {
+        let audit = AuditDocument {
             event_id: event.event_id,
             workspace_id: Some(workspace_id.to_string()),
             occurred_at: event.occurred_at.to_rfc3339(),
             event,
-        }, None).await?;
+        };
+
+        let mut session = self.backend.client().start_session(None).await?;
+        session.start_transaction(None).await?;
+        let removed = memberships.delete_one_with_session(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": target_user_id.to_string(),
+            "role": "member",
+        }, None, &mut session).await?;
+        if removed.deleted_count == 0 {
+            session.abort_transaction().await?;
+            return Ok(false);
+        }
+        self.backend.collection::<mongodb::bson::Document>("agent_credentials")
+            .update_many_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_user_id": target_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                doc! { "$set": { "revoked_at": now.to_rfc3339() } },
+                None,
+                &mut session,
+            ).await?;
+        self.backend.collection::<mongodb::bson::Document>("project_memberships")
+            .update_many_with_session(
+                doc! {
+                    "user_id": target_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                doc! { "$set": { "revoked_at": now.to_rfc3339() } },
+                None,
+                &mut session,
+            ).await?;
+        self.audit_events.insert_one_with_session(audit, None, &mut session).await?;
+        session.commit_transaction().await?;
         Ok(true)
     }
 
