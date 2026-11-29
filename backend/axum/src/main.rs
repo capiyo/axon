@@ -8,8 +8,8 @@ use axon_api::{
     memory_store::MemoryStore,
     memory_vector_provider::LexicalMemoryVectorProvider,
     model_discovery::run_discovery_scheduler,
-    qoin_vectors::QoinVectorClient,
     mongo_backend::MongoBackend,
+    qoin_vectors::QoinVectorClient,
     storage::{mongo_entities::MongoEntityRepository, SqliteStorage},
     AppState,
 };
@@ -64,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut capability_memory: Option<Arc<MemoryRepository>> = None;
     let mut mongo_entity_repository: Option<Arc<MongoEntityRepository>> = None;
     let memory_documents: Option<Arc<dyn MemoryDocumentRepository>> = match config.mongo.as_ref() {
-            Some(settings) => {
+        Some(settings) => {
                 capability_memory = Some(Arc::new(
                     MemoryRepository::connect(&settings.uri, &settings.database)
                         .await
