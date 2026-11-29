@@ -2,7 +2,7 @@
 use crate::{
     audit::AuditEvent,
     mongo_backend::{MongoBackend, MongoBackendError},
-    storage::{EntityKind, StorageMutation, StoredEntity},
+    storage::{EntityKind, StorageError, StorageMutation, StoredEntity},
 };
 use chrono::Utc;
 use futures_util::TryStreamExt;
@@ -537,6 +537,220 @@ impl MongoEntityRepository {
             "project_id": project_id.to_string(), "user_id": user_id.to_string(),
             "revoked_at": mongodb::bson::Bson::Null,
         }, None).await?.is_some())
+    }
+
+    pub async fn set_project_member(
+        &self,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        actor_user_id: Uuid,
+        target_user_id: Uuid,
+        role: crate::model::ProjectRole,
+    ) -> Result<crate::model::ProjectMembership, StorageError> {
+        let mut session = self.backend.client().start_session(None).await
+            .map_err(MongoEntityError::from)?;
+        session.start_transaction(None).await.map_err(MongoEntityError::from)?;
+
+        let projects = self.backend.collection::<ProjectDocument>("projects");
+        if projects.find_one_with_session(doc! {
+            "id": project_id.to_string(),
+            "workspace_id": workspace_id.to_string(),
+        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectNotFound);
+        }
+
+        let workspace_memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        if workspace_memberships.find_one_with_session(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": actor_user_id.to_string(),
+        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+
+        let memberships = self.backend.collection::<ProjectMembershipDocument>("project_memberships");
+        let actor_membership = memberships.find_one_with_session(doc! {
+            "project_id": project_id.to_string(),
+            "user_id": actor_user_id.to_string(),
+            "revoked_at": mongodb::bson::Bson::Null,
+        }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        let Some(actor_membership) = actor_membership else {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        };
+        if actor_membership.role != "owner" && actor_membership.role != "admin" {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+        if role != crate::model::ProjectRole::Member
+            && role != crate::model::ProjectRole::Viewer
+            && actor_membership.role != "owner"
+        {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+
+        let target_membership = memberships.find_one_with_session(doc! {
+            "project_id": project_id.to_string(),
+            "user_id": target_user_id.to_string(),
+            "revoked_at": mongodb::bson::Bson::Null,
+        }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        if target_membership.as_ref().is_some_and(|item| item.role == "owner")
+            && role != crate::model::ProjectRole::Owner
+        {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+        if actor_membership.role == "admin"
+            && target_membership.as_ref().is_some_and(|item| item.role == "admin" || item.role == "owner")
+        {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+
+        if workspace_memberships.find_one_with_session(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": target_user_id.to_string(),
+        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectWorkspaceMembershipRequired);
+        }
+
+        let now = Utc::now();
+        let saved = memberships.find_one_and_update_with_session(
+            doc! {
+                "project_id": project_id.to_string(),
+                "user_id": target_user_id.to_string(),
+            },
+            doc! {
+                "$set": {
+                    "role": role.as_str(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                "$setOnInsert": {
+                    "project_id": project_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                    "created_at": now.to_rfc3339(),
+                },
+            },
+            FindOneAndUpdateOptions::builder()
+                .upsert(true)
+                .return_document(ReturnDocument::After)
+                .build(),
+            &mut session,
+        ).await.map_err(MongoEntityError::from)?
+            .ok_or(MongoEntityError::InvalidDocument("project membership upsert returned no document"))?;
+        let created_at = chrono::DateTime::parse_from_rfc3339(&saved.created_at)
+            .map_err(|_| MongoEntityError::InvalidDocument("project membership timestamp is invalid"))?
+            .with_timezone(&Utc);
+
+        let mut event = AuditEvent::attributed(
+            format!("human:{actor_user_id}"),
+            Some(workspace_id),
+            "project.member_set",
+            "project",
+            project_id.to_string(),
+            serde_json::json!({"user_id": target_user_id, "role": role.as_str()}),
+        );
+        event.sequence = self.next_audit_sequence(workspace_id).await?;
+        self.audit_events.insert_one_with_session(AuditDocument {
+            event_id: event.event_id,
+            workspace_id: Some(workspace_id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(),
+            event,
+        }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        session.commit_transaction().await.map_err(MongoEntityError::from)?;
+
+        Ok(crate::model::ProjectMembership {
+            project_id,
+            user_id: target_user_id,
+            role,
+            created_at,
+        })
+    }
+
+    pub async fn revoke_project_member(
+        &self,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        actor_user_id: Uuid,
+        target_user_id: Uuid,
+    ) -> Result<bool, StorageError> {
+        let mut session = self.backend.client().start_session(None).await
+            .map_err(MongoEntityError::from)?;
+        session.start_transaction(None).await.map_err(MongoEntityError::from)?;
+
+        if self.backend.collection::<ProjectDocument>("projects").find_one_with_session(doc! {
+            "id": project_id.to_string(),
+            "workspace_id": workspace_id.to_string(),
+        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectNotFound);
+        }
+        if self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships").find_one_with_session(doc! {
+            "workspace_id": workspace_id.to_string(),
+            "user_id": actor_user_id.to_string(),
+        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+
+        let memberships = self.backend.collection::<ProjectMembershipDocument>("project_memberships");
+        let actor_role = memberships.find_one_with_session(doc! {
+            "project_id": project_id.to_string(),
+            "user_id": actor_user_id.to_string(),
+            "revoked_at": mongodb::bson::Bson::Null,
+        }, None, &mut session).await.map_err(MongoEntityError::from)?
+            .map(|item| item.role);
+        if !matches!(actor_role.as_deref(), Some("owner" | "admin")) {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+        let target_role = memberships.find_one_with_session(doc! {
+            "project_id": project_id.to_string(),
+            "user_id": target_user_id.to_string(),
+            "revoked_at": mongodb::bson::Bson::Null,
+        }, None, &mut session).await.map_err(MongoEntityError::from)?
+            .map(|item| item.role);
+        if target_role.as_deref() == Some("owner")
+            || (actor_role.as_deref() == Some("admin") && target_role.as_deref() == Some("admin"))
+        {
+            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            return Err(StorageError::ProjectAuthorizationDenied);
+        }
+
+        let now = Utc::now();
+        let changed = memberships.update_one_with_session(
+            doc! {
+                "project_id": project_id.to_string(),
+                "user_id": target_user_id.to_string(),
+                "revoked_at": mongodb::bson::Bson::Null,
+                "role": { "$ne": "owner" },
+            },
+            doc! { "$set": { "revoked_at": now.to_rfc3339() } },
+            None,
+            &mut session,
+        ).await.map_err(MongoEntityError::from)?;
+        if changed.modified_count == 1 {
+            let mut event = AuditEvent::attributed(
+                format!("human:{actor_user_id}"),
+                Some(workspace_id),
+                "project.member_revoked",
+                "project",
+                project_id.to_string(),
+                serde_json::json!({"user_id": target_user_id}),
+            );
+            event.sequence = self.next_audit_sequence(workspace_id).await?;
+            self.audit_events.insert_one_with_session(AuditDocument {
+                event_id: event.event_id,
+                workspace_id: Some(workspace_id.to_string()),
+                occurred_at: event.occurred_at.to_rfc3339(),
+                event,
+            }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        }
+        session.commit_transaction().await.map_err(MongoEntityError::from)?;
+        Ok(changed.modified_count == 1)
     }
 
     pub async fn add_workspace_member(
