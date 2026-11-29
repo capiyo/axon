@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut mongo_entity_repository: Option<Arc<MongoEntityRepository>> = None;
     let memory_documents: Option<Arc<dyn MemoryDocumentRepository>> = match config.mongo.as_ref() {
         Some(settings) => {
-                capability_memory = Some(Arc::new(
+            capability_memory = Some(Arc::new(
                     MemoryRepository::connect(&settings.uri, &settings.database)
                         .await
                         .map_err(|_| {
