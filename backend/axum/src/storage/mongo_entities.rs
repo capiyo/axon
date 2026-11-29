@@ -26,6 +26,8 @@ pub enum MongoEntityError {
     Backend(#[from] MongoBackendError),
     #[error("document serialization failed: {0}")]
     Serialization(#[from] mongodb::bson::ser::Error),
+    #[error("MongoDB document violates the Axon storage schema: {0}")]
+    InvalidDocument(&'static str),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -226,10 +228,10 @@ impl MongoEntityRepository {
                 .upsert(true)
                 .return_document(ReturnDocument::After)
                 .build(),
-        ).await?.ok_or_else(|| mongodb::error::Error::custom("Google user upsert returned no document"))?;
+        ).await?.ok_or_else(|| MongoEntityError::InvalidDocument("Google user upsert returned no document"))?;
 
         let user_id = Uuid::parse_str(&user.id)
-            .map_err(|_| mongodb::error::Error::custom("stored user id is invalid"))?;
+            .map_err(|_| MongoEntityError::InvalidDocument("stored user id is invalid"))?;
         let workspace = if let Some(workspace_id) = user.personal_workspace_id.as_deref() {
             self.load_workspace(workspace_id).await?
         } else {
@@ -282,7 +284,7 @@ impl MongoEntityRepository {
                     let canonical = users.find_one(doc! { "id": user_id.to_string() }, None)
                         .await?
                         .and_then(|record| record.personal_workspace_id)
-                        .ok_or_else(|| mongodb::error::Error::custom("personal workspace pointer missing"))?;
+                        .ok_or_else(|| MongoEntityError::InvalidDocument("personal workspace pointer missing"))?;
                     self.load_workspace(&canonical).await?
                 }
             }
@@ -305,10 +307,10 @@ impl MongoEntityRepository {
     async fn load_workspace(&self, id: &str) -> Result<crate::model::Workspace, MongoEntityError> {
         let document = self.entities.find_one(
             doc! { "kind": "workspace", "id": id }, None
-        ).await?.ok_or_else(|| mongodb::error::Error::custom("personal workspace document missing"))?;
+        ).await?.ok_or_else(|| MongoEntityError::InvalidDocument("personal workspace document missing"))?;
         match document.payload {
             StoredEntity::Workspace(workspace) => Ok(workspace),
-            _ => Err(mongodb::error::Error::custom("workspace document has invalid entity kind").into()),
+            _ => Err(MongoEntityError::InvalidDocument("workspace document has invalid entity kind")),
         }
     }
 
