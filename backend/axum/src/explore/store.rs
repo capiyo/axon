@@ -5,6 +5,7 @@ use axum::{
     Json,
 };
 use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
 use std::sync::Arc;
@@ -787,7 +788,6 @@ impl MongoExploreRepository {
         document: mongodb::bson::Document,
         user_id: Uuid,
     ) -> Result<ExploreAgent, sqlx::Error> {
-        use mongodb::bson::Bson;
         let id = Self::parse_id(document.get_str("id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
         let agent_id = Self::parse_id(document.get_str("agent_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
         let workspace_id = Self::parse_id(document.get_str("workspace_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
@@ -808,7 +808,6 @@ impl MongoExploreRepository {
         let is_following = follows.find_one(mongodb::bson::doc! {
             "listing_id": id.to_string(), "user_id": user_id.to_string(),
         }, None).await.map_err(Self::db_error)?.is_some();
-        let _ = Bson::Null;
         Ok(ExploreAgent {
             id, agent_id, workspace_id, owner_id,
             title: document.get_str("title").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
@@ -822,12 +821,14 @@ impl MongoExploreRepository {
 
     async fn publish(&self, input: PublishAgentRecord<'_>) -> Result<Option<Uuid>, sqlx::Error> {
         let listings = self.backend.collection::<mongodb::bson::Document>("agent_listings");
+        let owner_text = input.owner_id.to_string();
+        let workspace_text = input.workspace_id.to_string();
         let existing = listings.find_one(mongodb::bson::doc! {
             "agent_id": input.agent_id.to_string(),
         }, None).await.map_err(Self::db_error)?;
         if let Some(existing) = &existing {
-            if existing.get_str("owner_id").ok() != Some(&input.owner_id.to_string())
-                || existing.get_str("workspace_id").ok() != Some(&input.workspace_id.to_string())
+            if existing.get_str("owner_id").ok() != Some(owner_text.as_str())
+                || existing.get_str("workspace_id").ok() != Some(workspace_text.as_str())
             {
                 return Ok(None);
             }
@@ -884,9 +885,10 @@ impl MongoExploreRepository {
     }
 
     async fn get_agent(&self, listing_id: Uuid, user_id: Uuid) -> Result<Option<ExploreAgent>, sqlx::Error> {
-        self.listing(listing_id).await?
-            .map(|document| self.build_agent(document, user_id))
-            .transpose().await
+        match self.listing(listing_id).await? {
+            Some(document) => Ok(Some(self.build_agent(document, user_id).await?)),
+            None => Ok(None),
+        }
     }
 
     async fn listing_exists(&self, listing_id: Uuid) -> Result<bool, sqlx::Error> {
