@@ -1,15 +1,6 @@
 #[async_trait]
-impl Storage for SqliteStorage {        if let Some(repository) = &self.mongo_entities {
-            return Ok(repository.is_project_member(workspace_id, project_id, user_id).await?);
-        }
-
-        if let Some(repository) = &self.mongo_entities {
-            return Ok(repository.list_user_projects(workspace_id, user_id).await?);
-        }
-    a        if let Some(repository) = &self.mongo_entities {
-            return Ok(repository.create_project_for_user(workspace_id, user_id, name).await?);
-        }
-sync fn ping(&self) -> Result<(), StorageError> {
+impl Storage for SqliteStorage {
+    async fn ping(&self) -> Result<(), StorageError> {
         if let Some(repository) = &self.mongo_entities {
             repository.ping().await?;
         }
@@ -853,6 +844,9 @@ sync fn ping(&self) -> Result<(), StorageError> {
         user_id: Uuid,
         name: String,
     ) -> Result<Project, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.create_project_for_user(workspace_id, user_id, name).await?);
+        }
         let mut tx = self.pool.begin().await?;
         let workspace_owner: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM workspace_memberships WHERE workspace_id = ? AND user_id = ? AND role = 'owner'",
@@ -909,6 +903,9 @@ sync fn ping(&self) -> Result<(), StorageError> {
         workspace_id: Uuid,
         user_id: Uuid,
     ) -> Result<Vec<Project>, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.list_user_projects(workspace_id, user_id).await?);
+        }
         let rows = sqlx::query(
             "SELECT p.id, p.workspace_id, p.name, p.created_by_user_id, p.created_at
              FROM projects p
@@ -948,6 +945,9 @@ sync fn ping(&self) -> Result<(), StorageError> {
         project_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.is_project_member(workspace_id, project_id, user_id).await?);
+        }
         let exists: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM projects p
              JOIN project_memberships m ON m.project_id = p.id
