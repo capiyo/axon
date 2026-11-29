@@ -53,7 +53,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = BackendConfig::from_env()?;
     let mut storage = SqliteStorage::connect(&config.database_url).await?;
-    let explore_store = Arc::new(ExploreStore::new(storage.sqlite_pool()));
     let memory_outbox = storage.memory_outbox();
 
     let mut capability_memory: Option<Arc<MemoryRepository>> = None;
@@ -101,6 +100,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(repository) = mongo_entity_repository.as_ref() {
         storage.set_mongo_entity_repository(repository.clone());
     }
+
+    let explore_store = Arc::new(if let Some(repository) = mongo_entity_repository.as_ref() {
+        ExploreStore::new_with_mongo(storage.sqlite_pool(), repository.backend().clone())
+    } else {
+        ExploreStore::new(storage.sqlite_pool())
+    });
 
     let memory_epochs = storage
         .memory_epoch_coordinator()
