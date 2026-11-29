@@ -198,6 +198,8 @@ impl MongoBackend {
             false,
         )
         .await?;
+        self.ensure_index("audit_sequences", doc! { "workspace_id": 1 }, true)
+            .await?;
         self.ensure_index("task_execution_leases", doc! { "task_id": 1 }, true)
             .await?;
         self.ensure_index("task_execution_leases", doc! { "expires_at": 1 }, false)
