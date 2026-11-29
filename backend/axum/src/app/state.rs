@@ -49,15 +49,15 @@ pub struct AppState {
     assignment_engine: Option<Arc<dyn ModelAssigner>>,
     /// Bounded in-memory simulator stream; never treated as durable device telemetry.
     pub telemetry: Arc<RwLock<TelemetryStore>>,
-    /// Runtime cache backed by the append-only audit table when SQLite is configured.
+    /// Runtime cache backed by the append-only audit repository.
     pub audit: Arc<RwLock<AuditStore>>,
     storage: Option<Arc<dyn Storage>>,
-    /// Shared MongoDB entity/audit repository during the SQLite-to-Mongo transition.
+    /// Shared MongoDB entity/audit repository.
     pub mongo_entities: Option<Arc<MongoEntityRepository>>,
     pub chat_memory: Option<ChatMemoryStore>,
     pub memory_store: Option<crate::memory_store::MemoryStore>,
     pub memory_epochs: Option<MemoryEpochCoordinator>,
-    /// Long-form document storage. Authorization and lifecycle remain in SQLite.
+    /// Long-form document storage with MongoDB-backed authorization and lifecycle.
     pub memory_documents: Option<Arc<dyn MemoryDocumentRepository>>,
     pub memory: Option<Arc<MemoryRepository>>,
     pub memory_outbox: Option<MemoryOutbox>,
