@@ -544,16 +544,32 @@ impl MongoEntityRepository {
                 None,
                 &mut session,
             ).await?;
-        self.backend.collection::<mongodb::bson::Document>("project_memberships")
-            .update_many_with_session(
-                doc! {
-                    "user_id": target_user_id.to_string(),
-                    "revoked_at": mongodb::bson::Bson::Null,
-                },
-                doc! { "$set": { "revoked_at": now.to_rfc3339() } },
-                None,
-                &mut session,
-            ).await?;
+        let projects = self.backend.collection::<mongodb::bson::Document>("projects");
+        let mut project_cursor = projects.find_with_session(
+            doc! { "workspace_id": workspace_id.to_string() },
+            None,
+            &mut session,
+        ).await?;
+        let mut project_ids = Vec::new();
+        while let Some(project) = project_cursor.try_next().await? {
+            if let Some(id) = project.get_str("id").ok() {
+                project_ids.push(id.to_owned());
+            }
+        }
+        if !project_ids.is_empty() {
+            self.backend.collection::<mongodb::bson::Document>("project_memberships")
+                .update_many_with_session(
+                    doc! {
+                        "project_id": { "$in": project_ids },
+                        "user_id": target_user_id.to_string(),
+                        "revoked_at": mongodb::bson::Bson::Null,
+                        "role": { "$ne": "owner" },
+                    },
+                    doc! { "$set": { "revoked_at": now.to_rfc3339() } },
+                    None,
+                    &mut session,
+                ).await?;
+        }
         self.audit_events.insert_one_with_session(audit, None, &mut session).await?;
         session.commit_transaction().await?;
         Ok(true)
