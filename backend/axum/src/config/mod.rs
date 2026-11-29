@@ -14,7 +14,7 @@ pub enum ConfigError {
     InvalidInteger(&'static str),
     #[error("{0} must not be empty")]
     EmptyValue(&'static str),
-    #[error("AXON_MONGODB_URI is required when MongoDB memory documents are required")]
+    #[error("AXON_MONGODB_URI is required; MongoDB is the only supported backend")]
     MissingMongoUri,
     #[error(
         "AXON_QOIN_MEMORY_SCORING_CONFIG must contain a valid versioned Qoin scoring configuration"
@@ -62,8 +62,8 @@ impl BackendConfig {
         }
 
         let environment = env::var("AXON_ENV").unwrap_or_default();
-        // Production cannot silently opt out of the document store. Local and
-        // test environments may omit MongoDB by leaving it unconfigured.
+        // MongoDB is required in every environment; there is no SQLite
+        // development or test fallback.
         let required = mongo_is_required(
             &environment,
             env::var("AXON_MEMORY_DOCUMENTS_REQUIRED").ok().as_deref(),
@@ -122,11 +122,12 @@ fn parse_bool(name: &'static str, value: &str) -> Result<bool, ConfigError> {
 }
 
 fn mongo_is_required(environment: &str, override_value: Option<&str>) -> Result<bool, ConfigError> {
-    let explicitly_required = override_value
-        .map(|value| parse_bool("AXON_MEMORY_DOCUMENTS_REQUIRED", value))
-        .transpose()?
-        .unwrap_or(false);
-    Ok(environment.eq_ignore_ascii_case("production") || explicitly_required)
+    if let Some(value) = override_value {
+        // Validate the legacy setting, but never permit it to disable MongoDB.
+        let _ = parse_bool("AXON_MEMORY_DOCUMENTS_REQUIRED", value)?;
+    }
+    let _ = environment;
+    Ok(true)
 }
 
 fn integer_from_env(
@@ -197,10 +198,11 @@ mod tests {
     }
 
     #[test]
-    fn production_cannot_disable_required_mongodb() {
+    fn mongodb_is_required_in_every_environment_and_cannot_be_disabled() {
         assert_eq!(mongo_is_required("production", Some("false")), Ok(true));
-        assert_eq!(mongo_is_required("development", Some("false")), Ok(false));
+        assert_eq!(mongo_is_required("development", Some("false")), Ok(true));
         assert_eq!(mongo_is_required("test", Some("true")), Ok(true));
+        assert!(mongo_is_required("development", Some("sometimes")).is_err());
     }
 
     #[test]
