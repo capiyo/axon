@@ -973,6 +973,9 @@ impl Storage for SqliteStorage {
         target_user_id: Uuid,
         role: ProjectRole,
     ) -> Result<ProjectMembership, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return repository.set_project_member(workspace_id, project_id, actor_user_id, target_user_id, role).await;
+        }
         let mut tx = self.pool.begin().await?;
         let project = sqlx::query("SELECT id FROM projects WHERE id = ? AND workspace_id = ?")
             .bind(project_id.to_string())
@@ -1070,6 +1073,9 @@ impl Storage for SqliteStorage {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<bool, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return repository.revoke_project_member(workspace_id, project_id, actor_user_id, target_user_id).await;
+        }
         let mut tx = self.pool.begin().await?;
         let project_exists: Option<i64> =
             sqlx::query_scalar("SELECT 1 FROM projects WHERE id = ? AND workspace_id = ?")
