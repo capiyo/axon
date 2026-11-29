@@ -700,31 +700,57 @@ impl MongoMemoryRepository {
     }
 
     async fn purge_expired(&self, workspace_id: Uuid, now: chrono::DateTime<Utc>) -> Result<u64, MemoryStoreError> {
+        let cutoff = now.to_rfc3339();
         let mut cursor = self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
             .find(mongodb::bson::doc! {
                 "workspace_id": workspace_id.to_string(),
-                "expires_at": { "$ne": mongodb::bson::Bson::Null, "$lte": now.to_rfc3339() },
+                "expires_at": { "$ne": mongodb::bson::Bson::Null, "$lte": &cutoff },
             }, None).await.map_err(Self::db_error)?;
         let mut ids = Vec::new();
-        while let Some(record) = cursor.try_next().await.map_err(Self::db_error)? { ids.push(record.id); }
+        while let Some(record) = cursor.try_next().await.map_err(Self::db_error)? {
+            ids.push(record.id);
+        }
         if ids.is_empty() { return Ok(0); }
+
         let mut session = self.backend.client().start_session(None).await.map_err(Self::db_error)?;
         session.start_transaction(None).await.map_err(Self::db_error)?;
         let mut removed = 0u64;
         for id in ids {
+            let deleted = self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
+                .delete_one_with_session(
+                    mongodb::bson::doc! {
+                        "id": &id,
+                        "workspace_id": workspace_id.to_string(),
+                        "expires_at": { "$ne": mongodb::bson::Bson::Null, "$lte": &cutoff },
+                    },
+                    None,
+                    &mut session,
+                ).await.map_err(Self::db_error)?;
+            if deleted.deleted_count == 0 { continue; }
+
             self.backend.collection::<MongoAgentMemoryGrantDocument>("agent_memory_grants")
-                .delete_many_with_session(mongodb::bson::doc! { "memory_id": &id }, None, &mut session)
-                .await.map_err(Self::db_error)?;
+                .delete_many_with_session(
+                    mongodb::bson::doc! { "memory_id": &id },
+                    None,
+                    &mut session,
+                ).await.map_err(Self::db_error)?;
             self.backend.collection::<MongoAgentMemoryVersionDocument>("agent_memory_versions")
-                .delete_many_with_session(mongodb::bson::doc! { "memory_id": &id }, None, &mut session)
-                .await.map_err(Self::db_error)?;
-            self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
-                .delete_one_with_session(mongodb::bson::doc! {
-                    "id": &id, "workspace_id": workspace_id.to_string(),
-                }, None, &mut session).await.map_err(Self::db_error)?;
-            let memory_id = Uuid::parse_str(&id).map_err(|_| MemoryStoreError::Policy(MemoryError::InvalidRecord))?;
-            self.audit(&mut session, workspace_id, "system:memory-ttl", "agent_memory.expired", "agent_memory", memory_id,
-                json!({})).await?;
+                .delete_many_with_session(
+                    mongodb::bson::doc! { "memory_id": &id },
+                    None,
+                    &mut session,
+                ).await.map_err(Self::db_error)?;
+            let memory_id = Uuid::parse_str(&id)
+                .map_err(|_| MemoryStoreError::Policy(MemoryError::InvalidRecord))?;
+            self.audit(
+                &mut session,
+                workspace_id,
+                "system:memory-ttl",
+                "agent_memory.expired",
+                "agent_memory",
+                memory_id,
+                json!({}),
+            ).await?;
             removed += 1;
         }
         session.commit_transaction().await.map_err(Self::db_error)?;
