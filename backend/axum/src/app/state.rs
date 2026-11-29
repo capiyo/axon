@@ -669,10 +669,6 @@ impl AppState {
             Some(repository) => repository.ping().await.is_ok(),
             None => true,
         };
-        let legacy_ready = match &self.storage {
-            Some(storage) => storage.ping().await.is_ok(),
-            None => false,
-        };
-        mongo_ready && legacy_ready
+        mongo_ready && (self.mongo_entities.is_some() || self.storage.is_some())
     }
 }
