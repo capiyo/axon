@@ -426,7 +426,6 @@ impl MemoryStore {
     }
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct MongoAgentMemoryDocument {
     id: String,
