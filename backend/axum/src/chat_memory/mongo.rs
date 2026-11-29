@@ -50,6 +50,35 @@ struct MongoChatAuditDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoMemoryEventDocument {
+    event_id: String,
+    workspace_id: String,
+    chat_id: String,
+    memory_entry_id: String,
+    event_type: String,
+    payload_json: String,
+    actor: String,
+    occurred_at: String,
+    sequence: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoMemorySequenceDocument {
+    chat_id: String,
+    sequence: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoResumeBriefDocument {
+    chat_id: String,
+    memory_version: i64,
+    last_message_id: Option<String>,
+    prompt_version: String,
+    brief: String,
+    generated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct MongoChatAuditSequence {
     workspace_id: String,
     sequence: i64,
@@ -92,19 +121,20 @@ impl MongoChatMemoryRepository {
         metadata: serde_json::Value,
     ) -> Result<(), mongodb::error::Error> {
         let sequence = self.backend.collection::<MongoChatAuditSequence>("audit_sequences")
-            .find_one_and_update(
+            .find_one_and_update_with_session(
                 doc! { "workspace_id": workspace_id.to_string() },
                 doc! {
                     "$inc": { "sequence": 1_i64 },
                     "$setOnInsert": { "workspace_id": workspace_id.to_string() },
                 },
                 FindOneAndUpdateOptions::builder().upsert(true).return_document(ReturnDocument::After).build(),
+                session,
             ).await?;
         let mut event = crate::audit::AuditEvent::attributed(
             actor.to_owned(), Some(workspace_id), event_type, entity_type, entity_id.to_string(), metadata,
         );
         event.sequence = sequence.map(|item| item.sequence.max(0) as u64).unwrap_or(1);
-        self.audits.insert_one(
+        self.audits.insert_one_with_session(
             MongoChatAuditDocument {
                 event_id: event.event_id,
                 workspace_id: Some(workspace_id.to_string()),
@@ -112,9 +142,156 @@ impl MongoChatMemoryRepository {
                 event,
             },
             None,
+            session,
         ).await?;
-        let _ = session;
         Ok(())
+    }
+
+    async fn replay_memory(&self, chat_id: Uuid) -> Result<std::collections::HashMap<Uuid, MemoryEntry>, sqlx::Error> {
+        let events = self.backend.collection::<MongoMemoryEventDocument>("memory_events");
+        let mut cursor = events.find(
+            doc! { "chat_id": chat_id.to_string() },
+            FindOptions::builder().sort(doc! { "sequence": 1 }).build(),
+        ).await.map_err(Self::chat_error)?;
+        let mut entries = std::collections::HashMap::new();
+        while let Some(event) = cursor.try_next().await.map_err(Self::chat_error)? {
+            let entry: MemoryEntry = serde_json::from_str(&event.payload_json)
+                .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+            entries.insert(entry.id, entry);
+        }
+        Ok(entries)
+    }
+
+    async fn append_memory_event(
+        &self,
+        session: &mut mongodb::ClientSession,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        entry: &MemoryEntry,
+        event_type: &str,
+        actor: &str,
+    ) -> Result<(), sqlx::Error> {
+        let counters = self.backend.collection::<MongoMemorySequenceDocument>("memory_event_sequences");
+        let sequence = counters.find_one_and_update_with_session(
+            doc! { "chat_id": chat_id.to_string() },
+            doc! {
+                "$inc": { "sequence": 1_i64 },
+                "$setOnInsert": { "chat_id": chat_id.to_string() },
+            },
+            FindOneAndUpdateOptions::builder().upsert(true).return_document(ReturnDocument::After).build(),
+            session,
+        ).await.map_err(Self::chat_error)?.map(|item| item.sequence).unwrap_or(1);
+        let payload_json = serde_json::to_string(entry)
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        self.backend.collection::<MongoMemoryEventDocument>("memory_events")
+            .insert_one_with_session(MongoMemoryEventDocument {
+                event_id: Uuid::new_v4().to_string(),
+                workspace_id: workspace_id.to_string(),
+                chat_id: chat_id.to_string(),
+                memory_entry_id: entry.id.to_string(),
+                event_type: event_type.to_owned(),
+                payload_json,
+                actor: actor.to_owned(),
+                occurred_at: Utc::now().to_rfc3339(),
+                sequence,
+            }, None, session).await.map_err(Self::chat_error)?;
+        Ok(())
+    }
+
+    async fn bump_memory_version(
+        &self,
+        session: &mut mongodb::ClientSession,
+        chat_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<(), sqlx::Error> {
+        self.chats.update_one_with_session(
+            doc! { "id": chat_id.to_string() },
+            doc! { "$inc": { "memory_version": 1_i64 }, "$set": { "updated_at": now.to_rfc3339() } },
+            None,
+            session,
+        ).await.map_err(Self::chat_error)?;
+        self.backend.collection::<mongodb::bson::Document>("resume_brief_cache")
+            .delete_one_with_session(doc! { "chat_id": chat_id.to_string() }, None, session)
+            .await.map_err(Self::chat_error)?;
+        Ok(())
+    }
+
+    async fn create_memory_entry(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        actor: &str,
+        input: CreateMemoryEntry,
+    ) -> Result<Option<MemoryEntry>, sqlx::Error> {
+        let chat = self.chats.find_one(doc! {
+            "id": chat_id.to_string(), "workspace_id": workspace_id.to_string(),
+        }, None).await.map_err(Self::chat_error)?;
+        if chat.is_none() { return Ok(None); }
+        let now = Utc::now();
+        let entry = MemoryEntry {
+            id: Uuid::new_v4(), chat_id, entry_type: input.entry_type,
+            text: input.text, reason: input.reason, source_message_id: input.source_message_id,
+            status: "proposed".into(), created_at: now, approved_at: None,
+        };
+        if let Some(source_id) = entry.source_message_id {
+            if self.messages.find_one(doc! {
+                "id": source_id.to_string(), "chat_id": chat_id.to_string(),
+            }, None).await.map_err(Self::chat_error)?.is_none() { return Ok(None); }
+        }
+        let mut session = self.backend.client().start_session(None).await.map_err(Self::chat_error)?;
+        session.start_transaction(None).await.map_err(Self::chat_error)?;
+        self.append_memory_event(&mut session, workspace_id, chat_id, &entry, "created", actor).await?;
+        self.bump_memory_version(&mut session, chat_id, now).await?;
+        self.append_audit(&mut session, workspace_id, actor, "memory.created", "memory_entry", entry.id,
+            serde_json::json!({"chat_id": chat_id, "type": entry.entry_type})).await.map_err(Self::chat_error)?;
+        session.commit_transaction().await.map_err(Self::chat_error)?;
+        Ok(Some(entry))
+    }
+
+    async fn mutate_memory_entry(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        entry_id: Uuid,
+        actor: &str,
+        operation: &str,
+        edit: Option<EditMemoryEntry>,
+    ) -> Result<Option<MemoryEntry>, sqlx::Error> {
+        let chat = self.chats.find_one(doc! {
+            "id": chat_id.to_string(), "workspace_id": workspace_id.to_string(),
+        }, None).await.map_err(Self::chat_error)?;
+        if chat.is_none() { return Ok(None); }
+        let mut current = self.replay_memory(chat_id).await?.remove(&entry_id);
+        let Some(mut entry) = current.take() else { return Ok(None); };
+        if entry.status == "deleted" { return Ok(None); }
+        let event_type = match operation {
+            "approve" => { entry.status = "approved".into(); entry.approved_at = Some(Utc::now()); "approved" }
+            "reject" => { entry.status = "rejected".into(); entry.approved_at = None; "rejected" }
+            "edit" => {
+                let Some(edit) = edit else { return Ok(None); };
+                entry.text = edit.text; entry.reason = edit.reason; entry.status = "proposed".into();
+                entry.approved_at = None; "edited"
+            }
+            "delete" => { entry.status = "deleted".into(); "deleted" }
+            _ => return Ok(None),
+        };
+        let mut session = self.backend.client().start_session(None).await.map_err(Self::chat_error)?;
+        session.start_transaction(None).await.map_err(Self::chat_error)?;
+        self.append_memory_event(&mut session, workspace_id, chat_id, &entry, event_type, actor).await?;
+        if entry.status != "approved" {
+            let index_status = if entry.status == "superseded" { "superseded" } else { "deleted" };
+            self.backend.collection::<mongodb::bson::Document>("memory_vector_index")
+                .update_many_with_session(
+                    doc! { "memory_id": entry.id.to_string() },
+                    doc! { "$set": { "status": index_status } },
+                    None, &mut session,
+                ).await.map_err(Self::chat_error)?;
+        }
+        self.bump_memory_version(&mut session, chat_id, Utc::now()).await?;
+        self.append_audit(&mut session, workspace_id, actor, &format!("memory.{event_type}"), "memory_entry", entry.id,
+            serde_json::json!({"chat_id": chat_id, "status": entry.status})).await.map_err(Self::chat_error)?;
+        session.commit_transaction().await.map_err(Self::chat_error)?;
+        Ok(Some(entry))
     }
 
     async fn list_chats(&self, workspace_id: Uuid) -> Result<Vec<Chat>, sqlx::Error> {
@@ -234,6 +411,7 @@ impl MongoChatMemoryRepository {
             "id": chat_id.to_string(), "workspace_id": workspace_id.to_string(),
         }, None).await.map_err(Self::chat_error)?;
         let Some(document) = document else { return Ok(None); };
+        let memory_version = document.memory_version;
         let chat = Self::to_chat(document)?;
         let mut messages_cursor = self.messages.find(
             doc! { "chat_id": chat_id.to_string() },
@@ -243,14 +421,63 @@ impl MongoChatMemoryRepository {
         while let Some(item) = messages_cursor.try_next().await.map_err(Self::chat_error)? {
             messages.push(Self::to_message(item)?);
         }
-        let memory = Vec::new();
+        let mut memory = self.replay_memory(chat_id).await?.into_values()
+            .filter(|entry| entry.status != "deleted").collect::<Vec<_>>();
+        memory.sort_by_key(|entry| entry.created_at);
+        let last_message_id = messages.last().map(|message| message.id.to_string());
+        let cache = self.backend.collection::<MongoResumeBriefDocument>("resume_brief_cache")
+            .find_one(doc! { "chat_id": chat_id.to_string() }, None).await.map_err(Self::chat_error)?;
+        let brief = if let Some(cache) = cache {
+            if cache.memory_version == memory_version && cache.last_message_id == last_message_id
+                && cache.prompt_version == RESUME_PROMPT_VERSION {
+                cache.brief
+            } else {
+                self.regenerate_brief(chat_id, memory_version, last_message_id, &memory, &messages).await?
+            }
+        } else {
+            self.regenerate_brief(chat_id, memory_version, last_message_id, &memory, &messages).await?
+        };
+        Ok(Some(ChatDetail { chat, messages, memory, resume_brief: brief }))
+    }
+
+    async fn regenerate_brief(
+        &self,
+        chat_id: Uuid,
+        memory_version: i64,
+        last_message_id: Option<String>,
+        memory: &[MemoryEntry],
+        messages: &[ChatMessage],
+    ) -> Result<String, sqlx::Error> {
+        let approved = memory.iter().filter(|entry| entry.status == "approved").collect::<Vec<_>>();
         let recent = messages.iter().rev().take(6).collect::<Vec<_>>();
+        let section = |kind: &str| approved.iter().filter(|entry| entry.entry_type == kind)
+            .map(|entry| entry.text.as_str()).collect::<Vec<_>>();
         let where_left_off = recent.iter().rev()
             .find(|message| message.role == "user" || message.role == "assistant")
             .map(|message| format!("{}: {}", message.role, message.content))
             .unwrap_or_else(|| "No conversation activity yet.".into());
-        let brief = truncate_words(&format!("Where left off: {where_left_off}\nDecisions: None recorded\nOpen tasks: None recorded\nNext / constraints: No next step recorded"), 190);
-        Ok(Some(ChatDetail { chat, messages, memory, resume_brief: brief }))
+        let decisions = section("decision");
+        let open_tasks = section("open_task");
+        let next = section("note").into_iter().chain(section("constraint")).collect::<Vec<_>>();
+        let mut lines = vec![
+            format!("Where left off: {where_left_off}"),
+            format!("Decisions: {}", if decisions.is_empty() { "None recorded".to_owned() } else { decisions.join("; ") }),
+            format!("Open tasks: {}", if open_tasks.is_empty() { "None recorded".to_owned() } else { open_tasks.join("; ") }),
+            format!("Next / constraints: {}", if next.is_empty() { "No next step recorded".to_owned() } else { next.join("; ") }),
+        ];
+        let facts = section("fact");
+        if !facts.is_empty() { lines.push(format!("Facts: {}", facts.join("; "))); }
+        let brief = truncate_words(&lines.join("\n"), 190);
+        self.backend.collection::<MongoResumeBriefDocument>("resume_brief_cache").update_one(
+            doc! { "chat_id": chat_id.to_string() },
+            doc! { "$set": {
+                "chat_id": chat_id.to_string(), "memory_version": memory_version,
+                "last_message_id": last_message_id, "prompt_version": RESUME_PROMPT_VERSION,
+                "brief": &brief, "generated_at": Utc::now().to_rfc3339(),
+            }},
+            mongodb::options::UpdateOptions::builder().upsert(true).build(),
+        ).await.map_err(Self::chat_error)?;
+        Ok(brief)
     }
 
     async fn append_message(&self, workspace_id: Uuid, chat_id: Uuid, actor: &str, input: CreateMessage) -> Result<Option<ChatMessage>, sqlx::Error> {
