@@ -1291,12 +1291,32 @@ impl MongoExploreRepository {
 
     async fn toggle_listing_like(&self, listing_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
         if self.listing(listing_id).await?.is_none() { return Ok(false); }
-        self.toggle_relation("agent_listing_likes", "listing_id", listing_id, user_id).await
+        let liked = self.toggle_relation("agent_listing_likes", "listing_id", listing_id, user_id).await?;
+        if liked {
+            self.notify_listing_owner(
+                listing_id,
+                user_id,
+                "explore.agent_liked",
+                "Someone liked your agent",
+                "Your public agent received a like.",
+            ).await?;
+        }
+        Ok(liked)
     }
 
     async fn toggle_follow(&self, listing_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
         if self.listing(listing_id).await?.is_none() { return Ok(false); }
-        self.toggle_relation("agent_listing_follows", "listing_id", listing_id, user_id).await
+        let following = self.toggle_relation("agent_listing_follows", "listing_id", listing_id, user_id).await?;
+        if following {
+            self.notify_listing_owner(
+                listing_id,
+                user_id,
+                "explore.agent_followed",
+                "Someone followed your agent",
+                "Your public agent received a new follower.",
+            ).await?;
+        }
+        Ok(following)
     }
 }
 
