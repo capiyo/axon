@@ -127,7 +127,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))
     });
 
-    let agent_memory_store = MemoryStore::new(storage.sqlite_pool());
+    let agent_memory_store = if let Some(repository) = mongo_entity_repository.as_ref() {
+        MemoryStore::new_with_mongo(storage.sqlite_pool(), repository.backend().clone())
+    } else {
+        MemoryStore::new(storage.sqlite_pool())
+    };
     let state = AppState::with_storage(storage.shared())
         .await?
         .with_explore_store(explore_store)
