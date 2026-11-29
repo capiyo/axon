@@ -13,6 +13,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct ExploreStore {
     pool: SqlitePool,
+    mongo: Option<Arc<MongoExploreRepository>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -157,13 +158,23 @@ fn error(status: StatusCode, message: &str) -> (StatusCode, Json<ExploreApiError
 
 impl ExploreStore {
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+        Self { pool, mongo: None }
+    }
+
+    pub fn new_with_mongo(pool: SqlitePool, backend: crate::mongo_backend::MongoBackend) -> Self {
+        Self {
+            pool,
+            mongo: Some(Arc::new(MongoExploreRepository::new(backend))),
+        }
     }
 
     pub async fn publish(
         &self,
         input: PublishAgentRecord<'_>,
     ) -> Result<Option<Uuid>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.publish(input).await;
+        }
         let now = Utc::now();
         let listing_id = Uuid::new_v4();
         let result = sqlx::query(
@@ -201,6 +212,9 @@ impl ExploreStore {
         workspace_id: Uuid,
         owner_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.unpublish(agent_id, workspace_id, owner_id).await;
+        }
         let result = sqlx::query(
             "DELETE FROM agent_listings WHERE agent_id = ? AND workspace_id = ? AND owner_id = ?",
         )
@@ -219,6 +233,9 @@ impl ExploreStore {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<ExploreAgent>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.list_agents(user_id, sort, limit, offset).await;
+        }
         let order = match sort {
             "popular" => "like_count DESC, comment_count DESC, updated_at DESC",
             "discussed" => "comment_count DESC, like_count DESC, updated_at DESC",
@@ -249,6 +266,9 @@ impl ExploreStore {
         listing_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<ExploreAgent>, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.get_agent(listing_id, user_id).await;
+        }
         let row = sqlx::query(
             "SELECT l.id, l.agent_id, l.workspace_id, l.owner_id, l.title, l.provider, l.description, l.category, l.created_at, l.updated_at,
              (SELECT COUNT(*) FROM agent_listing_likes x WHERE x.listing_id = l.id) AS like_count,
@@ -268,6 +288,9 @@ impl ExploreStore {
     }
 
     pub async fn listing_exists(&self, listing_id: Uuid) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.listing_exists(listing_id).await;
+        }
         let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM agent_listings WHERE id = ?")
             .bind(listing_id.to_string())
             .fetch_optional(&self.pool)
@@ -452,6 +475,9 @@ impl ExploreStore {
         listing_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.toggle_listing_like(listing_id, user_id).await;
+        }
         let liked = toggle_relation(
             &self.pool,
             "agent_listing_likes",
@@ -479,6 +505,9 @@ impl ExploreStore {
         listing_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, sqlx::Error> {
+        if let Some(repository) = &self.mongo {
+            return repository.toggle_follow(listing_id, user_id).await;
+        }
         let following = toggle_relation(
             &self.pool,
             "agent_listing_follows",
@@ -723,6 +752,179 @@ impl ExploreStore {
         Ok(true)
     }
 }
+
+
+#[derive(Clone)]
+struct MongoExploreRepository {
+    backend: crate::mongo_backend::MongoBackend,
+}
+
+impl MongoExploreRepository {
+    fn new(backend: crate::mongo_backend::MongoBackend) -> Self { Self { backend } }
+
+    fn db_error(error: mongodb::error::Error) -> sqlx::Error {
+        sqlx::Error::Protocol(error.to_string())
+    }
+
+    fn parse_time(value: &str) -> Result<DateTime<Utc>, sqlx::Error> {
+        DateTime::parse_from_rfc3339(value)
+            .map(|time| time.with_timezone(&Utc))
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))
+    }
+
+    fn parse_id(value: &str) -> Result<Uuid, sqlx::Error> {
+        Uuid::parse_str(value).map_err(|error| sqlx::Error::Protocol(error.to_string()))
+    }
+
+    async fn listing(&self, listing_id: Uuid) -> Result<Option<mongodb::bson::Document>, sqlx::Error> {
+        self.backend.collection::<mongodb::bson::Document>("agent_listings")
+            .find_one(mongodb::bson::doc! { "id": listing_id.to_string() }, None)
+            .await.map_err(Self::db_error)
+    }
+
+    async fn build_agent(
+        &self,
+        document: mongodb::bson::Document,
+        user_id: Uuid,
+    ) -> Result<ExploreAgent, sqlx::Error> {
+        use mongodb::bson::Bson;
+        let id = Self::parse_id(document.get_str("id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let agent_id = Self::parse_id(document.get_str("agent_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let workspace_id = Self::parse_id(document.get_str("workspace_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let owner_id = Self::parse_id(document.get_str("owner_id").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let created_at = Self::parse_time(document.get_str("created_at").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let updated_at = Self::parse_time(document.get_str("updated_at").map_err(|e| sqlx::Error::Protocol(e.to_string()))?)?;
+        let likes = self.backend.collection::<mongodb::bson::Document>("agent_listing_likes");
+        let comments = self.backend.collection::<mongodb::bson::Document>("agent_comments");
+        let follows = self.backend.collection::<mongodb::bson::Document>("agent_listing_follows");
+        let like_count = likes.count_documents(mongodb::bson::doc! { "listing_id": id.to_string() }, None)
+            .await.map_err(Self::db_error)? as i64;
+        let comment_count = comments.count_documents(mongodb::bson::doc! {
+            "listing_id": id.to_string(), "status": "visible",
+        }, None).await.map_err(Self::db_error)? as i64;
+        let is_liked = likes.find_one(mongodb::bson::doc! {
+            "listing_id": id.to_string(), "user_id": user_id.to_string(),
+        }, None).await.map_err(Self::db_error)?.is_some();
+        let is_following = follows.find_one(mongodb::bson::doc! {
+            "listing_id": id.to_string(), "user_id": user_id.to_string(),
+        }, None).await.map_err(Self::db_error)?.is_some();
+        let _ = Bson::Null;
+        Ok(ExploreAgent {
+            id, agent_id, workspace_id, owner_id,
+            title: document.get_str("title").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+            provider: document.get_str("provider").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+            description: document.get_str("description").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+            category: document.get_str("category").map_err(|e| sqlx::Error::Protocol(e.to_string()))?.to_owned(),
+            created_at, updated_at, like_count, comment_count, is_liked, is_following,
+            is_owner: owner_id == user_id,
+        })
+    }
+
+    async fn publish(&self, input: PublishAgentRecord<'_>) -> Result<Option<Uuid>, sqlx::Error> {
+        let listings = self.backend.collection::<mongodb::bson::Document>("agent_listings");
+        let existing = listings.find_one(mongodb::bson::doc! {
+            "agent_id": input.agent_id.to_string(),
+        }, None).await.map_err(Self::db_error)?;
+        if let Some(existing) = &existing {
+            if existing.get_str("owner_id").ok() != Some(&input.owner_id.to_string())
+                || existing.get_str("workspace_id").ok() != Some(&input.workspace_id.to_string())
+            {
+                return Ok(None);
+            }
+        }
+        let now = Utc::now().to_rfc3339();
+        let id = existing.as_ref().and_then(|item| item.get_str("id").ok())
+            .and_then(|value| Uuid::parse_str(value).ok()).unwrap_or_else(Uuid::new_v4);
+        listings.update_one(
+            mongodb::bson::doc! { "agent_id": input.agent_id.to_string() },
+            mongodb::bson::doc! { "$set": {
+                "id": id.to_string(),
+                "agent_id": input.agent_id.to_string(),
+                "workspace_id": input.workspace_id.to_string(),
+                "owner_id": input.owner_id.to_string(),
+                "title": input.title,
+                "provider": input.provider,
+                "description": input.description,
+                "category": input.category,
+                "updated_at": &now,
+            }, "$setOnInsert": { "created_at": &now }},
+            mongodb::options::UpdateOptions::builder().upsert(true).build(),
+        ).await.map_err(Self::db_error)?;
+        Ok(Some(id))
+    }
+
+    async fn unpublish(&self, agent_id: Uuid, workspace_id: Uuid, owner_id: Uuid) -> Result<bool, sqlx::Error> {
+        let result = self.backend.collection::<mongodb::bson::Document>("agent_listings")
+            .delete_one(mongodb::bson::doc! {
+                "agent_id": agent_id.to_string(),
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+            }, None).await.map_err(Self::db_error)?;
+        Ok(result.deleted_count == 1)
+    }
+
+    async fn list_agents(&self, user_id: Uuid, sort: &str, limit: i64, offset: i64) -> Result<Vec<ExploreAgent>, sqlx::Error> {
+        let mut cursor = self.backend.collection::<mongodb::bson::Document>("agent_listings")
+            .find(None, None).await.map_err(Self::db_error)?;
+        let mut agents = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            agents.push(self.build_agent(document, user_id).await?);
+        }
+        agents.sort_by(|a, b| {
+            let ordering = match sort {
+                "popular" => b.like_count.cmp(&a.like_count).then(b.comment_count.cmp(&a.comment_count)),
+                "discussed" => b.comment_count.cmp(&a.comment_count).then(b.like_count.cmp(&a.like_count)),
+                _ => std::cmp::Ordering::Equal,
+            };
+            ordering.then(b.updated_at.cmp(&a.updated_at))
+        });
+        let start = usize::try_from(offset.max(0)).unwrap_or(usize::MAX).min(agents.len());
+        let end = start.saturating_add(usize::try_from(limit.clamp(1, 50)).unwrap_or(50)).min(agents.len());
+        Ok(agents.into_iter().skip(start).take(end - start).collect())
+    }
+
+    async fn get_agent(&self, listing_id: Uuid, user_id: Uuid) -> Result<Option<ExploreAgent>, sqlx::Error> {
+        self.listing(listing_id).await?
+            .map(|document| self.build_agent(document, user_id))
+            .transpose().await
+    }
+
+    async fn listing_exists(&self, listing_id: Uuid) -> Result<bool, sqlx::Error> {
+        Ok(self.listing(listing_id).await?.is_some())
+    }
+
+    async fn toggle_relation(
+        &self,
+        collection: &str,
+        foreign_key: &str,
+        listing_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        let collection = self.backend.collection::<mongodb::bson::Document>(collection);
+        let mut filter = mongodb::bson::doc! { "user_id": user_id.to_string() };
+        filter.insert(foreign_key, listing_id.to_string());
+        let removed = collection.delete_one(filter.clone(), None).await.map_err(Self::db_error)?;
+        if removed.deleted_count == 1 { return Ok(false); }
+        let mut document = filter;
+        document.insert("created_at", Utc::now().to_rfc3339());
+        match collection.insert_one(document, None).await {
+            Ok(_) => Ok(true),
+            Err(error) if error.to_string().contains("E11000") => Ok(true),
+            Err(error) => Err(Self::db_error(error)),
+        }
+    }
+
+    async fn toggle_listing_like(&self, listing_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
+        if self.listing(listing_id).await?.is_none() { return Ok(false); }
+        self.toggle_relation("agent_listing_likes", "listing_id", listing_id, user_id).await
+    }
+
+    async fn toggle_follow(&self, listing_id: Uuid, user_id: Uuid) -> Result<bool, sqlx::Error> {
+        if self.listing(listing_id).await?.is_none() { return Ok(false); }
+        self.toggle_relation("agent_listing_follows", "listing_id", listing_id, user_id).await
+    }
+}
+
 
 async fn toggle_relation(
     pool: &SqlitePool,
