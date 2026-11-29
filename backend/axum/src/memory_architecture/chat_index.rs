@@ -87,6 +87,7 @@ impl MemoryEpochCoordinator {
             "content": content, "created_at": created_at, "source_kind": "chat_message"
         }).to_string();
         let now = Utc::now().to_rfc3339();
+        let model_version = input.vector.model_version.clone();
         let vector_json = serde_json::to_string(&input.vector)
             .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
         let tags_json = serde_json::to_string(&input.tags)
@@ -116,12 +117,28 @@ impl MemoryEpochCoordinator {
                     "outcome_score": 0.5_f64,
                     "evidence_score": f64::from(input.evidence_score),
                     "source_event_sequence": 0_i64,
-                    "model_version": input.vector.model_version,
-                    "indexed_at": now,
+                    "model_version": model_version.clone(),
+                    "indexed_at": now.clone(),
                     "source_kind": "chat_message",
                 }},
                 mongodb::options::UpdateOptions::builder().upsert(true).build(),
             ).await.map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+        sqlx::query(
+            "INSERT INTO memory_vector_index (memory_id, workspace_id, chat_id, task_id, project_id, owner_agent_id, visibility, status, qoin_vector_json, key_metadata_json, value_payload_json, tags_json, dependency_ids_json, outcome_score, evidence_score, source_event_sequence, model_version, indexed_at, source_kind) VALUES (?, ?, ?, NULL, NULL, NULL, 'workspace_shared', 'approved', ?, ?, ?, ?, ?, 0.5, ?, 0, ?, ?, 'chat_message') ON CONFLICT(memory_id) DO UPDATE SET workspace_id=excluded.workspace_id, chat_id=excluded.chat_id, task_id=NULL, project_id=NULL, owner_agent_id=NULL, visibility='workspace_shared', status='approved', qoin_vector_json=excluded.qoin_vector_json, key_metadata_json=excluded.key_metadata_json, value_payload_json=excluded.value_payload_json, tags_json=excluded.tags_json, dependency_ids_json=excluded.dependency_ids_json, outcome_score=0.5, evidence_score=excluded.evidence_score, source_event_sequence=0, model_version=excluded.model_version, indexed_at=excluded.indexed_at, source_kind='chat_message'"
+        )
+        .bind(input.message_id.to_string())
+        .bind(input.workspace_id.to_string())
+        .bind(input.chat_id.to_string())
+        .bind(vector_json)
+        .bind(metadata_json)
+        .bind(payload)
+        .bind(tags_json)
+        .bind(dependencies_json)
+        .bind(input.evidence_score)
+        .bind(model_version)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
