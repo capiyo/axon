@@ -9,8 +9,8 @@ use axon_api::{
     memory_vector_provider::LexicalMemoryVectorProvider,
     model_discovery::run_discovery_scheduler,
     qoin_vectors::QoinVectorClient,
-    storage::{mongo_entities::MongoEntityRepository, SqliteStorage},
     mongo_backend::MongoBackend,
+    storage::{mongo_entities::MongoEntityRepository, SqliteStorage},
     AppState,
 };
 use std::{env, net::SocketAddr, sync::Arc};
@@ -63,8 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut capability_memory: Option<Arc<MemoryRepository>> = None;
     let mut mongo_entity_repository: Option<Arc<MongoEntityRepository>> = None;
-    let memory_documents: Option<Arc<dyn MemoryDocumentRepository>> =
-        match config.mongo.as_ref() {
+    let memory_documents: Option<Arc<dyn MemoryDocumentRepository>> = match config.mongo.as_ref() {
             Some(settings) => {
                 capability_memory = Some(Arc::new(
                     MemoryRepository::connect(&settings.uri, &settings.database)
@@ -73,7 +72,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             "MongoDB capability and imported-memory repository failed its connection check"
                         })?,
                 ));
-                let mongo_backend = MongoBackend::connect(
+            let mongo_backend = MongoBackend::connect(
                     &settings.uri,
                     &settings.database,
                     settings.connect_timeout,
@@ -84,32 +83,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map_err(|_| {
                     "MongoDB backend connection or health check failed; verify the configured URI, network, and TLS settings"
                 })?;
-                mongo_entity_repository = Some(Arc::new(MongoEntityRepository::new(
-                    mongo_backend.clone(),
-                )));
-                let repository = MongoMemoryDocumentRepository::from_backend(
-                    mongo_backend,
-                    &settings.collection,
-                )
-                .await
-                .map_err(|_| {
-                    "MongoDB memory document indexes could not be initialized"
-                })?;
-                tracing::info!(
-                    database = %settings.database,
-                    collection = %settings.collection,
-                    max_pool_size = settings.max_pool_size,
-                    "Shared MongoDB backend connected"
-                );
-                Some(Arc::new(repository))
-            }
-            None => {
-                tracing::warn!(
-                    "MongoDB is not configured; SQLite remains the active backend store"
-                );
-                None
-            }
-        };
+            mongo_entity_repository =
+                Some(Arc::new(MongoEntityRepository::new(mongo_backend.clone())));
+            let repository =
+                MongoMemoryDocumentRepository::from_backend(mongo_backend, &settings.collection)
+                    .await
+                    .map_err(|_| "MongoDB memory document indexes could not be initialized")?;
+            tracing::info!(
+                database = %settings.database,
+                collection = %settings.collection,
+                max_pool_size = settings.max_pool_size,
+                "Shared MongoDB backend connected"
+            );
+            Some(Arc::new(repository))
+        }
+        None => {
+            tracing::warn!("MongoDB is not configured; SQLite remains the active backend store");
+            None
+        }
+    };
 
     if let Some(repository) = mongo_entity_repository.as_ref() {
         storage.set_mongo_entity_repository(repository.clone());
