@@ -365,6 +365,7 @@ pub trait Storage: Send + Sync {
 #[derive(Clone)]
 pub struct SqliteStorage {
     pool: SqlitePool,
+    mongo_entities: Option<Arc<crate::storage::mongo_entities::MongoEntityRepository>>,
 }
 
 impl SqliteStorage {
@@ -377,7 +378,7 @@ impl SqliteStorage {
             .connect_with(options)
             .await?;
         sqlx::migrate!("./migrations").run(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self { pool, mongo_entities: None })
     }
 
     pub async fn connect_in_memory() -> Result<Self, StorageError> {
@@ -399,6 +400,15 @@ impl SqliteStorage {
         avatar_url: Option<&str>,
     ) -> Result<UserWorkspace, StorageError> {
         Storage::ensure_google_user(self, identity_subject, email, display_name, avatar_url).await
+    }
+
+    /// Route entity, audit, and task-lease persistence through MongoDB after
+    /// the shared repository has passed its startup health check.
+    pub fn set_mongo_entity_repository(
+        &mut self,
+        repository: Arc<crate::storage::mongo_entities::MongoEntityRepository>,
+    ) {
+        self.mongo_entities = Some(repository);
     }
 
     pub fn sqlite_pool(&self) -> SqlitePool {
