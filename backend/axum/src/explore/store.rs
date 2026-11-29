@@ -932,6 +932,8 @@ impl MongoExploreRepository {
     }
 
 
+}
+
 impl MongoExploreRepository {
     async fn notify_user(&self, notification: NotificationInput<'_>) -> Result<(), sqlx::Error> {
         if notification.recipient_id.is_nil() || notification.recipient_id == notification.actor_id {
@@ -1266,8 +1268,6 @@ impl MongoExploreRepository {
         }).await?;
         Ok(true)
     }
-}
-
     async fn toggle_relation(
         &self,
         collection: &str,
