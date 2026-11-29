@@ -1175,6 +1175,9 @@ impl Storage for SqliteStorage {
         user_id: Uuid,
         usage_date: &str,
     ) -> Result<u64, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.daily_model_spend(user_id, usage_date).await?);
+        }
         let spent: Option<i64> = sqlx::query_scalar(
             "SELECT spent_micros FROM model_daily_spend WHERE user_id = ? AND usage_date = ?",
         )
@@ -1193,6 +1196,11 @@ impl Storage for SqliteStorage {
         amount_micros: u64,
         daily_limit_micros: u64,
     ) -> Result<bool, StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            return Ok(repository.reserve_model_spend(
+                user_id, workspace_id, usage_date, amount_micros, daily_limit_micros,
+            ).await?);
+        }
         let Ok(amount) = i64::try_from(amount_micros) else {
             return Ok(false);
         };
