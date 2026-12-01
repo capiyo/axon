@@ -248,7 +248,7 @@ impl ChatMemoryStore {
     async fn messages_for_chat(
         &self,
         chat_id: Uuid,
-    ) -> Result<Vec<ChatMessage>, mongodb::error::Error> {
+    ) -> Result<Vec<ChatMessage>, ChatMemoryError> {
         let mut cursor = self
             .backend
             .collection::<ChatMessageDocument>("chat_messages")
@@ -272,7 +272,7 @@ impl ChatMemoryStore {
     async fn memory_for_chat(
         &self,
         chat_id: Uuid,
-    ) -> Result<Vec<MemoryEntry>, mongodb::error::Error> {
+    ) -> Result<Vec<MemoryEntry>, ChatMemoryError> {
         let mut cursor = self
             .backend
             .collection::<MemoryEntryDocument>("chat_memory_entries")
@@ -296,7 +296,7 @@ impl ChatMemoryStore {
     async fn last_message_for_chat(
         &self,
         chat_id: Uuid,
-    ) -> Result<Option<ChatMessage>, mongodb::error::Error> {
+    ) -> Result<Option<ChatMessage>, ChatMemoryError> {
         let mut cursor = self
             .backend
             .collection::<ChatMessageDocument>("chat_messages")
@@ -318,7 +318,7 @@ impl ChatMemoryStore {
         &self,
         chat_id: Uuid,
         user_id: Uuid,
-    ) -> Result<i64, mongodb::error::Error> {
+    ) -> Result<i64, ChatMemoryError> {
         let read_state = self
             .backend
             .collection::<mongodb::bson::Document>("chat_read_states")
@@ -350,7 +350,7 @@ impl ChatMemoryStore {
         Ok(count.min(i64::MAX as u64) as i64)
     }
 
-    async fn is_liked(&self, chat_id: Uuid, user_id: Uuid) -> Result<bool, mongodb::error::Error> {
+    async fn is_liked(&self, chat_id: Uuid, user_id: Uuid) -> Result<bool, ChatMemoryError> {
         Ok(self
             .backend
             .collection::<mongodb::bson::Document>("chat_reactions")
@@ -372,7 +372,7 @@ impl ChatMemoryStore {
         &self,
         offset: u64,
         limit: i64,
-    ) -> Result<Vec<Chat>, mongodb::error::Error> {
+    ) -> Result<Vec<Chat>, ChatMemoryError> {
         let mut cursor = self
             .backend
             .collection::<ChatDocument>("chats")
@@ -398,7 +398,7 @@ impl ChatMemoryStore {
         &self,
         workspace_id: Uuid,
         owner_id: Uuid,
-    ) -> Result<Vec<Chat>, mongodb::error::Error> {
+    ) -> Result<Vec<Chat>, ChatMemoryError> {
         let mut cursor = self
             .backend
             .collection::<ChatDocument>("chats")
@@ -444,7 +444,7 @@ impl ChatMemoryStore {
         owner_id: Uuid,
         _actor: &str,
         title: String,
-    ) -> Result<Chat, mongodb::error::Error> {
+    ) -> Result<Chat, ChatMemoryError> {
         let now = Utc::now();
         let chat = Chat {
             id: Uuid::new_v4(),
@@ -484,7 +484,7 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         chat_id: Uuid,
         owner_id: Uuid,
-    ) -> Result<Option<ChatDetail>, mongodb::error::Error> {
+    ) -> Result<Option<ChatDetail>, ChatMemoryError> {
         let Some(mut chat) = self.chat_for_owner(workspace_id, chat_id, owner_id).await? else {
             return Ok(None);
         };
@@ -515,7 +515,7 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         actor: &str,
         input: CreateMessage,
-    ) -> Result<Option<ChatMessage>, mongodb::error::Error> {
+    ) -> Result<Option<ChatMessage>, ChatMemoryError> {
         let Some(owner_id) = actor_id(actor) else {
             return Ok(None);
         };
@@ -572,7 +572,7 @@ impl ChatMemoryStore {
         owner_id: Uuid,
         run_id: Uuid,
         content: String,
-    ) -> Result<Option<ChatMessage>, mongodb::error::Error> {
+    ) -> Result<Option<ChatMessage>, ChatMemoryError> {
         if self
             .chat_for_owner(workspace_id, chat_id, owner_id)
             .await?
@@ -687,7 +687,7 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         owner_id: Uuid,
         agents: Vec<String>,
-    ) -> Result<bool, mongodb::error::Error> {
+    ) -> Result<bool, ChatMemoryError> {
         if self
             .chat_for_owner(workspace_id, chat_id, owner_id)
             .await?
@@ -720,7 +720,7 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         chat_id: Uuid,
         user_id: Uuid,
-    ) -> Result<bool, mongodb::error::Error> {
+    ) -> Result<bool, ChatMemoryError> {
         if self
             .chat_for_owner(workspace_id, chat_id, user_id)
             .await?
@@ -749,7 +749,7 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         user_id: Uuid,
         _actor: &str,
-    ) -> Result<Option<bool>, mongodb::error::Error> {
+    ) -> Result<Option<bool>, ChatMemoryError> {
         if self
             .chat_for_owner(workspace_id, chat_id, user_id)
             .await?
@@ -789,7 +789,7 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         chat_id: Uuid,
         actor: &str,
-    ) -> Result<bool, mongodb::error::Error> {
+    ) -> Result<bool, ChatMemoryError> {
         let Some(owner_id) = actor_id(actor) else {
             return Ok(false);
         };
@@ -815,7 +815,7 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         actor: &str,
         input: CreateMemoryEntry,
-    ) -> Result<Option<MemoryEntry>, mongodb::error::Error> {
+    ) -> Result<Option<MemoryEntry>, ChatMemoryError> {
         let Some(owner_id) = actor_id(actor) else {
             return Ok(None);
         };
@@ -868,7 +868,7 @@ impl ChatMemoryStore {
         actor: &str,
         action: &str,
         edit: Option<EditMemoryEntry>,
-    ) -> Result<Option<MemoryEntry>, mongodb::error::Error> {
+    ) -> Result<Option<MemoryEntry>, ChatMemoryError> {
         let Some(owner_id) = actor_id(actor) else {
             return Ok(None);
         };
