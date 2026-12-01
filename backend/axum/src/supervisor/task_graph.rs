@@ -304,7 +304,13 @@ impl TaskGraph {
 
     pub fn blocked_node_ids(&self) -> Vec<Uuid> {
         self.nodes.values()
-            .filter(|node| node.state == NodeState::BlockedNoEligibleAgent)
+            .filter(|node| {
+                node.state == NodeState::BlockedNoEligibleAgent
+                    && node.dependencies.iter().all(|dependency| {
+                        self.nodes.get(dependency)
+                            .is_some_and(|parent| parent.state == NodeState::Succeeded)
+                    })
+            })
             .map(|node| node.id)
             .collect()
     }
