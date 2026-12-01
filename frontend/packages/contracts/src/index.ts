@@ -268,6 +268,7 @@ export type ChatMessage = {
   content: string;
   created_at: string;
   answered_by: string | null;
+  source_run_id: string | null;
 };
 
 export type ImportedMessage = {

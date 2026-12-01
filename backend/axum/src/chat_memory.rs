@@ -35,6 +35,8 @@ pub struct ChatMessage {
     pub content: String,
     pub created_at: DateTime<Utc>,
     pub answered_by: Option<String>,
+    #[serde(default)]
+    pub source_run_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,6 +109,8 @@ struct ChatMessageDocument {
     content: String,
     created_at: String,
     answered_by: Option<String>,
+    #[serde(default)]
+    source_run_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,6 +165,8 @@ fn message_from_document(document: ChatMessageDocument) -> Option<ChatMessage> {
         content: document.content,
         created_at: parse_time(&document.created_at),
         answered_by: document.answered_by,
+        source_run_id: document.source_run_id
+            .and_then(|id| Uuid::parse_str(&id).ok()),
     })
 }
 
@@ -267,6 +273,64 @@ impl ChatMemoryStore {
         Ok(entries)
     }
 
+    async fn last_message_for_chat(
+        &self,
+        chat_id: Uuid,
+    ) -> Result<Option<ChatMessage>, mongodb::error::Error> {
+        let mut cursor = self
+            .backend
+            .collection::<ChatMessageDocument>("chat_messages")
+            .find(
+                doc! { "chat_id": chat_id.to_string() },
+                mongodb::options::FindOptions::builder()
+                    .sort(doc! { "created_at": -1, "id": -1 })
+                    .limit(Some(1))
+                    .build(),
+            )
+            .await?;
+        match cursor.try_next().await? {
+            Some(document) => Ok(message_from_document(document)),
+            None => Ok(None),
+        }
+    }
+
+    async fn unread_count_for_chat(
+        &self,
+        chat_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<i64, mongodb::error::Error> {
+        let read_state = self
+            .backend
+            .collection::<mongodb::bson::Document>("chat_read_states")
+            .find_one(
+                doc! {
+                    "chat_id": chat_id.to_string(),
+                    "user_id": user_id.to_string(),
+                },
+                None,
+            )
+            .await?;
+        let read_at = read_state
+            .and_then(|state| state.get_str("read_at").ok().map(str::to_owned));
+        let filter = match read_at {
+            Some(read_at) => doc! {
+                "chat_id": chat_id.to_string(),
+                "role": "assistant",
+                "created_at": { "$gt": read_at },
+            },
+            None => doc! {
+                "chat_id": chat_id.to_string(),
+                "role": "assistant",
+            },
+        };
+        let count = self
+            .backend
+            .collection::<mongodb::bson::Document>("chat_messages")
+            .count_documents(filter, None)
+            .await?;
+        Ok(count.min(i64::MAX as u64) as i64)
+    }
+
     async fn is_liked(&self, chat_id: Uuid, user_id: Uuid) -> Result<bool, mongodb::error::Error> {
         Ok(self
             .backend
@@ -334,9 +398,14 @@ impl ChatMemoryStore {
         let mut chats = Vec::new();
         while let Some(document) = cursor.try_next().await? {
             let Some(mut chat) = chat_from_document(document) else { continue; };
-            let messages = self.messages_for_chat(chat.id).await?;
-            chat.message_count = messages.len() as i64;
-            chat.last_message = messages.last().cloned();
+            let message_count = self
+                .backend
+                .collection::<mongodb::bson::Document>("chat_messages")
+                .count_documents(doc! { "chat_id": chat.id.to_string() }, None)
+                .await?;
+            chat.message_count = message_count.min(i64::MAX as u64) as i64;
+            chat.last_message = self.last_message_for_chat(chat.id).await?;
+            chat.unread_count = self.unread_count_for_chat(chat.id, owner_id).await?;
             chat.is_liked = self.is_liked(chat.id, owner_id).await?;
             chats.push(chat);
         }
@@ -390,6 +459,7 @@ impl ChatMemoryStore {
         let memory = self.memory_for_chat(chat_id).await?;
         chat.message_count = messages.len() as i64;
         chat.last_message = messages.last().cloned();
+        chat.unread_count = self.unread_count_for_chat(chat_id, owner_id).await?;
         chat.is_liked = self.is_liked(chat_id, owner_id).await?;
         let resume_brief = memory.iter()
             .filter(|entry| entry.status == "approved")
@@ -423,6 +493,7 @@ impl ChatMemoryStore {
             content: input.content,
             created_at: now.clone(),
             answered_by: input.answered_by,
+            source_run_id: None,
         };
         self.backend.insert_one("chat_messages", ChatMessageDocument {
             id: message.id.to_string(),
@@ -431,6 +502,7 @@ impl ChatMemoryStore {
             content: message.content.clone(),
             created_at: now.to_rfc3339(),
             answered_by: message.answered_by.clone(),
+            source_run_id: None,
         }).await?;
         self.backend.update_one(
             "chats",
@@ -458,14 +530,13 @@ impl ChatMemoryStore {
         if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
             return Ok(None);
         }
-        let answered_by = format!("Axon supervisor run:{run_id}");
         if let Some(existing) = self
             .backend
             .collection::<ChatMessageDocument>("chat_messages")
             .find_one(
                 doc! {
                     "chat_id": chat_id.to_string(),
-                    "answered_by": &answered_by,
+                    "source_run_id": run_id.to_string(),
                 },
                 None,
             )
@@ -480,8 +551,9 @@ impl ChatMemoryStore {
             chat_id,
             role: "assistant".into(),
             content,
-            created_at: now,
-            answered_by: Some(answered_by.clone()),
+            created_at: now.clone(),
+            answered_by: Some("Axon".into()),
+            source_run_id: Some(run_id),
         };
         self.backend
             .insert_one(
@@ -492,7 +564,8 @@ impl ChatMemoryStore {
                     role: message.role.clone(),
                     content: message.content.clone(),
                     created_at: now.to_rfc3339(),
-                    answered_by: Some(answered_by),
+                    answered_by: message.answered_by.clone(),
+                    source_run_id: Some(run_id.to_string()),
                 },
             )
             .await?;

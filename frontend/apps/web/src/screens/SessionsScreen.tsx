@@ -782,7 +782,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
           <span className="profile-presence" title="Signed in" />
         </div>
         <div className="profile-section"><span className="profile-section-label">WORKSPACE OVERVIEW</span><div className="profile-stat-grid">
-          <div><strong>{agents.length}</strong><small>Agents</small></div><div><strong>{chats.length}</strong><small>Sessions</small></div>
+          <div><strong>{agents.length}</strong><small>Agents</small></div><div><strong>{chats.length}</strong><small>Chats</small></div>
           <div><strong>{tasks.filter(task => task.status === "in_progress").length}</strong><small>Running</small></div><div><strong>{tasks.filter(task => task.status === "completed").length}</strong><small>Completed</small></div>
           <div><strong>{tasks.filter(task => task.status === "offered" || task.status === "acknowledged").length}</strong><small>Queued</small></div><div><strong>{artifacts.length}</strong><small>Artifacts</small></div>
         </div></div>
@@ -892,7 +892,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
               <div className="panel-heading"><div><span className="kicker">PUBLIC AGENT DISCOVERY</span><h3>Explore agents</h3></div>{!selectedExploreAgent && <label className="explore-sort">Sort <select value={exploreSort} onChange={event => setExploreSort(event.target.value as "recent" | "popular" | "discussed")}><option value="recent">Newest</option><option value="popular">Most liked</option><option value="discussed">Most discussed</option></select></label>}</div>
               {!selectedExploreAgent && <form className="explore-publish-form" onSubmit={publishExploreAgent}>
                 <strong>Publish one of your agents</strong>
-                <p>Publishing is explicit. Only the selected agent's public description and provider label are exposed; Sessions, artifacts and memory remain private.</p>
+                <p>Publishing is explicit. Only the selected agent's public description and provider label are exposed; Chats, artifacts and memory remain private.</p>
                 <div className="explore-publish-fields"><select value={publishAgentId} onChange={event => setPublishAgentId(event.target.value)} required><option value="">Choose your agent</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name}</option>)}</select><input value={publishCategory} onChange={event => setPublishCategory(event.target.value)} placeholder="Category" maxLength={80} required /></div>
                 <textarea value={publishDescription} onChange={event => setPublishDescription(event.target.value)} placeholder="Describe what this agent does and who it helps…" maxLength={4000} rows={3} required />
                 <button disabled={busy || !publishAgentId || !publishDescription.trim()}>Publish agent</button>
