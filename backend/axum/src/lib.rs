@@ -38,6 +38,7 @@ pub mod memory_system;
 pub mod memory_vector_provider;
 pub mod model_discovery;
 pub mod model_registry;
+pub mod provider_pool;
 pub mod models;
 pub mod mongo_backend;
 #[path = "vectors/qoin.rs"]

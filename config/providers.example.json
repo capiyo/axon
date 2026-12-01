@@ -1,0 +1,103 @@
+{
+  "defaults": {
+    "max_parallel_per_provider": 2,
+    "cooldown_seconds_on_429": 30
+  },
+  "providers": [
+    {
+      "id": "openrouter-1",
+      "kind": "openai_compatible",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key": "YOUR_OPENROUTER_API_KEY",
+      "enabled": true,
+      "free_only": true,
+      "discover_models": true,
+      "data_may_be_trained_on": true,
+      "local": false,
+      "models": [
+        {
+          "id": "meta-llama/llama-3.3-70b-instruct:free",
+          "roles": ["worker", "verifier"],
+          "skills": ["reasoning", "coding", "research"],
+          "context": 32768,
+          "rpm": 20,
+          "rpd": 1000,
+          "tpm": 100000,
+          "tpd": 1000000,
+          "free": true
+        }
+      ]
+    },
+    {
+      "id": "groq-1",
+      "kind": "openai_compatible",
+      "base_url": "https://api.groq.com/openai/v1",
+      "api_key": "YOUR_GROQ_API_KEY",
+      "enabled": true,
+      "free_only": true,
+      "discover_models": true,
+      "data_may_be_trained_on": true,
+      "local": false,
+      "models": []
+    },
+    {
+      "id": "google-ai-studio-1",
+      "kind": "openai_compatible",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key": "YOUR_GEMINI_API_KEY",
+      "enabled": true,
+      "free_only": true,
+      "discover_models": true,
+      "data_may_be_trained_on": true,
+      "local": false,
+      "models": []
+    },
+    {
+      "id": "nvidia-nim-1",
+      "kind": "openai_compatible",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "api_key": "YOUR_NVIDIA_API_KEY",
+      "enabled": true,
+      "free_only": false,
+      "discover_models": true,
+      "data_may_be_trained_on": true,
+      "local": false,
+      "models": []
+    },
+    {
+      "id": "mistral-1",
+      "kind": "openai_compatible",
+      "base_url": "https://api.mistral.ai/v1",
+      "api_key": "YOUR_MISTRAL_API_KEY",
+      "enabled": true,
+      "free_only": false,
+      "discover_models": true,
+      "data_may_be_trained_on": true,
+      "local": false,
+      "models": []
+    },
+    {
+      "id": "cerebras-1",
+      "kind": "openai_compatible",
+      "base_url": "https://api.cerebras.ai/v1",
+      "api_key": "YOUR_CEREBRAS_API_KEY",
+      "enabled": true,
+      "free_only": true,
+      "discover_models": true,
+      "data_may_be_trained_on": true,
+      "local": false,
+      "models": []
+    },
+    {
+      "id": "ollama-local",
+      "kind": "openai_compatible",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "enabled": true,
+      "free_only": false,
+      "discover_models": true,
+      "data_may_be_trained_on": false,
+      "local": true,
+      "models": []
+    }
+  ]
+}

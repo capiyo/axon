@@ -1,0 +1,232 @@
+//! Server-side provider configuration and stable provider/model identities.
+//! API keys remain in this process and are intentionally excluded from persisted records.
+use serde::Deserialize;
+use std::{collections::HashSet, env, fs, path::{Path, PathBuf}};
+use thiserror::Error;
+use uuid::Uuid;
+
+pub const AXON_PROVIDER_AGENT_NAMESPACE: Uuid =
+    Uuid::from_u128(0x8f1d_9b76_3a42_5c11_9e20_6d8a_4b73_c205);
+
+#[derive(Debug, Error)]
+pub enum ProviderConfigError {
+    #[error("provider configuration could not be read: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("provider configuration JSON is invalid: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("provider configuration contains duplicate id '{0}'")]
+    DuplicateProvider(String),
+    #[error("provider '{provider}' contains duplicate model id '{model}'")]
+    DuplicateModel { provider: String, model: String },
+    #[error("provider '{provider}' has invalid configuration: {reason}")]
+    Invalid { provider: String, reason: &'static str },
+}
+
+#[derive(Clone, Deserialize)]
+pub struct ProviderFile {
+    #[serde(default)]
+    pub defaults: ProviderDefaults,
+    #[serde(default)]
+    pub providers: Vec<ProviderConfig>,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct ProviderDefaults {
+    #[serde(default = "default_parallel")]
+    pub max_parallel_per_provider: usize,
+    #[serde(default = "default_cooldown")]
+    pub cooldown_seconds_on_429: u64,
+}
+impl Default for ProviderDefaults {
+    fn default() -> Self {
+        Self { max_parallel_per_provider: default_parallel(), cooldown_seconds_on_429: default_cooldown() }
+    }
+}
+fn default_parallel() -> usize { 2 }
+fn default_cooldown() -> u64 { 30 }
+
+#[derive(Clone, Deserialize)]
+pub struct ProviderConfig {
+    pub id: String,
+    pub kind: String,
+    pub base_url: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+    #[serde(default = "enabled_default")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub free_only: bool,
+    #[serde(default)]
+    pub models: Vec<ProviderModelConfig>,
+    #[serde(default)]
+    pub discover_models: bool,
+    #[serde(default = "training_default")]
+    pub data_may_be_trained_on: bool,
+    #[serde(default)]
+    pub local: bool,
+}
+fn enabled_default() -> bool { true }
+fn training_default() -> bool { true }
+
+#[derive(Clone, Deserialize)]
+pub struct ProviderModelConfig {
+    pub id: String,
+    #[serde(default)]
+    pub roles: Vec<String>,
+    #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
+    pub context: u64,
+    #[serde(default)]
+    pub rpm: Option<u32>,
+    #[serde(default)]
+    pub rpd: Option<u32>,
+    #[serde(default)]
+    pub tpm: Option<u64>,
+    #[serde(default)]
+    pub tpd: Option<u64>,
+    #[serde(default)]
+    pub free: bool,
+}
+
+#[derive(Clone)]
+pub struct LoadedProvider {
+    pub config: ProviderConfig,
+    pub api_key: Option<String>,
+}
+
+pub struct LoadedProviderFile {
+    pub defaults: ProviderDefaults,
+    pub providers: Vec<LoadedProvider>,
+    pub warnings: Vec<String>,
+}
+
+pub fn stable_agent_id(provider_id: &str, model_id: &str) -> Uuid {
+    let name = format!("{provider_id}:{model_id}");
+    Uuid::new_v5(&AXON_PROVIDER_AGENT_NAMESPACE, name.as_bytes())
+}
+
+fn placeholder_key(value: &str) -> bool {
+    let normalized = value.trim().to_ascii_lowercase();
+    normalized.is_empty()
+        || normalized.contains("your_")
+        || normalized.contains("replace_me")
+        || normalized.contains("placeholder")
+        || normalized == "changeme"
+        || normalized == "xxx"
+}
+
+fn env_key_name(provider_id: &str) -> Option<&'static str> {
+    match provider_id.to_ascii_lowercase().as_str() {
+        "openrouter" | "openrouter-1" => Some("OPENROUTER_API_KEY"),
+        "groq" | "groq-1" => Some("GROQ_API_KEY"),
+        "gemini" | "google-ai-studio" | "google-ai-studio-1" => Some("GEMINI_API_KEY"),
+        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("NVIDIA_API_KEY"),
+        "mistral" | "mistral-1" => Some("MISTRAL_API_KEY"),
+        "cerebras" | "cerebras-1" => Some("CEREBRAS_API_KEY"),
+        _ => None,
+    }
+}
+
+fn default_base_url(provider_id: &str) -> Option<&'static str> {
+    match provider_id.to_ascii_lowercase().as_str() {
+        "openrouter" | "openrouter-1" => Some("https://openrouter.ai/api/v1"),
+        "groq" | "groq-1" => Some("https://api.groq.com/openai/v1"),
+        "gemini" | "google-ai-studio" | "google-ai-studio-1" => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
+        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("https://integrate.api.nvidia.com/v1"),
+        "mistral" | "mistral-1" => Some("https://api.mistral.ai/v1"),
+        "cerebras" | "cerebras-1" => Some("https://api.cerebras.ai/v1"),
+        _ => None,
+    }
+}
+
+impl ProviderFile {
+    pub fn load() -> Result<LoadedProviderFile, ProviderConfigError> {
+        let path = env::var_os("AXON_PROVIDERS_FILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("config/providers.json"));
+        Self::load_from_path(&path)
+    }
+
+    pub fn load_from_path(path: &Path) -> Result<LoadedProviderFile, ProviderConfigError> {
+        let content = match fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                tracing::warn!(path = %path.display(), "provider configuration is missing; starting with zero cloud agents");
+                return Ok(LoadedProviderFile {
+                    defaults: ProviderDefaults::default(),
+                    providers: Vec::new(),
+                    warnings: vec![format!("provider file missing: {}", path.display())],
+                });
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let mut file: ProviderFile = serde_json::from_str(&content)?;
+        let mut provider_ids = HashSet::new();
+        let mut loaded = Vec::new();
+        let mut warnings = Vec::new();
+        for mut provider in file.providers.drain(..) {
+            if provider.id.trim().is_empty() || !provider_ids.insert(provider.id.clone()) {
+                return Err(ProviderConfigError::DuplicateProvider(provider.id));
+            }
+            if provider.base_url.trim().is_empty() {
+                if let Some(url) = default_base_url(&provider.id) {
+                    provider.base_url = url.to_owned();
+                } else {
+                    return Err(ProviderConfigError::Invalid { provider: provider.id, reason: "base_url is required" });
+                }
+            }
+            if !provider.base_url.starts_with("https://")
+                && !(provider.local && (provider.base_url.starts_with("http://localhost") || provider.base_url.starts_with("http://127.0.0.1")))
+            {
+                return Err(ProviderConfigError::Invalid { provider: provider.id, reason: "base_url must use HTTPS unless it is a local loopback provider" });
+            }
+            let mut model_ids = HashSet::new();
+            for model in &provider.models {
+                if model.id.trim().is_empty() || !model_ids.insert(model.id.clone()) {
+                    return Err(ProviderConfigError::DuplicateModel { provider: provider.id.clone(), model: model.id.clone() });
+                }
+            }
+            if !provider.enabled { continue; }
+            let configured_key = provider.api_key.take().filter(|key| !placeholder_key(key));
+            let environment_key = env_key_name(&provider.id).and_then(|name| env::var(name).ok());
+            let api_key = configured_key.or_else(|| environment_key.filter(|key| !placeholder_key(key)));
+            if !provider.local && api_key.is_none() {
+                warnings.push(format!("provider '{}' skipped: API key is missing or is a placeholder", provider.id));
+                continue;
+            }
+            if provider.free_only {
+                provider.models.retain(|model| model.free);
+            }
+            loaded.push(LoadedProvider { config: provider, api_key });
+        }
+        Ok(LoadedProviderFile { defaults: file.defaults, providers: loaded, warnings })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deterministic_pair_identity_is_stable_and_provider_scoped() {
+        let a = stable_agent_id("openrouter-1", "model-a");
+        assert_eq!(a, stable_agent_id("openrouter-1", "model-a"));
+        assert_ne!(a, stable_agent_id("groq-1", "model-a"));
+        assert_ne!(a, stable_agent_id("openrouter-1", "model-b"));
+    }
+
+    #[test]
+    fn placeholder_detection_rejects_example_credentials() {
+        assert!(placeholder_key("YOUR_API_KEY"));
+        assert!(placeholder_key("replace_me"));
+        assert!(!placeholder_key("real-secret"));
+    }
+
+    #[test]
+    fn missing_file_is_a_valid_empty_provider_pool() {
+        let loaded = ProviderFile::load_from_path(Path::new("this-file-should-not-exist.providers.json")).unwrap();
+        assert!(loaded.providers.is_empty());
+        assert!(!loaded.warnings.is_empty());
+    }
+}

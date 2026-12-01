@@ -89,3 +89,14 @@ The task-graph document owns the run lease. Atomic `find_one_and_update` claims 
 ## Supervisor-run fencing (implemented, unbuilt)
 
 The task-graph document owns the run lease. Atomic `find_one_and_update` claims increment a monotonic fencing token only after expiry. Heartbeats renew only the current owner/token pair. Releases preserve the token, and graph checkpoints match run ID, owner, token and unexpired lease in the same MongoDB document. A takeover invalidates stale graph writers. Worker executors receive the fencing token and must apply it to any additional side-effecting repository writes.
+
+
+## Provider configuration and stable identities (implemented, unbuilt)
+
+The provider loader reads `config/providers.json`, overridden by `AXON_PROVIDERS_FILE`. A missing file is an empty cloud-provider pool with a warning. API keys may be supplied in the local file or through the documented provider-specific environment variables; placeholder keys are skipped. Local loopback providers may omit keys. The loader never serializes or logs credentials.
+
+Each configured provider/model pair receives a deterministic UUIDv5 agent identity derived from `<provider-id>:<model-id>` under the fixed Axon provider-agent namespace. The external provider id remains a string and is distinct from the agent UUID. `free_only` filters explicit models to those marked `free: true`.
+
+A non-replica-set MongoDB deployment disables task-graph autonomous execution and fenced artifact writes while leaving the ordinary API online. `GET /api/v1/admin/providers` reports `execution_enabled` and the reason. The current implementation uses transactions for fenced artifacts only when replica-set support is present.
+
+**Documented alternative (not implemented):** store each task node's output/verdict subdocument inside its task-graph document and use one conditional atomic document update that matches the current fencing token. This avoids multi-document transactions but changes the artifact storage/query contract.

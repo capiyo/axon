@@ -12,12 +12,40 @@ pub struct Agent {
     pub provider: String,
     pub connection_mode: ConnectionMode,
     pub created_at: DateTime<Utc>,
+    /// Stable external provider id from providers.json (never a credential).
+    #[serde(default)]
+    pub external_provider_id: String,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub roles: Vec<String>,
+    #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
+    pub context_length: u64,
+    #[serde(default)]
+    pub rate_limit_per_minute: Option<u32>,
+    #[serde(default)]
+    pub rate_limit_per_day: Option<u32>,
+    #[serde(default)]
+    pub token_limit_per_minute: Option<u64>,
+    #[serde(default)]
+    pub token_limit_per_day: Option<u64>,
+    #[serde(default)]
+    pub success_rate: f64,
+    #[serde(default)]
+    pub verified_runs: u64,
+    #[serde(default)]
+    pub average_latency_ms: u64,
+    #[serde(default)]
+    pub status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionMode {
     Manual,
+    Configured,
 }
 
 #[derive(Debug, Deserialize)]
