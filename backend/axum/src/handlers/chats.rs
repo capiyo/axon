@@ -355,6 +355,25 @@ pub async fn append_message(
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save message."))?;
     let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    if let Ok(Some(detail)) = store(&state)?
+        .get_chat_for_user(workspace_id, chat_id, user.user_id)
+        .await
+    {
+        if detail.chat.owner_id != user.user_id {
+            if let Err(notification_error) = state.create_notification(
+                detail.chat.owner_id,
+                Some(workspace_id),
+                "chat.message",
+                "chat",
+                chat_id,
+                "New message in your conversation",
+                &message.content.chars().take(180).collect::<String>(),
+                user.user_id,
+            ).await {
+                tracing::warn!(%notification_error, chat_id = %chat_id, "chat message notification could not be delivered");
+            }
+        }
+    }
     index_chat_history(
         &state,
         workspace_id,
