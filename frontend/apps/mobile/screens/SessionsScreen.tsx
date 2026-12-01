@@ -23,7 +23,6 @@ import { axonTheme } from "../../../packages/theme/src";
 import { auth } from "../firebase";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
-let firebaseIdToken: string | null = null;
 let handleAuthExpired: (() => void) | null = null;
 
 import { useIdTokenAuthRequest } from "expo-auth-session/providers/google";
@@ -56,7 +55,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) {
-      firebaseIdToken = null;
       if (auth) void firebaseSignOut(auth);
       handleAuthExpired?.();
     }
@@ -1134,14 +1132,12 @@ function AuthGate() {
     if (!auth) { setReady(true); return; }
     let active = true;
     handleAuthExpired = () => {
-      firebaseIdToken = null;
       setUser(null);
       setAuthError("Your Axon session expired. Sign in again.");
     };
     const unsubscribe = onAuthStateChanged(auth, async current => {
       if (!active) return;
       if (!current) {
-        firebaseIdToken = null;
         setUser(null);
         setReady(true);
         return;
@@ -1150,7 +1146,6 @@ function AuthGate() {
         const token = await current.getIdToken();
         await verifyFirebaseToken(token);
         if (!active) return;
-        firebaseIdToken = token;
         setUser({
           uid: current.uid,
           displayName: current.displayName,
@@ -1192,7 +1187,6 @@ function AuthGate() {
         const firebaseToken = await result.user.getIdToken(true);
         await verifyFirebaseToken(firebaseToken);
         if (!active) return;
-        firebaseIdToken = firebaseToken;
         setUser({
           uid: result.user.uid,
           displayName: result.user.displayName,
@@ -1209,7 +1203,6 @@ function AuthGate() {
   }, [response]);
 
   const signOutGoogle = () => {
-    firebaseIdToken = null;
     setUser(null);
     setAuthError("");
     if (auth) void firebaseSignOut(auth);
