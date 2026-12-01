@@ -23,6 +23,20 @@ export async function uploadWorkspaceFile(
   return { path, downloadUrl: await getDownloadURL(target), contentType, size: file.size };
 }
 
+export async function uploadProfilePhoto(
+  uid: string,
+  file: File
+): Promise<UploadedWorkspaceFile> {
+  if (!storage) throw new Error("Firebase Storage is not configured.");
+  if (!uid.trim()) throw new Error("A signed-in user is required.");
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120) || "avatar";
+  const contentType = file.type || "image/jpeg";
+  const path = `users/${uid}/profile/avatar-${Date.now()}-${safeName}`;
+  const target = ref(storage, path);
+  await uploadBytes(target, file, { contentType });
+  return { path, downloadUrl: await getDownloadURL(target), contentType, size: file.size };
+}
+
 export async function deleteWorkspaceFile(path: string): Promise<void> {
   if (!storage) throw new Error("Firebase Storage is not configured.");
   await deleteObject(ref(storage, path));
