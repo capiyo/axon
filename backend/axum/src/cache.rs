@@ -2,6 +2,8 @@
 //! MongoDB remains authoritative. Callers must include user/workspace/chat scope
 //! and source versions in keys. Cache values never make authorization decisions.
 
+use crate::{memory_architecture::QoinVector, memory_vector_provider::{validate_memory_key, MemoryVectorProvider, MemoryVectorProviderError}};
+use async_trait::async_trait;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use mongodb::{
     bson::{doc, DateTime as BsonDateTime},
@@ -186,6 +188,53 @@ impl CacheLayer {
             output.push(HEX[(byte & 0x0f) as usize] as char);
         }
         output
+    }
+}
+
+
+/// Adds shared two-tier caching to any embedding/key provider without changing
+/// its vector contract or mixing model versions.
+#[derive(Clone)]
+pub struct CachingMemoryVectorProvider {
+    inner: Arc<dyn MemoryVectorProvider>,
+    cache: Arc<CacheLayer>,
+    ttl: Duration,
+}
+
+impl CachingMemoryVectorProvider {
+    pub fn new(inner: Arc<dyn MemoryVectorProvider>, cache: Arc<CacheLayer>) -> Self {
+        Self { inner, cache, ttl: Duration::from_secs(7 * 24 * 60 * 60) }
+    }
+}
+
+#[async_trait]
+impl MemoryVectorProvider for CachingMemoryVectorProvider {
+    fn model_version(&self) -> &'static str {
+        self.inner.model_version()
+    }
+
+    async fn key_for_text(&self, text: &str) -> Result<QoinVector, MemoryVectorProviderError> {
+        let mut digest = Sha256::new();
+        digest.update(text.as_bytes());
+        let key = format!("{:x}", digest.finalize());
+        let namespace = format!("memory-embedding:{}", self.inner.model_version());
+        if let Ok(Some(value)) = self.cache.get(&namespace, &key).await {
+            if let Ok(vector) = serde_json::from_value::<QoinVector>(value) {
+                if validate_memory_key(&vector, self.inner.model_version()).is_ok() {
+                    return Ok(vector);
+                }
+            }
+            let _ = self.cache.invalidate(&namespace, &key).await;
+        }
+
+        let vector = self.inner.key_for_text(text).await?;
+        validate_memory_key(&vector, self.inner.model_version())?;
+        if let Ok(value) = serde_json::to_value(&vector) {
+            if let Err(cache_error) = self.cache.set(&namespace, &key, value, self.ttl).await {
+                tracing::warn!(%cache_error, "memory embedding cache write failed");
+            }
+        }
+        Ok(vector)
     }
 }
 
