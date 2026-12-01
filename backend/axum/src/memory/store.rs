@@ -644,11 +644,18 @@ impl MongoMemoryRepository {
         if documents.is_empty() {
             return Ok(Vec::new());
         }
-        let memories = documents.iter().filter_map(|document| {
-            let message_id = Uuid::parse_str(&document.message_id).ok()?;
-            let chat_id = Uuid::parse_str(&document.chat_id).ok()?;
-            let created_at = chrono::DateTime::parse_from_rfc3339(&document.created_at)
-                .ok()?.with_timezone(&Utc);
+        let mut memories = Vec::new();
+        for document in &documents {
+            let Ok(message_id) = Uuid::parse_str(&document.message_id) else {
+                continue;
+            };
+            let Ok(chat_id) = Uuid::parse_str(&document.chat_id) else {
+                continue;
+            };
+            let Ok(created_at) = chrono::DateTime::parse_from_rfc3339(&document.created_at) else {
+                continue;
+            };
+            let created_at = created_at.with_timezone(&Utc);
             let key = if document.model_version == provider.model_version() {
                 crate::memory_architecture::QoinVector {
                     values: document.values.clone(),
@@ -669,7 +676,7 @@ impl MongoMemoryRepository {
                 .await?;
                 refreshed
             };
-            Some((
+            memories.push((
                 AttentionMemory {
                     memory_id: message_id,
                     source_kind: "chat_message".to_owned(),
@@ -688,8 +695,8 @@ impl MongoMemoryRepository {
                 chat_id,
                 message_id,
                 created_at,
-            ))
-        }).collect::<Vec<_>>();
+            ));
+        }
         let head_count = if heads == 0 { 2 } else { heads.min(8) };
         let head_count = if query_key.values.len() % head_count == 0 { head_count } else { 1 };
         let query = AttentionQuery {
