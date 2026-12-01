@@ -493,11 +493,17 @@ impl MongoEntityRepository {
         };
         let mut session = self.backend.client().start_session(None).await?;
         session.start_transaction(None).await?;
-        self.backend.collection::<ProjectDocument>("projects")
-            .insert_one_with_session(document, None, &mut session).await?;
-        self.backend.collection::<ProjectMembershipDocument>("project_memberships")
-            .insert_one_with_session(membership, None, &mut session).await?;
-        self.audit_events.insert_one_with_session(audit, None, &mut session).await?;
+        self.backend
+            .collection::<ProjectDocument>("projects")
+            .insert_one_with_session(document, None, &mut session)
+            .await?;
+        self.backend
+            .collection::<ProjectMembershipDocument>("project_memberships")
+            .insert_one_with_session(membership, None, &mut session)
+            .await?;
+        self.audit_events
+            .insert_one_with_session(audit, None, &mut session)
+            .await?;
         session.commit_transaction().await?;
         Ok(project)
     }
@@ -1186,9 +1192,12 @@ impl MongoEntityRepository {
                     doc! { "$set": { "revoked_at": now.to_rfc3339() } },
                     None,
                     &mut session,
-                ).await?;
+                )
+                .await?;
         }
-        self.audit_events.insert_one_with_session(audit, None, &mut session).await?;
+        self.audit_events
+            .insert_one_with_session(audit, None, &mut session)
+            .await?;
         session.commit_transaction().await?;
         Ok(true)
     }
@@ -1240,15 +1249,23 @@ impl MongoEntityRepository {
 
         let mut session = self.backend.client().start_session(None).await?;
         session.start_transaction(None).await?;
-        self.entities.replace_one_with_session(
-            doc! { "kind": "workspace", "id": &stored.id },
-            stored,
-            mongodb::options::ReplaceOptions::builder().upsert(true).build(),
-            &mut session,
-        ).await?;
-        self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
-            .insert_one_with_session(membership, None, &mut session).await?;
-        self.audit_events.insert_one_with_session(audit, None, &mut session).await?;
+        self.entities
+            .replace_one_with_session(
+                doc! { "kind": "workspace", "id": &stored.id },
+                stored,
+                mongodb::options::ReplaceOptions::builder()
+                    .upsert(true)
+                    .build(),
+                &mut session,
+            )
+            .await?;
+        self.backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .insert_one_with_session(membership, None, &mut session)
+            .await?;
+        self.audit_events
+            .insert_one_with_session(audit, None, &mut session)
+            .await?;
         session.commit_transaction().await?;
         Ok(workspace)
     }
