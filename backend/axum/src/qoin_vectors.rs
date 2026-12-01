@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-pub const QOIN_VECTOR_DIMENSION: usize = 6;
+pub const QOIN_VECTOR_DIMENSION: usize = 7;
 
 #[derive(Debug, Error)]
 pub enum QoinVectorError {
@@ -16,7 +16,7 @@ pub enum QoinVectorError {
     HttpStatus(reqwest::StatusCode),
     #[error("Qoin has no vector for this symbol and timestamp")]
     MissingVector,
-    #[error("Qoin vector must contain exactly {QOIN_VECTOR_DIMENSION} finite attended features")]
+    #[error("Qoin vector must contain exactly {QOIN_VECTOR_DIMENSION} finite Qoin V1 attended features")]
     InvalidVector,
     #[error("Qoin response is missing its strategy version")]
     MissingModelVersion,
@@ -187,7 +187,7 @@ mod tests {
         let decision: QoinDecision = serde_json::from_value(serde_json::json!({
             "symbol": "BTCUSDT",
             "strategy_version": "edge-map-v1",
-            "attended_features": [0.1, -0.2, 0.3, 0.4, 0.0, -0.1],
+            "attended_features": [0.1, -0.2, 0.3, 0.4, 0.0, -0.1, 0.2],
             "features": {"order_flow_imbalance": 0.1},
             "action": "wait",
             "reason": "outside threshold",
