@@ -404,7 +404,16 @@ async fn execute_task_claimed(
         title: format!("{} — agent response", task.title),
         content,
         source_agent_id: Some(agent.id),
-        captured_at: Utc::now(),
+        captured_at: Utc::now(),,
+        run_id: Uuid::nil(),
+        node_id: Uuid::nil(),
+        provider_id: String::new(),
+        model_id: String::new(),
+        attempt_number: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        kind: crate::model::ArtifactKind::Output,
+        verdict_passed: None,
     };
     let submitted_at = Utc::now();
     task.response_artifact_id = Some(artifact.id);

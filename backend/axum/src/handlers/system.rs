@@ -273,7 +273,16 @@ pub async fn create_artifact(
         title: title.to_owned(),
         content: input.content,
         source_agent_id: input.source_agent_id,
-        captured_at: Utc::now(),
+        captured_at: Utc::now(),,
+        run_id: Uuid::nil(),
+        node_id: Uuid::nil(),
+        provider_id: String::new(),
+        model_id: String::new(),
+        attempt_number: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        kind: crate::model::ArtifactKind::Output,
+        verdict_passed: None,
     };
     state
         .persist_entity(

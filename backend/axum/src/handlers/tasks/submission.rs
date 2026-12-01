@@ -55,7 +55,16 @@ pub async fn submit_task(
         title: title.to_owned(),
         content: content.to_owned(),
         source_agent_id: Some(task.assignee_agent_id),
-        captured_at: now,
+        captured_at: now,,
+        run_id: Uuid::nil(),
+        node_id: Uuid::nil(),
+        provider_id: String::new(),
+        model_id: String::new(),
+        attempt_number: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        kind: crate::model::ArtifactKind::Output,
+        verdict_passed: None,
     };
     task.response_artifact_id = Some(artifact.id);
     task.status = TaskStatus::Submitted;
