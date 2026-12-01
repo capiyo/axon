@@ -489,6 +489,68 @@ impl AppState {
         Ok(delivered)
     }
 
+    pub async fn create_notification(
+        &self,
+        recipient_id: Uuid,
+        workspace_id: Option<Uuid>,
+        event_type: &str,
+        entity_type: &str,
+        entity_id: Uuid,
+        title: &str,
+        body: &str,
+        actor_id: Uuid,
+    ) -> Result<bool, String> {
+        let repository = self.mongo_entities.as_ref()
+            .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?;
+        let created = repository.create_notification(
+            recipient_id, workspace_id, event_type, entity_type, entity_id, title, body, actor_id
+        ).await.map_err(|error| error.to_string())?;
+        if created {
+            let mut data = HashMap::new();
+            data.insert("event_type".to_owned(), event_type.to_owned());
+            data.insert("entity_type".to_owned(), entity_type.to_owned());
+            data.insert("entity_id".to_owned(), entity_id.to_string());
+            let _ = self.send_push_to_user(recipient_id, title, body, &data).await;
+        }
+        Ok(created)
+    }
+
+    pub async fn list_notifications(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+        offset: i64,
+    ) -> Result<crate::storage::mongo_entities::MongoNotificationPage, String> {
+        self.mongo_entities.as_ref()
+            .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?
+            .list_notifications(user_id, limit, offset)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    pub async fn mark_notification_read(
+        &self,
+        notification_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, String> {
+        self.mongo_entities.as_ref()
+            .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?
+            .mark_notification_read(notification_id, user_id)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    pub async fn mark_all_notifications_read(
+        &self,
+        user_id: Uuid,
+    ) -> Result<u64, String> {
+        self.mongo_entities.as_ref()
+            .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?
+            .mark_all_notifications_read(user_id)
+            .await
+            .map_err(|error| error.to_string())
+    }
+
     pub async fn ensure_firebase_user(
         &self,
         project_id: &str,
