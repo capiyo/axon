@@ -25,6 +25,8 @@ pub struct Chat {
     pub message_count: i64,
     #[serde(default)]
     pub last_message: Option<ChatMessage>,
+    #[serde(default)]
+    pub involved_agents: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -99,6 +101,8 @@ struct ChatDocument {
     archived: bool,
     #[serde(default)]
     message_count: i64,
+    #[serde(default)]
+    involved_agents: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -154,6 +158,7 @@ fn chat_from_document(document: ChatDocument) -> Option<Chat> {
         is_liked: false,
         message_count: document.message_count,
         last_message: None,
+        involved_agents: document.involved_agents,
     })
 }
 
@@ -428,6 +433,7 @@ impl ChatMemoryStore {
             is_liked: false,
             message_count: 0,
             last_message: None,
+            involved_agents: Vec::new(),
         };
         self.backend.insert_one("chats", ChatDocument {
             id: chat.id.to_string(),
@@ -438,6 +444,7 @@ impl ChatMemoryStore {
             updated_at: now.to_rfc3339(),
             archived: false,
             message_count: 0,
+            involved_agents: Vec::new(),
         }).await?;
         Ok(chat)
     }
@@ -623,6 +630,38 @@ impl ChatMemoryStore {
             )
             .await?;
         Ok(Some(message))
+    }
+
+    /// Store the model-backed agent roles assigned to the latest supervised run
+    /// so Chat cards can show who is working on the Session.
+    pub async fn set_chat_involved_agents(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        owner_id: Uuid,
+        agents: Vec<String>,
+    ) -> Result<bool, mongodb::error::Error> {
+        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+            return Ok(false);
+        }
+        self.backend
+            .update_one(
+                "chats",
+                doc! {
+                    "id": chat_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                },
+                doc! {
+                    "$set": {
+                        "involved_agents": agents,
+                        "updated_at": Utc::now().to_rfc3339(),
+                    }
+                },
+                false,
+            )
+            .await?;
+        Ok(true)
     }
 
     pub async fn mark_chat_read(

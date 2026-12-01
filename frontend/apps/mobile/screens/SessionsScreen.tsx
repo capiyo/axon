@@ -887,7 +887,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                 const messageAgent = answeredBy
                   ? agents.find(agent => agent.id === answeredBy || agent.display_name === answeredBy)
                   : undefined;
-                const involvedAgents = Array.from(new Set([...taskAgentNames, ...(messageAgent ? [messageAgent.display_name] : [])]));
+                const involvedAgents = Array.from(new Set([...(chat.involved_agents ?? []), ...taskAgentNames, ...(messageAgent ? [messageAgent.display_name] : [])]));
                 const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;
                 return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} involvedAgents={involvedAgents} styles={styles} onOpen={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} onLike={() => toggleChatLike(chat.id)} onArchive={() => archiveChatById(chat.id)} />;
               })}

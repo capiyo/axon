@@ -259,6 +259,7 @@ export type Chat = {
   is_liked: boolean;
   message_count: number;
   last_message: ChatMessage | null;
+  involved_agents: string[];
 };
 
 export type ChatMessage = {

@@ -481,6 +481,31 @@ pub async fn create_run(
     if let (Some(chat_id), Some(chat_store)) =
         (run.source_chat_id, state.chat_memory.as_ref())
     {
+        let involved_agents = run
+            .assignment_decisions
+            .iter()
+            .filter_map(|decision| {
+                let model = models.iter().find(|model| model.id == decision.chosen_model_id)?;
+                let provider = providers.iter().find(|provider| provider.id == model.provider_id)?;
+                let role = match &decision.role {
+                    crate::model_registry::AssignmentRole::ChecklistWriter => "Planner",
+                    crate::model_registry::AssignmentRole::Worker => "Worker",
+                    crate::model_registry::AssignmentRole::Supervisor => "Reviewer",
+                };
+                Some(format!("{role} · {} ({})", model.model_name, provider.name))
+            })
+            .collect::<Vec<_>>();
+        if let Err(error) = chat_store
+            .set_chat_involved_agents(
+                run.workspace_id,
+                chat_id,
+                run.created_by,
+                involved_agents,
+            )
+            .await
+        {
+            tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "could not update Session agent participants");
+        }
         let session_message = if run.assignment_decisions.is_empty() {
             let notice = run.assignment_notice.clone().unwrap_or_else(|| {
                 "Axon could not assign an approved and healthy agent team to this request. The run is saved for manual work.".into()
