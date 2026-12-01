@@ -353,7 +353,7 @@ pub async fn upsert_provider_agents(
                 success_rate: existing.as_ref().map(|agent| agent.success_rate).unwrap_or(0.0),
                 verified_runs: existing.as_ref().map(|agent| agent.verified_runs).unwrap_or(0),
                 average_latency_ms: existing.as_ref().map(|agent| agent.average_latency_ms).unwrap_or(0),
-                status: existing.as_ref().map(|agent| agent.status.clone()).unwrap_or_else(|| "active".into()),
+                status: existing.as_ref().map(|agent| if agent.status.is_empty() { "active".into() } else { agent.status.clone() }).unwrap_or_else(|| "active".into()),
                 local: provider.config.local,
                 data_may_be_trained_on: provider.config.data_may_be_trained_on,
             };
