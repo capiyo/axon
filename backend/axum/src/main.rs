@@ -70,6 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
     let entity_repository = Arc::new(MongoEntityRepository::new(backend.clone()));
+    entity_repository.ensure_provider_usage_indexes().await?;
     let memory_documents: Arc<dyn MemoryDocumentRepository> = Arc::new(
         MongoMemoryDocumentRepository::from_backend(backend.clone(), &settings.collection).await?,
     );
