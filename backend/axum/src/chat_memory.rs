@@ -356,8 +356,8 @@ impl ChatMemoryStore {
             workspace_id,
             owner_id,
             title,
-            created_at: now,
-            updated_at: now,
+            created_at: now.clone(),
+            updated_at: now.clone(),
             archived: false,
             unread_count: 0,
             is_liked: false,
@@ -421,7 +421,7 @@ impl ChatMemoryStore {
             chat_id,
             role: input.role,
             content: input.content,
-            created_at: now,
+            created_at: now.clone(),
             answered_by: input.answered_by,
         };
         self.backend.insert_one("chat_messages", ChatMessageDocument {
