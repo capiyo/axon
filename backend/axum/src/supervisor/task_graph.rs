@@ -109,6 +109,41 @@ impl TaskNode {
     }
 }
 
+/// Structured output contract for the task planner. Policy fields are explicit;
+/// omitted values retain the safe defaults and are never inferred from objective text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlannerTaskNode {
+    #[serde(default = "Uuid::new_v4")]
+    pub id: Uuid,
+    pub key: String,
+    pub objective: String,
+    #[serde(default)]
+    pub role: TaskRole,
+    #[serde(default)]
+    pub required_skills: Vec<String>,
+    #[serde(default)]
+    pub min_context_tokens: Option<u32>,
+    #[serde(default)]
+    pub privacy: TaskPrivacy,
+    #[serde(default)]
+    pub dependencies: BTreeSet<Uuid>,
+}
+
+impl PlannerTaskNode {
+    pub fn new(key: impl Into<String>, objective: impl Into<String>) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            key: key.into(),
+            objective: objective.into(),
+            role: TaskRole::General,
+            required_skills: Vec::new(),
+            min_context_tokens: None,
+            privacy: TaskPrivacy::Private,
+            dependencies: BTreeSet::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TaskGraph {
     pub id: Uuid,
@@ -141,6 +176,30 @@ pub enum TaskGraphError {
 }
 
 impl TaskGraph {
+    pub fn from_planner(
+        run_id: Uuid,
+        planned_nodes: Vec<PlannerTaskNode>,
+    ) -> Result<Self, TaskGraphError> {
+        let nodes = planned_nodes.into_iter().map(|planned| TaskNode {
+            id: planned.id,
+            key: planned.key,
+            objective: planned.objective,
+            role: planned.role,
+            required_skills: planned.required_skills,
+            min_context_tokens: planned.min_context_tokens,
+            privacy: planned.privacy,
+            blocked_reason: None,
+            dependencies: planned.dependencies,
+            state: NodeState::Pending,
+            attempts: 0,
+            max_attempts: DEFAULT_MAX_ATTEMPTS,
+            assigned_agent_id: None,
+            output_artifact_ids: Vec::new(),
+            last_error: None,
+        }).collect();
+        Self::new(run_id, nodes)
+    }
+
     pub fn new(run_id: Uuid, nodes: Vec<TaskNode>) -> Result<Self, TaskGraphError> {
         let mut graph = Self {
             id: Uuid::new_v4(),
@@ -533,6 +592,22 @@ mod tests {
         assert_eq!(restored.required_skills, vec!["rust", "security-review"]);
         assert_eq!(restored.min_context_tokens, Some(32_000));
         assert_eq!(restored.privacy, TaskPrivacy::Public);
+    }
+
+    #[test]
+    fn planner_graph_builder_applies_explicit_fields_and_safe_defaults() {
+        let mut planned = PlannerTaskNode::new("research", "Collect source material");
+        planned.role = TaskRole::Researcher;
+        planned.required_skills = vec!["web-research".into()];
+        planned.min_context_tokens = Some(16_000);
+        let graph = TaskGraph::from_planner(Uuid::new_v4(), vec![planned]).unwrap();
+        let node = graph.nodes.values().next().unwrap();
+        assert_eq!(node.role, TaskRole::Researcher);
+        assert_eq!(node.required_skills, vec!["web-research"]);
+        assert_eq!(node.min_context_tokens, Some(16_000));
+        assert_eq!(node.privacy, TaskPrivacy::Private);
+        assert_eq!(node.attempts, 0);
+        assert_eq!(node.state, NodeState::Pending);
     }
 
     #[test]
