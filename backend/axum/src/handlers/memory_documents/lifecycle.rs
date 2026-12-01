@@ -15,6 +15,27 @@ pub async fn approve_memory_document(
     if !member {
         return Err(api_error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
+    let repository = state.memory_documents.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "MongoDB memory documents are unavailable.",
+        )
+    })?;
+    let document = repository
+        .get_version(memory_id, version)
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "MongoDB memory document retrieval failed."))?
+        .filter(|document| document.workspace_id == workspace_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Memory document not found."))?;
+    if let Some(project_id) = document.project_id {
+        let project_member = state
+            .is_project_member(workspace_id, project_id, user.user_id)
+            .await
+            .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Project membership could not be checked."))?;
+        if !project_member {
+            return Err(api_error(StatusCode::NOT_FOUND, "Project not found in this workspace."));
+        }
+    }
     let outbox = state.memory_outbox.as_ref().ok_or_else(|| {
         api_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -84,6 +105,21 @@ async fn transition_memory_document(
             "MongoDB memory documents are unavailable.",
         )
     })?;
+    let document = repository
+        .get_version(memory_id, version)
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "MongoDB memory document retrieval failed."))?
+        .filter(|document| document.workspace_id == workspace_id)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Memory document not found."))?;
+    if let Some(project_id) = document.project_id {
+        let project_member = state
+            .is_project_member(workspace_id, project_id, user_id)
+            .await
+            .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Project membership could not be checked."))?;
+        if !project_member {
+            return Err(api_error(StatusCode::NOT_FOUND, "Project not found in this workspace."));
+        }
+    }
     let transitioned = outbox
         .transition_lifecycle(
             repository.as_ref(),
