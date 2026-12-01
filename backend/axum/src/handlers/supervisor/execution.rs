@@ -1,25 +1,5 @@
-//! Executes the persisted model assignment plan against real provider adapters.
-//! Every stage is checkpointed to MongoDB so a failed provider call can be resumed.
-use crate::{
-    agent_runtime::AgentRuntime,
-    audit::AuditEvent,
-    auth_middleware::AuthenticatedUser,
-    model_registry::{AssignmentDecision, AssignmentRole, ModelProvider, ModelRecord},
-    storage::{EntityKind, StoredEntity},
-    supervisor::{
-        ChecklistItem, ChecklistProposal, DeterministicCheck, EvidenceReference,
-        SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict, WorkerResult,
-    },
-    AppState,
-};
-use axum::{
-    extract::{Extension, Path, State},
-    http::StatusCode,
-    Json,
-};
-use serde_json::json;
-use std::{collections::BTreeMap, sync::Arc};
-use uuid::Uuid;
+// Executes the persisted model assignment plan against real provider adapters.
+// Every stage is checkpointed to MongoDB so a failed provider call can be resumed.
 
 fn truncate(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
@@ -129,7 +109,6 @@ fn role_prompt(run: &SupervisorRun, role: AssignmentRole, checklist: &str) -> (S
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),
-                repair_context
             ),
         ),
     }
