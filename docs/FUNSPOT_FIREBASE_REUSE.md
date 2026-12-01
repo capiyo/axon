@@ -14,6 +14,11 @@ its backend/data model remain independent.
 - iOS bundle ID registered in the existing Flutter options: `com.futa.clasha`
 - iOS Firebase app ID: `1:661929781606:ios:f5a7aa65f4440bfcf780a7`
 
+See [FIREBASE_ENVIRONMENT.md](./FIREBASE_ENVIRONMENT.md) for the exact client
+environment variable names, known registration values, and console setup
+checklist. Missing iOS OAuth and VAPID values are intentionally marked as
+console-supplied values rather than guessed.
+
 ## Identity flow
 
 The clients use Firebase Authentication with Google as the sign-in provider.
@@ -65,19 +70,25 @@ in Firebase.
 
 ## Notifications
 
-Mobile registration obtains the native device token after OS permission and
-re-registers token rotations; web registration obtains a Firebase Messaging
-token using the VAPID public key and background service worker. Axon persists
-device tokens in MongoDB through authenticated registration and unregistration
-routes. The current backend does not yet send FCM messages: a server-side
-Firebase Admin / FCM HTTP v1 sender and event fan-out still need to be wired.
-That sender must use a server-only service account secret; never place the
-service-account JSON or private key in either client.
+Web registration obtains a Firebase Messaging registration token using the
+VAPID public key and background service worker. Android currently obtains its
+native device token through Expo Notifications and persists it in MongoDB via
+the authenticated registration route. The iOS implementation currently obtains
+an APNs device token, not an FCM registration token. Therefore, iOS delivery
+must not be attempted through the FCM HTTP v1 `message.token` field until the
+native Firebase Messaging registration-token API is integrated, or a separate
+APNs provider sender is implemented.
+
+The backend currently persists device tokens and supports authenticated
+registration/unregistration, but it does not yet send FCM/APNs messages. A
+server-side sender and event fan-out still need to be wired. The sender must use
+server-only credentials stored in deployment secrets; never place service
+account JSON or private keys in either client or the repository.
 
 ## Future separation
 
 When Axon receives its own Firebase project, replace Firebase environment
 values, Android/iOS/web registrations, OAuth client IDs, Storage rules, VAPID
-key, and FCM server credentials. Keep MongoDB, workspace IDs, and Axon's storage
+key, and messaging credentials. Keep MongoDB, workspace IDs, and Axon's storage
 interfaces independent. Firebase UIDs are project-scoped and require an
 explicit identity migration if they must remain linked across projects.
