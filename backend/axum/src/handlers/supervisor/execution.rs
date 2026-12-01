@@ -166,7 +166,7 @@ async fn execute_assigned_run(
                 return Err(api_error(StatusCode::BAD_GATEWAY, "A worker returned an empty or oversized deliverable."));
             }
 
-            let title = format!("{} — {} — worker {}", run.title, run.id, decision.id);
+            let title = format!("{} — {} — repair {} — worker {}", run.title, run.id, run.repair_rounds_used, decision.id);
             let existing_artifact = state.artifacts.read().await.values()
                 .find(|artifact| artifact.workspace_id == run.workspace_id && artifact.title == title)
                 .cloned();
