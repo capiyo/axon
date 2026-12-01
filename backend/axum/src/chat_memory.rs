@@ -1,0 +1,431 @@
+//! MongoDB-backed chat and transcript persistence.
+//! Original messages are authoritative; embeddings are derived, owner-scoped records.
+use crate::mongo_backend::MongoBackend;
+use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
+use mongodb::bson::doc;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Chat {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub owner_id: Uuid,
+    pub title: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub archived: bool,
+    #[serde(default)]
+    pub unread_count: i64,
+    #[serde(default)]
+    pub is_liked: bool,
+    #[serde(default)]
+    pub message_count: i64,
+    #[serde(default)]
+    pub last_message: Option<ChatMessage>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub id: Uuid,
+    pub chat_id: Uuid,
+    pub role: String,
+    pub content: String,
+    pub created_at: DateTime<Utc>,
+    pub answered_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryEntry {
+    pub id: Uuid,
+    pub chat_id: Uuid,
+    #[serde(rename = "type")]
+    pub entry_type: String,
+    pub text: String,
+    pub reason: Option<String>,
+    pub source_message_id: Option<Uuid>,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub approved_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatDetail {
+    pub chat: Chat,
+    pub messages: Vec<ChatMessage>,
+    pub memory: Vec<MemoryEntry>,
+    pub resume_brief: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateChat {
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateMessage {
+    pub role: String,
+    pub content: String,
+    pub answered_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateMemoryEntry {
+    #[serde(rename = "type")]
+    pub entry_type: String,
+    pub text: String,
+    pub reason: Option<String>,
+    pub source_message_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct EditMemoryEntry {
+    pub text: String,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct ChatMemoryStore {
+    backend: MongoBackend,
+}
+
+fn actor_id(actor: &str) -> Option<Uuid> {
+    actor.strip_prefix("human:").and_then(|value| Uuid::parse_str(value).ok())
+}
+
+impl ChatMemoryStore {
+    pub fn new(backend: MongoBackend) -> Self {
+        Self { backend }
+    }
+
+    async fn chat_for_owner(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        owner_id: Uuid,
+    ) -> Result<Option<Chat>, mongodb::error::Error> {
+        self.backend.collection::<Chat>("chats")
+            .find_one(doc! {
+                "id": chat_id.to_string(),
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+            }, None)
+            .await
+    }
+
+    async fn messages_for_chat(
+        &self,
+        chat_id: Uuid,
+    ) -> Result<Vec<ChatMessage>, mongodb::error::Error> {
+        let mut cursor = self.backend.collection::<ChatMessage>("chat_messages")
+            .find(
+                doc! { "chat_id": chat_id.to_string() },
+                mongodb::options::FindOptions::builder()
+                    .sort(doc! { "created_at": 1, "id": 1 })
+                    .limit(Some(20_000))
+                    .build(),
+            )
+            .await?;
+        let mut messages = Vec::new();
+        while let Some(message) = cursor.try_next().await? {
+            messages.push(message);
+        }
+        Ok(messages)
+    }
+
+    async fn memory_for_chat(
+        &self,
+        chat_id: Uuid,
+    ) -> Result<Vec<MemoryEntry>, mongodb::error::Error> {
+        let mut cursor = self.backend.collection::<MemoryEntry>("chat_memory_entries")
+            .find(
+                doc! { "chat_id": chat_id.to_string() },
+                mongodb::options::FindOptions::builder()
+                    .sort(doc! { "created_at": 1, "id": 1 })
+                    .limit(Some(2_000))
+                    .build(),
+            )
+            .await?;
+        let mut entries = Vec::new();
+        while let Some(entry) = cursor.try_next().await? {
+            entries.push(entry);
+        }
+        Ok(entries)
+    }
+
+    pub async fn list_chats_for_user(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+    ) -> Result<Vec<Chat>, mongodb::error::Error> {
+        let mut cursor = self.backend.collection::<Chat>("chats")
+            .find(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                    "archived": false,
+                },
+                mongodb::options::FindOptions::builder()
+                    .sort(doc! { "updated_at": -1, "id": -1 })
+                    .limit(Some(500))
+                    .build(),
+            )
+            .await?;
+        let mut chats = Vec::new();
+        while let Some(mut chat) = cursor.try_next().await? {
+            let messages = self.messages_for_chat(chat.id).await?;
+            chat.message_count = messages.len() as i64;
+            chat.last_message = messages.last().cloned();
+            chat.is_liked = self.backend.collection::<mongodb::bson::Document>("chat_reactions")
+                .find_one(doc! {
+                    "chat_id": chat.id.to_string(),
+                    "user_id": owner_id.to_string(),
+                    "reaction": "like",
+                }, None).await?.is_some();
+            chats.push(chat);
+        }
+        Ok(chats)
+    }
+
+    pub async fn create_chat(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        _actor: &str,
+        title: String,
+    ) -> Result<Chat, mongodb::error::Error> {
+        let now = Utc::now();
+        let chat = Chat {
+            id: Uuid::new_v4(),
+            workspace_id,
+            owner_id,
+            title,
+            created_at: now,
+            updated_at: now,
+            archived: false,
+            unread_count: 0,
+            is_liked: false,
+            message_count: 0,
+            last_message: None,
+        };
+        self.backend.insert_one("chats", chat.clone()).await?;
+        Ok(chat)
+    }
+
+    pub async fn get_chat_for_user(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        owner_id: Uuid,
+    ) -> Result<Option<ChatDetail>, mongodb::error::Error> {
+        let Some(mut chat) = self.chat_for_owner(workspace_id, chat_id, owner_id).await? else {
+            return Ok(None);
+        };
+        let messages = self.messages_for_chat(chat_id).await?;
+        let memory = self.memory_for_chat(chat_id).await?;
+        chat.message_count = messages.len() as i64;
+        chat.last_message = messages.last().cloned();
+        chat.is_liked = self.backend.collection::<mongodb::bson::Document>("chat_reactions")
+            .find_one(doc! {
+                "chat_id": chat_id.to_string(),
+                "user_id": owner_id.to_string(),
+                "reaction": "like",
+            }, None).await?.is_some();
+        let resume_brief = memory.iter()
+            .filter(|entry| entry.status == "approved")
+            .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(Some(ChatDetail {
+            chat,
+            messages,
+            memory,
+            resume_brief: resume_brief.chars().take(8_000).collect(),
+        }))
+    }
+
+    pub async fn append_message(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        actor: &str,
+        input: CreateMessage,
+    ) -> Result<Option<ChatMessage>, mongodb::error::Error> {
+        let Some(owner_id) = actor_id(actor) else { return Ok(None); };
+        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+            return Ok(None);
+        }
+        let now = Utc::now();
+        let message = ChatMessage {
+            id: Uuid::new_v4(),
+            chat_id,
+            role: input.role,
+            content: input.content,
+            created_at: now,
+            answered_by: input.answered_by,
+        };
+        self.backend.insert_one("chat_messages", message.clone()).await?;
+        self.backend.update_one(
+            "chats",
+            doc! {
+                "id": chat_id.to_string(),
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+            },
+            doc! { "$set": { "updated_at": mongodb::bson::DateTime::from_chrono(now) }, "$inc": { "message_count": 1_i64 } },
+            false,
+        ).await?;
+        Ok(Some(message))
+    }
+
+    pub async fn mark_chat_read(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, mongodb::error::Error> {
+        if self.chat_for_owner(workspace_id, chat_id, user_id).await?.is_none() {
+            return Ok(false);
+        }
+        self.backend.update_one(
+            "chat_read_states",
+            doc! { "chat_id": chat_id.to_string(), "user_id": user_id.to_string() },
+            doc! { "$set": {
+                "chat_id": chat_id.to_string(),
+                "user_id": user_id.to_string(),
+                "read_at": Utc::now().to_rfc3339(),
+            }},
+            true,
+        ).await?;
+        Ok(true)
+    }
+
+    pub async fn toggle_chat_like(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        user_id: Uuid,
+        _actor: &str,
+    ) -> Result<Option<bool>, mongodb::error::Error> {
+        if self.chat_for_owner(workspace_id, chat_id, user_id).await?.is_none() {
+            return Ok(None);
+        }
+        let collection = self.backend.collection::<mongodb::bson::Document>("chat_reactions");
+        let filter = doc! {
+            "chat_id": chat_id.to_string(),
+            "user_id": user_id.to_string(),
+            "reaction": "like",
+        };
+        if collection.find_one(filter.clone(), None).await?.is_some() {
+            collection.delete_one(filter, None).await?;
+            Ok(Some(false))
+        } else {
+            self.backend.insert_one("chat_reactions", doc! {
+                "chat_id": chat_id.to_string(),
+                "user_id": user_id.to_string(),
+                "reaction": "like",
+                "created_at": Utc::now().to_rfc3339(),
+            }).await?;
+            Ok(Some(true))
+        }
+    }
+
+    pub async fn archive_chat(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        actor: &str,
+    ) -> Result<bool, mongodb::error::Error> {
+        let Some(owner_id) = actor_id(actor) else { return Ok(false); };
+        let result = self.backend.update_one(
+            "chats",
+            doc! {
+                "id": chat_id.to_string(),
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+            },
+            doc! { "$set": { "archived": true, "updated_at": mongodb::bson::DateTime::from_chrono(Utc::now()) } },
+            false,
+        ).await?;
+        Ok(result.modified_count > 0)
+    }
+
+    pub async fn create_memory_entry(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        actor: &str,
+        input: CreateMemoryEntry,
+    ) -> Result<Option<MemoryEntry>, mongodb::error::Error> {
+        let Some(owner_id) = actor_id(actor) else { return Ok(None); };
+        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+            return Ok(None);
+        }
+        if let Some(message_id) = input.source_message_id {
+            if self.backend.collection::<ChatMessage>("chat_messages")
+                .find_one(doc! { "id": message_id.to_string(), "chat_id": chat_id.to_string() }, None)
+                .await?.is_none()
+            {
+                return Ok(None);
+            }
+        }
+        let entry = MemoryEntry {
+            id: Uuid::new_v4(),
+            chat_id,
+            entry_type: input.entry_type,
+            text: input.text,
+            reason: input.reason,
+            source_message_id: input.source_message_id,
+            status: "proposed".to_owned(),
+            created_at: Utc::now(),
+            approved_at: None,
+        };
+        self.backend.insert_one("chat_memory_entries", entry.clone()).await?;
+        Ok(Some(entry))
+    }
+
+    pub async fn mutate_memory_entry(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        entry_id: Uuid,
+        actor: &str,
+        action: &str,
+        edit: Option<EditMemoryEntry>,
+    ) -> Result<Option<MemoryEntry>, mongodb::error::Error> {
+        let Some(owner_id) = actor_id(actor) else { return Ok(None); };
+        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+            return Ok(None);
+        }
+        let collection = self.backend.collection::<MemoryEntry>("chat_memory_entries");
+        let filter = doc! { "id": entry_id.to_string(), "chat_id": chat_id.to_string() };
+        let Some(mut entry) = collection.find_one(filter.clone(), None).await? else {
+            return Ok(None);
+        };
+        match action {
+            "approve" => {
+                entry.status = "approved".to_owned();
+                entry.approved_at = Some(Utc::now());
+            }
+            "reject" => {
+                entry.status = "rejected".to_owned();
+                entry.approved_at = None;
+            }
+            "edit" => {
+                let Some(edit) = edit else { return Ok(None); };
+                entry.text = edit.text;
+                entry.reason = edit.reason;
+                entry.status = "proposed".to_owned();
+                entry.approved_at = None;
+            }
+            "delete" => {
+                collection.delete_one(filter, None).await?;
+                return Ok(None);
+            }
+            _ => return Ok(None),
+        }
+        collection.replace_one(filter, entry.clone(), None).await?;
+        Ok(Some(entry))
+    }
+}
