@@ -530,6 +530,9 @@ impl MongoTaskGraphStore {
             while let Some((node_id, result)) = pending.next().await {
                 match result {
                     Ok(artifact_id) => graph.mark_succeeded(node_id, vec![artifact_id])?,
+                    Err(error) if error.starts_with("blocked_no_eligible_agent") => {
+                        graph.mark_blocked_no_eligible_agent(node_id, error)?;
+                    }
                     Err(error) => graph.mark_failed(node_id, error)?,
                 }
                 if !self.save_fenced(&graph, owner_id, fencing_token).await? {
