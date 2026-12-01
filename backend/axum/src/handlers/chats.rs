@@ -108,7 +108,13 @@ async fn index_chat_detail(
         .collect::<Vec<_>>()
         .into_iter()
         .rev()
-        .map(|message| format!("[{}] {}", message.role, message.content.chars().take(1_200).collect::<String>()))
+        .map(|message| {
+            format!(
+                "[{}] {}",
+                message.role,
+                message.content.chars().take(1_200).collect::<String>()
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let summary = format!(
@@ -215,7 +221,10 @@ pub async fn get_chat(
     if let Some(cache) = &state.cache {
         match serde_json::to_value(&detail) {
             Ok(value) => {
-                if let Err(cache_error) = cache.set(&cache_namespace, &cache_key, value, Duration::from_secs(20)).await {
+                if let Err(cache_error) = cache
+                    .set(&cache_namespace, &cache_key, value, Duration::from_secs(20))
+                    .await
+                {
                     tracing::warn!(%cache_error, "chat detail cache write failed");
                 }
             }
