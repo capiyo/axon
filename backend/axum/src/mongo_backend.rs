@@ -513,12 +513,8 @@ impl MongoBackend {
             true,
         )
         .await?;
-        self.ensure_index(
-            "push_devices",
-            doc! { "user_id": 1, "platform": 1 },
-            false,
-        )
-        .await?;
+        self.ensure_index("push_devices", doc! { "user_id": 1, "platform": 1 }, false)
+            .await?;
         self.ensure_index(
             "notifications",
             doc! { "recipient_id": 1, "read_at": 1, "created_at": -1 },
