@@ -1,3 +1,18 @@
+fn discovered_model_id(provider_id: Uuid, model_name: &str) -> Uuid {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    digest.update(provider_id.as_bytes());
+    digest.update([0]);
+    digest.update(model_name.trim().to_ascii_lowercase().as_bytes());
+    let hash = digest.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&hash[..16]);
+    // Mark this deterministic identifier as UUIDv5-shaped for diagnostics.
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
 pub(crate) async fn discover_models_for_task(
     state: &AppState,
     providers: &[ModelProvider],
@@ -51,7 +66,7 @@ pub(crate) async fn discover_models_for_task(
             let price = prices.get(&item.model_name);
             let now = Utc::now();
             let model = ModelRecord {
-                id: Uuid::new_v4(),
+                id: discovered_model_id(provider.id, &item.model_name),
                 provider_id: provider.id,
                 model_name: item.model_name,
                 status: crate::model_registry::RegistryStatus::Candidate,
