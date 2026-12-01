@@ -290,10 +290,11 @@ async fn execute_task_claimed(
                     .take(12)
                     .map(|hit| {
                         format!(
-                            "[attention {:.3} | chat {} | message {} | {} | {}] {}",
+                            "[attention {:.3} | {} | chat {} | message {} | {} | {}] {}",
                             hit.attention,
+                            hit.source_kind,
                             hit.chat_id,
-                            hit.message_id,
+                            hit.message_id.map(|id| id.to_string()).unwrap_or_else(|| "chat-summary".to_owned()),
                             hit.created_at.to_rfc3339(),
                             hit.role,
                             hit.content.chars().take(1_500).collect::<String>(),
