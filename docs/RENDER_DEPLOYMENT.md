@@ -1,6 +1,6 @@
 # Axon deployment on Render
 
-This is the deployment guide for the current `master` runtime. The repository's production entry point is `backend/axum/src/main.rs`.
+This guide deploys the current `master` runtime.
 
 ## Services
 
@@ -9,42 +9,44 @@ The root `render.yaml` provisions:
 - `axon-api`: Docker-based Rust/Axum API, built from the repository root.
 - `axon`: static React/Vite web application, built from `frontend/apps/web`.
 
-The API listens on Render's injected `PORT` (Render supplies it at runtime), binds to `0.0.0.0`, and exposes `/health` and `/ready`. Render uses `/ready` as its health check. The web app calls the API at `https://axon-api.onrender.com`.
+The API binds to `0.0.0.0`, listens on Render's injected `PORT`, and exposes `/health` and `/ready`. Render uses `/ready` as the health check. The web application calls `https://axon-api.onrender.com`.
 
-## Required external configuration
+## Persistence: MongoDB only
 
-Before the first deploy, create/configure:
+MongoDB is the sole persistence backend. There is no SQLite service, volume, local database file, SQL migration, fallback or secondary source of truth.
 
-1. A MongoDB Atlas database and a database user with least-privilege access to the Axon database. Add Render's outbound network access according to the Atlas network-access policy. Do not commit the URI.
-2. A Google OAuth 2.0 Web client. Add `https://axon.onrender.com` as an authorized JavaScript origin and configure the OAuth consent screen.
-3. Any additional Google OAuth client IDs used by mobile clients.
+The API requires `AXON_MONGODB_URI` and initializes its MongoDB repositories before opening the listener. Entity/audit and identity/workspace operations use multi-document transactions, so use MongoDB Atlas or another replica-set/sharded deployment that supports transactions. A standalone MongoDB server is not sufficient.
 
-Set these values when Render prompts for the blueprint's unsupplied environment variables:
+Create a dedicated Atlas database user with least-privilege permissions, enable TLS, configure the Render service's outbound network access, enable automated backups and test a restore before onboarding users.
 
-| Render variable | Value |
+## Required environment
+
+Set these values through Render's environment configuration; never commit credentials:
+
+| Variable | Value |
 |---|---|
-| `AXON_MONGODB_URI` | MongoDB Atlas connection URI (secret) |
-| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated Google OAuth client IDs accepted by the API (secret/configuration) |
-| `VITE_GOOGLE_CLIENT_ID` | Google Web OAuth client ID (public build-time configuration) |
+| `AXON_MONGODB_URI` | Atlas SRV connection URI (secret) |
+| `AXON_MONGODB_DATABASE` | `axon` |
+| `AXON_MONGODB_COLLECTION` | `memory_documents` |
+| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated Web/mobile Google OAuth client IDs |
+| `AXON_ALLOWED_ORIGINS` | `https://axon.onrender.com` |
+| `VITE_GOOGLE_CLIENT_ID` | Google Web OAuth client ID (public build-time value) |
+| `VITE_AXON_API_URL` | `https://axon-api.onrender.com` |
 
-The blueprint sets `AXON_ENV=production`, `AXON_HOST=0.0.0.0`, disables the simulator, and configures the web origin for API CORS. MongoDB database and memory collection names default to `axon` and `memory_documents`.
-
-## Important persistence architecture discrepancy
-
-The current executable `main.rs` connects `MongoBackend`, `MongoEntityRepository`, `MemoryStore`, and MongoDB memory-document repositories. It does not initialize `SqliteStorage`. Some architecture and state-of-repository documentation still describes SQLite as the production authority. That documentation does not match the current executable path.
-
-Therefore this blueprint provisions MongoDB for the current executable; it does not silently claim that SQLite is authoritative. Before treating this as the final production architecture, reconcile the executable and storage adapters with the documented decision that SQLite owns identity/lifecycle/outbox state and MongoDB stores immutable memory documents. Do not migrate or delete existing data as part of that reconciliation without a reviewed migration plan.
+The blueprint declares the secret values as unsupplied so Render prompts for them. Configure the Google OAuth consent screen and authorize `https://axon.onrender.com` as a JavaScript origin.
 
 ## Deployment sequence
 
-1. Connect the GitHub repository `capiyo/axon` to Render.
-2. Select the repository's authoritative `master` branch. The GitHub repository default branch is currently documented as `main`; do not deploy that stale branch.
-3. Apply the root Render blueprint and enter the required unsupplied environment variables.
+1. Connect `capiyo/axon` to Render.
+2. Select the authoritative `master` branch. Do not deploy the stale repository default branch `main`.
+3. Apply the root Render blueprint and provide the required MongoDB and Google OAuth variables.
 4. Confirm the API deploy becomes healthy at `/ready`.
-5. Confirm the web static site is published at `https://axon.onrender.com`.
-6. Test Google sign-in, workspace provisioning, workspace reload after API restart, chat create/read, memory operations, and cross-workspace isolation.
-7. Verify MongoDB backups, restore procedure, alerting, and provider-key handling before inviting real users.
+5. Confirm the static site is published and the browser can reach the API.
+6. Test Google sign-in, workspace provisioning, reload after API restart, chat create/read, memory operations and cross-workspace isolation.
+7. Verify Atlas backups and restore procedure.
 
 ## Verification boundary
 
-A Render blueprint and successful image build do not prove production readiness. The current repository state still requires live MongoDB failure/restart and backup/restore drills, real Google OAuth sign-in tests, security review, and load/performance measurements. Provider execution is not implied by the manual agent handoff UI.
+A blueprint and Dockerfile do not prove production readiness. Run Rust/web/mobile builds and tests, validate the live Render deploy, perform real Google sign-in, MongoDB failure/restart and backup/restore drills, review security and tenant isolation, and measure performance before inviting real users.
+
+Provider labels and manual agent registration do not imply live provider execution. Provider API credentials and execution require separate explicit configuration and authorization.
