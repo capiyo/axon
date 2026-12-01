@@ -298,6 +298,25 @@ impl AppState {
             .unwrap_or_else(|| Arc::new(DeterministicModelAssigner))
     }
 
+    pub async fn record_provider_attempt(
+        &self,
+        run_id: Uuid,
+        node_id: Uuid,
+        agent_id: Uuid,
+        provider_id: &str,
+        model_id: &str,
+        provider_attempt: u8,
+        outcome: &str,
+        error_kind: Option<&str>,
+    ) -> Result<(), StorageError> {
+        let repository = self.mongo_entities.as_ref()
+            .ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.record_provider_attempt(
+            run_id, node_id, agent_id, provider_id, model_id,
+            provider_attempt, outcome, error_kind
+        ).await.map_err(StorageError::from)
+    }
+
     pub async fn provider_daily_usage(
         &self,
         agent_id: Uuid,
