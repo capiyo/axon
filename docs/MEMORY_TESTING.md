@@ -1,41 +1,34 @@
-# Memory Testing
+# Memory and persistence test plan
 
-## Local checks
+Axon uses MongoDB as its only persistence backend. Tests must not create SQLite databases, run SQL migrations, or use a second persistence implementation as a fallback.
 
-Run from the repository root:
+## Unit and contract coverage
 
-```sh
-cargo fmt --all -- --check
-cargo check --workspace
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-```
+- Validate memory document schema, version ordering, content hashes, scope values and lifecycle transitions.
+- Validate deterministic lexical QKV behavior, Qoin scoring policy validation, provenance and bounded context serialization.
+- Validate that workspace, agent, task and project scopes are enforced for create, approve, retrieve, search and version history.
+- Validate that revoked memberships cannot retrieve previously visible resources.
+- Validate that health remains live while readiness fails closed when a required MongoDB repository is missing or unreachable.
 
-## Current unit coverage
+## MongoDB integration coverage
 
-`memory_documents.rs` includes tests for stable SHA-256 content hashing, stale-hash rejection, supported private scope, and invalid-scope rejection. `memory_outbox.rs` tests idempotent enqueue, transactional approval audit, and private-agent scope filtering. `memory_vector_provider.rs` tests deterministic lexical QKV vector generation and normalization through the asynchronous provider interface. The outbox integration test also verifies immutable document-version/hash/QKV/Qoin epoch pins.
+Run against a disposable MongoDB replica set or sharded test deployment that supports transactions.
 
-Existing QKV and memory-intelligence tests remain part of the Rust suite. `memory_intelligence.rs` also validates scoring-policy weights/thresholds and deterministic policy serialization; `config.rs` tests MongoDB URI redaction and bounded pool/timeout parsing.
+- Create users and personal workspaces concurrently; assert one identity/workspace invariant.
+- Commit entity changes and audit events together; force a write failure and verify neither side is partially committed.
+- Verify unique indexes and idempotent writes under retries.
+- Verify task lease ownership, expiry and concurrent claims.
+- Verify memory document creation, approval, immutable version history, hash verification, search and session-pinned retrieval.
+- Verify process restart restores durable entities and audit history from MongoDB.
+- Stop MongoDB during requests and verify errors are surfaced without in-memory fallback.
+- Restore a backup into an isolated database and verify workspace, audit, chat and memory document integrity.
 
-## Required integration coverage before production
+## Hosted smoke tests
 
-- Run migrations 0010, 0011, and 0012 against a fresh SQLite database and an upgraded database.
-- Verify MongoDB unique memory/version index behavior.
-- Verify identical outbox replay is idempotent.
-- Verify conflicting versions fail.
-- Simulate MongoDB outage and worker restart.
-- Simulate lease expiry and duplicate delivery.
-- Verify hash mismatch never becomes retrievable.
-- Verify dead-letter handling and audited retry-sync recovery, including malformed payload refusal.
-- Verify reconciliation identifies missing, orphaned, invalid, and metadata-mismatched document versions without changing either database.
-- Verify `/ready` distinguishes SQLite readiness, MongoDB configured state, and MongoDB ping failure.
-- Verify workspace/task/agent scope isolation.
-- Verify a non-member cannot approve a proposed memory document.
-- Verify the combined session-context endpoint returns progressive SQLite memories and the exact MongoDB versions pinned to that same session, with QKV attention and Qoin score explanations; verify mismatched model versions require `query_text`.
-- Verify version history returns only approved synchronized versions, paginates correctly, and denies another agent's private versions.
-- Verify a session belonging to another agent cannot be used, and task reassignment fails closed.
-- Verify the document context byte budget omits whole documents and reports truncation.
-- Verify search results are budgeted by full serialized size and set `results_truncated` when candidates do not fit. Unit tests in `memory_routes.rs` cover both fitting and truncating document sets.
-- Run the full suite with a real isolated MongoDB instance.
+- Confirm `/health` returns liveness and `/ready` returns HTTP 200 only when both core and memory-document repositories are reachable.
+- Verify Google sign-in from web and mobile clients against the hosted API.
+- Verify workspace isolation using two independent test accounts.
+- Verify CORS allows the deployed web origin and rejects unconfigured origins.
+- Confirm logs contain no MongoDB URI, OAuth secrets, bearer tokens or private message content.
 
-The connected GitHub file-edit workflow does not provide a Rust runtime in this session. No compilation or test pass should be claimed until CI or a local checkout executes these commands.
+A green compile or unit-test run does not replace MongoDB integration tests, backup/restore drills, hosted sign-in tests, security review or load testing.
