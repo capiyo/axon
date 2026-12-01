@@ -192,6 +192,43 @@ pub async fn transition_task(
         .await
         .map_err(|_| storage_failure())?;
     tasks.insert(task.id, task.clone());
+    let (event_type, title) = match &task.status {
+        TaskStatus::ChangesRequested => ("task.changes_requested", "Changes were requested on a task"),
+        TaskStatus::Accepted => ("task.accepted", "A task response was accepted"),
+        TaskStatus::Completed => ("task.completed", "A task was completed"),
+        _ => ("task.updated", "A task was updated"),
+    };
+    if let Err(notification_error) = state.create_notification(
+        task.created_by,
+        Some(task.workspace_id),
+        event_type,
+        "task",
+        task.id,
+        title,
+        &task.title,
+        user.user_id,
+    ).await {
+        tracing::warn!(%notification_error, task_id = %task.id, "task transition notification could not be delivered");
+    }
+    if matches!(&task.status, TaskStatus::ChangesRequested) {
+        let assignee_owner = state.agents.read().await
+            .get(&task.assignee_agent_id)
+            .and_then(|agent| agent.created_by_user_id);
+        if let Some(recipient_id) = assignee_owner {
+            if let Err(notification_error) = state.create_notification(
+                recipient_id,
+                Some(task.workspace_id),
+                "task.changes_requested",
+                "task",
+                task.id,
+                "Changes were requested on your agent's task",
+                &task.title,
+                user.user_id,
+            ).await {
+                tracing::warn!(%notification_error, task_id = %task.id, "task revision notification could not be delivered");
+            }
+        }
+    }
     Ok(Json(task))
 }
 
