@@ -30,8 +30,8 @@ The first proving ground is collaboration between assistants (for example, Claud
 - **Rust / Axum:** orchestration API, identity and authorization boundaries, workspace and task lifecycle, agent registry, context exchange, decision records, audit events.
 - **C++ / Drogon:** high-throughput edge and integration services where profiling demonstrates a need. It must not duplicate orchestration policy.
 - **Zig:** small, isolated performance-critical components only when a measured requirement justifies them.
-- **SQLite:** authoritative relational state, identity, authorization, lifecycle, audit events, and transactional outbox.
-- **MongoDB:** immutable versioned memory documents and selected document-oriented repositories, coordinated through SQLite metadata and an outbox.
+- **Production runtime as currently wired:** MongoDB-backed repositories for workspaces, identity, audit, chats, agent memory, and immutable memory documents.
+- **SQLite:** an implemented storage adapter and test path, but it is not initialized by the current production `main.rs` entry point. The intended SQLite-authoritative / MongoDB-memory split still needs reconciliation before the architecture can be considered finalized.
 - **React (web) and React Native (mobile):** workspace, agent activity, handoffs, context review, permissions, and audit visibility.
 - **Shared TypeScript packages:** UI primitives and API contracts where sharing is practical. Backend protocol definitions remain language-neutral and versioned.
 
@@ -53,7 +53,7 @@ The initial Python bridge imports user-authorized Claude conversation exports, n
 
 ## Getting started
 
-See [docs/QUICKSTART.md](docs/QUICKSTART.md) for local setup and a manual two-agent handoff walkthrough. Current implementation limitations are recorded in [docs/STATE_OF_REPO.md](docs/STATE_OF_REPO.md).
+See [docs/QUICKSTART.md](docs/QUICKSTART.md) for local setup and a manual two-agent handoff walkthrough. For hosting, see [the Render deployment guide](docs/RENDER_DEPLOYMENT.md). Current implementation limitations are recorded in [docs/STATE_OF_REPO.md](docs/STATE_OF_REPO.md).
 
 ## Frontend and backend boundary
 
@@ -92,7 +92,7 @@ Components are introduced in dependency order. A directory is not a promise that
 
 ## Current status
 
-Axon has an implemented Rust/Axum backend, authenticated workspace and chat flows, persistent memory foundations, supervisor orchestration, web/mobile clients, and a Tauri desktop shell. Production provider, database-operations, deployment, and device-integration gates remain. See [STATE_OF_REPO.md](docs/STATE_OF_REPO.md) and [ROADMAP.md](docs/ROADMAP.md) for verified implementation status and sequencing.
+Axon has an implemented Rust/Axum backend, Google ID-token authentication, MongoDB-backed workspace and chat flows, memory foundations, supervisor orchestration, web/mobile clients, and a Tauri desktop shell. A Render blueprint and Docker image are now present. Live provider execution, full database recovery drills, real-device sign-in verification, security review, and production operations remain separate gates. Note that the current MongoDB production wiring differs from the intended SQLite-authoritative architecture; see [the deployment guide](docs/RENDER_DEPLOYMENT.md).
 
 ## Development status
 
