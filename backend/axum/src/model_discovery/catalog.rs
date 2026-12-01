@@ -60,7 +60,10 @@ pub struct ConfiguredHttpCatalog {
 impl ConfiguredHttpCatalog {
     pub fn new() -> Self {
         Self {
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .timeout(Duration::from_secs(20))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new()),
         }
     }
 
