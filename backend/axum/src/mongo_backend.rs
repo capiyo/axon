@@ -462,6 +462,70 @@ impl MongoBackend {
             false,
         )
         .await?;
+        // Explore collections use explicit names and stable relation keys.
+        self.ensure_index("explore_agent_listings", doc! { "agent_id": 1 }, true)
+            .await?;
+        self.ensure_index("explore_agent_listings", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "explore_agent_listings",
+            doc! { "updated_at": -1, "created_at": -1 },
+            false,
+        )
+        .await?;
+        self.ensure_index("explore_agent_comments", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "explore_agent_comments",
+            doc! { "listing_id": 1, "status": 1, "created_at": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_agent_comments",
+            doc! { "parent_comment_id": 1, "status": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index("explore_agent_reports", doc! { "id": 1 }, true)
+            .await?;
+        self.ensure_index(
+            "explore_agent_reports",
+            doc! { "listing_id": 1, "status": 1, "created_at": -1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_listing_likes",
+            doc! { "target_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_listing_follows",
+            doc! { "target_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "explore_comment_likes",
+            doc! { "target_id": 1, "user_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "push_devices",
+            doc! { "user_id": 1, "platform": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "notifications",
+            doc! { "recipient_id": 1, "read_at": 1, "created_at": -1 },
+            false,
+        )
+        .await?;
+
         self.ensure_index("model_providers", doc! { "id": 1 }, true)
             .await?;
         self.ensure_index("models", doc! { "id": 1 }, true).await?;
