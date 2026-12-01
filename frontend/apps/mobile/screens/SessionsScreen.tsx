@@ -1089,7 +1089,7 @@ function createStyles(axonTheme: AxonTheme) { return StyleSheet.create({
   mobileHeader: { minHeight: 64, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: axonTheme.color.canvas },
   mobileMenuButton: { width: 34, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: axonTheme.color.surface },
   mobileMenuIcon: { color: axonTheme.color.primary, fontSize: 19, fontWeight: "700" },
-  mobileMenu: { position: "absolute", zIndex: 42, top: 60, left: 12, width: 224, padding: 7, borderRadius: 15, backgroundColor: axonTheme.color.surfaceRaised, elevation: 20, shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
+  mobileMenu: { position: "absolute", zIndex: 42, top: 60, left: 12, width: 224, padding: 7, borderRadius: 15, backgroundColor: axonTheme.color.surfaceRaised, elevation: 20, shadowColor: axonTheme.effects.shadow, shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
   mobileMenuItem: { minHeight: 43, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10 },
   mobileMenuItemText: { color: axonTheme.color.text, fontSize: 12, fontWeight: "700" },
   mobileBrandMark: { width: 38, height: 38, borderRadius: 19, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
