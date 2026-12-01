@@ -79,3 +79,8 @@ The deterministic core, guarded state machine, workspace-scoped API, MongoDB per
 ## Persistent task DAG (implemented, unbuilt)
 
 Supervisor task graphs are stored in MongoDB `supervisor_task_graphs`, keyed by `run_id`. Each checkpoint contains graph version and node records (dependencies, state, attempt budget, assigned agent, output artifact references and last error). Startup recovery requeues interrupted running nodes without resetting attempt counts. The bounded DAG dispatcher checkpoints running state before concurrent execution and each node result before unblocking dependents. Wiring a concrete authorized agent/tool executor and distributed run fencing remains separate work.
+
+
+## Supervisor-run fencing (implemented, unbuilt)
+
+The task-graph document owns the run lease. Atomic `find_one_and_update` claims increment a monotonic fencing token only after expiry. Heartbeats renew only the current owner/token pair. Releases preserve the token, and graph checkpoints match run ID, owner, token and unexpired lease in the same MongoDB document. A takeover therefore invalidates stale graph writers. Worker executors receive the fencing token and must apply it to any additional side-effecting repository writes.

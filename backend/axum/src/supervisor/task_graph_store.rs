@@ -1,9 +1,9 @@
 //! MongoDB persistence and bounded concurrent dispatch for supervisor task DAGs.
 use crate::{mongo_backend::MongoBackend, task_graph::{TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor}};
 use futures_util::StreamExt;
-use mongodb::{bson::doc, options::{IndexOptions, ReplaceOptions}, IndexModel};
+use mongodb::{bson::doc, options::{FindOneAndUpdateOptions, IndexOptions, ReplaceOptions, ReturnDocument}, IndexModel};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -29,7 +29,15 @@ struct TaskGraphDocument {
     max_nodes: i64,
     nodes: Vec<TaskNode>,
     updated_at: String,
+    #[serde(default)]
+    fencing_token: i64,
+    #[serde(default)]
+    lease_owner_id: Option<String>,
+    #[serde(default = "expired_lease_timestamp")]
+    lease_expires_at: String,
 }
+
+fn expired_lease_timestamp() -> String { "1970-01-01T00:00:00+00:00".into() }
 
 impl TryFrom<TaskGraphDocument> for TaskGraph {
     type Error = TaskGraphStoreError;
@@ -54,6 +62,7 @@ impl From<&TaskGraph> for TaskGraphDocument {
             version: graph.version.min(i64::MAX as u64) as i64,
             max_nodes: graph.max_nodes.min(i64::MAX as usize) as i64,
             nodes: graph.nodes.values().cloned().collect(), updated_at: chrono::Utc::now().to_rfc3339(),
+            fencing_token: 0, lease_owner_id: None, lease_expires_at: expired_lease_timestamp(),
         }
     }
 }
@@ -72,7 +81,14 @@ impl MongoTaskGraphStore {
     pub async fn save(&self, graph: &TaskGraph) -> Result<(), TaskGraphStoreError> {
         graph.validate()?;
         let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);
-        collection.replace_one(doc! { "run_id": graph.run_id.to_string() }, TaskGraphDocument::from(graph), ReplaceOptions::builder().upsert(true).build()).await?;
+        let existing = collection.find_one(doc! { "run_id": graph.run_id.to_string() }, None).await?;
+        let mut document = TaskGraphDocument::from(graph);
+        if let Some(existing) = existing {
+            document.fencing_token = existing.fencing_token;
+            document.lease_owner_id = existing.lease_owner_id;
+            document.lease_expires_at = existing.lease_expires_at;
+        }
+        collection.replace_one(doc! { "run_id": graph.run_id.to_string() }, document, ReplaceOptions::builder().upsert(true).build()).await?;
         Ok(())
     }
 
@@ -101,7 +117,7 @@ impl MongoTaskGraphStore {
         Ok(total)
     }
 
-    /// Dispatch dependency-ready batches concurrently, checkpointing before dispatch
+    /// Claim the run with a monotonically increasing fencing token. The claim is\n    /// atomic with graph storage, so every subsequent graph checkpoint can reject\n    /// stale workers using the same document and token.\n    pub async fn claim_run_lease(&self, run_id: Uuid, owner_id: Uuid, lease_duration: Duration) -> Result<Option<u64>, TaskGraphStoreError> {\n        let now = chrono::Utc::now();\n        let expires = (now + chrono::Duration::from_std(lease_duration).unwrap_or_else(|_| chrono::Duration::seconds(1))).to_rfc3339();\n        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);\n        let options = FindOneAndUpdateOptions::builder().return_document(ReturnDocument::After).build();\n        let claimed = collection.find_one_and_update(\n            doc! { "run_id": run_id.to_string(), "lease_expires_at": { "$lte": now.to_rfc3339() } },\n            doc! { "$inc": { "fencing_token": 1_i64 }, "$set": { "lease_owner_id": owner_id.to_string(), "lease_expires_at": expires } },\n            options,\n        ).await?;\n        Ok(claimed.and_then(|document| u64::try_from(document.fencing_token).ok()))\n    }\n\n    pub async fn renew_run_lease(&self, run_id: Uuid, owner_id: Uuid, fencing_token: u64, lease_duration: Duration) -> Result<bool, TaskGraphStoreError> {\n        let now = chrono::Utc::now();\n        let expires = (now + chrono::Duration::from_std(lease_duration).unwrap_or_else(|_| chrono::Duration::seconds(1))).to_rfc3339();\n        let result = self.backend.database().collection::<TaskGraphDocument>(COLLECTION).update_one(\n            doc! { "run_id": run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64, "lease_expires_at": { "$gt": now.to_rfc3339() } },\n            doc! { "$set": { "lease_expires_at": expires } }, None,\n        ).await?;\n        Ok(result.modified_count == 1)\n    }\n\n    pub async fn release_run_lease(&self, run_id: Uuid, owner_id: Uuid, fencing_token: u64) -> Result<bool, TaskGraphStoreError> {\n        let now = chrono::Utc::now().to_rfc3339();\n        let result = self.backend.database().collection::<TaskGraphDocument>(COLLECTION).update_one(\n            doc! { "run_id": run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64 },\n            doc! { "$set": { "lease_owner_id": mongodb::bson::Bson::Null, "lease_expires_at": now } }, None,\n        ).await?;\n        Ok(result.modified_count == 1)\n    }\n\n    /// A worker checkpoint is accepted only while its owner and fencing token\n    /// still match the unexpired lease. A takeover makes every old write fail.\n    pub async fn save_fenced(&self, graph: &TaskGraph, owner_id: Uuid, fencing_token: u64) -> Result<bool, TaskGraphStoreError> {\n        graph.validate()?;\n        let now = chrono::Utc::now().to_rfc3339();\n        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);\n        let mut document = collection.find_one(doc! { "run_id": graph.run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64, "lease_expires_at": { "$gt": &now } }, None).await?;\n        let Some(mut document) = document.take() else { return Ok(false); };\n        let lease_owner_id = document.lease_owner_id.take();\n        let lease_expires_at = document.lease_expires_at.clone();\n        let mut replacement = TaskGraphDocument::from(graph);\n        replacement.fencing_token = fencing_token as i64;\n        replacement.lease_owner_id = lease_owner_id;\n        replacement.lease_expires_at = lease_expires_at;\n        let result = collection.replace_one(doc! { "run_id": graph.run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64, "lease_expires_at": { "$gt": now } }, replacement, ReplaceOptions::builder().upsert(false).build()).await?;\n        Ok(result.modified_count == 1)\n    }\n\n    /// Dispatch dependency-ready batches concurrently, checkpointing before dispatch
     /// and after each completion so process restart can resume from durable state.
     pub async fn execute_ready(&self, run_id: Uuid, concurrency_limit: usize, executor: Arc<dyn TaskNodeExecutor>) -> Result<TaskGraph, TaskGraphStoreError> {
         let mut graph = self.load(run_id).await?.ok_or(TaskGraphStoreError::InvalidDocument)?;
@@ -121,11 +137,11 @@ impl MongoTaskGraphStore {
             let mut pending = futures_util::stream::FuturesUnordered::new();
             for node in dispatch {
                 let executor = executor.clone();
-                pending.push(async move { let id = node.id; (id, executor.execute(run_id, node).await) });
+                pending.push(async move { let id = node.id; (id, executor.execute(run_id, fencing_token, node).await) });
             }
             while let Some((node_id, result)) = pending.next().await {
                 match result { Ok(artifact_id) => graph.mark_succeeded(node_id, vec![artifact_id])?, Err(error) => graph.mark_failed(node_id, error)? }
-                self.save(&graph).await?;
+                if !self.save_fenced(&graph, owner_id, fencing_token).await? { return Err(TaskGraphStoreError::Executor("stale supervisor worker checkpoint rejected".into())); }
             }
         }
         Ok(graph)
