@@ -92,6 +92,7 @@ struct MemoryEventSequence {
 struct MemoryEventDocument {
     event_id: String,
     workspace_id: String,
+    chat_id: String,
     sequence: i64,
     memory_id: String,
     version: i64,
@@ -160,6 +161,7 @@ impl MemoryOutbox {
             MemoryEventDocument {
                 event_id: Uuid::new_v4().to_string(),
                 workspace_id: document.workspace_id.to_string(),
+                chat_id: document.workspace_id.to_string(),
                 sequence,
                 memory_id: document.memory_id.to_string(),
                 version: i64::try_from(document.version)
