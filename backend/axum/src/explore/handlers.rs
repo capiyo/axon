@@ -408,6 +408,51 @@ pub async fn report_content(
     }
 }
 
+pub async fn list_reports(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Path(listing_id): Path<Uuid>,
+    Query(query): Query<ExploreQuery>,
+) -> ApiResult<Json<Vec<ModerationReport>>> {
+    let store = state.explore.as_ref().ok_or_else(|| {
+        error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable.")
+    })?;
+    let reports = store
+        .list_reports(
+            listing_id,
+            user.user_id,
+            query.limit.unwrap_or(50),
+            query.offset.unwrap_or(0),
+        )
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load reports."))?
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Agent listing not found or not owned by caller."))?;
+    Ok(Json(reports))
+}
+
+pub async fn resolve_report(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Path(report_id): Path<Uuid>,
+    Json(input): Json<ResolveReportInput>,
+) -> ApiResult<StatusCode> {
+    if input.action != "dismiss" && input.action != "hide_comment" {
+        return Err(error(StatusCode::BAD_REQUEST, "Unsupported moderation action."));
+    }
+    let store = state.explore.as_ref().ok_or_else(|| {
+        error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable.")
+    })?;
+    let resolved = store
+        .resolve_report(report_id, user.user_id, &input.action)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not resolve report."))?;
+    if resolved.is_some() {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(error(StatusCode::NOT_FOUND, "Report not found or not owned by caller."))
+    }
+}
+
 pub async fn list_notifications(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
