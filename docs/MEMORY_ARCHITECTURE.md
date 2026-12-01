@@ -29,3 +29,50 @@ No durable write may silently fall back to process memory or a second database. 
 ## Production limitations
 
 The existence of versioned storage and lexical retrieval does not imply neural embeddings, managed vector indexing, autonomous memory repair or complete retention/purge operations. Validate database outage/restart behavior, transaction retries, index management, tenant isolation and backup/restore before production use.
+
+
+## Numerical chat history and attention
+
+Every newly appended chat message is embedded immediately after its authoritative MongoDB
+message write. Opening a conversation also indexes its full transcript, which lazily backfills
+older conversations. A startup backfill enumerates existing chats and indexes their messages
+and rolling chat summaries so the historical corpus is not dependent on users opening every chat.
+
+The `chat_message_vectors` collection stores one versioned vector record per source message and
+one deterministic rolling-summary record per chat. Each record is scoped by workspace and chat
+owner, and retains the original chat/message identifier, role, timestamp and source text. Chat
+content is not copied into workspace-wide agent memory, so one workspace member cannot retrieve
+another member's private conversations.
+
+The retrieval path embeds the current task prompt, loads only the authenticated user's vectors
+within the current workspace, refreshes vectors whose embedding model version is stale, and ranks
+messages and chat summaries using multi-head scaled dot-product QKV attention. Ranking is
+source-linked and token-budgeted. The task executor injects the highest-attention history as
+untrusted reference material; historical text never becomes system instructions.
+
+The MongoDB vector index is authoritative and has no TTL. A bounded derived cache may accelerate
+embedding calls, but cache loss does not remove the stored numerical keys. Model changes create a
+new `model_version`; old chat vectors are re-embedded lazily during retrieval and during the
+startup/open-chat backfill paths. The original transcript remains authoritative throughout.
+
+## Embedding providers
+
+Axon supports an OpenAI-compatible embeddings endpoint:
+
+- `AXON_EMBEDDING_API_KEY` (or `OPENAI_API_KEY`) enables semantic embeddings.
+- `AXON_EMBEDDING_BASE_URL` optionally overrides the API root; default:
+  `https://api.openai.com/v1`.
+- `AXON_EMBEDDING_MODEL` optionally selects the embedding model; default:
+  `text-embedding-3-small`.
+
+The model identifier is included in the vector version. Returned vectors are checked for finite
+values, normalized and dimension-bounded before persistence. If no API key is configured, Axon
+uses deterministic lexical feature hashing as a development fallback. This fallback is numerical
+but is not semantic; production deployments should configure a real embedding provider.
+
+## Reliability and privacy boundaries
+
+Message persistence succeeds independently of embedding availability. If embedding fails, Axon
+logs the source identifiers and retries during the next chat open or startup backfill. Retrieval
+is owner- and workspace-scoped. Historical content is injected only as quoted/reference data.
+The original Mongo transcript is never overwritten by its summary or embedding.
