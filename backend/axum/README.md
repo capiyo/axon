@@ -1,6 +1,6 @@
 # Axon Rust/Axum API
 
-The Axum service is Axon's authoritative backend. MongoDB is the only persistence backend; SQLite and Firebase token bridging are not used by the current runtime.
+The Axum service is Axon's authoritative backend. MongoDB is the only persistence backend; SQLite is not used by the current runtime.
 
 ## Configuration
 
@@ -10,11 +10,11 @@ Required environment variables:
 AXON_MONGODB_URI=mongodb+srv://...
 AXON_MONGODB_DATABASE=axon
 AXON_MONGODB_COLLECTION=memory_documents
-GOOGLE_OAUTH_CLIENT_IDS=web-client-id.apps.googleusercontent.com,android-client-id.apps.googleusercontent.com,ios-client-id.apps.googleusercontent.com
+FIREBASE_PROJECT_ID=your-firebase-project-id
 AXON_ENABLE_SIMULATOR=false
 ```
 
-Optional variables include `AXON_MONGODB_MAX_POOL_SIZE`, `AXON_MONGODB_CONNECT_TIMEOUT_MS`, `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS`, `AXON_ALLOWED_ORIGINS`, `AXON_PLATFORM_ADMIN_EMAILS`, `QOIN_API_URL`, and `AXON_QOIN_MEMORY_SCORING_CONFIG`.
+Optional variables include `AXON_MONGODB_MAX_POOL_SIZE`, `AXON_MONGODB_CONNECT_TIMEOUT_MS`, `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS`, `AXON_ALLOWED_ORIGINS`, `AXON_PLATFORM_ADMIN_EMAILS`, `QOIN_API_URL`, `AXON_QOIN_MEMORY_SCORING_CONFIG`, and server-side provider variables described below.
 
 Run from the repository root:
 
@@ -24,17 +24,33 @@ cargo run -p axon-api
 
 The server requires MongoDB at startup. Use Atlas or a replica-set/sharded MongoDB deployment because core entity/audit and identity/workspace writes use multi-document transactions.
 
-## Authentication
+## Authentication and Firebase services
 
-Web and mobile clients obtain Google ID tokens through Google Identity Services and send them as bearer tokens. The API validates the RS256 signature using Google's JWKS, issuer, audience, expiry and verified-email claim. The stable Google `sub` is used as the external identity key.
+The current Axum entry point requires `FIREBASE_PROJECT_ID` and initializes the Firebase ID-token verifier. Web and mobile clients must send Firebase ID tokens as bearer tokens for this runtime. Push delivery is optional; configure `FIREBASE_SERVICE_ACCOUNT_JSON` to enable it. If push delivery is not configured, the API starts with push delivery disabled.
 
-Configure every accepted OAuth client ID in `GOOGLE_OAUTH_CLIENT_IDS`. The web build also requires `VITE_GOOGLE_CLIENT_ID`. Configure authorized web origins, Android package/signing fingerprints and iOS bundle identifiers in Google Cloud.
+The temporary shared Firebase project is an integration dependency, not Axon's persistence layer. MongoDB remains authoritative for Axon users, workspaces, tasks, agents, registry records, audit events and memory. Keep Firebase service-account material server-side; never place it in `VITE_*` or `EXPO_PUBLIC_*` variables.
 
-This service does not accept Firebase ID tokens and does not require `FIREBASE_PROJECT_ID`.
+Do not infer the active authentication contract from historical Google OAuth documentation. The entry point and authentication middleware are authoritative; any future move to standalone Google OAuth must be implemented and tested as an explicit migration.
 
-## Persistence
+## Provider execution
 
-MongoDB stores users, workspaces, memberships, agents, artifacts, tasks, projects, credentials, audit events, task leases, model usage, chat state, agent memory, capability memory and immutable memory documents. MongoDB is authoritative. In-memory collections are caches only and are never a durable fallback.
+Provider credentials are server-side only. The existing `AgentRuntime` supports Anthropic Messages and OpenAI Chat Completions-compatible HTTP endpoints. Configure a provider using:
+
+```dotenv
+AXON_AGENT_<PROVIDER_SLUG>_API_KEY=...
+AXON_AGENT_<PROVIDER_SLUG>_MODEL=...
+AXON_AGENT_<PROVIDER_SLUG>_BASE_URL=...
+```
+
+The model registry may instead provide a provider's `api_key_env`; that environment variable is read by the runtime. Provider/model records do not contain secrets.
+
+Model discovery is deliberately restricted to explicitly registered, active providers with `discovery_enabled` and configured JSON catalog endpoints. It does not crawl arbitrary websites, enumerate private accounts, scrape logged-in sessions, or automatically trust discovered models. Discovered models enter the Candidate state and require evaluation/explicit approval before assignment. A catalog endpoint is an integration contract, not proof that the provider's inference API is configured or reachable.
+
+## Persistence and execution
+
+MongoDB stores users, workspaces, memberships, agents, artifacts, tasks, projects, credentials, audit events, model usage, task leases, chat state, agent memory, capability memory and immutable memory documents. MongoDB is authoritative. In-memory collections are caches only and are never a durable fallback.
+
+Supervisor runs persist stage checkpoints and can resume after API process restart. Their current per-run mutex is process-local; it is not a distributed lock. Do not run multiple API instances for supervisor execution until a MongoDB-backed supervisor-run lease with expiry, renewal, fencing/ownership checks and crash-recovery tests is in place. Existing task execution lease support must not be mistaken for supervisor-run distributed coordination.
 
 ## Health
 
@@ -43,6 +59,7 @@ MongoDB stores users, workspaces, memberships, agents, artifacts, tasks, project
 
 ## Operational notes
 
-- Keep MongoDB and OAuth credentials in server-side secret storage. Never place them in `VITE_*` or `EXPO_PUBLIC_*` variables.
 - Configure TLS, least-privilege database access, network restrictions, backups and restore tests.
-- Provider names on agents do not establish provider API connections. External provider execution requires separate credentials, authorization and integration work.
+- Enforce provider-specific rate limits, timeouts, retry policy, budget reservations and data/privacy terms before enabling a provider.
+- Provider execution is limited to the supported adapter protocols; it is not arbitrary tool execution.
+- Build/test, hosted deployment, real-device sign-in, security review, multi-instance lease validation, and end-to-end workflow checks are separate production gates.
