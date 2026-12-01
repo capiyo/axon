@@ -96,7 +96,7 @@ try {
     $mobilePackage = Get-Content -Raw "package.json" | ConvertFrom-Json
     $installedExpoPackage = "node_modules\\expo\\package.json"
     $installedExpoVersion = if (Test-Path $installedExpoPackage) { (Get-Content -Raw $installedExpoPackage | ConvertFrom-Json).version } else { $null }
-    $expectedExpoRange = $mobilePackage.dependencies.expo.TrimStart("~", "^")
+    $expectedExpoRange = $mobilePackage.dependencies.expo.TrimStart([char[]]@("~", "^"))
     $expoVersionMismatch = $installedExpoVersion -ne $expectedExpoRange
     if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin) -or $expoVersionMismatch) {
         Write-Step "Synchronizing mobile dependencies with package.json (npm cache is on D:)."
