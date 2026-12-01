@@ -16,7 +16,7 @@ export type AxonDevicePushToken = {
 };
 
 export async function registerForPushNotifications(): Promise<AxonDevicePushToken | null> {
-  if (!Device.isDevice) return null;
+  if (!Device.isDevice || Platform.OS === "web") return null;
   let permission = await Notifications.getPermissionsAsync();
   if (!permission.granted) permission = await Notifications.requestPermissionsAsync();
   if (!permission.granted) return null;
