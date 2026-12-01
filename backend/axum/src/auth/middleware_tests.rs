@@ -90,6 +90,7 @@ mod tests {
             .workspace
             .id;
         let routes: Vec<(&str, String)> = vec![
+            ("GET", "/api/v1/auth/session".into()),
             ("GET", "/api/v1/workspaces".into()),
             ("POST", "/api/v1/workspaces".into()),
             ("GET", format!("/api/v1/workspaces/{workspace_id}/audit")),
