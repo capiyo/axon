@@ -46,5 +46,6 @@ Axon initializes a disposable two-tier cache before opening the HTTP listener:
 - MongoDB TTL indexes expire persistent entries; each value also carries an explicit expiry checked on reads.
 - Values are capped at 1 MiB. Cache writes reach MongoDB before they are published in process memory.
 - Chat-detail entries are scoped by workspace and authenticated user, have a short 20-second TTL, and are invalidated after message writes.
+- Memory-vector keys are cached for seven days under a provider-version namespace and a content-derived key; cached vectors are revalidated against the provider's model version and normalization contract before reuse.
 - Cache contents are derived and disposable. MongoDB domain repositories remain authoritative; authorization is checked before cached chat data is returned.
 - Cache failures are logged and fall back to the authoritative repository rather than failing a chat read or write.
