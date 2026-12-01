@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet("apk", "aab", "both")]
-    [string]$Artifact = "aab",
+    [string]$Artifact = "apk",
     [switch]$SkipClean,
     [switch]$SkipPrebuild
 )
@@ -45,30 +45,34 @@ $Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else {
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
     throw "Original signing keystore not found at '$Keystore'. Keep 'funspot-upload.jks' in the Axon repository root. Do not generate a replacement key."
 }
-Write-Step "Loading cached Android signing credentials."
+Write-Step "Selecting APK signing mode."
+$UseDebugSigning = $false
 if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
-    if (-not (Test-Path -LiteralPath $CredentialFile -PathType Leaf)) {
-        throw "Android signing credentials are not provisioned for this Windows account. Build stopped without prompting. Provision the existing DPAPI credential cache once, then rerun the build."
-    }
-    try {
-        $encryptedPassword = (Get-Content -LiteralPath $CredentialFile -Raw).Trim()
-        if ([string]::IsNullOrWhiteSpace($encryptedPassword)) { throw "Credential cache is empty." }
-        $securePassword = ConvertTo-SecureString -String $encryptedPassword -ErrorAction Stop
-        $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
-    } catch {
-        throw "Could not decrypt the locally cached Android signing credential for this Windows account. Build stopped without prompting."
+    if (Test-Path -LiteralPath $CredentialFile -PathType Leaf) {
+        try {
+            $encryptedPassword = (Get-Content -LiteralPath $CredentialFile -Raw).Trim()
+            if ([string]::IsNullOrWhiteSpace($encryptedPassword)) { throw "Credential cache is empty." }
+            $securePassword = ConvertTo-SecureString -String $encryptedPassword -ErrorAction Stop
+            $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
+        } catch {
+            Write-Step "Upload-key cache unavailable; building with standard Android debug signing."
+            $UseDebugSigning = $true
+        }
+    } else {
+        Write-Step "No upload-key cache; building with standard Android debug signing."
+        $UseDebugSigning = $true
     }
 } else {
     $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
     $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword -ErrorAction Stop
     Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
 }
-if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
-    throw "Android signing credential resolved to an empty value. Build stopped."
+if (-not $UseDebugSigning) {
+    if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) { throw "Android upload signing credential resolved to an empty value." }
+    if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
+    $env:AXON_ANDROID_KEY_ALIAS = $Alias
+    $env:AXON_ANDROID_KEYSTORE = $Keystore
 }
-if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
-$env:AXON_ANDROID_KEY_ALIAS = $Alias
-$env:AXON_ANDROID_KEYSTORE = $Keystore
 
 Push-Location $MobileRoot
 try {
@@ -105,6 +109,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
     }
 
+    if (-not $UseDebugSigning) {
     Write-Step "Configuring release signing for the Android build."
     $gradleFile = Join-Path $MobileRoot "android\\app\\build.gradle"
     if (-not (Test-Path $gradleFile)) { throw "Missing generated Gradle file: $gradleFile" }
@@ -136,6 +141,7 @@ try {
         $gradle = [regex]::Replace($gradle, $releaseOpen, ('$1' + [Environment]::NewLine + '            signingConfig signingConfigs.release'), 1)
     }
     Set-Content -LiteralPath $gradleFile -Value $gradle -NoNewline
+    }
 
     Push-Location (Join-Path $MobileRoot "android")
     try {
