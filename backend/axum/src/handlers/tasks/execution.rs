@@ -282,7 +282,7 @@ async fn execute_task_claimed(
                     .iter()
                     .map(|item| item.memory_id)
                     .collect::<Vec<_>>();
-                match memory_store.selected_records(task.workspace_id, &ids).await {
+                match memory_store.selected_records(&retrieval, &ids).await {
                     Ok(records) => {
                         let selected = records
                             .iter()
