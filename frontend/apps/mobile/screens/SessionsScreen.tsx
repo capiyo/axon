@@ -58,7 +58,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) {
-      if (auth) void firebaseSignOut(firebaseAuth);
+      if (auth) void firebaseSignOut(auth);
       handleAuthExpired?.();
     }
     const body = await response.json().catch(() => ({ error: response.statusText }));
