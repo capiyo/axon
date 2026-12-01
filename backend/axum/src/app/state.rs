@@ -391,7 +391,11 @@ impl AppState {
         self
     }
 
-    pub fn with_firebase_verifier(mut self, verifier: FirebaseVerifier, simulator_enabled: bool) -> Self {
+    pub fn with_firebase_verifier(
+        mut self,
+        verifier: FirebaseVerifier,
+        simulator_enabled: bool,
+    ) -> Self {
         self.firebase_verifier = Some(verifier);
         self.simulator_enabled = simulator_enabled;
         self
@@ -403,8 +407,14 @@ impl AppState {
         token: &str,
         platform: &str,
     ) -> Result<(), StorageError> {
-        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.register_push_device(user_id, token, platform).await.map_err(StorageError::from)
+        let repository = self
+            .mongo_entities
+            .as_ref()
+            .ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository
+            .register_push_device(user_id, token, platform)
+            .await
+            .map_err(StorageError::from)
     }
 
     pub async fn ensure_firebase_user(
@@ -415,9 +425,14 @@ impl AppState {
         display_name: Option<&str>,
         avatar_url: Option<&str>,
     ) -> Result<UserWorkspace, StorageError> {
-        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.ensure_firebase_user(project_id, uid, email, display_name, avatar_url)
-            .await.map_err(StorageError::from)
+        let repository = self
+            .mongo_entities
+            .as_ref()
+            .ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository
+            .ensure_firebase_user(project_id, uid, email, display_name, avatar_url)
+            .await
+            .map_err(StorageError::from)
     }
 
     pub fn with_google_verifier(
