@@ -87,9 +87,10 @@ are persisted in MongoDB before delivery. The authenticated MongoDB device
 registry is the source of recipient tokens. Delivery failures are logged and
 do not roll back the in-app notification.
 
-Task/chat/workspace event fan-out still needs to be connected at the event
-producers; the current integration covers Explore comments, replies, reactions,
-follows and reports. The sender must use server-only credentials stored in
+Task assignment, submission, lifecycle transitions and new chat messages now
+create MongoDB notifications and attempt FCM delivery. Workspace membership and
+other workspace-wide events still need notification hooks. Explore comments,
+replies, reactions, follows and reports also create and fan out notifications. The sender must use server-only credentials stored in
 deployment secrets; never place service-account JSON or private keys in either
 client or the repository.
 
