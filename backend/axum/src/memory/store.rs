@@ -156,6 +156,12 @@ impl MemoryStore {
         created_at: chrono::DateTime<Utc>,
         provider: &dyn MemoryVectorProvider,
     ) -> Result<(), MemoryStoreError> {
+        if self.repository
+            .chat_vector_is_current(workspace_id, owner_id, message_id, provider.model_version())
+            .await?
+        {
+            return Ok(());
+        }
         let vector = provider.key_for_text(content).await?;
         self.repository
             .persist_chat_vector(
@@ -188,6 +194,12 @@ impl MemoryStore {
         bytes[6] = (bytes[6] & 0x0f) | 0x50;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         let summary_id = Uuid::from_bytes(bytes);
+        if self.repository
+            .chat_vector_is_current(workspace_id, owner_id, summary_id, provider.model_version())
+            .await?
+        {
+            return Ok(());
+        }
         let vector = provider.key_for_text(summary).await?;
         self.repository
             .persist_chat_vector(
@@ -604,6 +616,30 @@ impl MongoMemoryRepository {
         }
         session.commit_transaction().await.map_err(Self::db_error)?;
         Ok(removed)
+    }
+
+    async fn chat_vector_is_current(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        message_id: Uuid,
+        model_version: &str,
+    ) -> Result<bool, MemoryStoreError> {
+        Ok(self
+            .backend
+            .collection::<MongoChatMessageVectorDocument>("chat_message_vectors")
+            .find_one(
+                mongodb::bson::doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                    "message_id": message_id.to_string(),
+                    "model_version": model_version,
+                },
+                None,
+            )
+            .await
+            .map_err(Self::db_error)?
+            .is_some())
     }
 
     async fn persist_chat_vector(
