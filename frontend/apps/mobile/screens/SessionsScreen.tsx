@@ -1132,8 +1132,8 @@ function createStyles(axonTheme: AxonTheme) { return StyleSheet.create({
   chatCardMobileArchive: { color: axonTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
   chatCardMobileMeta: { color: axonTheme.color.textMuted, fontSize: 9, flex: 1 },
   chatCardMobileOpen: { color: axonTheme.color.primary, fontSize: 9, fontWeight: "800" },
-  homeFab: { position: "absolute", right: 22, bottom: 88, width: 58, height: 58, borderRadius: 29, backgroundColor: axonTheme.color.success, alignItems: "center", justifyContent: "center", elevation: 16, shadowColor: "#000", shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
-  homeFabText: { color: axonTheme.color.text, fontSize: 32, fontWeight: "400", lineHeight: 36 },
+  homeFab: { position: "absolute", right: 22, bottom: 88, width: 58, height: 58, borderRadius: 29, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center", elevation: 16, shadowColor: axonTheme.effects.shadow, shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
+  homeFabText: { color: axonTheme.color.primaryText, fontSize: 32, fontWeight: "400", lineHeight: 36 },
   quickChatComposer: { position: "absolute", zIndex: 30, left: 14, right: 14, bottom: 162, padding: 15, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised, gap: 10, elevation: 18 },
 
   mobileNavItem: { flex: 1, borderRadius: 22, paddingVertical: 9, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 7 },
