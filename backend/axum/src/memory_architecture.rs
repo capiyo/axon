@@ -279,6 +279,22 @@ mod tests {
         }
     }
     #[test]
+    fn qoin_v1_vectors_require_seven_finite_coordinates() {
+        assert_eq!(q(vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6]).validate(), Err(AttentionError::InvalidVector));
+        assert_eq!(q(vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, f32::NAN]).validate(), Err(AttentionError::InvalidVector));
+    }
+
+    #[test]
+    fn vector_spacing_distinguishes_opposite_market_states() {
+        let query = qoin_v1_attend(&[1.0, 0.5, 0.2, -0.1, 0.3, 0.4, -0.2]);
+        let same = qoin_v1_attend(&[1.0, 0.5, 0.2, -0.1, 0.3, 0.4, -0.2]);
+        let opposite = qoin_v1_attend(&[-1.0, -0.5, -0.2, 0.1, -0.3, -0.4, 0.2]);
+        let (_, same_similarity) = qoin_vector_spacing(&query, &same);
+        let (_, opposite_similarity) = qoin_vector_spacing(&query, &opposite);
+        assert!(same_similarity > opposite_similarity);
+    }
+
+    #[test]
     fn multi_head_attention_ranks_matching_keys() {
         let id = Uuid::new_v4();
         let query = AttentionQuery {
