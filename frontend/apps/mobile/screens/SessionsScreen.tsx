@@ -867,6 +867,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                   <Text style={styles.fieldLabel}>AGENT EXECUTION · {run.status.replaceAll("_", " ")} · REPAIR {run.repair_rounds_used}/2</Text>
                   <Text style={styles.rowTitle}>{run.title}</Text>
                   <Text style={styles.rowMeta}>{run.objective}</Text>
+                  {chatDetail.chat.involved_agents?.length ? <Text style={styles.rowMeta}>Assigned agents: {chatDetail.chat.involved_agents.join(" · ")}</Text> : null}
                   {run.assignment_notice ? <Text style={styles.rowMeta}>{run.assignment_notice}</Text> : null}
                   {run.repair_feedback?.length ? <View><Text style={styles.rowTitle}>Repair feedback</Text>{run.repair_feedback.map((reason, index) => <Text key={index} style={styles.rowMeta}>{reason}</Text>)}</View> : null}
                   {run.previous_worker_results?.map((result, index) => <View key={result.worker_id}><Text style={styles.rowTitle}>Previous worker {index + 1}</Text><Text style={styles.rowMeta}>{result.summary}</Text></View>)}

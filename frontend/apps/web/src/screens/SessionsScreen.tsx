@@ -882,6 +882,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                       {chatDetail.supervisor_runs.map(run => <article className="memory-item" key={run.id}>
                         <div><strong>{run.title}</strong><small> · {run.status.replaceAll("_", " ")} · repair {run.repair_rounds_used}/2</small></div>
                         <p>{run.objective}</p>
+                        {chatDetail.chat.involved_agents?.length ? <div><strong>Assigned agents</strong><p>{chatDetail.chat.involved_agents.join(" · ")}</p></div> : null}
                         {run.assignment_notice ? <p>{run.assignment_notice}</p> : null}
                         {run.repair_feedback?.length ? <div><strong>Repair feedback</strong>{run.repair_feedback.map((reason, index) => <p key={index}>{reason}</p>)}</div> : null}
                         {run.previous_worker_results?.map((result, index) => <div key={result.worker_id}><strong>Previous worker {index + 1}</strong><p>{result.summary}</p></div>)}
