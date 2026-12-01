@@ -362,6 +362,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
     const workspaceId = selected.id;
     const chatId = activeChat;
     const refreshSession = async () => {
+      await api(`/api/v1/workspaces/${workspaceId}/chats/${chatId}/read`, { method: "POST" });
       const [detail, items] = await Promise.all([
         api<ChatDetail>(`/api/v1/workspaces/${workspaceId}/chats/${chatId}`),
         api<Chat[]>(`/api/v1/workspaces/${workspaceId}/chats`)
@@ -369,8 +370,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
       setChatDetail(detail);
       setChats(items);
     };
-    void api(`/api/v1/workspaces/${workspaceId}/chats/${chatId}/read`, { method: "POST" })
-      .then(refreshSession)
+    void refreshSession()
       .catch(cause => setError(cause instanceof Error ? cause.message : "Could not load session."));
     // A Session is a live view of its persisted run. Refresh only while it is open
     // so asynchronously completed supervisor work appears without reopening it.

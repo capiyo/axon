@@ -19,9 +19,10 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 - Rust/Axum backend with authenticated API routes and Google ID-token verification.
 - MongoDB-backed user provisioning and personal workspaces.
 - Workspace-scoped entities, membership and project authorization, agent credentials, audit records, task execution leases and model spend tracking.
-- Chat, agent-memory and immutable versioned memory-document foundations.
+- MongoDB-backed Chats and Sessions, including transcript history, last-message previews, per-user unread counts, likes, archive state and approved project memory.
+- Chat prompts can create owner-scoped, persisted supervisor runs; terminal results are delivered back into the originating Session.
 - QKV retrieval and configurable Qoin memory ranking.
-- Supervisor/task orchestration and manual provider handoff workflows.
+- Supervisor/task orchestration with persisted checkpoints, automatic bounded repair rounds and startup recovery for assigned runs, alongside manual provider handoff workflows.
 - React web, React Native mobile and Tauri desktop foundations.
 - Provider-neutral contracts and a Python connector for user-authorized conversation handoff.
 - Render blueprint and Docker image for API hosting.
@@ -45,7 +46,7 @@ Render's API health check uses `/ready`. The static web application is configure
 
 These items are not claimed complete merely because deployment files exist:
 
-- Run Rust, web and mobile dependency/build/test workflows on the current `master` commit.
+- Run Rust, web and mobile dependency/build/test workflows on the current `master` commit. The current implementation changes have not yet been compiled or tested in this environment.
 - Validate Render blueprint schema and complete an actual deployment.
 - Configure Atlas replica-set deployment, network allowlist, least-privilege credentials, backups and restore test.
 - Complete real web and mobile Google sign-in tests, including release Android signing fingerprints.

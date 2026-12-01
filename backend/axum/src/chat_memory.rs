@@ -398,12 +398,8 @@ impl ChatMemoryStore {
         let mut chats = Vec::new();
         while let Some(document) = cursor.try_next().await? {
             let Some(mut chat) = chat_from_document(document) else { continue; };
-            let message_count = self
-                .backend
-                .collection::<mongodb::bson::Document>("chat_messages")
-                .count_documents(doc! { "chat_id": chat.id.to_string() }, None)
-                .await?;
-            chat.message_count = message_count.min(i64::MAX as u64) as i64;
+            // ChatDocument.message_count is atomically incremented on every append.
+            // Reuse it rather than counting the full message collection per card.
             chat.last_message = self.last_message_for_chat(chat.id).await?;
             chat.unread_count = self.unread_count_for_chat(chat.id, owner_id).await?;
             chat.is_liked = self.is_liked(chat.id, owner_id).await?;

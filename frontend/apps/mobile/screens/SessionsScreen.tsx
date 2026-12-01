@@ -370,6 +370,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
     const workspaceId = selected.id;
     const chatId = activeChat;
     const refreshSession = async () => {
+      await request(`/api/v1/workspaces/${workspaceId}/chats/${chatId}/read`, { method: "POST" });
       const [detail, items] = await Promise.all([
         request<ChatDetail>(`/api/v1/workspaces/${workspaceId}/chats/${chatId}`),
         request<Chat[]>(`/api/v1/workspaces/${workspaceId}/chats`)
@@ -377,8 +378,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
       setChatDetail(detail);
       setChats(items);
     };
-    request(`/api/v1/workspaces/${workspaceId}/chats/${chatId}/read`, { method: "POST" })
-      .then(refreshSession)
+    void refreshSession()
       .catch(cause => setError(cause instanceof Error ? cause.message : "Could not load session"));
     // Keep the open Session synchronized with its persisted background run.
     const poll = setInterval(() => {
