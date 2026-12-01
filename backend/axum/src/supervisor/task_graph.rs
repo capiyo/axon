@@ -14,7 +14,7 @@ use uuid::Uuid;
 pub trait TaskNodeExecutor: Send + Sync {
     async fn select_agent(&self, node: &TaskNode) -> Result<Uuid, String>;
     /// Must persist the returned artifact before returning its identifier.
-    async fn execute(&self, run_id: Uuid, node: TaskNode) -> Result<Uuid, String>;
+    async fn execute(&self, run_id: Uuid, fencing_token: u64, node: TaskNode) -> Result<Uuid, String>;
 }
 
 pub const DEFAULT_MAX_NODES: usize = 64;

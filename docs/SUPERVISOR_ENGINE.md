@@ -84,3 +84,8 @@ Supervisor task graphs are stored in MongoDB `supervisor_task_graphs`, keyed by 
 ## Supervisor-run fencing (implemented, unbuilt)
 
 The task-graph document owns the run lease. Atomic `find_one_and_update` claims increment a monotonic fencing token only after expiry. Heartbeats renew only the current owner/token pair. Releases preserve the token, and graph checkpoints match run ID, owner, token and unexpired lease in the same MongoDB document. A takeover therefore invalidates stale graph writers. Worker executors receive the fencing token and must apply it to any additional side-effecting repository writes.
+
+
+## Supervisor-run fencing (implemented, unbuilt)
+
+The task-graph document owns the run lease. Atomic `find_one_and_update` claims increment a monotonic fencing token only after expiry. Heartbeats renew only the current owner/token pair. Releases preserve the token, and graph checkpoints match run ID, owner, token and unexpired lease in the same MongoDB document. A takeover invalidates stale graph writers. Worker executors receive the fencing token and must apply it to any additional side-effecting repository writes.
