@@ -1,53 +1,54 @@
 # MongoDB runtime configuration
 
-> This guide documents the executable currently deployed from `master`. It supersedes older descriptions that say SQLite is the active production authority.
+MongoDB is Axon's **only** persistence backend in development, tests that exercise durable behavior, and production. SQLite is not a fallback, test adapter, secondary source of truth, or supported deployment option.
 
-## Current runtime
+## Runtime initialization
 
-`backend/axum/src/main.rs` requires `AXON_MONGODB_URI`, connects one shared MongoDB client, verifies the connection with a ping, and initializes:
+`backend/axum/src/main.rs` requires `AXON_MONGODB_URI`, connects one shared MongoDB backend, verifies connectivity, and initializes:
 
-- `MongoEntityRepository` for workspace, user, agent, artifact, task, project, audit, chat, notification, and model-registry records.
-- `MemoryStore` for agent memory and vector-related collections.
-- `MemoryRepository` for capability memory.
-- `MongoMemoryDocumentRepository` for immutable versioned memory documents.
+- `MongoEntityRepository`: users, workspaces, agents, artifacts, tasks, projects, memberships, credentials, audit events, model usage, and task execution leases.
+- `MemoryStore`: agent memory and grants.
+- `MemoryRepository`: imported conversation and capability memory.
+- `MongoMemoryDocumentRepository`: immutable versioned memory documents.
+- Chat memory, epoch coordination, and outbox-backed memory lifecycle records.
 
-The executable does **not** initialize `SqliteStorage`. `AXON_DATABASE_URL` is therefore not a production persistence setting for this entry point. SQLite code remains in the repository as an adapter/test path, but the current runtime uses MongoDB for the repositories above.
+The current production runtime does not create SQLite files, read `AXON_DATABASE_URL`, run SQL migrations, or fall back to process-local persistence when MongoDB is unavailable. In-memory maps are caches; MongoDB remains authoritative.
 
-This is a documented architecture discrepancy: the intended design in some architecture notes says SQLite owns identity, authorization, lifecycle, audit and outbox state while MongoDB stores immutable memory documents. That split is not what the current `main.rs` does. Reconcile the code and architecture decision before claiming the intended split is implemented.
-
-## Required environment
+## Environment
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `AXON_MONGODB_URI` | MongoDB connection URI; required at startup | none |
-| `AXON_MONGODB_DATABASE` | MongoDB database | `axon` |
+| `AXON_MONGODB_URI` | MongoDB connection URI; required | none |
+| `AXON_MONGODB_DATABASE` | Database name | `axon` |
 | `AXON_MONGODB_COLLECTION` | Immutable memory-document collection | `memory_documents` |
-| `AXON_MONGODB_CONNECT_TIMEOUT_MS` | Driver connect timeout | `10000` |
+| `AXON_MONGODB_CONNECT_TIMEOUT_MS` | Connection timeout | `10000` |
 | `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS` | Server selection timeout | `5000` |
-| `AXON_MONGODB_MAX_POOL_SIZE` | Maximum connection pool | `20` |
-| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated accepted Google OAuth client IDs | required by API startup |
+| `AXON_MONGODB_MAX_POOL_SIZE` | Maximum pool size | `20` |
+| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated accepted Google OAuth client IDs | required |
 | `AXON_QOIN_MEMORY_SCORING_CONFIG` | Optional validated versioned Qoin scoring policy JSON | built-in default |
 | `QOIN_API_URL` | Optional Qoin vector API endpoint | disabled |
 | `AXON_ENABLE_SIMULATOR` | Enable simulator ingress | `false` |
 | `AXON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed by CORS | unset |
 
-The MongoDB URI is redacted from the settings Debug representation. Store it in the hosting provider's secret manager, never in Git.
+The MongoDB URI is redacted from settings Debug output. Store it in the hosting provider's secret manager, never in Git or frontend variables.
 
-## Atlas setup
+## MongoDB deployment requirements
+
+Axon uses multi-document transactions for coordinated writes, including entity/audit changes and identity/workspace provisioning. Use MongoDB Atlas or a replica-set/sharded deployment that supports transactions. A standalone `mongod` without replica-set configuration is not sufficient.
 
 1. Create a dedicated production database and least-privilege database user.
-2. Require TLS and use the Atlas-generated SRV connection URI.
-3. Configure Atlas network access for the Render service's outbound IP addresses or static egress range. Avoid broad public access where possible.
-4. Enable automated backups and test restoring into a separate database.
-5. Set `AXON_MONGODB_URI` in Render's secret environment variables.
+2. Require TLS and use the Atlas-generated SRV URI.
+3. Configure network access for the hosting provider's outbound IP addresses or static egress range.
+4. Enable automated backups and test restores into a separate database.
+5. Set `AXON_MONGODB_URI` as a secret environment variable.
+6. Confirm indexes are created and the `/ready` endpoint returns HTTP 200.
 
-## Readiness and operations
+## Health and readiness
 
-- `GET /health` is the liveness endpoint.
-- `GET /ready` checks the entity repository and memory-document repository connections and is used by Render's health check.
-- The API creates indexes during MongoDB initialization. Startup fails if the required MongoDB connection or index initialization fails.
-- Back up the database and verify restore procedures before real user data is stored.
+- `GET /health` reports process liveness and whether MongoDB-backed persistence is configured.
+- `GET /ready` checks both the core entity repository and memory-document repository. It returns HTTP 503 unless both are reachable.
+- Startup fails when MongoDB configuration, connection, or required index initialization fails.
 
-## Known production gaps
+## Operational gates
 
-The existence of a MongoDB connection and readiness response does not prove recovery readiness. Live outage/restart tests, backup/restore drills, index migration review, load testing, alerting, and an architecture reconciliation for SQLite versus MongoDB remain required. Neural memory embeddings and fully provider-backed agent execution are also not implied by the MongoDB setup.
+Before onboarding real users, complete live Google sign-in verification, MongoDB outage/restart tests, backup/restore drills, index migration review, tenant-isolation/security review, alerting and load testing. A green health check alone is not proof of production readiness.
