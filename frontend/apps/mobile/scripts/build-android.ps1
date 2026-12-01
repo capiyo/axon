@@ -105,7 +105,7 @@ try {
 
     if (-not $SkipPrebuild -or -not (Test-Path "android\\gradlew.bat")) {
         Write-Step "Generating the native Android project with Expo."
-        npx.cmd expo prebuild --platform android --no-install --no-telemetry
+        npx.cmd expo prebuild --platform android --no-install
         if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
     }
 
@@ -146,8 +146,13 @@ try {
     Push-Location (Join-Path $MobileRoot "android")
     try {
         if ($Artifact -in @("apk", "both")) {
-            Write-Step "Building signed release APK with Gradle."
-            .\\gradlew.bat --no-daemon :app:assembleRelease --console=plain
+            if ($UseDebugSigning) {
+                Write-Step "Building installable debug-signed APK with Gradle."
+                .\\gradlew.bat --no-daemon :app:assembleDebug --console=plain
+            } else {
+                Write-Step "Building upload-key-signed release APK with Gradle."
+                .\\gradlew.bat --no-daemon :app:assembleRelease --console=plain
+            }
             if ($LASTEXITCODE -ne 0) { throw "APK build failed: $LASTEXITCODE" }
         }
         if ($Artifact -in @("aab", "both")) {
@@ -157,9 +162,16 @@ try {
         }
         Write-Step "Verifying generated release artifacts."
         if ($Artifact -in @("apk", "both")) {
-            $apk = Join-Path (Get-Location) "app\\build\\outputs\\apk\\release\\app-release.apk"
+            if ($UseDebugSigning) {
+                $apk = Join-Path (Get-Location) "app\\build\\outputs\\apk\\debug\\app-debug.apk"
+            } else {
+                $apk = Join-Path (Get-Location) "app\\build\\outputs\\apk\\release\\app-release.apk"
+            }
             if (-not (Test-Path $apk)) { throw "APK output missing: $apk" }
             Write-Host "Built: $apk" -ForegroundColor Green
+            if ($UseDebugSigning) {
+                Write-Host "APK is installable for testing; it is not signed with the Funspot upload key." -ForegroundColor Yellow
+            }
         }
         if ($Artifact -in @("aab", "both")) {
             $aab = Join-Path (Get-Location) "app\\build\\outputs\\bundle\\release\\app-release.aab"
