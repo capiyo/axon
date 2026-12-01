@@ -205,6 +205,16 @@ async fn execute_assigned_run(
                         "An assigned provider is no longer in the registry.",
                     )
                 })?;
+            if model.status != crate::model_registry::RegistryStatus::Approved
+                || !model.healthy
+                || model.flagged_for_review
+                || provider.status != "active"
+            {
+                return Err(api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "An assigned model or provider is no longer approved and healthy.",
+                ));
+            }
             let (system, mut objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
             objective.push_str(&prior_work_context);
             let runtime = AgentRuntime::from_registry(provider, model)
@@ -277,6 +287,16 @@ async fn execute_assigned_run(
                         "An assigned provider is no longer in the registry.",
                     )
                 })?;
+            if model.status != crate::model_registry::RegistryStatus::Approved
+                || !model.healthy
+                || model.flagged_for_review
+                || provider.status != "active"
+            {
+                return Err(api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "An assigned model or provider is no longer approved and healthy.",
+                ));
+            }
             let runtime = AgentRuntime::from_registry(provider, model)
                 .map_err(|_| {
                     api_error(
@@ -451,6 +471,16 @@ async fn execute_assigned_run(
                         "An assigned supervisor provider is no longer in the registry.",
                     )
                 })?;
+            if model.status != crate::model_registry::RegistryStatus::Approved
+                || !model.healthy
+                || model.flagged_for_review
+                || provider.status != "active"
+            {
+                return Err(api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "An assigned supervisor model or provider is no longer approved and healthy.",
+                ));
+            }
             let runtime = AgentRuntime::from_registry(provider, model)
                 .map_err(|_| {
                     api_error(
