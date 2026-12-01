@@ -60,6 +60,7 @@ if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
 } else {
     # Read a masked value, reject an empty entry, then normalize it into a fresh
     # SecureString before asking Windows DPAPI to protect it.
+    Write-Step "First-time signing credential entry required; input is masked."
     do {
         $enteredPassword = Read-Host -AsSecureString
         if ($null -eq $enteredPassword -or $enteredPassword.Length -eq 0) {
