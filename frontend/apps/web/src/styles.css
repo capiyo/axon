@@ -729,3 +729,14 @@ body {
 .status-review_required, .status-submitted { background: color-mix(in srgb, var(--axon-color-warning) 14%, var(--axon-color-surface)); color: var(--axon-color-warning); }
 .user-message, .userMessageBubble { background: var(--axon-color-surface-raised); color: var(--axon-color-text); }
 .assistant-message, .assistantMessageBubble { background: var(--axon-color-surface); border-left: 2px solid var(--axon-color-assistant); color: var(--axon-color-text); }
+
+/* Conversation semantics and agent role accents */
+.chat-message.message-user { background: var(--axon-color-surface-raised); border-color: var(--axon-color-border); }
+.chat-message.message-assistant { background: var(--axon-color-surface); border-left: 2px solid var(--axon-color-assistant); }
+.memory-item { border-left: 2px solid var(--axon-color-memory); }
+.agent-role-supervisor, .agent-role-assistant { color: var(--axon-role-supervisor); }
+.agent-role-memory, .agent-role-context { color: var(--axon-role-memory); }
+.agent-role-frontend, .agent-role-design { color: var(--axon-role-frontend); }
+.agent-role-backend, .agent-role-architecture { color: var(--axon-role-backend); }
+.agent-role-qa.passing { color: var(--axon-role-qa-passing); }
+.agent-role-qa.failing { color: var(--axon-role-qa-failing); }
