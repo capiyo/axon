@@ -16,7 +16,7 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 
 ## Implemented foundations
 
-- Rust/Axum backend with authenticated API routes and Google ID-token verification.
+- Rust/Axum backend with authenticated API routes and Firebase ID-token verification.
 - MongoDB-backed user provisioning and personal workspaces.
 - Workspace-scoped entities, membership and project authorization, agent credentials, audit records, task execution leases and model spend tracking.
 - MongoDB-backed Chats and Sessions, including transcript history, last-message previews, per-user unread counts, likes, archive state and approved project memory.
@@ -29,7 +29,7 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 
 ## Authentication
 
-The current backend accepts Google ID tokens directly and validates signature, issuer, audience, expiry and verified-email claims. It provisions identity using Google's stable subject identifier. The active implementation is not a Firebase ID-token bridge. Web stores the short-lived ID token in `sessionStorage`; mobile stores it in Expo SecureStore. Axon-issued refreshable sessions, HttpOnly web cookies and Tauri system-browser PKCE are not implemented yet. Web and mobile OAuth client IDs must be configured in Google Cloud and supplied through `GOOGLE_OAUTH_CLIENT_IDS`; the web client also needs `VITE_GOOGLE_CLIENT_ID`.
+The current backend accepts Firebase ID tokens and validates the Firebase signing key, project-scoped issuer, audience, expiry and UID. Firebase Authentication is configured against the temporary Funspot project. Web and mobile clients use Firebase Auth with Google as the provider; mobile sessions persist through AsyncStorage-backed Firebase Auth. Axon provisions Firebase-scoped user identities and personal workspaces in MongoDB. Existing direct-Google identity records are not automatically linked to Firebase UIDs; any account migration requires an explicit verified linking flow. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md).
 
 ## Hosting
 
@@ -49,7 +49,7 @@ These items are not claimed complete merely because deployment files exist:
 - Run Rust, web and mobile dependency/build/test workflows on the current `master` commit. The current implementation changes have not yet been compiled or tested in this environment.
 - Validate Render blueprint schema and complete an actual deployment.
 - Configure Atlas replica-set deployment, network allowlist, least-privilege credentials, backups and restore test.
-- Complete real web and mobile Google sign-in tests, including release Android signing fingerprints.
+- Complete real web and mobile Firebase/Google sign-in tests, including release Android signing fingerprints.
 - Exercise MongoDB outage, restart, transaction retry and data-recovery behavior.
 - Add a MongoDB-backed distributed run lease before running multiple API instances; current per-run mutexes coordinate concurrent work only inside one process.
 - Review workspace isolation, authorization, CORS, rate limits, secrets, logs and abuse controls.
@@ -63,5 +63,5 @@ These items are not claimed complete merely because deployment files exist:
 - `master` is the sole authoritative branch.
 - Do not create development branches or force-push/reset `master`.
 - Port only reviewed, non-duplicate work from historical branches.
-- Keep Axon independent of Funspot and Qoin.
+- Keep Axon's application and MongoDB data independent; Funspot Firebase is a temporary shared identity/services dependency.
 - Never commit secrets, OAuth credentials, MongoDB URIs or user data.
