@@ -7,15 +7,10 @@ import ExploreScreen from "./ExploreScreen";
 import ProfileModal from "../modals/ProfileModal";
 import SessionCard from "../views/SessionCard";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
-let googleIdToken: string | null = null;
+import { auth } from "../firebase";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
 declare global { interface Window { google?: any } }
-function parseGoogleUser(token: string): GoogleUser {
-  const payload = token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/");
-  if (!payload) throw new Error("Google returned an invalid identity token.");
-  const claims = JSON.parse(atob(payload)) as { sub: string; name?: string; email?: string; picture?: string; exp: number };
-  if (!claims.sub || claims.exp * 1000 <= Date.now()) throw new Error("Google identity token has expired. Please sign in again.");
-  return { uid: claims.sub, displayName: claims.name ?? null, email: claims.email ?? null, photoURL: claims.picture ?? null };
-}
+
 
 import type {
   Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage,
@@ -26,19 +21,19 @@ import type {
 
 const API_BASE_URL = (import.meta.env.VITE_AXON_API_URL ?? "").replace(/\/$/, "");
 
-async function verifyGoogleToken(token: string): Promise<void> {
+async function verifyFirebaseToken(token: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
     method: "GET",
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: "Google sign-in could not be verified by Axon." }));
+    const body = await response.json().catch(() => ({ error: "Firebase sign-in could not be verified by Axon." }));
     throw new Error(body.error ?? "Google sign-in could not be verified by Axon.");
   }
 }
 
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
-  const token = googleIdToken;
+  const token = await auth?.currentUser?.getIdToken();
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers }
@@ -1057,99 +1052,83 @@ function AuthGate() {
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [clientReady, setClientReady] = useState(false);
-  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
+  const [working, setWorking] = useState(false);
 
   useEffect(() => {
+    if (!auth) { setReady(true); return; }
     let active = true;
     const expireSession = () => {
-      googleIdToken = null;
-      sessionStorage.removeItem("axon.google.id_token");
       setUser(null);
-      setAuthError("Your Axon session expired. Continue with Google again.");
+      setAuthError("Your Axon session expired. Sign in again.");
+      void firebaseSignOut(auth);
     };
     window.addEventListener("axon:auth-expired", expireSession);
-    void (async () => {
-      const saved = sessionStorage.getItem("axon.google.id_token");
-      if (saved) {
-        try {
-          const restoredUser = parseGoogleUser(saved);
-          await verifyGoogleToken(saved);
-          if (active) {
-            googleIdToken = saved;
-            setUser(restoredUser);
-          }
-        } catch {
-          googleIdToken = null;
-          sessionStorage.removeItem("axon.google.id_token");
-        }
+    const unsubscribe = onAuthStateChanged(auth, async current => {
+      if (!active) return;
+      if (!current) {
+        setUser(null);
+        setReady(true);
+        return;
       }
-      if (active) setReady(true);
-    })();
+      try {
+        const token = await current.getIdToken();
+        await verifyFirebaseToken(token);
+        if (!active) return;
+        setUser({
+          uid: current.uid,
+          displayName: current.displayName,
+          email: current.email,
+          photoURL: current.photoURL
+        });
+        setAuthError("");
+      } catch (cause) {
+        if (active) {
+          await firebaseSignOut(auth);
+          setAuthError(cause instanceof Error ? cause.message : "Firebase session verification failed.");
+        }
+      } finally {
+        if (active) setReady(true);
+      }
+    });
     return () => {
       active = false;
+      unsubscribe();
       window.removeEventListener("axon:auth-expired", expireSession);
     };
   }, []);
 
-  useEffect(() => {
-    if (!ready || user || !clientId) return;
-    let active = true;
-    const init = () => {
-      if (!active || !window.google || !document.getElementById("google-signin-button")) return;
-      window.google.accounts.id.initialize({
-        client_id: clientId,
-        auto_select: false,
-        callback: async ({ credential }: { credential?: string }) => {
-          if (!credential) { setAuthError("Google did not return an identity token."); return; }
-          try {
-            const nextUser = parseGoogleUser(credential);
-            await verifyGoogleToken(credential);
-            if (!active) return;
-            googleIdToken = credential;
-            sessionStorage.setItem("axon.google.id_token", credential);
-            setUser(nextUser);
-            setAuthError("");
-          } catch (cause) {
-            if (active) setAuthError(cause instanceof Error ? cause.message : "Google sign-in failed.");
-          }
-        }
+  async function signIn() {
+    if (!auth) return;
+    setWorking(true);
+    setAuthError("");
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      const result = await signInWithPopup(auth, provider);
+      const token = await result.user.getIdToken(true);
+      await verifyFirebaseToken(token);
+      setUser({
+        uid: result.user.uid,
+        displayName: result.user.displayName,
+        email: result.user.email,
+        photoURL: result.user.photoURL
       });
-      const target = document.getElementById("google-signin-button");
-      if (target) window.google.accounts.id.renderButton(target, { theme: "filled_black", size: "large", shape: "pill", text: "continue_with", width: 320 });
-      setClientReady(true);
-    };
-    if (window.google) {
-      init();
-    } else {
-      const existing = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
-      if (existing) {
-        existing.addEventListener("load", init, { once: true });
-      } else {
-        const script = document.createElement("script");
-        script.src = "https://accounts.google.com/gsi/client";
-        script.async = true;
-        script.defer = true;
-        script.onload = init;
-        script.onerror = () => setAuthError("Google sign-in could not load. Check your connection and try again.");
-        document.head.appendChild(script);
-      }
+    } catch (cause) {
+      setAuthError(cause instanceof Error ? cause.message : "Firebase sign-in failed.");
+    } finally {
+      setWorking(false);
     }
-    return () => { active = false; };
-  }, [clientId, ready, user]);
-
+  }
 
   const signOutGoogle = () => {
-    googleIdToken = null;
-    sessionStorage.removeItem("axon.google.id_token");
-    window.google?.accounts?.id?.disableAutoSelect?.();
     setUser(null);
     setAuthError("");
+    if (auth) void firebaseSignOut(auth);
   };
 
   if (!ready) return <main className="auth-shell"><section className="auth-card"><p>Restoring your secure session…</p></section></main>;
+  if (!auth) return <main className="auth-shell"><section className="auth-card"><h1>Firebase configuration required</h1><p>Set the VITE_FIREBASE_* environment variables, then restart Axon.</p></section></main>;
   if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle} />;
-  if (!clientId) return <main className="auth-shell"><section className="auth-card"><h1>Google Sign-In is not configured</h1><p>Set VITE_GOOGLE_CLIENT_ID to the Google OAuth web client ID.</p></section></main>;
-  return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><span className="auth-mark">A</span><span>AXON</span></div><p className="eyebrow">YOUR WORK, IN ONE PLACE</p><h1>Welcome to Axon</h1><p className="auth-description">Continue securely with your Google account. No separate Axon password required.</p><div id="google-signin-button" aria-label="Continue with Google" />{authError && <p className="auth-error" role="alert">{authError}</p>}{!clientReady && <p className="auth-footnote">Loading secure Google sign-in…</p>}<p className="auth-footnote">By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</p></section></main>;
+  return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><span className="auth-mark">A</span><span>AXON</span></div><p className="eyebrow">YOUR WORK, IN ONE PLACE</p><h1>Welcome to Axon</h1><p className="auth-description">Continue securely with your Google account. Firebase manages your sign-in session.</p><button type="button" onClick={() => void signIn()} disabled={working}>{working ? "Connecting to Google…" : "Continue with Google"}</button>{authError && <p className="auth-error" role="alert">{authError}</p>}<p className="auth-footnote">By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</p></section></main>;
 }
 export default function App() { return <AuthGate />; }
