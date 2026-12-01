@@ -300,6 +300,21 @@ mod tests {
             provider: "test".into(),
             connection_mode: crate::model::ConnectionMode::Manual,
             created_at: Utc::now(),
+            external_provider_id: String::new(),
+            model_id: String::new(),
+            roles: Vec::new(),
+            skills: Vec::new(),
+            context_length: 0,
+            rate_limit_per_minute: None,
+            rate_limit_per_day: None,
+            token_limit_per_minute: None,
+            token_limit_per_day: None,
+            success_rate: 0.0,
+            verified_runs: 0,
+            average_latency_ms: 0,
+            status: "active".into(),
+            local: false,
+            data_may_be_trained_on: true,
         };
         storage
             .apply(crate::storage::StorageMutation {
