@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $MobileRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$RepoRoot = (Resolve-Path (Join-Path $MobileRoot "..\..\..")).Path
 $BuildRoot = "D:\AxonBuild"
 $env:GRADLE_USER_HOME = Join-Path $BuildRoot "gradle"
 $env:npm_config_cache = Join-Path $BuildRoot "npm"
@@ -16,8 +17,8 @@ $env:TMP = $env:TEMP
 $env:EXPO_NO_TELEMETRY = "1"
 $env:ANDROID_HOME = "D:\Android\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
-$SigningRoot = "D:\FunspotData\android-signing"
-$DefaultKeystore = Join-Path $SigningRoot "funspot-upload.jks"
+$SigningRoot = $RepoRoot
+$DefaultKeystore = Join-Path $RepoRoot "funspot-upload.jks"
 
 function Ensure-Directory([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
@@ -33,7 +34,7 @@ foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $e
 $Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
 $Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "FunzyKey" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
-    throw "Original Funspot keystore not found at '$Keystore'. Put it at '$DefaultKeystore' or set AXON_ANDROID_KEYSTORE. Do not generate a replacement key."
+    throw "Original Funspot keystore not found at '$Keystore'. Put it in the Axon repository root as 'funspot-upload.jks' or set AXON_ANDROID_KEYSTORE. Do not generate a replacement key."
 }
 if (-not $env:AXON_ANDROID_KEYSTORE_PASSWORD) {
     $secure = Read-Host "Funspot keystore password" -AsSecureString
