@@ -44,7 +44,8 @@ if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
 if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
     # If supplied in this session, refresh the protected cache.
     $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
-    $securePassword | ConvertFrom-SecureString | Set-Content -LiteralPath $CredentialFile -Encoding ASCII
+    $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
+    Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
 } elseif (Test-Path -LiteralPath $CredentialFile -PathType Leaf) {
     try {
         $encryptedPassword = (Get-Content -LiteralPath $CredentialFile -Raw).Trim()
@@ -55,7 +56,8 @@ if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
     }
 } else {
     $securePassword = Read-Host "Funspot keystore password (saved encrypted for future builds)" -AsSecureString
-    $securePassword | ConvertFrom-SecureString | Set-Content -LiteralPath $CredentialFile -Encoding ASCII
+    $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
+    Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
     $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
 }
 if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
@@ -83,8 +85,9 @@ try {
     $firebasePlugin = "node_modules\@react-native-firebase\app\app.plugin.js"
     if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin)) {
         Write-Host "Installing/verifying mobile dependencies (npm cache is on D:)." -ForegroundColor Cyan
-        npm.cmd install --no-audit --no-fund --cache $env:npm_config_cache
-        if ($LASTEXITCODE -ne 0) { throw "npm install failed with exit code $LASTEXITCODE" }
+        npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --cache $env:npm_config_cache
+        $npmExitCode = $LASTEXITCODE
+        if ($npmExitCode -ne 0) { throw "Mobile dependency installation failed with exit code $npmExitCode. See npm output above." }
     }
     if (-not (Test-Path $firebasePlugin)) {
         throw "Firebase Expo config plugin is still missing at '$firebasePlugin' after npm install. Check npm output before retrying prebuild."
