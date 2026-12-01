@@ -52,11 +52,29 @@ if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
         throw "Could not load the locally cached Android signing credential for this Windows account."
     }
 } else {
-    # Intentionally omit a descriptive prompt; Read-Host still masks the first-time entry.
-    $securePassword = Read-Host -AsSecureString
-    $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
-    Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
-    $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
+    # Read a masked value, reject an empty entry, then normalize it into a fresh
+    # SecureString before asking Windows DPAPI to protect it.
+    do {
+        $enteredPassword = Read-Host -AsSecureString
+        if ($null -eq $enteredPassword -or $enteredPassword.Length -eq 0) {
+            Write-Host "A signing credential is required." -ForegroundColor Yellow
+        }
+    } while ($null -eq $enteredPassword -or $enteredPassword.Length -eq 0)
+
+    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($enteredPassword)
+    try {
+        $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
+        $securePassword = ConvertTo-SecureString -String $plainPassword -AsPlainText -Force
+        $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword -ErrorAction Stop
+        Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
+        $env:AXON_ANDROID_KEYSTORE_PASSWORD = $plainPassword
+    } finally {
+        if ($passwordPointer -ne [IntPtr]::Zero) {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
+        }
+        $plainPassword = $null
+        $enteredPassword = $null
+    }
 }
 if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
 $env:AXON_ANDROID_KEY_ALIAS = $Alias
