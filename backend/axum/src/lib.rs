@@ -67,8 +67,7 @@ pub use state::AppState;
 
 /// Restart recovery for supervisor runs that were durably checkpointed before
 /// the previous API process stopped.
-pub async fn resume_pending_supervisor_runs(state: AppState) {
-    handlers::supervisor::resume_pending_runs(state.clone()).await;
+pub async fn resume_pending_task_graphs(state: AppState) {
     let Some(store) = state.task_graph_store.clone() else {
         return;
     };
@@ -97,6 +96,13 @@ pub async fn resume_pending_supervisor_runs(state: AppState) {
         Err(error) => tracing::error!(%error, "persisted provider task graphs could not be loaded for recovery"),
     }
 }
+
+/// Resume assigned supervisor runs and all incomplete provider task graphs.
+pub async fn resume_pending_supervisor_runs(state: AppState) {
+    handlers::supervisor::resume_pending_runs(state.clone()).await;
+    resume_pending_task_graphs(state).await;
+}
+
 #[path = "app/state.rs"]
 mod state;
 pub mod model {
