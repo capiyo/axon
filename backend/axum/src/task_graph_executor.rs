@@ -1,10 +1,8 @@
 //! Concrete provider-backed executor for persisted supervisor task DAG nodes.
 use crate::{
     agent_runtime::{AgentExecutionResult, AgentRuntime, ProviderError},
-    audit::AuditEvent,
     model::{Artifact, ArtifactKind},
     provider_pool::{cooldown_provider, select_provider_agent_excluding},
-    storage::StoredEntity,
     task_graph::{TaskNode, TaskNodeExecutor, TaskRole},
     AppState,
 };
@@ -98,13 +96,16 @@ impl ProviderTaskNodeExecutor {
             .collect();
         // Prefer a reviewer from a different provider. If none is eligible,
         // permit a distinct reviewer Agent on the producer's provider.
+        let mut prefer_different_provider = true;
+        let mut excluded = producer_provider_agents.clone();
         let mut verifier_id = select_provider_agent_excluding(
-            &self.state, &verifier_node, &producer_provider_agents
+            &self.state, &verifier_node, &excluded
         ).await.ok();
         if verifier_id.is_none() {
-            let excluded_producer = HashSet::from([producer.id]);
+            prefer_different_provider = false;
+            excluded = HashSet::from([producer.id]);
             verifier_id = select_provider_agent_excluding(
-                &self.state, &verifier_node, &excluded_producer
+                &self.state, &verifier_node, &excluded
             ).await.ok();
         }
         let Some(mut current_verifier) = verifier_id else {
@@ -120,7 +121,8 @@ impl ProviderTaskNodeExecutor {
             "Run objective:\n{}\nNode objective:\n{}\nWorker artifact from agent {} (provider {}):\n{}\n\nReturn PASS only if the artifact materially satisfies the node objective; otherwise return FAIL and explain what must be repaired.",
             run.objective, node.objective, producer.id, producer.external_provider_id, output.content
         );
-        let mut excluded = HashSet::from([producer.id]);
+        excluded.insert(producer.id);
+        let mut saw_rate_limit_or_quota = false;
         let max_attempts = self.state.provider_runtimes.read().await.len().clamp(1, 4) as u8;
         let mut last_error = "independent verifier could not complete".to_owned();
 
@@ -142,6 +144,7 @@ impl ProviderTaskNodeExecutor {
                 estimated_tokens,
             ).await.map_err(|_| "verifier daily quota could not be reserved".to_owned())?;
             if !reserved {
+                saw_rate_limit_or_quota = true;
                 self.persist_attempt(run_id, node, &verifier, attempt_record, "quota_exhausted", Some("daily_quota")).await?;
                 current_verifier = match select_provider_agent_excluding(&self.state, &verifier_node, &excluded).await {
                     Ok(id) => id,
@@ -209,6 +212,7 @@ impl ProviderTaskNodeExecutor {
                             let seconds = (*retry_after).map(|duration| duration.as_secs())
                                 .unwrap_or(if configured == 0 { 30 } else { configured });
                             cooldown_provider(&self.state, &verifier.external_provider_id, seconds).await;
+                            saw_rate_limit_or_quota = true;
                             ("rate_limited", true)
                         }
                         ProviderError::Timeout => ("timeout", true),
@@ -225,15 +229,33 @@ impl ProviderTaskNodeExecutor {
                     if !retryable {
                         return Err(last_error);
                     }
+                    if prefer_different_provider {
+                        // Keep the producer's entire provider excluded while another provider may qualify.
+                        excluded.extend(producer_provider_agents.iter().copied());
+                    }
                     current_verifier = match select_provider_agent_excluding(&self.state, &verifier_node, &excluded).await {
                         Ok(id) => id,
+                        Err(_) if prefer_different_provider => {
+                            prefer_different_provider = false;
+                            excluded = HashSet::from([producer.id]);
+                            excluded.extend(
+                                self.state.agents.read().await.values()
+                                    .filter(|agent| agent.id != producer.id)
+                                    .filter(|agent| agent.external_provider_id != producer.external_provider_id)
+                                    .map(|agent| agent.id)
+                            );
+                            match select_provider_agent_excluding(&self.state, &verifier_node, &excluded).await {
+                                Ok(id) => id,
+                                Err(_) => break,
+                            }
+                        }
                         Err(_) => break,
                     };
                 }
             }
         }
-        if self.state.provider_cooldowns.read().await.values().any(|until| *until > Utc::now()) {
-            Err("blocked_no_eligible_agent: independent reviewers are cooling down".into())
+        if saw_rate_limit_or_quota {
+            Err("blocked_no_eligible_agent: independent reviewer rate limits or daily quotas are exhausted".into())
         } else {
             Err(last_error)
         }
