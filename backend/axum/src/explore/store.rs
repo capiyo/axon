@@ -2,6 +2,7 @@
 
 use crate::{
     auth_middleware::AuthenticatedUser,
+    firebase_messaging::FirebaseMessagingSender,
     storage::mongo_entities::{MongoEntityError, MongoEntityRepository, MongoNotificationPage},
     AppState,
 };
@@ -19,6 +20,7 @@ use uuid::Uuid;
 #[derive(Clone)]
 pub struct ExploreStore {
     repository: Arc<MongoEntityRepository>,
+    sender: Option<Arc<FirebaseMessagingSender>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -183,7 +185,39 @@ fn string_field(document: &Document, key: &'static str) -> Result<String, MongoE
 
 impl ExploreStore {
     pub fn new(repository: Arc<MongoEntityRepository>) -> Self {
-        Self { repository }
+        Self { repository, sender: None }
+    }
+
+    pub fn with_messaging_sender(mut self, sender: Option<Arc<FirebaseMessagingSender>>) -> Self {
+        self.sender = sender;
+        self
+    }
+
+    async fn notify_user(&self, notification: NotificationInput<'_>) -> Result<(), MongoEntityError> {
+        let created = self.repository.create_notification(
+            notification.recipient_id,
+            notification.workspace_id,
+            notification.event_type,
+            notification.entity_type,
+            notification.entity_id,
+            notification.title,
+            notification.body,
+            notification.actor_id,
+        ).await?;
+        if !created { return Ok(()); }
+        if let Some(sender) = &self.sender {
+            for (token, platform) in self.repository.list_push_devices(notification.recipient_id).await? {
+                if platform == "ios" { continue; }
+                let mut data = std::collections::HashMap::new();
+                data.insert("event_type".to_owned(), notification.event_type.to_owned());
+                data.insert("entity_type".to_owned(), notification.entity_type.to_owned());
+                data.insert("entity_id".to_owned(), notification.entity_id.to_string());
+                if let Err(error) = sender.send_to_fcm_token(&token, &platform, notification.title, notification.body, &data).await {
+                    tracing::warn!(recipient_id = %notification.recipient_id, platform = %platform, error = %error, "Explore push delivery failed");
+                }
+            }
+        }
+        Ok(())
     }
 
     fn listings(&self) -> mongodb::Collection<Document> {
@@ -288,10 +322,16 @@ impl ExploreStore {
         if let Some(listing) = self.listings().find_one(doc! { "id": listing_id.to_string() }, None).await? {
             let owner_id = parse_uuid(&listing, "owner_id")?;
             let workspace_id = parse_uuid(&listing, "workspace_id")?;
-            self.repository.create_notification(
-                owner_id, Some(workspace_id), event_type, "agent_listing",
-                listing_id, title, body, actor_id,
-            ).await?;
+            self.notify_user(NotificationInput {
+                recipient_id: owner_id,
+                workspace_id: Some(workspace_id),
+                event_type,
+                entity_type: "agent_listing",
+                entity_id: listing_id,
+                title,
+                body,
+                actor_id,
+            }).await?;
         }
         Ok(())
     }
@@ -417,13 +457,16 @@ impl ExploreStore {
             .or_else(|| parse_uuid(&listing, "owner_id").ok());
         if let Some(recipient) = recipient {
             let workspace_id = parse_uuid(&listing, "workspace_id").ok();
-            self.repository.create_notification(
-                recipient, workspace_id,
-                if parent_comment_id.is_some() { "explore.reply" } else { "explore.comment" },
-                "agent_listing", listing_id,
-                if parent_comment_id.is_some() { "New reply on an agent discussion" } else { "New comment on your agent" },
-                body, author_id,
-            ).await?;
+            self.notify_user(NotificationInput {
+                recipient_id: recipient,
+                workspace_id,
+                event_type: if parent_comment_id.is_some() { "explore.reply" } else { "explore.comment" },
+                entity_type: "agent_listing",
+                entity_id: listing_id,
+                title: if parent_comment_id.is_some() { "New reply on an agent discussion" } else { "New comment on your agent" },
+                body,
+                actor_id: author_id,
+            }).await?;
         }
         self.get_comment(id, author_id).await
     }
@@ -481,10 +524,16 @@ impl ExploreStore {
             let listing_id = parse_uuid(&comment, "listing_id")?;
             let listing = self.listings().find_one(doc! { "id": listing_id.to_string() }, None).await?;
             let workspace_id = listing.as_ref().and_then(|row| parse_uuid(row, "workspace_id").ok());
-            self.repository.create_notification(
-                recipient, workspace_id, "explore.comment_liked", "agent_comment",
-                comment_id, "Someone liked your comment", "Your Explore comment received a like.", user_id,
-            ).await?;
+            self.notify_user(NotificationInput {
+                recipient_id: recipient,
+                workspace_id,
+                event_type: "explore.comment_liked",
+                entity_type: "agent_comment",
+                entity_id: comment_id,
+                title: "Someone liked your comment",
+                body: "Your Explore comment received a like.",
+                actor_id: user_id,
+            }).await?;
         }
         Ok(liked)
     }
@@ -541,12 +590,7 @@ impl ExploreStore {
     }
 
     pub async fn notify_task_event(&self, notification: NotificationInput<'_>) -> Result<(), MongoEntityError> {
-        self.repository.create_notification(
-            notification.recipient_id, notification.workspace_id, notification.event_type,
-            notification.entity_type, notification.entity_id, notification.title,
-            notification.body, notification.actor_id,
-        ).await?;
-        Ok(())
+        self.notify_user(notification).await
     }
 
     pub async fn list_notifications(&self, user_id: Uuid, limit: i64, offset: i64) -> Result<MongoNotificationPage, MongoEntityError> {
@@ -580,10 +624,16 @@ impl ExploreStore {
         }, None).await?;
         let owner_id = parse_uuid(&listing, "owner_id")?;
         let workspace_id = parse_uuid(&listing, "workspace_id")?;
-        self.repository.create_notification(
-            owner_id, Some(workspace_id), "explore.reported", "agent_listing",
-            listing_id, "Your agent listing received a report", reason, reporter_id,
-        ).await?;
+        self.notify_user(NotificationInput {
+            recipient_id: owner_id,
+            workspace_id: Some(workspace_id),
+            event_type: "explore.reported",
+            entity_type: "agent_listing",
+            entity_id: listing_id,
+            title: "Your agent listing received a report",
+            body: reason,
+            actor_id: reporter_id,
+        }).await?;
         Ok(true)
     }
 }
