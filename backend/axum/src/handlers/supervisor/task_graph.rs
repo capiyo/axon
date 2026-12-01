@@ -1,6 +1,126 @@
 #[derive(Debug, Deserialize)]
 pub struct CreateTaskGraph {
-    pub nodes: Vec<crate::task_graph::PlannerTaskNode>,
+    #[serde(default)]
+    pub nodes: Option<Vec<crate::task_graph::PlannerTaskNode>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlannerGraphEnvelope {
+    nodes: Vec<crate::task_graph::PlannerTaskNode>,
+}
+
+async fn generate_planner_nodes(
+    state: &AppState,
+    run: &crate::supervisor::SupervisorRun,
+) -> ApiResult<Vec<crate::task_graph::PlannerTaskNode>> {
+    let mut planner_node = crate::task_graph::TaskNode::new(
+        "task-graph-planner",
+        run.objective.clone(),
+    );
+    planner_node.role = crate::task_graph::TaskRole::Planner;
+    planner_node.privacy = crate::task_graph::TaskPrivacy::Private;
+    let mut excluded = std::collections::HashSet::new();
+    let usage_date = chrono::Utc::now().date_naive().to_string();
+    let estimated_tokens = (run.objective.chars().count() as u64 / 4).saturating_add(2048);
+    let prompt = format!(
+        "Decompose the user's task into a dependency graph. Return JSON only, either an array or an object with a nodes array. Each node must include: id (UUID), key, objective, role (planner|coder|reviewer|tester|researcher|general), required_skills (array of explicit capability strings), min_context_tokens (integer or null), privacy (private|public), and dependencies (array of node UUIDs). Do not infer or invent requirements from wording: assign policy explicitly for each node. Privacy defaults to private; use public only when the node's data is explicitly safe for public processing. Keep objectives concrete, avoid empty nodes, use unique UUIDs and keys, and reference only existing dependency UUIDs. Maximum 64 nodes.\n\nUser task:\n{}",
+        run.objective
+    );
+    let system = "You are Axon's structured task planner. Produce valid JSON only. Never include credentials or provider configuration.";
+    let max_attempts = state.provider_runtimes.read().await.len().clamp(1, 3) as u8;
+
+    for attempt in 1..=max_attempts {
+        let agent_id = crate::provider_pool::select_provider_agent_excluding(
+            state, &planner_node, &excluded
+        ).await.map_err(|_| api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "No private-safe Planner Agent is currently eligible.",
+        ))?;
+        excluded.insert(agent_id);
+        let agent = state.agents.read().await.get(&agent_id).cloned().ok_or_else(|| {
+            api_error(StatusCode::SERVICE_UNAVAILABLE, "Selected Planner Agent is unavailable.")
+        })?;
+        let runtime = state.provider_runtimes.read().await.get(&agent_id).cloned().ok_or_else(|| {
+            api_error(StatusCode::SERVICE_UNAVAILABLE, "Selected Planner runtime is unavailable.")
+        })?;
+        let reserved = state.reserve_provider_daily_quota(
+            agent_id,
+            &usage_date,
+            agent.rate_limit_per_day,
+            agent.token_limit_per_day,
+            estimated_tokens,
+        ).await.map_err(|_| api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Planner daily quota could not be reserved.",
+        ))?;
+        if !reserved {
+            state.record_provider_attempt(
+                run.id, planner_node.id, agent_id, &agent.external_provider_id,
+                &agent.model_id, attempt, "quota_exhausted", Some("daily_quota")
+            ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
+            continue;
+        }
+
+        match runtime.execute_detailed(
+            system,
+            &prompt,
+            &format!("axon-task-graph-plan-{}-{attempt}", run.id),
+        ).await {
+            Ok(result) => {
+                state.reconcile_provider_daily_tokens(
+                    agent_id,
+                    &usage_date,
+                    estimated_tokens,
+                    result.input_tokens.saturating_add(result.output_tokens),
+                ).await.map_err(|_| api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Planner token usage could not be reconciled.",
+                ))?;
+                state.record_provider_attempt(
+                    run.id, planner_node.id, agent_id, &agent.external_provider_id,
+                    &agent.model_id, attempt, "planner_succeeded", None
+                ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
+
+                let parsed = serde_json::from_str::<PlannerGraphEnvelope>(&result.content)
+                    .map(|envelope| envelope.nodes)
+                    .or_else(|_| serde_json::from_str::<Vec<crate::task_graph::PlannerTaskNode>>(&result.content))
+                    .map_err(|_| api_error(
+                        StatusCode::BAD_GATEWAY,
+                        "Planner returned invalid task graph JSON or an unsupported role.",
+                    ))?;
+                return Ok(parsed);
+            }
+            Err(error) => {
+                let (kind, retryable) = match &error {
+                    crate::agent_runtime::ProviderError::RateLimited { retry_after } => {
+                        let configured = *state.provider_cooldown_seconds.read().await;
+                        let seconds = (*retry_after).map(|duration| duration.as_secs())
+                            .unwrap_or(if configured == 0 { 30 } else { configured });
+                        crate::provider_pool::cooldown_provider(state, &agent.external_provider_id, seconds).await;
+                        ("rate_limited", true)
+                    }
+                    crate::agent_runtime::ProviderError::Timeout => ("timeout", true),
+                    crate::agent_runtime::ProviderError::ServerError => ("server_error", true),
+                    crate::agent_runtime::ProviderError::Unauthorized => ("unauthorized", false),
+                    crate::agent_runtime::ProviderError::ContextTooLong => ("context_too_long", false),
+                    crate::agent_runtime::ProviderError::Malformed => ("malformed", false),
+                    crate::agent_runtime::ProviderError::Other(_) => ("other", false),
+                };
+                state.record_provider_attempt(
+                    run.id, planner_node.id, agent_id, &agent.external_provider_id,
+                    &agent.model_id, attempt, "failed", Some(kind)
+                ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
+                if !retryable {
+                    return Err(api_error(StatusCode::BAD_GATEWAY, "Planner provider rejected or malformed the request."));
+                }
+            }
+        }
+    }
+
+    Err(api_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "No eligible Planner provider remains after quota and failover checks.",
+    ))
 }
 
 /// Persist a planner's structured per-node policy without deriving any field
@@ -22,7 +142,11 @@ pub async fn create_task_graph(
     })?.is_some() {
         return Err(api_error(StatusCode::CONFLICT, "A task graph already exists for this supervisor run."));
     }
-    let graph = crate::task_graph::TaskGraph::from_planner(run_id, input.nodes)
+    let planned_nodes = match input.nodes {
+        Some(nodes) => nodes,
+        None => generate_planner_nodes(&state, &run).await?,
+    };
+    let graph = crate::task_graph::TaskGraph::from_planner(run_id, planned_nodes)
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, "Planner task graph is invalid: nodes need unique keys, non-empty objectives, valid dependencies and supported policy fields."))?;
     store.save(&graph).await.map_err(|_| {
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner task graph could not be persisted.")
