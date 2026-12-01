@@ -648,6 +648,38 @@ impl MemoryOutbox {
         if membership.is_none() {
             return Ok(None);
         }
+        let epoch_key = format!("{workspace_id}:{session_id}:{agent_id}");
+        let epoch = self
+            .backend
+            .collection::<SessionEpochDocument>("memory_session_epochs")
+            .find_one(doc! { "_id": &epoch_key }, None)
+            .await?;
+        let Some(epoch) = epoch else {
+            return Ok(None);
+        };
+        if epoch.workspace_id != workspace_id.to_string()
+            || epoch.session_id != session_id.to_string()
+            || epoch.agent_id != agent_id.to_string()
+            || epoch.owner_user_id != actor_user_id.to_string()
+            || !epoch.documents.iter().any(|pin| {
+                pin.memory_id == memory_id.to_string()
+                    && u64::try_from(pin.version).ok() == Some(document_version)
+            })
+        {
+            return Ok(None);
+        }
+        let task_id = epoch
+            .task_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
+        let project_id = epoch
+            .project_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
         let Some(document) = self
             .repository
             .get_version(memory_id, document_version)
@@ -655,7 +687,11 @@ impl MemoryOutbox {
         else {
             return Ok(None);
         };
-        if document.workspace_id != workspace_id || document.status != "ready" {
+        if document.workspace_id != workspace_id
+            || document.status != "ready"
+            || !Self::is_visible(&document, agent_id, task_id, project_id)
+            || document.validate().is_err()
+        {
             return Ok(None);
         }
         let feedback = RecordedMemoryFeedback {
