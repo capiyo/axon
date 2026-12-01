@@ -68,7 +68,34 @@ pub use state::AppState;
 /// Restart recovery for supervisor runs that were durably checkpointed before
 /// the previous API process stopped.
 pub async fn resume_pending_supervisor_runs(state: AppState) {
-    handlers::supervisor::resume_pending_runs(state).await;
+    handlers::supervisor::resume_pending_runs(state.clone()).await;
+    let Some(store) = state.task_graph_store.clone() else {
+        return;
+    };
+    match store.load_incomplete(100).await {
+        Ok(graphs) => {
+            for graph in graphs {
+                let state = state.clone();
+                let store = store.clone();
+                let run_id = graph.run_id;
+                tokio::spawn(async move {
+                    let executor = std::sync::Arc::new(
+                        crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone())
+                    );
+                    if let Err(error) = store.execute_ready(
+                        run_id,
+                        Uuid::new_v4(),
+                        std::time::Duration::from_secs(120),
+                        4,
+                        executor,
+                    ).await {
+                        tracing::warn!(%error, %run_id, "persisted provider task graph could not resume");
+                    }
+                });
+            }
+        }
+        Err(error) => tracing::error!(%error, "persisted provider task graphs could not be loaded for recovery"),
+    }
 }
 #[path = "app/state.rs"]
 mod state;
