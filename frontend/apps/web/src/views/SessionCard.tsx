@@ -41,11 +41,20 @@ export default function SessionCard({
   const preview = lastMessage?.content || "This conversation is ready. Open it to send the first prompt and bring agents into the work.";
 
   return (
-    <button
-      type="button"
+    <div
       className={active ? "chat-list-item session-card active" : "chat-list-item session-card"}
+      role="button"
+      tabIndex={0}
       onClick={onOpen}
+      onKeyDown={event => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen();
+        }
+      }}
       aria-label={`Open ${session.title} conversation`}
+      aria-current={active ? "page" : undefined}
     >
       <span className="session-card-avatar" aria-hidden="true">{(session.title || "A").slice(0, 1).toUpperCase()}</span>
       <span className="session-card-content">
@@ -87,24 +96,20 @@ export default function SessionCard({
           </span>
           <span className="session-card-actions">
             {session.unread_count > 0 && <span className="chat-unread-count" aria-label={`${session.unread_count} unread messages`}>{session.unread_count > 99 ? "99+" : session.unread_count}</span>}
-            <span
-              role="button"
-              tabIndex={0}
+            <button
+              type="button"
               aria-label={session.is_liked ? "Unlike conversation" : "Like conversation"}
               className="session-card-like"
               onClick={event => { event.stopPropagation(); onLike(); }}
-              onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onLike(); } }}
-            >{session.is_liked ? "♥" : "♡"}</span>
-            <span
-              role="button"
-              tabIndex={0}
+            >{session.is_liked ? "♥" : "♡"}</button>
+            <button
+              type="button"
               className="session-card-archive"
               onClick={event => { event.stopPropagation(); onArchive(); }}
-              onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onArchive(); } }}
-            >Archive</span>
+            >Archive</button>
           </span>
         </span>
       </span>
-    </button>
+    </div>
   );
 }
