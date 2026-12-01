@@ -1,3 +1,101 @@
+async fn discover_models_for_task(
+    state: &AppState,
+    providers: &[ModelProvider],
+) -> Result<usize, crate::storage::StorageError> {
+    use crate::model_discovery::{ConfiguredHttpCatalog, ModelCatalogSource};
+
+    let source = ConfiguredHttpCatalog::new();
+    let existing = state.list_entities(EntityKind::Model, None).await?;
+    let mut known: std::collections::BTreeSet<(Uuid, String)> = existing
+        .iter()
+        .filter_map(|entity| match entity {
+            StoredEntity::Model(model) => Some((model.provider_id, model.model_name.clone())),
+            _ => None,
+        })
+        .collect();
+    let mut discovered_count = 0usize;
+
+    for provider in providers
+        .iter()
+        .filter(|provider| provider.discovery_enabled && provider.status == "active")
+    {
+        let catalog = match source.discover(provider).await {
+            Ok(catalog) => catalog,
+            Err(error) => {
+                tracing::warn!(provider_id = %provider.id, %error, "per-task model discovery failed; using the last persisted registry snapshot");
+                continue;
+            }
+        };
+        let prices: std::collections::BTreeMap<_, _> = match source.prices(provider).await {
+            Ok(prices) => prices
+                .into_iter()
+                .map(|price| (price.model_name.clone(), price))
+                .collect(),
+            Err(error) => {
+                tracing::warn!(provider_id = %provider.id, %error, "provider pricing refresh failed; discovered models retain unknown/zero pricing");
+                std::collections::BTreeMap::new()
+            }
+        };
+
+        for item in catalog {
+            let key = (provider.id, item.model_name.clone());
+            if item.model_name.trim().is_empty()
+                || item.categories.is_empty()
+                || item.abilities.is_empty()
+                || item.context_length == 0
+                || item.retired
+                || !known.insert(key)
+            {
+                continue;
+            }
+            let price = prices.get(&item.model_name);
+            let now = Utc::now();
+            let model = ModelRecord {
+                id: Uuid::new_v4(),
+                provider_id: provider.id,
+                model_name: item.model_name,
+                status: crate::model_registry::RegistryStatus::Candidate,
+                abilities: item.abilities,
+                categories: item.categories,
+                context_length: item.context_length,
+                input_cost_per_million: price.map_or(0, |value| value.input_cost_per_million),
+                output_cost_per_million: price.map_or(0, |value| value.output_cost_per_million),
+                typical_latency_ms: item.typical_latency_ms,
+                regions: item.regions,
+                version: item.version,
+                last_seen_at: now,
+                notes: "Discovered during task intake. Candidate requires evaluation and explicit approval before assignment.".into(),
+                curated_rank: Default::default(),
+                healthy: false,
+                flagged_for_review: false,
+                created_at: now,
+                updated_at: now,
+            };
+            state
+                .persist_entity(
+                    StoredEntity::Model(model.clone()),
+                    Vec::new(),
+                    AuditEvent::attributed(
+                        "system:model_discovery",
+                        None,
+                        "model.candidate_discovered_on_task",
+                        "model",
+                        model.id.to_string(),
+                        serde_json::json!({
+                            "provider_id": provider.id,
+                            "model_name": model.model_name,
+                            "task_discovery": true
+                        }),
+                    ),
+                )
+                .await?;
+            discovered_count += 1;
+        }
+    }
+
+    Ok(discovered_count)
+}
+
 pub async fn create_run(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
@@ -38,6 +136,12 @@ pub async fn create_run(
             }
         })
         .collect();
+    let discovered_candidates = discover_models_for_task(&state, &providers)
+        .await
+        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "New model candidates could not be persisted."))?;
+    if discovered_candidates > 0 {
+        tracing::info!(workspace_id = %workspace_id, discovered_candidates, "per-task model discovery completed");
+    }
     let models: Vec<ModelRecord> = state
         .list_entities(EntityKind::Model, None)
         .await
