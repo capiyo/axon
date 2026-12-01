@@ -285,8 +285,13 @@ impl TaskGraph {
         reason: impl Into<String>,
     ) -> Result<(), TaskGraphError> {
         let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotReady)?;
-        if node.state != NodeState::Pending {
-            return Err(TaskGraphError::NotReady);
+        match node.state {
+            NodeState::Pending => {}
+            NodeState::Running => {
+                // Provider throttling/cooldown is an admission delay, not a task retry.
+                node.attempts = node.attempts.saturating_sub(1);
+            }
+            _ => return Err(TaskGraphError::NotReady),
         }
         node.state = NodeState::BlockedNoEligibleAgent;
         node.blocked_reason = Some(reason.into().chars().take(500).collect());
