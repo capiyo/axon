@@ -30,7 +30,7 @@ pub enum AgentRuntimeError {
 pub struct AgentRuntime {
     client: reqwest::Client,
     endpoint: Url,
-    api_key: String,
+    api_key: Option<String>,
     model: String,
     provider: String,
     anthropic: bool,
@@ -111,8 +111,53 @@ impl AgentRuntime {
         Ok(Self {
             client,
             endpoint,
-            api_key,
+            api_key: Some(api_key),
             model,
+            provider: provider.to_owned(),
+            anthropic,
+        })
+    }
+
+    /// Build a runtime from an already parsed, in-memory provider configuration.
+    /// This is used for providers.json credentials; the key is never persisted.
+    /// A missing key is supported for local providers such as Ollama.
+    pub fn from_credentials(
+        provider: &str,
+        base_url: &str,
+        api_key: Option<String>,
+        model: &str,
+    ) -> Result<Self, AgentRuntimeError> {
+        if provider.trim().is_empty()
+            || model.trim().is_empty()
+            || api_key.as_ref().is_some_and(|key| key.trim().is_empty())
+        {
+            return Err(AgentRuntimeError::MissingConfiguration(provider.into()));
+        }
+        let mut endpoint = Url::parse(base_url)
+            .map_err(|error| AgentRuntimeError::InvalidEndpoint(error.to_string()))?;
+        if !matches!(endpoint.scheme(), "https" | "http") || endpoint.host_str().is_none() {
+            return Err(AgentRuntimeError::InvalidEndpoint(
+                "only absolute HTTP(S) endpoints are supported".into(),
+            ));
+        }
+        let anthropic = provider.to_ascii_lowercase().contains("claude")
+            || provider.to_ascii_lowercase().contains("anthropic");
+        let path = endpoint.path().trim_end_matches('/').to_owned();
+        endpoint.set_path(&format!(
+            "{path}/{}",
+            if anthropic { "messages" } else { "chat/completions" }
+        ));
+        endpoint.set_query(None);
+        endpoint.set_fragment(None);
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(120))
+            .build()?;
+        Ok(Self {
+            client,
+            endpoint,
+            api_key,
+            model: model.to_owned(),
             provider: provider.to_owned(),
             anthropic,
         })
@@ -176,7 +221,7 @@ impl AgentRuntime {
         Ok(Self {
             client,
             endpoint,
-            api_key,
+            api_key: Some(api_key),
             model: model.model_name.clone(),
             provider: provider.name.clone(),
             anthropic,
@@ -197,9 +242,14 @@ impl AgentRuntime {
     ) -> Result<String, AgentRuntimeError> {
         let request = self.client.post(self.endpoint.clone());
         let response = if self.anthropic {
+            let request = request
+                .header("anthropic-version", "2023-06-01");
+            let request = if let Some(api_key) = &self.api_key {
+                request.header("x-api-key", api_key)
+            } else {
+                request
+            };
             request
-                .header("x-api-key", &self.api_key)
-                .header("anthropic-version", "2023-06-01")
                 .header("idempotency-key", idempotency_key)
                 .header(header::CONTENT_TYPE, "application/json")
                 .json(&json!({
@@ -211,8 +261,12 @@ impl AgentRuntime {
                 .send()
                 .await?
         } else {
+            let request = if let Some(api_key) = &self.api_key {
+                request.header(header::AUTHORIZATION, format!("Bearer {api_key}"))
+            } else {
+                request
+            };
             request
-                .header(header::AUTHORIZATION, format!("Bearer {}", self.api_key))
                 .header("idempotency-key", idempotency_key)
                 .header(header::CONTENT_TYPE, "application/json")
                 .json(&json!({
