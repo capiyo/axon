@@ -30,14 +30,33 @@ function Remove-GeneratedPath([string]$Path) {
 }
 foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
 
+# The keystore password is cached with Windows DPAPI (current Windows user only).
+# The encrypted file is outside the repository; the plaintext exists only in this build process.
+$CredentialDirectory = Join-Path $BuildRoot "credentials"
+$CredentialFile = Join-Path $CredentialDirectory "funspot-keystore-password.dpapi"
+Ensure-Directory $CredentialDirectory
+
 $Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
 $Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "funzykey" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
     throw "Original Funspot keystore not found at '$Keystore'. Put it in the Axon repository root as 'funspot-upload.jks' or set AXON_ANDROID_KEYSTORE. Do not generate a replacement key."
 }
-if (-not $env:AXON_ANDROID_KEYSTORE_PASSWORD) {
-    $secure = Read-Host "Funspot keystore password" -AsSecureString
-    $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
+if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
+    # If supplied in this session, refresh the protected cache.
+    $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
+    $securePassword | ConvertFrom-SecureString | Set-Content -LiteralPath $CredentialFile -Encoding ASCII
+} elseif (Test-Path -LiteralPath $CredentialFile -PathType Leaf) {
+    try {
+        $encryptedPassword = (Get-Content -LiteralPath $CredentialFile -Raw).Trim()
+        $securePassword = ConvertTo-SecureString -String $encryptedPassword
+        $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
+    } catch {
+        throw "Could not decrypt the saved Android signing password for this Windows account. Remove '$CredentialFile' and rerun once to save it again."
+    }
+} else {
+    $securePassword = Read-Host "Funspot keystore password (saved encrypted for future builds)" -AsSecureString
+    $securePassword | ConvertFrom-SecureString | Set-Content -LiteralPath $CredentialFile -Encoding ASCII
+    $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
 }
 if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
 $env:AXON_ANDROID_KEY_ALIAS = $Alias
