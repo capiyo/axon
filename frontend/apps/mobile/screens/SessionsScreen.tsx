@@ -953,7 +953,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   {run.reviews.map((review, index) => <View key={review.supervisor_id}><Text style={styles.rowTitle}>Reviewer {index + 1} · {review.verdict.replaceAll("_", " ")}</Text>{review.evidence.map((evidence, evidenceIndex) => <Text key={evidenceIndex} style={styles.rowMeta}>{evidence.observation}</Text>)}</View>)}
                   {run.decision ? <Text style={styles.rowMeta}>{run.decision.outcome.replaceAll("_", " ")} · {run.decision.reasons.join(" · ")}</Text> : null}
                 </View>)}
-                {chatDetail.messages.map(message => <View key={message.id} style={[styles.messageBubbleMobile,message.role==="user" && styles.userMessageBubble]}><Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? (message.answered_by || "Agent") : "System"} · {new Date(message.created_at).toLocaleString()}</Text><Text style={styles.messageTextMobile}>{message.content}</Text><ActionButton label="Index with Qoin" onPress={() => indexChatMessageWithQoin(message)} disabled={busy} secondary/></View>)}
+                {chatDetail.messages.map(message => <View key={message.id} style={[styles.messageBubbleMobile,message.role==="user" && styles.userMessageBubble]}>{message.role === "assistant" ? <LinearGradient colors={[axonTheme.cyan, axonTheme.blue, axonTheme.indigo, axonTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}<Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? (message.answered_by || "Agent") : "System"} · {new Date(message.created_at).toLocaleString()}</Text><Text style={styles.messageTextMobile}>{message.content}</Text><ActionButton label="Index with Qoin" onPress={() => indexChatMessageWithQoin(message)} disabled={busy} secondary/></View>)}
                 {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No activity yet. Prompt Axon to begin.</Text> : null}
                 <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Prompt Axon…" style={[styles.input,styles.multiline]} multiline/>
                 <ActionButton label="Send prompt" onPress={sendChatMessage} disabled={!messageDraft.trim() || busy}/>
@@ -1159,7 +1159,7 @@ function createStyles(axonTheme: AxonTheme) { return StyleSheet.create({
   exploreMeta: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   chatAgentHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
   resumeBriefMobile: { padding: 12, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, marginBottom: 12 },
-  messageBubbleMobile: { padding: 13, borderRadius: 14, backgroundColor: axonTheme.color.surface, borderLeftWidth: 2, borderLeftColor: axonTheme.color.assistant, marginBottom: 10, gap: 7 },
+  messageBubbleMobile: { position: "relative", overflow: "hidden", padding: 13, borderRadius: 14, backgroundColor: axonTheme.color.surface, marginBottom: 10, gap: 7 },
   userMessageBubble: { backgroundColor: axonTheme.color.surfaceRaised, borderLeftWidth: 0, marginLeft: 18 },
   messageSenderMobile: { color: axonTheme.color.primary, fontSize: 9, fontWeight: "700" },
   messageTextMobile: { color: axonTheme.color.text, fontSize: 12, lineHeight: 19 },
