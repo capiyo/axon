@@ -283,6 +283,30 @@ impl ChatMemoryStore {
             .is_some())
     }
 
+    /// Enumerate all persisted conversations for one-time startup embedding backfill.
+    /// The caller still indexes each transcript under its original owner ID.
+    pub async fn list_chats_for_embedding_backfill(
+        &self,
+    ) -> Result<Vec<Chat>, mongodb::error::Error> {
+        let mut cursor = self
+            .backend
+            .collection::<ChatDocument>("chats")
+            .find(
+                doc! {},
+                mongodb::options::FindOptions::builder()
+                    .sort(doc! { "created_at": 1, "id": 1 })
+                    .build(),
+            )
+            .await?;
+        let mut chats = Vec::new();
+        while let Some(document) = cursor.try_next().await? {
+            if let Some(chat) = chat_from_document(document) {
+                chats.push(chat);
+            }
+        }
+        Ok(chats)
+    }
+
     pub async fn list_chats_for_user(
         &self,
         workspace_id: Uuid,
