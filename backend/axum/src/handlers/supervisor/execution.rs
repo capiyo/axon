@@ -126,24 +126,61 @@ async fn execute_assigned_run(
         })
         .collect();
 
-    // Reuse previous coordinated model work in later runs in this workspace.
-    let mut prior_work = state.artifacts.read().await.values()
-        .filter(|artifact| {
-            artifact.workspace_id == run.workspace_id
-                && artifact.title.contains(" — worker ")
-                && !artifact.title.contains(&run.id.to_string())
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-    prior_work.sort_by_key(|artifact| std::cmp::Reverse(artifact.captured_at));
-    let prior_work_context = prior_work.into_iter().take(3)
-        .map(|artifact| format!(
-            "\n<prior-coordinated-work title=\"{}\">\n{}\n</prior-coordinated-work>",
-            artifact.title.replace(['<', '>', '"'], ""),
-            truncate(&artifact.content, 2_000),
-        ))
-        .collect::<Vec<_>>()
-        .join("\n");
+    // Reuse only supervisor-accepted model work from the persistent memory
+    // store. Proposed or rejected outputs never become shared workspace context.
+    let prior_work_context = if let Some(memory_store) = state.memory_store.as_ref() {
+        let retrieval = crate::memory_system::RetrievalContext {
+            workspace_id: run.workspace_id,
+            task_id: None,
+            agent_id: decisions
+                .first()
+                .map(|decision| decision.chosen_model_id)
+                .unwrap_or_else(Uuid::nil),
+            allowed_sensitivity: crate::memory_system::MemorySensitivity::Internal,
+            granted_memory_ids: Default::default(),
+            now: chrono::Utc::now(),
+        };
+        match memory_store
+            .allocate(
+                &retrieval,
+                &format!("{} {}", run.title, run.objective),
+                4_000,
+            )
+            .await
+        {
+            Ok(allocation) => {
+                let ids = allocation
+                    .selected
+                    .iter()
+                    .map(|item| item.memory_id)
+                    .collect::<Vec<_>>();
+                match memory_store.selected_records(run.workspace_id, &ids).await {
+                    Ok(records) => records
+                        .iter()
+                        .take(3)
+                        .map(|record| {
+                            format!(
+                                "\n<verified-prior-work source=\"{}\">\n{}\n</verified-prior-work>",
+                                record.source.replace(['<', '>', '"'], ""),
+                                truncate(&record.content, 2_000),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                    Err(error) => {
+                        tracing::warn!(%error, run_id = %run.id, "prior accepted model memory could not be loaded");
+                        String::new()
+                    }
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, run_id = %run.id, "prior accepted model memory could not be allocated");
+                String::new()
+            }
+        }
+    } else {
+        String::new()
+    };
 
     if run.status == SupervisorRunStatus::CollectingChecklists {
         for decision in decisions
