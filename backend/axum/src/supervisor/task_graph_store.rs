@@ -471,8 +471,11 @@ impl MongoTaskGraphStore {
         for node_id in blocked_ids {
             let node = graph.nodes.get(&node_id)
                 .ok_or(TaskGraphStoreError::InvalidDocument)?;
-            if executor.select_agent(node).await.is_ok() {
+            if let Ok(agent_id) = executor.select_agent(node).await {
                 graph.unblock_agent_eligible_node(node_id)?;
+                if let Some(unblocked_node) = graph.nodes.get_mut(&node_id) {
+                    unblocked_node.assigned_agent_id = Some(agent_id);
+                }
                 unblocked = true;
             }
         }
@@ -493,18 +496,22 @@ impl MongoTaskGraphStore {
                     .nodes
                     .get(&node_id)
                     .ok_or(TaskGraphStoreError::InvalidDocument)?;
-                let agent_id = match executor.select_agent(candidate).await {
-                    Ok(agent_id) => agent_id,
-                    Err(reason) if reason.starts_with("blocked_no_eligible_agent") => {
-                        graph.mark_blocked_no_eligible_agent(node_id, reason)?;
-                        if !self.save_fenced(&graph, owner_id, fencing_token).await? {
-                            return Err(TaskGraphStoreError::Executor(
-                                "run lease lost while recording blocked node".into(),
-                            ));
+                let agent_id = if let Some(preselected) = candidate.assigned_agent_id {
+                    preselected
+                } else {
+                    match executor.select_agent(candidate).await {
+                        Ok(agent_id) => agent_id,
+                        Err(reason) if reason.starts_with("blocked_no_eligible_agent") => {
+                            graph.mark_blocked_no_eligible_agent(node_id, reason)?;
+                            if !self.save_fenced(&graph, owner_id, fencing_token).await? {
+                                return Err(TaskGraphStoreError::Executor(
+                                    "run lease lost while recording blocked node".into(),
+                                ));
+                            }
+                            continue;
                         }
-                        continue;
+                        Err(reason) => return Err(TaskGraphStoreError::Executor(reason)),
                     }
-                    Err(reason) => return Err(TaskGraphStoreError::Executor(reason)),
                 };
                 graph.mark_running(node_id)?;
                 let node = graph
