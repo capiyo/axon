@@ -14,6 +14,8 @@ $env:npm_config_cache = Join-Path $BuildRoot "npm"
 $env:TEMP = Join-Path $BuildRoot "tmp"
 $env:TMP = $env:TEMP
 $env:EXPO_NO_TELEMETRY = "1"
+$env:ANDROID_HOME = "D:\Android\Sdk"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $SigningRoot = "D:\FunspotData\android-signing"
 $DefaultKeystore = Join-Path $SigningRoot "funspot-upload.jks"
 
@@ -29,7 +31,7 @@ function Remove-GeneratedPath([string]$Path) {
 foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
 
 $Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
-$Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "funzykey" }
+$Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "FunzyKey" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
     throw "Original Funspot keystore not found at '$Keystore'. Put it at '$DefaultKeystore' or set AXON_ANDROID_KEYSTORE. Do not generate a replacement key."
 }
