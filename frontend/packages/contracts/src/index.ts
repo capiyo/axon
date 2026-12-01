@@ -383,6 +383,9 @@ export type SupervisorRun = {
     | "failed";
   version: number;
   repair_rounds_used: number;
+  repair_feedback?: string[];
+  previous_worker_results?: { worker_id: string; summary: string; artifact_ids: string[] }[];
+  previous_deterministic_checks?: { id: string; passed: boolean; evidence_uri: string | null }[];
   checklist_proposals: {
     writer_id: string;
     items: { key: string; summary: string; acceptance_criteria: string[]; required: boolean }[];

@@ -868,6 +868,9 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                   <Text style={styles.rowTitle}>{run.title}</Text>
                   <Text style={styles.rowMeta}>{run.objective}</Text>
                   {run.assignment_notice ? <Text style={styles.rowMeta}>{run.assignment_notice}</Text> : null}
+                  {run.repair_feedback?.length ? <View><Text style={styles.rowTitle}>Repair feedback</Text>{run.repair_feedback.map((reason, index) => <Text key={index} style={styles.rowMeta}>{reason}</Text>)}</View> : null}
+                  {run.previous_worker_results?.map((result, index) => <View key={result.worker_id}><Text style={styles.rowTitle}>Previous worker {index + 1}</Text><Text style={styles.rowMeta}>{result.summary}</Text></View>)}
+                  {run.previous_deterministic_checks?.map(check => <Text key={"previous-" + check.id} style={styles.rowMeta}>{check.passed ? "✓" : "!"} Previous check: {check.id}</Text>)}
                   {run.checklist_proposals.map((proposal, index) => <View key={proposal.writer_id}><Text style={styles.rowTitle}>Planner {index + 1}</Text>{proposal.items.map(item => <Text key={item.key} style={styles.rowMeta}>{item.summary} — {item.acceptance_criteria.join("; ")}</Text>)}</View>)}
                   {run.worker_results.map((result, index) => <View key={result.worker_id}><Text style={styles.rowTitle}>Worker {index + 1}</Text><Text style={styles.rowMeta}>{result.summary}</Text><Text style={styles.muted}>{result.artifact_ids.length} saved artifacts</Text></View>)}
                   {run.deterministic_checks.map(check => <Text key={check.id} style={styles.rowMeta}>{check.passed ? "✓" : "!"} {check.id}</Text>)}

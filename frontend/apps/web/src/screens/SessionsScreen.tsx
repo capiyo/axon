@@ -883,6 +883,9 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                         <div><strong>{run.title}</strong><small> · {run.status.replaceAll("_", " ")} · repair {run.repair_rounds_used}/2</small></div>
                         <p>{run.objective}</p>
                         {run.assignment_notice ? <p>{run.assignment_notice}</p> : null}
+                        {run.repair_feedback?.length ? <div><strong>Repair feedback</strong>{run.repair_feedback.map((reason, index) => <p key={index}>{reason}</p>)}</div> : null}
+                        {run.previous_worker_results?.map((result, index) => <div key={result.worker_id}><strong>Previous worker {index + 1}</strong><p>{result.summary}</p></div>)}
+                        {run.previous_deterministic_checks?.map(check => <p key={"previous-" + check.id}>{check.passed ? "✓" : "!"} Previous check: {check.id}</p>)}
                         {run.checklist_proposals.map((proposal, index) => <div key={proposal.writer_id}><strong>Planner {index + 1}</strong>{proposal.items.map(item => <p key={item.key}>{item.summary} — {item.acceptance_criteria.join("; ")}</p>)}</div>)}
                         {run.worker_results.map((result, index) => <div key={result.worker_id}><strong>Worker {index + 1}</strong><p>{result.summary}</p><small>{result.artifact_ids.length} saved artifacts</small></div>)}
                         {run.deterministic_checks.map(check => <p key={check.id}>{check.passed ? "✓" : "!"} {check.id}{check.evidence_uri ? " · " + check.evidence_uri : ""}</p>)}
