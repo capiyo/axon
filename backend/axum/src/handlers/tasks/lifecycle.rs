@@ -13,22 +13,6 @@ pub async fn create_task(
         return Err(error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
 
-    // Refresh configured provider catalogs for every newly created task. New
-    // models remain candidates until reviewed and approved by an administrator.
-    let providers = state
-        .list_entities(crate::storage::EntityKind::Provider, None)
-        .await
-        .map_err(|_| storage_failure())?
-        .into_iter()
-        .filter_map(|entity| match entity {
-            StoredEntity::Provider(provider) => Some(provider),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    crate::handlers::supervisor::discover_models_for_task(&state, &providers)
-        .await
-        .map_err(|_| storage_failure())?;
-
     let title = input.title.trim();
     let objective = input.objective.trim();
     if title.is_empty() || title.len() > 160 || objective.is_empty() || objective.len() > 10_000 {
@@ -79,6 +63,22 @@ pub async fn create_task(
             ));
         }
     }
+
+    // Refresh configured provider catalogs for every newly created task. New
+    // models remain candidates until reviewed and approved by an administrator.
+    let providers = state
+        .list_entities(crate::storage::EntityKind::Provider, None)
+        .await
+        .map_err(|_| storage_failure())?
+        .into_iter()
+        .filter_map(|entity| match entity {
+            StoredEntity::Provider(provider) => Some(provider),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    crate::handlers::supervisor::discover_models_for_task(&state, &providers)
+        .await
+        .map_err(|_| storage_failure())?;
 
     let now = Utc::now();
     let task = Task {
