@@ -13,6 +13,16 @@ use chrono::Utc;
 use std::collections::HashSet;
 use uuid::Uuid;
 
+fn preferred_verifier_exclusions(
+    producer: &Agent,
+    agents: &[Agent],
+) -> HashSet<Uuid> {
+    agents.iter()
+        .filter(|agent| agent.external_provider_id == producer.external_provider_id)
+        .map(|agent| agent.id)
+        .collect()
+}
+
 #[derive(Clone)]
 pub struct ProviderTaskNodeExecutor {
     state: AppState,
@@ -130,10 +140,8 @@ impl ProviderTaskNodeExecutor {
         let mut verifier_node = node.clone();
         verifier_node.role = TaskRole::Reviewer;
 
-        let producer_provider_agents: HashSet<Uuid> = self.state.agents.read().await.values()
-            .filter(|agent| agent.external_provider_id == producer.external_provider_id)
-            .map(|agent| agent.id)
-            .collect();
+        let all_agents: Vec<Agent> = self.state.agents.read().await.values().cloned().collect();
+        let producer_provider_agents = preferred_verifier_exclusions(producer, &all_agents);
         // Prefer a reviewer from a different provider. If none is eligible,
         // permit a distinct reviewer Agent on the producer's provider.
         let mut prefer_different_provider = true;
@@ -506,3 +514,51 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         }
     }
 }
+
+#[cfg(test)]
+mod verifier_selection_tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn agent(provider: &str) -> Agent {
+        Agent {
+            id: Uuid::new_v4(),
+            workspace_id: Uuid::nil(),
+            created_by_user_id: None,
+            display_name: "reviewer".into(),
+            provider: "openai_compatible".into(),
+            connection_mode: crate::model::ConnectionMode::Configured,
+            created_at: Utc::now(),
+            external_provider_id: provider.into(),
+            model_id: "model".into(),
+            roles: vec!["reviewer".into()],
+            skills: Vec::new(),
+            context_length: 32_000,
+            rate_limit_per_minute: None,
+            rate_limit_per_day: None,
+            token_limit_per_minute: None,
+            token_limit_per_day: None,
+            success_rate: 0.0,
+            verified_runs: 0,
+            average_latency_ms: 0,
+            status: "active".into(),
+            local: true,
+            data_may_be_trained_on: true,
+        }
+    }
+
+    #[test]
+    fn verifier_preference_excludes_producer_agent_and_its_provider() {
+        let producer = agent("provider-a");
+        let same_provider_other_model = agent("provider-a");
+        let other_provider = agent("provider-b");
+        let exclusions = preferred_verifier_exclusions(
+            &producer,
+            &[producer.clone(), same_provider_other_model.clone(), other_provider.clone()],
+        );
+        assert!(exclusions.contains(&producer.id));
+        assert!(exclusions.contains(&same_provider_other_model.id));
+        assert!(!exclusions.contains(&other_provider.id));
+    }
+}
+
