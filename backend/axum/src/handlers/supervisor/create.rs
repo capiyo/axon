@@ -7,7 +7,7 @@ fn discovered_model_id(provider_id: Uuid, model_name: &str) -> Uuid {
     let hash = digest.finalize();
     let mut bytes = [0u8; 16];
     bytes.copy_from_slice(&hash[..16]);
-    // Mark this deterministic identifier as UUIDv5-shaped for diagnostics.
+    // Mark the deterministic SHA-256-derived identifier with UUID version/variant bits.
     bytes[6] = (bytes[6] & 0x0f) | 0x50;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     Uuid::from_bytes(bytes)
@@ -24,7 +24,7 @@ pub(crate) async fn discover_models_for_task(
     let mut known: std::collections::BTreeSet<(Uuid, String)> = existing
         .iter()
         .filter_map(|entity| match entity {
-            StoredEntity::Model(model) => Some((model.provider_id, model.model_name.clone())),
+            StoredEntity::Model(model) => Some((model.provider_id, model.model_name.trim().to_ascii_lowercase())),
             _ => None,
         })
         .collect();
@@ -53,7 +53,7 @@ pub(crate) async fn discover_models_for_task(
         };
 
         for item in catalog {
-            let key = (provider.id, item.model_name.clone());
+            let key = (provider.id, item.model_name.trim().to_ascii_lowercase());
             if item.model_name.trim().is_empty()
                 || item.categories.is_empty()
                 || item.abilities.is_empty()
@@ -68,7 +68,7 @@ pub(crate) async fn discover_models_for_task(
             let model = ModelRecord {
                 id: discovered_model_id(provider.id, &item.model_name),
                 provider_id: provider.id,
-                model_name: item.model_name,
+                model_name: item.model_name.trim().to_owned(),
                 status: crate::model_registry::RegistryStatus::Candidate,
                 abilities: item.abilities,
                 categories: item.categories,
@@ -127,7 +127,12 @@ pub async fn create_run(
             "Supervisor run title must be 1–200 characters and objective 1–20000 characters.",
         ));
     }
-    if !state.workspaces.read().await.contains_key(&workspace_id) {
+    if !state.workspaces.read().await.contains_key(&workspace_id)
+        || !state
+            .is_workspace_member(user.user_id, workspace_id)
+            .await
+            .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Workspace membership could not be checked."))?
+    {
         return Err(api_error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
     let mut run =
