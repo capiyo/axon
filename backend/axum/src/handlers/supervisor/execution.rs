@@ -279,6 +279,7 @@ async fn execute_assigned_run(
                     artifact.workspace_id == run.workspace_id && artifact.title == title
                 })
                 .cloned();
+            let is_new_artifact = existing_artifact.is_none();
             let artifact = if let Some(existing) = existing_artifact {
                 existing
             } else {
@@ -312,6 +313,40 @@ async fn execute_assigned_run(
                 state.artifacts.write().await.insert(artifact.id, artifact.clone());
                 artifact
             };
+            if is_new_artifact {
+                if let Some(memory_store) = state.memory_store.as_ref() {
+                    let memory_content = format!(
+                        "Task: {}\nObjective: {}\nWorker deliverable:\n{}",
+                        run.title, run.objective, artifact.content
+                    );
+                    let record = crate::memory_system::MemoryRecord {
+                        id: artifact.id,
+                        workspace_id: run.workspace_id,
+                        scope: crate::memory_system::MemoryScope::Workspace,
+                        scope_id: None,
+                        owner_agent_id: None,
+                        content: memory_content.clone(),
+                        source: format!(
+                            "supervisor-run:{}:model:{}:{}",
+                            run.id, provider.name, model.model_name
+                        ),
+                        confidence: 0.75,
+                        authority: 0.6,
+                        sensitivity: crate::memory_system::MemorySensitivity::Internal,
+                        verification: crate::memory_system::Verification::Proposed,
+                        created_at: artifact.captured_at,
+                        expires_at: None,
+                        version: 1,
+                        token_cost: memory_content.len().saturating_add(3) / 4,
+                    };
+                    if let Err(error) = memory_store
+                        .put(record, &format!("model:{}:{}", provider.name, model.model_name))
+                        .await
+                    {
+                        tracing::warn!(%error, run_id = %run.id, artifact_id = %artifact.id, "worker artifact saved but persistent memory record creation failed");
+                    }
+                }
+            }
             run.submit_worker_result(WorkerResult {
                 worker_id,
                 summary: truncate(&response, 4_000),
