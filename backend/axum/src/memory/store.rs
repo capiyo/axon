@@ -1,7 +1,13 @@
 //! MongoDB-backed persistence for scoped agent memory and allocation audit records.
-use crate::memory_system::{
-    allocate_context, lexical_relevance, MemoryAllocation, MemoryError, MemoryRecord,
-    RetrievalContext,
+use crate::{
+    memory_architecture::{
+        pareto_select, qkv_attention, AttentionMemory, AttentionQuery, ParetoPolicy,
+    },
+    memory_system::{
+        allocate_context, lexical_relevance, MemoryAllocation, MemoryError, MemoryRecord,
+        RetrievalContext,
+    },
+    memory_vector_provider::{MemoryVectorProvider, MemoryVectorProviderError},
 };
 use chrono::Utc;
 use futures_util::TryStreamExt;
@@ -19,6 +25,10 @@ pub enum MemoryStoreError {
     Serialization(#[from] serde_json::Error),
     #[error(transparent)]
     Policy(#[from] MemoryError),
+    #[error(transparent)]
+    Vector(#[from] MemoryVectorProviderError),
+    #[error(transparent)]
+    Attention(#[from] crate::memory_architecture::AttentionError),
     #[error("memory record was not found in this workspace")]
     NotFound,
 }
@@ -117,6 +127,20 @@ impl MemoryStore {
         token_budget: usize,
     ) -> Result<MemoryAllocation, MemoryStoreError> {
         self.repository.allocate(context, query, token_budget).await
+    }
+
+    /// Allocate context using QKV attention over provider-generated memory keys.
+    pub async fn allocate_attended(
+        &self,
+        context: &RetrievalContext,
+        query: &str,
+        token_budget: usize,
+        vector_provider: &dyn MemoryVectorProvider,
+        heads: usize,
+    ) -> Result<MemoryAllocation, MemoryStoreError> {
+        self.repository
+            .allocate_attended(context, query, token_budget, vector_provider, heads)
+            .await
     }
 
     /// Load only the records selected by an allocation, scoped to its workspace.
@@ -509,6 +533,138 @@ impl MongoMemoryRepository {
                 .unwrap_or(usize::MAX)
         });
         Ok(records)
+    }
+
+    async fn allocate_attended(
+        &self,
+        context: &RetrievalContext,
+        query: &str,
+        token_budget: usize,
+        vector_provider: &dyn MemoryVectorProvider,
+        heads: usize,
+    ) -> Result<MemoryAllocation, MemoryStoreError> {
+        self.purge_expired(context.workspace_id, context.now).await?;
+        let mut cursor = self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
+            .find(mongodb::bson::doc! {
+                "workspace_id": context.workspace_id.to_string(),
+                "$or": [
+                    { "expires_at": mongodb::bson::Bson::Null },
+                    { "expires_at": { "$gt": context.now.to_rfc3339() } },
+                ],
+            }, None).await.map_err(Self::db_error)?;
+        let mut records = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            let record: MemoryRecord = serde_json::from_str(&document.payload_json)?;
+            records.push(record);
+        }
+
+        let mut scoped_context = context.clone();
+        let mut grants = self.backend.collection::<MongoAgentMemoryGrantDocument>("agent_memory_grants")
+            .find(mongodb::bson::doc! {
+                "agent_id": context.agent_id.to_string(),
+                "revoked_at": mongodb::bson::Bson::Null,
+            }, None).await.map_err(Self::db_error)?;
+        while let Some(grant) = grants.try_next().await.map_err(Self::db_error)? {
+            if let Ok(id) = Uuid::parse_str(&grant.memory_id) {
+                scoped_context.granted_memory_ids.insert(id);
+            }
+        }
+
+        let query_key = vector_provider.key_for_text(query).await?;
+        let mut memories = Vec::new();
+        for record in records.iter().filter(|record| crate::memory_system::can_read(record, &scoped_context)) {
+            let Ok(key) = vector_provider.key_for_text(&record.content).await else {
+                continue;
+            };
+            let mut tags = std::collections::BTreeSet::new();
+            tags.insert(scope_label(record.scope).to_owned());
+            tags.insert(sensitivity_label(record.sensitivity).to_owned());
+            tags.insert(verification_label(record.verification).to_owned());
+            memories.push(AttentionMemory {
+                memory_id: record.id,
+                source_kind: scope_label(record.scope).to_owned(),
+                key,
+                value: record.id.to_string(),
+                outcome_score: record.confidence as f32,
+                evidence_score: record.authority as f32,
+                source_event_sequence: i64::try_from(record.version).unwrap_or(i64::MAX),
+                tags,
+                dependency_ids: std::collections::BTreeSet::new(),
+            });
+        }
+
+        let head_count = if heads == 0 { 2 } else { heads.min(8) };
+        let head_count = if query_key.values.len() % head_count == 0 {
+            head_count
+        } else {
+            1
+        };
+        let query_vector = AttentionQuery {
+            query: query_key,
+            heads: head_count,
+            tags: std::collections::BTreeSet::new(),
+            dependency_ids: std::collections::BTreeSet::new(),
+        };
+        let scores = qkv_attention(&query_vector, &memories)?;
+        let pareto = pareto_select(&scores, &ParetoPolicy::default())?;
+        let relevance = scores
+            .iter()
+            .map(|score| (score.memory_id, score.total.clamp(0.0, 1.0)))
+            .collect::<Vec<_>>();
+        let allocation = allocate_context(&records, &scoped_context, &relevance, token_budget)?;
+        let attention_by_id = scores
+            .iter()
+            .map(|score| (score.memory_id, score.total))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let selected_audit = allocation.selected.iter().map(|item| json!({
+            "memory_id": item.memory_id,
+            "token_cost": item.token_cost,
+            "utility": item.utility,
+            "rank": item.rank,
+            "qkv_attention": attention_by_id.get(&item.memory_id).copied().unwrap_or(0.0),
+        })).collect::<Vec<_>>();
+        let allocation_id = Uuid::new_v4();
+        let occurred_at = Utc::now().to_rfc3339();
+        let mut session = self.backend.client().start_session(None).await.map_err(Self::db_error)?;
+        session.start_transaction(None).await.map_err(Self::db_error)?;
+        self.backend.collection::<MongoAgentMemoryAllocationDocument>("agent_memory_allocations")
+            .insert_one_with_session(MongoAgentMemoryAllocationDocument {
+                id: allocation_id.to_string(),
+                workspace_id: allocation.workspace_id.to_string(),
+                task_id: allocation.task_id.map(|id| id.to_string()),
+                agent_id: allocation.agent_id.to_string(),
+                token_budget: i64::try_from(allocation.token_budget).unwrap_or(i64::MAX),
+                tokens_allocated: i64::try_from(allocation.tokens_allocated).unwrap_or(i64::MAX),
+                selected_json: serde_json::to_string(&json!({
+                    "selected": selected_audit,
+                    "pareto_initial_count": pareto.initial.len(),
+                    "pareto_deferred_count": pareto.deferred.len(),
+                    "pareto_achieved_coverage": pareto.achieved_coverage,
+                    "pareto_budget_exhausted": pareto.budget_exhausted,
+                }))?,
+                excluded_json: serde_json::to_string(&allocation.excluded)?,
+                created_at: occurred_at.clone(),
+            }, None, &mut session).await.map_err(Self::db_error)?;
+        self.audit(
+            &mut session,
+            allocation.workspace_id,
+            &format!("agent:{}", allocation.agent_id),
+            "agent_memory.qkv_allocated",
+            "agent_memory_allocation",
+            allocation_id,
+            json!({
+                "task_id": allocation.task_id,
+                "token_budget": allocation.token_budget,
+                "tokens_allocated": allocation.tokens_allocated,
+                "selected_count": allocation.selected.len(),
+                "excluded_count": allocation.excluded.len(),
+                "qkv_heads": head_count,
+                "qkv_model_version": query_vector.query.model_version,
+                "pareto_achieved_coverage": pareto.achieved_coverage,
+            }),
+        ).await?;
+        session.commit_transaction().await.map_err(Self::db_error)?;
+        Ok(allocation)
     }
 
     async fn allocate(&self, context: &RetrievalContext, query: &str, token_budget: usize) -> Result<MemoryAllocation, MemoryStoreError> {
