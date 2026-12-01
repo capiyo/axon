@@ -15,7 +15,7 @@ pub struct QoinVector {
 }
 impl QoinVector {
     pub fn validate(&self) -> Result<(), AttentionError> {
-        if self.values.len() != 7 || self.values.iter().any(|v| !v.is_finite()) {
+        if self.values.is_empty() || self.values.iter().any(|v| !v.is_finite()) {
             return Err(AttentionError::InvalidVector);
         }
         if self.model_version.trim().is_empty() {
@@ -114,12 +114,8 @@ pub enum AttentionError {
 /// Multi-head scaled dot-product attention over Qoin keys. Each head attends
 /// to a disjoint vector slice; head probabilities are averaged. The returned
 /// value is a ranked set of source references, not synthesized chat content.
-/// Qoin V1 Attend transform. The seven feature coordinates interact before
-/// memories are compared: each feature attends to all other coordinates using
-/// a stable softmax over pairwise products, then the strongest five attended
-/// coordinates are retained. This is a deterministic projection, not a
-/// learned embedding model.
-fn qoin_v1_attend(values: &[f32]) -> Vec<f64> {
+/// Generalized Qoin Attend transform for arbitrary-dimensional text embeddings.
+fn qoin_attend(values: &[f32]) -> Vec<f64> {
     const CLIP: f64 = 3.0;
     const TOP_K: usize = 5;
     let clipped = values.iter().map(|v| (*v as f64).clamp(-CLIP, CLIP)).collect::<Vec<_>>();
@@ -164,7 +160,7 @@ fn qoin_vector_spacing(query: &[f64], key: &[f64]) -> (f64, f64) {
     (bounded_distance, similarity)
 }
 
-/// Multi-head memory attention using Qoin V1's feature-interaction geometry.
+/// Multi-head memory attention using generalized Qoin Attend and vector spacing.
 /// Each head evaluates a disjoint coordinate slice; head scores are normalized
 /// across eligible memories. The resulting ranking remains a set of attributed
 /// source references—this function never synthesizes memory text.
@@ -173,15 +169,12 @@ pub fn qkv_attention(
     memories: &[AttentionMemory],
 ) -> Result<Vec<AttentionScore>, AttentionError> {
     query.query.validate()?;
-    if query.query.values.len() != 7 {
-        return Err(AttentionError::InvalidVector);
-    }
     if query.heads == 0 || query.query.values.len() % query.heads != 0 {
         return Err(AttentionError::InvalidHeadCount);
     }
     if memories.is_empty() { return Ok(Vec::new()); }
 
-    let query_attended = qoin_v1_attend(&query.query.values);
+    let query_attended = qoin_attend(&query.query.values);
     let width = query.query.values.len() / query.heads;
     let mut logits = vec![vec![0.0_f64; memories.len()]; query.heads];
     let mut spacings = vec![0.0_f64; memories.len()];
@@ -191,8 +184,7 @@ pub fn qkv_attention(
 
     for (index, memory) in memories.iter().enumerate() {
         memory.key.validate()?;
-        if memory.key.values.len() != 7
-            || memory.key.values.len() != query.query.values.len()
+        if memory.key.values.len() != query.query.values.len()
             || memory.key.model_version != query.query.model_version {
             return Err(AttentionError::InvalidVector);
         }
@@ -200,16 +192,15 @@ pub fn qkv_attention(
             || !memory.evidence_score.is_finite() || !(0.0..=1.0).contains(&memory.evidence_score) {
             return Err(AttentionError::InvalidScoreMetadata);
         }
-        let key_attended = qoin_v1_attend(&memory.key.values);
+        let key_attended = qoin_attend(&memory.key.values);
         let (spacing, similarity) = qoin_vector_spacing(&query_attended, &key_attended);
         spacings[index] = spacing;
         similarities[index] = similarity;
         // Qoin's seven pressure blades are retained as signed contextual
         // contributions. They are not interpreted as trading instructions.
-        const PRESSURE_WEIGHTS: [f64; 7] = [0.30, 0.18, 0.0, -0.10, 0.0, 0.12, -0.08];
-        let pressure_blades = (0..7).map(|i|
-            (query_attended[i] - key_attended[i]) * PRESSURE_WEIGHTS[i]
-        ).collect::<Vec<_>>();
+        // Pulse pressure is generalized across all semantic dimensions.
+        let pressure_blades = query_attended.iter().zip(&key_attended)
+            .map(|(q, k)| q - k).collect::<Vec<_>>();
         let pulse_positive = pressure_blades.iter().map(|v| v.max(0.0)).sum::<f64>();
         let pulse_negative = pressure_blades.iter().map(|v| (-v).max(0.0)).sum::<f64>();
         pulse_positive_by_memory[index] = pulse_positive;
@@ -302,16 +293,17 @@ mod tests {
         }
     }
     #[test]
-    fn qoin_v1_vectors_require_seven_finite_coordinates() {
-        assert_eq!(q(vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6]).validate(), Err(AttentionError::InvalidVector));
-        assert_eq!(q(vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, f32::NAN]).validate(), Err(AttentionError::InvalidVector));
+    fn context_vectors_accept_arbitrary_finite_dimensions() {
+        assert!(q(vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6]).validate().is_ok());
+        assert!(q(vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]).validate().is_ok());
+        assert_eq!(q(vec![0.1, 0.2, f32::NAN]).validate(), Err(AttentionError::InvalidVector));
     }
 
     #[test]
     fn vector_spacing_distinguishes_opposite_market_states() {
-        let query = qoin_v1_attend(&[1.0, 0.5, 0.2, -0.1, 0.3, 0.4, -0.2]);
-        let same = qoin_v1_attend(&[1.0, 0.5, 0.2, -0.1, 0.3, 0.4, -0.2]);
-        let opposite = qoin_v1_attend(&[-1.0, -0.5, -0.2, 0.1, -0.3, -0.4, 0.2]);
+        let query = qoin_attend(&[1.0, 0.5, 0.2, -0.1, 0.3, 0.4, -0.2]);
+        let same = qoin_attend(&[1.0, 0.5, 0.2, -0.1, 0.3, 0.4, -0.2]);
+        let opposite = qoin_attend(&[-1.0, -0.5, -0.2, 0.1, -0.3, -0.4, 0.2]);
         let (_, same_similarity) = qoin_vector_spacing(&query, &same);
         let (_, opposite_similarity) = qoin_vector_spacing(&query, &opposite);
         assert!(same_similarity > opposite_similarity);
