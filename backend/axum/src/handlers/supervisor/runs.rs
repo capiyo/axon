@@ -38,7 +38,8 @@ pub async fn submit_checklist(
     Json(proposal): Json<ChecklistProposal>,
 ) -> ApiResult<Json<SupervisorRun>> {
     require_workspace_member(&state, &user, workspace_id).await?;
-    let _guard = state.supervisor_run_lock.lock().await;
+    let run_lock = state.lock_supervisor_run(run_id).await;
+    let _guard = run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.submit_checklist(proposal).map_err(supervisor_error)?;
     let event = if run.status == SupervisorRunStatus::ReadyForWorkers {
@@ -56,7 +57,8 @@ pub async fn submit_worker_result(
     Json(result): Json<WorkerResult>,
 ) -> ApiResult<Json<SupervisorRun>> {
     require_workspace_member(&state, &user, workspace_id).await?;
-    let _guard = state.supervisor_run_lock.lock().await;
+    let run_lock = state.lock_supervisor_run(run_id).await;
+    let _guard = run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.submit_worker_result(result).map_err(supervisor_error)?;
     let event = if run.status == SupervisorRunStatus::AwaitingChecks {
@@ -74,7 +76,8 @@ pub async fn record_checks(
     Json(input): Json<RecordChecks>,
 ) -> ApiResult<Json<SupervisorRun>> {
     require_workspace_member(&state, &user, workspace_id).await?;
-    let _guard = state.supervisor_run_lock.lock().await;
+    let run_lock = state.lock_supervisor_run(run_id).await;
+    let _guard = run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.record_checks(input.checks).map_err(supervisor_error)?;
     Ok(Json(

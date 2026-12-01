@@ -552,7 +552,8 @@ pub async fn create_run(
                     run_id = %background_run_id,
                     "automatic supervisor execution paused; the persisted run can be resumed through its execute endpoint"
                 );
-                let _guard = background_state.supervisor_run_lock.lock().await;
+                let run_lock = background_state.lock_supervisor_run(background_run_id).await;
+                let _guard = run_lock.lock().await;
                 if let Ok(mut paused_run) =
                     find_run(&background_state, background_workspace_id, background_run_id).await
                 {

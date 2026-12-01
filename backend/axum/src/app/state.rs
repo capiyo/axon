@@ -24,7 +24,7 @@ use crate::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -46,7 +46,9 @@ pub struct AppState {
     pub artifacts: Arc<RwLock<HashMap<Uuid, Artifact>>>,
     pub tasks: Arc<RwLock<HashMap<Uuid, Task>>>,
     pub supervisor_runs: Arc<RwLock<HashMap<Uuid, SupervisorRun>>>,
-    pub supervisor_run_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Per-run process-local locks allow independent projects to execute concurrently.
+    pub supervisor_run_locks:
+        Arc<tokio::sync::Mutex<HashMap<Uuid, Weak<tokio::sync::Mutex<()>>>>>,
     execution_claims: Arc<tokio::sync::Mutex<HashMap<Uuid, Uuid>>>,
     assignment_engine: Option<Arc<dyn ModelAssigner>>,
     /// Bounded in-memory simulator stream; never treated as durable device telemetry.
@@ -70,6 +72,20 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub async fn lock_supervisor_run(
+        &self,
+        run_id: Uuid,
+    ) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.supervisor_run_locks.lock().await;
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        if let Some(lock) = locks.get(&run_id).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(tokio::sync::Mutex::new(()));
+        locks.insert(run_id, Arc::downgrade(&lock));
+        lock
+    }
+
     pub async fn with_mongo_entity_repository(
         mut self,
         repository: Option<Arc<MongoEntityRepository>>,

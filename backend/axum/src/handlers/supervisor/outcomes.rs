@@ -163,7 +163,8 @@ pub async fn submit_review(
     Json(review): Json<SupervisorReview>,
 ) -> ApiResult<Json<SupervisorRun>> {
     require_workspace_member(&state, &user, workspace_id).await?;
-    let _guard = state.supervisor_run_lock.lock().await;
+    let run_lock = state.lock_supervisor_run(run_id).await;
+    let _guard = run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     let decision = run.submit_review(review).map_err(supervisor_error)?;
     let outcome = decision.as_ref().map(|item| item.outcome.clone());
@@ -194,7 +195,8 @@ pub async fn start_repair(
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SupervisorRun>> {
     require_workspace_member(&state, &user, workspace_id).await?;
-    let _guard = state.supervisor_run_lock.lock().await;
+    let run_lock = state.lock_supervisor_run(run_id).await;
+    let _guard = run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.start_repair().map_err(supervisor_error)?;
     Ok(Json(
