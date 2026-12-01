@@ -478,25 +478,28 @@ pub async fn create_run(
         }
     }
     let run = persist_created_run(&state, &user, run).await?;
-    if run.assignment_decisions.is_empty() {
-        if let (Some(chat_id), Some(chat_store)) =
-            (run.source_chat_id, state.chat_memory.as_ref())
-        {
+    if let (Some(chat_id), Some(chat_store)) =
+        (run.source_chat_id, state.chat_memory.as_ref())
+    {
+        let session_message = if run.assignment_decisions.is_empty() {
             let notice = run.assignment_notice.clone().unwrap_or_else(|| {
                 "Axon could not assign an approved and healthy agent team to this request. The run is saved for manual work.".into()
             });
-            if let Err(error) = chat_store
-                .append_supervisor_response(
-                    run.workspace_id,
-                    chat_id,
-                    run.created_by,
-                    run.id,
-                    format!("I saved this request, but automatic execution could not start. {notice}"),
-                )
-                .await
-            {
-                tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "could not publish assignment notice to the source Session");
-            }
+            format!("I saved this request, but automatic execution could not start. {notice}")
+        } else {
+            "Axon has started coordinating this request through its planning, worker and independent review stages. This message will update when the run completes or pauses.".into()
+        };
+        if let Err(error) = chat_store
+            .append_supervisor_response(
+                run.workspace_id,
+                chat_id,
+                run.created_by,
+                run.id,
+                session_message,
+            )
+            .await
+        {
+            tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "could not publish supervisor status to the source Session");
         }
     }
     if !run.assignment_decisions.is_empty() {
@@ -525,6 +528,8 @@ pub async fn create_run(
                     let pause_notice = format!(
                         "Automatic agent execution paused ({status}). Check the assigned provider credentials and retry this run."
                     );
+                    let session_notice = pause_notice.clone();
+                    let source_chat_id = paused_run.source_chat_id;
                     paused_run.assignment_notice = Some(match paused_run.assignment_notice.take() {
                         Some(existing) if !existing.trim().is_empty() => {
                             format!("{existing} | {pause_notice}")
@@ -544,6 +549,21 @@ pub async fn create_run(
                             run_id = %background_run_id,
                             "could not persist supervisor execution pause notice"
                         );
+                    } else if let (Some(chat_id), Some(chat_store)) =
+                        (source_chat_id, background_state.chat_memory.as_ref())
+                    {
+                        if let Err(error) = chat_store
+                            .append_supervisor_response(
+                                background_workspace_id,
+                                chat_id,
+                                background_user.user_id,
+                                background_run_id,
+                                session_notice,
+                            )
+                            .await
+                        {
+                            tracing::warn!(%error, run_id = %background_run_id, "could not publish pause notice to source Session");
+                        }
                     }
                 }
             }

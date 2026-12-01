@@ -526,9 +526,10 @@ impl ChatMemoryStore {
         if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
             return Ok(None);
         }
-        if let Some(existing) = self
+        let collection = self
             .backend
-            .collection::<ChatMessageDocument>("chat_messages")
+            .collection::<ChatMessageDocument>("chat_messages");
+        if let Some(existing) = collection
             .find_one(
                 doc! {
                     "chat_id": chat_id.to_string(),
@@ -538,7 +539,48 @@ impl ChatMemoryStore {
             )
             .await?
         {
-            return Ok(message_from_document(existing));
+            let Some(message_id) = Uuid::parse_str(&existing.id).ok() else {
+                return Ok(None);
+            };
+            let now = Utc::now();
+            self.backend
+                .update_one(
+                    "chat_messages",
+                    doc! {
+                        "chat_id": chat_id.to_string(),
+                        "source_run_id": run_id.to_string(),
+                    },
+                    doc! {
+                        "$set": {
+                            "content": &content,
+                            "created_at": now.to_rfc3339(),
+                            "answered_by": "Axon",
+                        }
+                    },
+                    false,
+                )
+                .await?;
+            self.backend
+                .update_one(
+                    "chats",
+                    doc! {
+                        "id": chat_id.to_string(),
+                        "workspace_id": workspace_id.to_string(),
+                        "owner_id": owner_id.to_string(),
+                    },
+                    doc! { "$set": { "updated_at": now.to_rfc3339() } },
+                    false,
+                )
+                .await?;
+            return Ok(Some(ChatMessage {
+                id: message_id,
+                chat_id,
+                role: "assistant".into(),
+                content,
+                created_at: now,
+                answered_by: Some("Axon".into()),
+                source_run_id: Some(run_id),
+            }));
         }
 
         let now = Utc::now();

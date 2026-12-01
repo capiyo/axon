@@ -654,13 +654,32 @@ pub async fn resume_pending_runs(state: AppState) {
         });
         tokio::spawn(async move {
             if let Err((status, _)) =
-                execute_assigned_run(&state, user, run.workspace_id, run.id).await
+                execute_assigned_run(&state, user.clone(), run.workspace_id, run.id).await
             {
                 tracing::warn!(
                     %status,
                     run_id = %run.id,
                     "persisted supervisor run could not resume after restart"
                 );
+                if let (Some(chat_id), Some(chat_store)) =
+                    (run.source_chat_id, state.chat_memory.as_ref())
+                {
+                    let notice = format!(
+                        "Automatic agent execution is paused ({status}). The saved run can be retried from this Session."
+                    );
+                    if let Err(error) = chat_store
+                        .append_supervisor_response(
+                            run.workspace_id,
+                            chat_id,
+                            user.user_id,
+                            run.id,
+                            notice,
+                        )
+                        .await
+                    {
+                        tracing::warn!(%error, run_id = %run.id, "could not publish recovery pause notice to source Session");
+                    }
+                }
             }
         });
     }
