@@ -822,8 +822,15 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                   <div className="chat-list">
                     {chats.map(chat => {
                       const linkedTasks = tasks.filter(task => task.source_chat_id === chat.id);
+                      const taskAgentNames = linkedTasks
+                        .map(task => agents.find(agent => agent.id === task.assignee_agent_id)?.display_name)
+                        .filter((value): value is string => Boolean(value));
+                      const messageAgentName = chat.last_message?.answered_by
+                        ? agents.find(agent => agent.id === chat.last_message?.answered_by || agent.display_name === chat.last_message?.answered_by)?.display_name ?? chat.last_message.answered_by
+                        : null;
+                      const involvedAgents = Array.from(new Set([...taskAgentNames, ...(messageAgentName ? [messageAgentName] : [])]));
                       const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;
-                      return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} active={activeChat === chat.id} onOpen={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }} onLike={() => void toggleChatLike(chat.id)} onArchive={() => void archiveChatById(chat.id)} />;
+                      return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} involvedAgents={involvedAgents} active={activeChat === chat.id} onOpen={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }} onLike={() => void toggleChatLike(chat.id)} onArchive={() => void archiveChatById(chat.id)} />;
                     })}
                     {chats.length === 0 && <div className="chat-list-empty"><span className="chat-empty-mark">＋</span><strong>No sessions yet</strong><p>Create a session to start working and capture project discussions and decisions.</p></div>}
                   </div>
