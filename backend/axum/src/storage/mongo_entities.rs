@@ -116,6 +116,39 @@ struct AuditSequenceDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct NotificationDocument {
+    id: Uuid,
+    recipient_id: String,
+    workspace_id: Option<String>,
+    event_type: String,
+    entity_type: String,
+    entity_id: Uuid,
+    title: String,
+    body: String,
+    created_at: String,
+    read_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MongoNotification {
+    pub id: Uuid,
+    pub workspace_id: Option<Uuid>,
+    pub event_type: String,
+    pub entity_type: String,
+    pub entity_id: Uuid,
+    pub title: String,
+    pub body: String,
+    pub created_at: chrono::DateTime<Utc>,
+    pub read_at: Option<chrono::DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MongoNotificationPage {
+    pub items: Vec<MongoNotification>,
+    pub unread_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct TaskLeaseDocument {
     task_id: String,
     owner_token: String,
@@ -2130,6 +2163,109 @@ impl MongoEntityRepository {
     ) -> Result<mongodb::bson::Document, MongoEntityError> {
         Ok(to_document(entity)?)
     }
+    /// Persist an in-app notification. Self-notifications are ignored.
+    pub async fn create_notification(
+        &self,
+        recipient_id: Uuid,
+        workspace_id: Option<Uuid>,
+        event_type: &str,
+        entity_type: &str,
+        entity_id: Uuid,
+        title: &str,
+        body: &str,
+        actor_id: Uuid,
+    ) -> Result<bool, MongoEntityError> {
+        if recipient_id.is_nil() || recipient_id == actor_id {
+            return Ok(false);
+        }
+        let notifications = self.backend.collection::<NotificationDocument>("notifications");
+        notifications.insert_one(
+            NotificationDocument {
+                id: Uuid::new_v4(),
+                recipient_id: recipient_id.to_string(),
+                workspace_id: workspace_id.map(|id| id.to_string()),
+                event_type: event_type.to_owned(),
+                entity_type: entity_type.to_owned(),
+                entity_id,
+                title: title.chars().take(160).collect(),
+                body: body.chars().take(220).collect(),
+                created_at: Utc::now().to_rfc3339(),
+                read_at: None,
+            },
+            None,
+        ).await?;
+        Ok(true)
+    }
+
+    pub async fn list_notifications(
+        &self,
+        user_id: Uuid,
+        requested_limit: i64,
+        requested_offset: i64,
+    ) -> Result<MongoNotificationPage, MongoEntityError> {
+        let notifications = self.backend.collection::<NotificationDocument>("notifications");
+        let filter = doc! { "recipient_id": user_id.to_string() };
+        let unread_count = notifications
+            .count_documents(doc! { "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null }, None)
+            .await? as i64;
+        let options = FindOptions::builder()
+            .sort(doc! { "created_at": -1, "id": -1 })
+            .limit(Some(requested_limit.clamp(1, 50)))
+            .skip(Some(requested_offset.max(0) as u64))
+            .build();
+        let mut cursor = notifications.find(filter, options).await?;
+        let mut items = Vec::new();
+        while let Some(record) = cursor.try_next().await? {
+            let created_at = chrono::DateTime::parse_from_rfc3339(&record.created_at)
+                .map(|value| value.with_timezone(&Utc))
+                .map_err(|_| MongoEntityError::InvalidDocument("notification created_at is invalid"))?;
+            let read_at = record.read_at.as_deref()
+                .map(|value| chrono::DateTime::parse_from_rfc3339(value)
+                    .map(|time| time.with_timezone(&Utc))
+                    .map_err(|_| MongoEntityError::InvalidDocument("notification read_at is invalid")))
+                .transpose()?;
+            items.push(MongoNotification {
+                id: record.id,
+                workspace_id: record.workspace_id.as_deref().and_then(|value| Uuid::parse_str(value).ok()),
+                event_type: record.event_type,
+                entity_type: record.entity_type,
+                entity_id: record.entity_id,
+                title: record.title,
+                body: record.body,
+                created_at,
+                read_at,
+            });
+        }
+        Ok(MongoNotificationPage { items, unread_count })
+    }
+
+    pub async fn mark_notification_read(
+        &self,
+        notification_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<bool, MongoEntityError> {
+        let notifications = self.backend.collection::<NotificationDocument>("notifications");
+        let result = notifications.update_one(
+            doc! { "id": notification_id, "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
+            doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
+            None,
+        ).await?;
+        Ok(result.modified_count == 1)
+    }
+
+    pub async fn mark_all_notifications_read(
+        &self,
+        user_id: Uuid,
+    ) -> Result<u64, MongoEntityError> {
+        let notifications = self.backend.collection::<NotificationDocument>("notifications");
+        let result = notifications.update_many(
+            doc! { "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
+            doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
+            None,
+        ).await?;
+        Ok(result.modified_count)
+    }
+
     /// List registered device tokens for one user. Tokens remain scoped to the
     /// authenticated Axon user and are never exposed to clients.
     pub async fn list_push_devices(
