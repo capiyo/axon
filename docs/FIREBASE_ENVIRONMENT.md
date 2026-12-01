@@ -53,7 +53,7 @@ The current app config does not yet reference a checked-in `GoogleService-Info.p
 
 ## Important push-delivery caveat
 
-The web client obtains a Firebase Messaging registration token. Android currently obtains the native Android token through Expo Notifications. On iOS, `getDevicePushTokenAsync()` returns an APNs device token, not an FCM registration token. The current backend stores tokens but has no sender, so end-to-end delivery is not yet complete. Before enabling FCM HTTP v1 for iOS, integrate Firebase Messaging's native iOS registration-token API (or implement a separate APNs provider path); do not send raw APNs tokens as FCM registration tokens.
+The web client obtains a Firebase Messaging registration token, and Android obtains its native FCM token through Expo Notifications. The backend now includes an FCM HTTP v1 sender and MongoDB-backed notification persistence/fan-out for Explore interactions when `FIREBASE_SERVICE_ACCOUNT_JSON` is configured. Task/chat/workspace event producers still need notification hooks. On iOS, `getDevicePushTokenAsync()` returns an APNs device token, not an FCM registration token; the sender deliberately skips iOS until Firebase Messaging's native iOS registration-token API is integrated or a separate APNs provider path is implemented. Never send raw APNs tokens through FCM's registration-token field.
 
 ## Console checklist
 
