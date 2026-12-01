@@ -1,7 +1,6 @@
 use crate::{
     audit::AuditEvent,
     chat_memory::ChatMemoryStore,
-    memory_architecture::MemoryEpochCoordinator,
     memory_outbox::MemoryOutbox,
     model::{
         Agent, Artifact, Project, ProjectMembership, ProjectRole, Task, Workspace,
@@ -216,7 +215,6 @@ pub trait Storage: Send + Sync {
         Err(StorageError::IdentityStorageUnavailable)
     }
     fn chat_memory_store(&self) -> ChatMemoryStore;
-    fn memory_epoch_coordinator(&self) -> MemoryEpochCoordinator;
     async fn apply(&self, mutation: StorageMutation) -> Result<(), StorageError>;
 
     async fn claim_task_execution(
