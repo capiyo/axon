@@ -171,7 +171,39 @@ impl MemoryStore {
             .await
     }
 
-    /// Retrieve the most relevant historical messages belonging to this user.
+    /// Index a rolling chat-level summary alongside individual message vectors.
+    pub async fn index_chat_summary(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        chat_id: Uuid,
+        summary: &str,
+        updated_at: chrono::DateTime<Utc>,
+        provider: &dyn MemoryVectorProvider,
+    ) -> Result<(), MemoryStoreError> {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest([b"axon-chat-summary:".as_slice(), chat_id.as_bytes()].concat());
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        bytes[6] = (bytes[6] & 0x0f) | 0x50;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let summary_id = Uuid::from_bytes(bytes);
+        let vector = provider.key_for_text(summary).await?;
+        self.repository
+            .persist_chat_vector(
+                workspace_id,
+                owner_id,
+                chat_id,
+                summary_id,
+                "chat_summary",
+                summary,
+                updated_at,
+                vector,
+            )
+            .await
+    }
+
+    /// Retrieve the most relevant historical messages and chat summaries belonging to this user.
     pub async fn retrieve_chat_history(
         &self,
         workspace_id: Uuid,
@@ -249,7 +281,8 @@ struct MongoChatMessageVectorDocument {
 pub struct ChatHistoryHit {
     pub workspace_id: Uuid,
     pub chat_id: Uuid,
-    pub message_id: Uuid,
+    pub message_id: Option<Uuid>,
+    pub source_kind: String,
     pub role: String,
     pub content: String,
     pub created_at: chrono::DateTime<Utc>,
@@ -721,10 +754,12 @@ impl MongoMemoryRepository {
                 continue;
             }
             allocated += token_cost;
+            let is_summary = document.role == "chat_summary";
             hits.push(ChatHistoryHit {
                 workspace_id,
                 chat_id: *chat_id,
-                message_id: *message_id,
+                message_id: if is_summary { None } else { Some(*message_id) },
+                source_kind: if is_summary { "chat_summary" } else { "chat_message" }.to_owned(),
                 role: document.role.clone(),
                 content: document.content.clone(),
                 created_at: *created_at,
