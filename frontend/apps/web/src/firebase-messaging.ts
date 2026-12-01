@@ -1,6 +1,11 @@
 import { getMessaging, getToken, isSupported, onMessage } from "firebase/messaging";
 import { app } from "./firebase";
 
+let registeredBrowserPushToken: string | null = null;
+export function getRegisteredBrowserPushToken(): string | null {
+  return registeredBrowserPushToken;
+}
+
 export async function registerForBrowserPush(
   onForegroundMessage: (payload: unknown) => void
 ): Promise<string | null> {
@@ -15,6 +20,7 @@ export async function registerForBrowserPush(
   const registration = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
   const messaging = getMessaging(app);
   const token = await getToken(messaging, { vapidKey, serviceWorkerRegistration: registration });
+  registeredBrowserPushToken = token || null;
   onMessage(messaging, onForegroundMessage);
-  return token || null;
+  return registeredBrowserPushToken;
 }
