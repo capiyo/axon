@@ -63,7 +63,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await?;
 
     let cache = Arc::new(CacheLayer::new(&backend).await?);
-    let task_graph_store = Arc::new(MongoTaskGraphStore::new(backend.clone()).await?);
+    let task_graph_store = if backend.transactions_supported() {
+        Some(Arc::new(MongoTaskGraphStore::new(backend.clone()).await?))
+    } else {
+        None
+    };
     let entity_repository = Arc::new(MongoEntityRepository::new(backend.clone()));
     let memory_documents: Arc<dyn MemoryDocumentRepository> = Arc::new(
         MongoMemoryDocumentRepository::from_backend(backend.clone(), &settings.collection).await?,
@@ -93,8 +97,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|value| value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
-    let state = AppState::default()
-        .with_task_graph_store(task_graph_store.clone())
+    let state = AppState::default();
+    let state = if let Some(store) = task_graph_store.as_ref() {
+        state.with_task_graph_store(store.clone())
+    } else {
+        state.with_execution_disabled_reason("mongodb_not_replica_set")
+    };
+    let state = state
         .with_cache(cache)
         .with_mongo_entity_repository(Some(entity_repository))
         .await?
@@ -230,12 +239,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Resume assigned supervisor runs from their last MongoDB checkpoint.
     // This is independent of whether the originating browser Session remains open.
-    let recovered_nodes = task_graph_store.recover_interrupted().await?;
-    tracing::info!(
-        recovered_nodes,
-        "interrupted supervisor DAG nodes recovered from MongoDB"
-    );
-    axon_api::resume_pending_supervisor_runs(state.clone()).await;
+    if let Some(task_graph_store) = task_graph_store.as_ref() {
+        let recovered_nodes = task_graph_store.recover_interrupted().await?;
+        tracing::info!(
+            recovered_nodes,
+            "interrupted supervisor DAG nodes recovered from MongoDB"
+        );
+        axon_api::resume_pending_supervisor_runs(state.clone()).await;
+    } else {
+        tracing::warn!(
+            reason = "mongodb_not_replica_set",
+            "autonomous supervisor execution recovery is disabled; chat and other API features remain available"
+        );
+    }
 
     let platform_port = env::var("PORT").ok();
     let host = env::var("AXON_HOST").unwrap_or_else(|_| {

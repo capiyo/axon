@@ -147,10 +147,17 @@ async fn persist(
     Ok(())
 }
 
+#[derive(Debug, Serialize)]
+pub struct ProviderAdminStatus {
+    pub providers: Vec<ModelProvider>,
+    pub execution_enabled: bool,
+    pub reason: Option<String>,
+}
+
 pub async fn list_providers(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
-) -> AdminResult<Json<Vec<ModelProvider>>> {
+) -> AdminResult<Json<ProviderAdminStatus>> {
     require_admin(&user)?;
     let entities = state
         .list_entities(EntityKind::Provider, None)
@@ -161,8 +168,8 @@ pub async fn list_providers(
                 "Providers could not be loaded.",
             )
         })?;
-    Ok(Json(
-        entities
+    Ok(Json(ProviderAdminStatus {
+        providers: entities
             .into_iter()
             .filter_map(|entity| {
                 if let StoredEntity::Provider(item) = entity {
@@ -172,7 +179,9 @@ pub async fn list_providers(
                 }
             })
             .collect(),
-    ))
+        execution_enabled: state.execution_enabled(),
+        reason: state.execution_disabled_reason.clone(),
+    }))
 }
 
 pub async fn create_provider(

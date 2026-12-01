@@ -20,14 +20,14 @@ pub enum MongoBackendError {
     InvalidConfiguration,
     #[error("MongoDB operation failed: {0}")]
     Mongo(#[from] mongodb::error::Error),
-    #[error("MongoDB transactions require a replica set; configure AXON_MONGODB_URI for a replica-set deployment")]
-    ReplicaSetRequired,
+
 }
 
 #[derive(Clone)]
 pub struct MongoBackend {
     client: Client,
     database: Database,
+    transactions_supported: bool,
 }
 
 impl MongoBackend {
@@ -55,12 +55,21 @@ impl MongoBackend {
         let client = Client::with_options(options)?;
         let database = client.database(database_name);
         database.run_command(doc! { "ping": 1 }, None).await?;
-        let topology = database.run_command(doc! { "hello": 1 }, None).await?;
-        if !topology.contains_key("setName") {
-            return Err(MongoBackendError::ReplicaSetRequired);
+        let transactions_supported = match database.run_command(doc! { "hello": 1 }, None).await {
+            Ok(topology) => topology.contains_key("setName"),
+            Err(error) => {
+                tracing::warn!(%error, "MongoDB topology check failed; transactional autonomous execution is disabled");
+                false
+            }
+        };
+        if !transactions_supported {
+            tracing::error!(
+                reason = "mongodb_not_replica_set",
+                "MongoDB is not a replica set; autonomous task-graph execution and fenced artifact writes are disabled. Ordinary API persistence remains available."
+            );
         }
 
-        let backend = Self { client, database };
+        let backend = Self { client, database, transactions_supported };
         backend.ensure_indexes().await?;
         Ok(backend)
     }
@@ -74,6 +83,10 @@ impl MongoBackend {
 
     pub fn database(&self) -> &Database {
         &self.database
+    }
+
+    pub fn transactions_supported(&self) -> bool {
+        self.transactions_supported
     }
 
     pub async fn ping(&self) -> Result<(), MongoBackendError> {

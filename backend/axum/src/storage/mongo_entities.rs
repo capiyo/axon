@@ -212,6 +212,11 @@ impl MongoEntityRepository {
         artifact: crate::model::Artifact,
         fencing_token: u64,
     ) -> Result<Uuid, MongoEntityError> {
+        if !self.backend.transactions_supported() {
+            return Err(MongoEntityError::InvalidDocument(
+                "fenced supervisor artifact writes require MongoDB replica-set transactions",
+            ));
+        }
         let run_id = artifact.run_id;
         let node_id = artifact.node_id;
         let attempt_number = artifact.attempt_number;
@@ -293,6 +298,36 @@ impl MongoEntityRepository {
 
     /// Entity changes and their audit record commit in one MongoDB transaction.
     pub async fn apply(&self, mutation: StorageMutation) -> Result<(), MongoEntityError> {
+        if !self.backend.transactions_supported() {
+            let mut entities = Vec::with_capacity(1 + mutation.related_entities.len());
+            entities.push(mutation.entity);
+            entities.extend(mutation.related_entities);
+            for entity in entities {
+                let stored = EntityDocument {
+                    kind: entity.kind().as_str().to_owned(),
+                    id: entity.id().to_string(),
+                    workspace_id: entity.workspace_id().map(|id| id.to_string()),
+                    created_at: entity.created_at().to_rfc3339(),
+                    payload: entity,
+                };
+                self.entities.replace_one(
+                    doc! { "kind": &stored.kind, "id": &stored.id },
+                    stored,
+                    mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+                ).await?;
+            }
+            let mut event = mutation.audit;
+            if let Some(workspace_id) = event.workspace_id {
+                event.sequence = self.next_audit_sequence(workspace_id).await?;
+            }
+            self.audit_events.insert_one(AuditDocument {
+                event_id: event.event_id,
+                workspace_id: event.workspace_id.map(|id| id.to_string()),
+                occurred_at: event.occurred_at.to_rfc3339(),
+                event,
+            }, None).await?;
+            return Ok(());
+        }
         let mut session = self.backend.client().start_session(None).await?;
         session.start_transaction(None).await?;
         let mut entities = Vec::with_capacity(1 + mutation.related_entities.len());

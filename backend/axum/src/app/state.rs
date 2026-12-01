@@ -51,6 +51,8 @@ pub struct AppState {
     pub supervisor_runs: Arc<RwLock<HashMap<Uuid, SupervisorRun>>>,
     /// MongoDB-backed executable DAG checkpoints, separate from run snapshots.
     pub task_graph_store: Option<Arc<MongoTaskGraphStore>>,
+    /// Reason autonomous execution is unavailable; ordinary chat features remain enabled.
+    pub execution_disabled_reason: Option<String>,
     /// Per-run process-local locks allow independent projects to execute concurrently.
     pub supervisor_run_locks: Arc<tokio::sync::Mutex<HashMap<Uuid, Weak<tokio::sync::Mutex<()>>>>>,
     execution_claims: Arc<tokio::sync::Mutex<HashMap<Uuid, Uuid>>>,
@@ -80,7 +82,18 @@ pub struct AppState {
 impl AppState {
     pub fn with_task_graph_store(mut self, store: Arc<MongoTaskGraphStore>) -> Self {
         self.task_graph_store = Some(store);
+        self.execution_disabled_reason = None;
         self
+    }
+
+    pub fn with_execution_disabled_reason(mut self, reason: impl Into<String>) -> Self {
+        self.task_graph_store = None;
+        self.execution_disabled_reason = Some(reason.into());
+        self
+    }
+
+    pub fn execution_enabled(&self) -> bool {
+        self.task_graph_store.is_some() && self.execution_disabled_reason.is_none()
     }
 
     pub async fn lock_supervisor_run(&self, run_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
