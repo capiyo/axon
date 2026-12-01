@@ -161,7 +161,7 @@ impl MemoryStore {
                 workspace_id,
                 owner_id,
                 message_id,
-                created_at,
+                created_at.clone(),
                 content,
                 provider.model_version(),
             )
@@ -206,7 +206,7 @@ impl MemoryStore {
                 workspace_id,
                 owner_id,
                 summary_id,
-                updated_at,
+                updated_at.clone(),
                 summary,
                 provider.model_version(),
             )
@@ -757,7 +757,7 @@ impl MongoMemoryRepository {
                     message_id,
                     &document.role,
                     &document.content,
-                    created_at,
+                    created_at.clone(),
                     refreshed.clone(),
                 )
                 .await?;
@@ -826,7 +826,7 @@ impl MongoMemoryRepository {
                     .to_owned(),
                     role: document.role.clone(),
                     content: document.content.clone(),
-                    created_at: *created_at,
+                    created_at: created_at.clone(),
                     attention,
                 },
             ));
