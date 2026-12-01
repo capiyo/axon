@@ -5,7 +5,7 @@ use axon_api::{
     memory::MemoryRepository,
     memory_documents::{MemoryDocumentRepository, MongoMemoryDocumentRepository},
     memory_store::MemoryStore,
-    memory_vector_provider::LexicalMemoryVectorProvider,
+    memory_vector_provider::{LexicalMemoryVectorProvider, MemoryVectorProvider, OpenAiCompatibleMemoryVectorProvider},
     mongo_backend::MongoBackend,
     qoin_vectors::QoinVectorClient,
     storage::mongo_entities::MongoEntityRepository,
@@ -54,6 +54,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         MemoryRepository::connect(&settings.uri, &settings.database).await?
     );
     let agent_memory = MemoryStore::new(backend.clone());
+    let semantic_embeddings = OpenAiCompatibleMemoryVectorProvider::from_environment()?;
+    let memory_vector_provider: Arc<dyn MemoryVectorProvider> = match semantic_embeddings {
+        Some(provider) => {
+            tracing::info!(model_version = %provider.model_version(), "semantic chat embeddings enabled");
+            Arc::new(provider)
+        }
+        None => {
+            tracing::warn!("semantic embeddings are not configured; using deterministic lexical fallback");
+            Arc::new(LexicalMemoryVectorProvider)
+        }
+    };
 
     let qoin_vectors = env::var("QOIN_API_URL")
         .ok()
@@ -73,7 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_qoin_vector_client(qoin_vectors)
         .with_qoin_memory_scoring_config(config.qoin_memory_scoring)
         .with_memory_vector_provider(Some(Arc::new(CachingMemoryVectorProvider::new(
-            Arc::new(LexicalMemoryVectorProvider),
+            memory_vector_provider,
             cache.clone(),
         ))))
         .with_google_verifier(verifier, simulator_enabled);
