@@ -1,5 +1,12 @@
 //! Server-side provider configuration and stable provider/model identities.
 //! API keys remain in this process and are intentionally excluded from persisted records.
+use crate::{
+    audit::AuditEvent,
+    model::{Agent, ConnectionMode},
+    storage::StoredEntity,
+    AppState,
+};
+use chrono::Utc;
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -158,6 +165,104 @@ fn default_base_url(provider_id: &str) -> Option<&'static str> {
         "cerebras" | "cerebras-1" => Some("https://api.cerebras.ai/v1"),
         _ => None,
     }
+}
+
+/// Synchronize configured provider/model pairs into the existing Agent entity store.
+/// Stable UUIDv5 identities make this an upsert; credentials never enter Agent records.
+pub async fn upsert_provider_agents(
+    state: &AppState,
+    loaded: &LoadedProviderFile,
+) -> Result<(), String> {
+    let mut configured_ids = HashSet::new();
+
+    for provider in &loaded.providers {
+        for model in &provider.config.models {
+            let id = stable_agent_id(&provider.config.id, &model.id);
+            configured_ids.insert(id);
+            let existing = state.agents.read().await.get(&id).cloned();
+            if existing.as_ref().is_some_and(|agent| {
+                !matches!(&agent.connection_mode, ConnectionMode::Configured)
+            }) {
+                return Err(format!(
+                    "provider agent identity collision for {}:{}",
+                    provider.config.id, model.id
+                ));
+            }
+
+            let agent = Agent {
+                id,
+                workspace_id: Uuid::nil(),
+                created_by_user_id: existing.as_ref().and_then(|agent| agent.created_by_user_id),
+                display_name: model.id.clone(),
+                provider: provider.config.kind.clone(),
+                connection_mode: ConnectionMode::Configured,
+                created_at: existing.as_ref().map(|agent| agent.created_at).unwrap_or_else(Utc::now),
+                external_provider_id: provider.config.id.clone(),
+                model_id: model.id.clone(),
+                roles: model.roles.clone(),
+                skills: model.skills.clone(),
+                context_length: model.context,
+                rate_limit_per_minute: model.rpm,
+                rate_limit_per_day: model.rpd,
+                token_limit_per_minute: model.tpm,
+                token_limit_per_day: model.tpd,
+                success_rate: existing.as_ref().map(|agent| agent.success_rate).unwrap_or(0.0),
+                verified_runs: existing.as_ref().map(|agent| agent.verified_runs).unwrap_or(0),
+                average_latency_ms: existing.as_ref().map(|agent| agent.average_latency_ms).unwrap_or(0),
+                status: existing.as_ref().map(|agent| agent.status.clone()).unwrap_or_else(|| "active".into()),
+                local: provider.config.local,
+                data_may_be_trained_on: provider.config.data_may_be_trained_on,
+            };
+
+            state.persist_entity(
+                StoredEntity::Agent(agent.clone()),
+                Vec::new(),
+                AuditEvent::attributed(
+                    "system:provider-config-reload",
+                    None,
+                    "provider_agent.upserted",
+                    "agent",
+                    id.to_string(),
+                    serde_json::json!({
+                        "provider_id": provider.config.id,
+                        "model_id": model.id
+                    }),
+                ),
+            ).await.map_err(|_| "provider agent could not be persisted".to_owned())?;
+            state.agents.write().await.insert(id, agent);
+        }
+    }
+
+    let vanished: Vec<Agent> = state.agents.read().await.values()
+        .filter(|agent| {
+            matches!(&agent.connection_mode, ConnectionMode::Configured)
+                && !configured_ids.contains(&agent.id)
+                && agent.status != "disabled"
+        })
+        .cloned()
+        .collect();
+
+    for mut agent in vanished {
+        agent.status = "disabled".into();
+        state.persist_entity(
+            StoredEntity::Agent(agent.clone()),
+            Vec::new(),
+            AuditEvent::attributed(
+                "system:provider-config-reload",
+                None,
+                "provider_agent.disabled",
+                "agent",
+                agent.id.to_string(),
+                serde_json::json!({
+                    "provider_id": agent.external_provider_id,
+                    "model_id": agent.model_id
+                }),
+            ),
+        ).await.map_err(|_| "vanished provider agent could not be disabled".to_owned())?;
+        state.agents.write().await.insert(agent.id, agent);
+    }
+
+    Ok(())
 }
 
 impl ProviderFile {
