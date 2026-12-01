@@ -145,7 +145,11 @@ impl AgentRuntime {
         let path = endpoint.path().trim_end_matches('/').to_owned();
         endpoint.set_path(&format!(
             "{path}/{}",
-            if anthropic { "messages" } else { "chat/completions" }
+            if anthropic {
+                "messages"
+            } else {
+                "chat/completions"
+            }
         ));
         endpoint.set_query(None);
         endpoint.set_fragment(None);
@@ -242,8 +246,7 @@ impl AgentRuntime {
     ) -> Result<String, AgentRuntimeError> {
         let request = self.client.post(self.endpoint.clone());
         let response = if self.anthropic {
-            let request = request
-                .header("anthropic-version", "2023-06-01");
+            let request = request.header("anthropic-version", "2023-06-01");
             let request = if let Some(api_key) = &self.api_key {
                 request.header("x-api-key", api_key)
             } else {
