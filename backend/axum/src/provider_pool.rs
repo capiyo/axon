@@ -211,11 +211,11 @@ pub async fn select_provider_agent_excluding(
         }
 
         let window = minute_usage.entry(agent.id).or_insert(ProviderMinuteUsage {
-            window_started_at: now,
+            window_started_at: now.clone(),
             requests: 0,
             tokens: 0,
         });
-        if now.signed_duration_since(window.window_started_at) >= ChronoDuration::seconds(60) {
+        if now.signed_duration_since(window.window_started_at.clone()) >= ChronoDuration::seconds(60) {
             window.window_started_at = now;
             window.requests = 0;
             window.tokens = 0;
@@ -248,11 +248,11 @@ pub async fn select_provider_agent_excluding(
     };
 
     let window = minute_usage.entry(agent_id).or_insert(ProviderMinuteUsage {
-        window_started_at: now,
+        window_started_at: now.clone(),
         requests: 0,
         tokens: 0,
     });
-    if now.signed_duration_since(window.window_started_at) >= ChronoDuration::seconds(60) {
+    if now.signed_duration_since(window.window_started_at.clone()) >= ChronoDuration::seconds(60) {
         window.window_started_at = now;
         window.requests = 0;
         window.tokens = 0;
