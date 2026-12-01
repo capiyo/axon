@@ -148,7 +148,7 @@ pub async fn get_agent_memory_document_versions(
         {
             return Err(api_error(
                 StatusCode::CONFLICT,
-                "Memory version metadata does not match its SQLite authority.",
+                "Memory version metadata does not match its MongoDB authority.",
             ));
         }
         versions.push(MemoryDocumentVersionSummary {
