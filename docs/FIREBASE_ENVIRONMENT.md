@@ -15,7 +15,7 @@ VITE_FIREBASE_VAPID_KEY=BIvcsdfnoQ07A2PAEiXvHfjLPOfyga-fiPB-JLJfdr7NbXxwWJMr6fNT
 VITE_AXON_API_URL=<deployed Axon API URL>
 ```
 
-The web Google sign-in client ID is not part of Firebase app config. The current mobile environment template leaves `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` blank; obtain those OAuth client IDs from Google Cloud Console before enabling Google sign-in on those platforms.
+The browser app uses Firebase `GoogleAuthProvider` and does not need a separate Vite OAuth client ID. Expo's native Google auth flow uses `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` as its web client and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` for iOS; both are blank in the current mobile environment template and must be obtained from Google Cloud Console.
 
 ## Android app (`frontend/apps/mobile/.env`)
 
