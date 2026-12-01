@@ -4,7 +4,7 @@ use crate::{
     chat_memory::ChatMemoryStore,
     explore::ExploreStore,
     firebase_auth::FirebaseVerifier,
-    firebase_messaging::FirebaseMessagingSender,
+    firebase_messaging::{FirebaseMessagingError, FirebaseMessagingSender},
     google_auth::GoogleVerifier,
     memory::MemoryRepository,
     memory_documents::MemoryDocumentRepository,
@@ -497,6 +497,16 @@ impl AppState {
                 .await
             {
                 Ok(()) => delivered += 1,
+                Err(FirebaseMessagingError::UnregisteredToken) => {
+                    if let Err(error) = repository.unregister_push_device(user_id, &token).await {
+                        tracing::warn!(
+                            user_id = %user_id,
+                            platform = %platform,
+                            %error,
+                            "stale FCM token could not be removed"
+                        );
+                    }
+                }
                 Err(error) => tracing::warn!(
                     user_id = %user_id,
                     platform = %platform,

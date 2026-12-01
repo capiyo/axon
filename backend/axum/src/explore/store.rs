@@ -234,7 +234,7 @@ impl ExploreStore {
                 data.insert("event_type".to_owned(), notification.event_type.to_owned());
                 data.insert("entity_type".to_owned(), notification.entity_type.to_owned());
                 data.insert("entity_id".to_owned(), notification.entity_id.to_string());
-                if let Err(error) = sender
+                match sender
                     .send_to_fcm_token(
                         &token,
                         &platform,
@@ -244,12 +244,26 @@ impl ExploreStore {
                     )
                     .await
                 {
-                    tracing::warn!(
+                    Ok(()) => {}
+                    Err(FirebaseMessagingError::UnregisteredToken) => {
+                        if let Err(error) = self.repository
+                            .unregister_push_device(notification.recipient_id, &token)
+                            .await
+                        {
+                            tracing::warn!(
+                                recipient_id = %notification.recipient_id,
+                                platform = %platform,
+                                %error,
+                                "stale Explore FCM token could not be removed"
+                            );
+                        }
+                    }
+                    Err(error) => tracing::warn!(
                         recipient_id = %notification.recipient_id,
                         platform = %platform,
                         error = %error,
                         "Explore push delivery failed"
-                    );
+                    ),
                 }
             }
         }

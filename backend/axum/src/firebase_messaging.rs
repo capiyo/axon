@@ -29,6 +29,8 @@ pub enum FirebaseMessagingError {
     OAuth(String),
     #[error("Firebase Cloud Messaging request failed: {0}")]
     Delivery(String),
+    #[error("Firebase registration token is no longer registered")]
+    UnregisteredToken,
     #[error("system clock is before the Unix epoch")]
     Clock,
 }
@@ -160,7 +162,7 @@ impl FirebaseMessagingSender {
         Ok(token.access_token)
     }
 
-    /// Send a notification to a Firebase registration token (Android or Web).
+    /// Send a notification to a Firebase registration token on any platform.
     /// The caller must pass an FCM registration token, including for iOS.
     pub async fn send_to_fcm_token(
         &self,
@@ -203,10 +205,28 @@ impl FirebaseMessagingSender {
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
+            if is_unregistered_token_response(&body) {
+                return Err(FirebaseMessagingError::UnregisteredToken);
+            }
             return Err(FirebaseMessagingError::Delivery(format!(
                 "{status}: {body}"
             )));
         }
         Ok(())
     }
+}
+
+fn is_unregistered_token_response(body: &str) -> bool {
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(body) else {
+        return false;
+    };
+    payload
+        .pointer("/error/details")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|details| {
+            details.iter().any(|detail| {
+                detail.get("errorCode").and_then(serde_json::Value::as_str)
+                    == Some("UNREGISTERED")
+            })
+        })
 }
