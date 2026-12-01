@@ -21,6 +21,7 @@ import {
 import { StatusBar } from "expo-status-bar";
 import { axonTheme } from "../../../packages/theme/src";
 import { auth } from "../firebase";
+import { registerForPushNotifications } from "../push-notifications";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 let handleAuthExpired: (() => void) | null = null;
@@ -180,6 +181,20 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
   useEffect(() => {
     refreshHome().catch(cause => setError(cause instanceof Error ? cause.message : "API unavailable"));
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void registerForPushNotifications()
+      .then(registration => {
+        if (!active || !registration) return;
+        return request("/api/v1/notifications/devices", {
+          method: "POST",
+          body: JSON.stringify(registration)
+        });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [user.uid]);
 
   async function refreshNotifications() {
     const page = await request<NotificationPage>("/api/v1/notifications?limit=30&offset=0");
