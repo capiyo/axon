@@ -1,7 +1,7 @@
 //! Server-side agent provider adapter.
 //!
-//! Providers are configured only through environment variables. Credentials are
-//! never stored in agent records, returned to clients, or written to audit logs.
+//! Credentials may be supplied by environment variables or an in-memory provider
+//! configuration. They are never stored in Agent records, returned to clients, or audited.
 //! The adapter implements the OpenAI Chat Completions wire format; compatible
 //! gateways can be used for hosted or self-managed agents.
 use reqwest::{header, Url};
