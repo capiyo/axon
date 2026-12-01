@@ -682,28 +682,41 @@ pub async fn resume_pending_runs(state: AppState) {
                     run_id = %run.id,
                     "persisted supervisor run could not resume after restart"
                 );
-                if let (Some(chat_id), Some(chat_store)) =
-                    (run.source_chat_id, state.chat_memory.as_ref())
-                {
-                    let notice = format!(
-                        "Automatic agent execution is paused ({status}). The saved run can be retried from this Session."
-                    );
-                    if let Err(error) = chat_store
-                        .append_supervisor_response(
-                            run.workspace_id,
-                            chat_id,
-                            user.user_id,
-                            run.id,
-                            notice,
+                let run_lock = state.lock_supervisor_run(run.id).await;
+                let _guard = run_lock.lock().await;
+                let still_pending = find_run(&state, run.workspace_id, run.id)
+                    .await
+                    .map(|current| {
+                        !matches!(
+                            current.status,
+                            SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
                         )
-                        .await
+                    })
+                    .unwrap_or(false);
+                if still_pending {
+                    if let (Some(chat_id), Some(chat_store)) =
+                        (run.source_chat_id, state.chat_memory.as_ref())
                     {
-                        tracing::warn!(%error, run_id = %run.id, "could not publish recovery pause notice to source Session");
-                    }
-                    if let Some(cache) = &state.cache {
-                        let namespace = format!("chat-detail:{}:{}", run.workspace_id, user.user_id);
-                        if let Err(error) = cache.invalidate_namespace(&namespace).await {
-                            tracing::warn!(%error, run_id = %run.id, "source Session cache invalidation failed after recovery pause");
+                        let notice = format!(
+                            "Automatic agent execution is paused ({status}). The saved run can be retried from this Session."
+                        );
+                        if let Err(error) = chat_store
+                            .append_supervisor_response(
+                                run.workspace_id,
+                                chat_id,
+                                user.user_id,
+                                run.id,
+                                notice,
+                            )
+                            .await
+                        {
+                            tracing::warn!(%error, run_id = %run.id, "could not publish recovery pause notice to source Session");
+                        }
+                        if let Some(cache) = &state.cache {
+                            let namespace = format!("chat-detail:{}:{}", run.workspace_id, user.user_id);
+                            if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                                tracing::warn!(%error, run_id = %run.id, "source Session cache invalidation failed after recovery pause");
+                            }
                         }
                     }
                 }
