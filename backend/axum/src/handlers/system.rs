@@ -145,6 +145,25 @@ pub async fn create_workspace(
     Ok((StatusCode::CREATED, Json(workspace)))
 }
 
+#[derive(Debug, Serialize)]
+pub struct AuthSession {
+    pub user_id: Uuid,
+    pub email: Option<String>,
+    pub personal_workspace_id: Uuid,
+    pub is_platform_admin: bool,
+}
+
+pub async fn auth_session(
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+) -> Json<AuthSession> {
+    Json(AuthSession {
+        user_id: user.user_id,
+        email: user.email.clone(),
+        personal_workspace_id: user.personal_workspace_id,
+        is_platform_admin: user.is_platform_admin,
+    })
+}
+
 pub async fn list_workspaces(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
