@@ -1,7 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getApp, getApps, initializeApp } from "firebase/app";
-import * as FirebaseAuth from "firebase/auth";
-import { getAuth, initializeAuth } from "firebase/auth";
+import { getAuth, getReactNativePersistence, initializeAuth } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 
 const config = {
@@ -19,11 +18,6 @@ export const firebaseConfigured = Object.values(config).every(
 export const app = firebaseConfigured
   ? (getApps().length ? getApp() : initializeApp(config))
   : null;
-
-const getReactNativePersistence = (FirebaseAuth as unknown as {
-  getReactNativePersistence: (storage: typeof AsyncStorage) =>
-    NonNullable<Parameters<typeof initializeAuth>[1]>["persistence"];
-}).getReactNativePersistence;
 
 function createAuth() {
   if (!app) return null;
