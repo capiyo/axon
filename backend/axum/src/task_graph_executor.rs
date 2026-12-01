@@ -47,6 +47,7 @@ impl ProviderTaskNodeExecutor {
         attempt: u8,
         outcome: &str,
         error_kind: Option<&str>,
+        latency_ms: Option<u64>,
     ) -> Result<(), String> {
         self.state.record_provider_attempt(
             run_id,
@@ -57,6 +58,7 @@ impl ProviderTaskNodeExecutor {
             attempt,
             outcome,
             error_kind,
+            latency_ms,
         ).await.map_err(|_| "provider attempt record could not be persisted".to_owned())
     }
 
@@ -193,7 +195,7 @@ impl ProviderTaskNodeExecutor {
             ).await.map_err(|_| "verifier daily quota could not be reserved".to_owned())?;
             if !reserved {
                 saw_rate_limit_or_quota = true;
-                self.persist_attempt(run_id, node, &verifier, attempt_record, "quota_exhausted", Some("daily_quota")).await?;
+                self.persist_attempt(run_id, node, &verifier, attempt_record, "quota_exhausted", Some("daily_quota"), None).await?;
                 current_verifier = match select_provider_agent_excluding(&self.state, &verifier_node, &excluded).await {
                     Ok(id) => id,
                     Err(_) => break,
@@ -222,6 +224,7 @@ impl ProviderTaskNodeExecutor {
                         attempt_record,
                         if passed { "verdict_passed" } else { "verdict_failed" },
                         None,
+                        Some(result.latency_ms),
                     ).await?;
                     let verdict = Artifact {
                         id: Uuid::new_v4(),
@@ -271,7 +274,7 @@ impl ProviderTaskNodeExecutor {
                         ProviderError::Other(_) => ("other", false),
                     };
                     self.persist_attempt(
-                        run_id, node, &verifier, attempt_record, "failed", Some(kind)
+                        run_id, node, &verifier, attempt_record, "failed", Some(kind), None
                     ).await?;
                     last_error = error.to_string();
                     if !retryable {
@@ -455,7 +458,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         result.input_tokens.saturating_add(result.output_tokens),
                     ).await.map_err(|_| "provider token usage could not be reconciled".to_owned())?;
                     let latency_ms = result.latency_ms;
-                    self.persist_attempt(run_id, &node, &agent, attempt_record, "succeeded", None).await?;
+                    self.persist_attempt(run_id, &node, &agent, attempt_record, "succeeded", None, Some(latency_ms)).await?;
                     let output_id = self.save_output(run_id, fencing_token, &node, &agent, result).await?;
                     let passed = self.verify_output(run_id, fencing_token, &node, &run, &agent, output_id).await?;
                     let newly_verified = self.state.mark_provider_attempt_verified(
@@ -494,6 +497,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         attempt_record,
                         "failed",
                         Some(kind),
+                        None,
                     ).await?;
                     if !should_failover {
                         return Err(error.to_string());
