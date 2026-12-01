@@ -1,0 +1,65 @@
+# Firebase environment wiring (temporary Funspot project)
+
+Axon currently reuses Firebase project `funzy-d56d7`. Keep the Firebase client configuration separate from MongoDB and all server secrets.
+
+## Web app (`frontend/apps/web/.env`)
+
+```dotenv
+VITE_FIREBASE_API_KEY=AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY
+VITE_FIREBASE_AUTH_DOMAIN=funzy-d56d7.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=funzy-d56d7
+VITE_FIREBASE_STORAGE_BUCKET=funzy-d56d7.firebasestorage.app
+VITE_FIREBASE_MESSAGING_SENDER_ID=661929781606
+VITE_FIREBASE_APP_ID=1:661929781606:web:3f306a659ae64ac7f780a7
+VITE_FIREBASE_VAPID_KEY=<obtain the Web Push certificate key from Firebase Console>
+VITE_AXON_API_URL=<deployed Axon API URL>
+```
+
+The web Google sign-in client ID is not part of Firebase app config; obtain the Web OAuth 2.0 client ID from Google Cloud Console and configure the variable used by the web sign-in implementation.
+
+## Android app (`frontend/apps/mobile/.env`)
+
+```dotenv
+EXPO_PUBLIC_FIREBASE_API_KEY=AIzaSyAJx50VfAYcAa_C-9OxFaXNb_UYBYWv3BM
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=funzy-d56d7.firebaseapp.com
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=funzy-d56d7
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=funzy-d56d7.firebasestorage.app
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=661929781606
+EXPO_PUBLIC_FIREBASE_APP_ID=1:661929781606:android:56a13272d99e6865f780a7
+EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID=661929781606-c3lj4r1ufg1350tdd8vsdlemois1j1cb.apps.googleusercontent.com
+EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=<obtain the Web OAuth 2.0 client ID from Google Cloud Console>
+EXPO_PUBLIC_AXON_API_URL=<deployed Axon API URL>
+```
+
+The checked-in `google-services.json` is the Android registration for package `com.tech.Funzy`. Keep that package ID unchanged while using this Firebase registration.
+
+## iOS app
+
+The iOS Firebase registration is `com.futa.clasha`, app ID `1:661929781606:ios:f5a7aa65f4440bfcf780a7`. The iOS API key and Google OAuth client ID must be copied from that exact iOS app's `GoogleService-Info.plist` / Firebase project configuration; they are not present in the repository, so do not copy Android or Web values into the iOS slots.
+
+Set these Expo variables after retrieving the iOS registration values:
+
+- `EXPO_PUBLIC_FIREBASE_IOS_API_KEY`
+- `EXPO_PUBLIC_FIREBASE_IOS_APP_ID`
+- `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+
+The current app config does not yet reference a checked-in `GoogleService-Info.plist`. Add the matching plist and `ios.googleServicesFile` only after confirming the downloaded file belongs to bundle ID `com.futa.clasha`.
+
+## Backend
+
+- `FIREBASE_PROJECT_ID=funzy-d56d7` is required for Firebase ID-token verification.
+- FCM HTTP v1 delivery additionally requires a server-only service-account credential. Store it as a deployment secret, never in either frontend environment or the repository.
+- MongoDB connection settings remain separate and continue to be Axon's authoritative application persistence.
+
+## Important push-delivery caveat
+
+The web client obtains a Firebase Messaging registration token. Android currently obtains the native Android token through Expo Notifications. On iOS, `getDevicePushTokenAsync()` returns an APNs device token, not an FCM registration token. The current backend stores tokens but has no sender, so end-to-end delivery is not yet complete. Before enabling FCM HTTP v1 for iOS, integrate Firebase Messaging's native iOS registration-token API (or implement a separate APNs provider path); do not send raw APNs tokens as FCM registration tokens.
+
+## Console checklist
+
+1. In Firebase Authentication, enable Google as a sign-in provider.
+2. Add the production web origin to Firebase Authentication's authorized domains.
+3. Confirm Firebase Storage rules are reviewed and deployed to `funzy-d56d7`; repository presence alone does not deploy them.
+4. In Cloud Messaging, configure the Web Push certificate (VAPID) and APNs credentials for the iOS app.
+5. In Google Cloud Console, verify the Android, iOS, and Web OAuth client IDs and allowed package/bundle IDs.
+6. Keep service-account keys and OAuth client secrets in server/deployment secret storage only.
