@@ -121,6 +121,8 @@ struct ProviderAttemptDocument {
     provider_attempt: i32,
     outcome: String,
     error_kind: Option<String>,
+    #[serde(default)]
+    verified_outcome: Option<bool>,
     occurred_at: String,
 }
 
@@ -316,6 +318,30 @@ impl MongoEntityRepository {
         Ok(())
     }
 
+    pub async fn mark_provider_attempt_verified(
+        &self,
+        run_id: Uuid,
+        node_id: Uuid,
+        agent_id: Uuid,
+        provider_attempt: u8,
+        passed: bool,
+    ) -> Result<bool, MongoEntityError> {
+        let result = self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+            .update_one(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "node_id": node_id.to_string(),
+                    "agent_id": agent_id.to_string(),
+                    "provider_attempt": i32::from(provider_attempt),
+                    "outcome": "succeeded",
+                    "verified_outcome": mongodb::bson::Bson::Null
+                },
+                doc! { "$set": { "verified_outcome": passed } },
+                None,
+            ).await?;
+        Ok(result.modified_count == 1)
+    }
+
     pub async fn record_provider_attempt(
         &self,
         run_id: Uuid,
@@ -344,6 +370,7 @@ impl MongoEntityRepository {
                     provider_attempt: i32::from(provider_attempt),
                     outcome: outcome.to_owned(),
                     error_kind: error_kind.map(str::to_owned),
+                    verified_outcome: None,
                     occurred_at: Utc::now().to_rfc3339(),
                 },
                 mongodb::options::ReplaceOptions::builder().upsert(true).build(),
