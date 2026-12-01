@@ -98,7 +98,7 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
 }
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
-  const { theme: axonTheme } = useAxonTheme();
+  const { theme: axonTheme, resolvedMode } = useAxonTheme();
   const styles = useMemo(() => createStyles(axonTheme), [axonTheme]);
   const [health, setHealth] = useState<Health | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -874,7 +874,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   return (
     <WorkspaceView style={styles.safe}>
-      <StatusBar style="light" />
+      <StatusBar style={resolvedMode === "dark" ? "light" : "dark"} />
       <View style={styles.mobileRoot}>
         <View style={styles.mobileHeader}>
           <Pressable accessibilityRole="button" accessibilityLabel="Open Session workspace menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
