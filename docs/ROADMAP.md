@@ -79,3 +79,24 @@ The roadmap is outcome-driven. A phase is complete only when its acceptance crit
 - Background scraping of logged-in provider sessions.
 - Automatic deployment or production changes.
 - A premature microservice fleet.
+
+## Autonomous execution — audited status
+
+The previous phase checkboxes describe broad milestones, not proof that individual foundations are absent. The current master includes:
+
+- [x] Provider-neutral AI request/response contract.
+- [x] Server-side HTTP runtime for Anthropic Messages and OpenAI Chat Completions-compatible APIs.
+- [x] Provider/model registry with abilities, categories, context limits, privacy terms, health and approval state.
+- [x] Configured-provider model catalog discovery; discovered models remain candidates pending review.
+- [x] Per-task model discovery from explicitly registered active providers.
+- [x] Deterministic model assignment using capability, privacy, budget, category and historical performance filters.
+- [x] Persisted supervisor stages, provider execution, artifact creation, independent model review, bounded repair rounds and startup recovery.
+- [x] MongoDB task execution lease primitives.
+- [ ] One unified provider adapter dispatch boundary for all supervisor roles.
+- [ ] General agent/tool capability manifests and governed agent enrollment.
+- [ ] Persisted general task DAG with independently scheduled dependency nodes.
+- [ ] MongoDB distributed leases and fencing for supervisor runs.
+- [ ] Sandboxed repository build/test/repair tool execution with retained evidence.
+- [ ] Full current-SHA CI, staging, recovery, security, multi-instance and production verification.
+
+The exact boundaries, safety requirements and acceptance criteria are maintained in [Autonomous execution capability audit](AUTONOMOUS_EXECUTION.md). Do not treat model catalog discovery as arbitrary agent discovery, model HTTP calls as general tool execution, process-local supervisor mutexes as distributed leases, or configured CI as a successful current build.
