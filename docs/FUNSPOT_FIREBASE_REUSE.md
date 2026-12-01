@@ -79,11 +79,19 @@ must not be attempted through the FCM HTTP v1 `message.token` field until the
 native Firebase Messaging registration-token API is integrated, or a separate
 APNs provider sender is implemented.
 
-The backend currently persists device tokens and supports authenticated
-registration/unregistration, but it does not yet send FCM/APNs messages. A
-server-side sender and event fan-out still need to be wired. The sender must use
-server-only credentials stored in deployment secrets; never place service
-account JSON or private keys in either client or the repository.
+The backend now includes an FCM HTTP v1 sender in
+`backend/axum/src/firebase_messaging.rs`, loads it from the server-only
+`FIREBASE_SERVICE_ACCOUNT_JSON` secret, caches OAuth access tokens, and
+supports push fan-out from Explore notification events. Notification records
+are persisted in MongoDB before delivery. The authenticated MongoDB device
+registry is the source of recipient tokens. Delivery failures are logged and
+do not roll back the in-app notification.
+
+Task/chat/workspace event fan-out still needs to be connected at the event
+producers; the current integration covers Explore comments, replies, reactions,
+follows and reports. The sender must use server-only credentials stored in
+deployment secrets; never place service-account JSON or private keys in either
+client or the repository.
 
 ## Future separation
 
