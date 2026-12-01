@@ -5,6 +5,7 @@
   --axon-brand-indigo: #4338CA; --axon-brand-violet: #8B5CF6; --axon-brand-purple: #A855F7;
   --axon-brand-gradient: linear-gradient(135deg, #22D3EE, #2F6BFF 40%, #4338CA 70%, #8B5CF6);
   --axon-color-success: #10B981; --axon-color-warning: #F59E0B; --axon-color-error: #EF4444; --axon-color-info: var(--axon-brand-sky);
+  --axon-color-success-text: #047857; --axon-color-warning-text: #92400E; --axon-color-error-text: #B91C1C; --axon-color-info-text: var(--axon-brand-blue); --axon-color-memory-text: #6D28D9;
   --axon-color-bg: #F7FAFF; --axon-color-canvas: var(--axon-color-bg); --axon-color-canvas-glow: #EEF3FF;
   --axon-color-surface: #FFFFFF; --axon-color-surface-raised: #EEF3FF; --axon-color-surface-input: #FFFFFF;
   --axon-color-border: #DCE5F7; --axon-color-border-strong: #B9C9EA;
@@ -12,7 +13,7 @@
   --axon-color-primary: var(--axon-brand-blue); --axon-color-primary-text: #FFFFFF;
   --axon-color-accent: var(--axon-brand-blue); --axon-color-accent-text: #FFFFFF;
   --axon-color-selected: #E4ECFF; --axon-color-floating: #FFFFFF;
-  --axon-color-assistant: var(--axon-brand-blue); --axon-color-memory: var(--axon-brand-violet);
+  --axon-color-assistant: var(--axon-brand-blue); --axon-color-memory: var(--axon-brand-violet); --axon-color-memory-text: #6D28D9; --axon-role-frontend: var(--axon-brand-blue); --axon-role-frontend-accent: var(--axon-brand-cyan);
   --axon-role-supervisor: var(--axon-brand-blue); --axon-role-assistant: var(--axon-brand-blue); --axon-role-memory: var(--axon-brand-violet); --axon-role-context: var(--axon-brand-violet); --axon-role-frontend: var(--axon-brand-cyan); --axon-role-design: var(--axon-brand-cyan); --axon-role-backend: var(--axon-brand-indigo); --axon-role-architecture: var(--axon-brand-indigo); --axon-role-qa-passing: var(--axon-color-success); --axon-role-qa-failing: var(--axon-color-error);
   --axon-focus-ring: 0 0 0 3px rgba(47,107,255,.35);
   --axon-shadow-soft: rgba(47,107,255,.10);
@@ -30,7 +31,7 @@
     --axon-color-primary: var(--axon-brand-blue); --axon-color-primary-text: #FFFFFF;
     --axon-color-accent: var(--axon-brand-blue); --axon-color-accent-text: #FFFFFF;
     --axon-color-selected: #202F60; --axon-color-floating: #151F40;
-    --axon-color-assistant: var(--axon-brand-sky); --axon-color-memory: var(--axon-brand-violet);
+    --axon-color-assistant: var(--axon-brand-sky); --axon-color-memory: var(--axon-brand-violet); --axon-color-success-text: var(--axon-color-success); --axon-color-warning-text: var(--axon-color-warning); --axon-color-error-text: var(--axon-color-error); --axon-color-info-text: var(--axon-brand-sky); --axon-color-memory-text: #A78BFA; --axon-role-frontend: var(--axon-brand-cyan);
   }
 }
 :root[data-theme="dark"] {
