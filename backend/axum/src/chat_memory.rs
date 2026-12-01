@@ -1,13 +1,21 @@
 //! MongoDB-backed chat and transcript persistence.
 //! String identifiers are used in Mongo documents to match the rest of Axon's
 //! Mongo schema. Original message rows remain authoritative; vectors are derived.
-use crate::mongo_backend::MongoBackend;
+use crate::mongo_backend::{MongoBackend, MongoBackendError};
 use crate::supervisor::SupervisorRun;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::doc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum ChatMemoryError {
+    #[error("MongoDB operation failed: {0}")]
+    Mongo(#[from] mongodb::error::Error),
+    #[error("MongoDB backend operation failed: {0}")]
+    Backend(#[from] MongoBackendError),
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Chat {
@@ -221,7 +229,7 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         chat_id: Uuid,
         owner_id: Uuid,
-    ) -> Result<Option<Chat>, mongodb::error::Error> {
+    ) -> Result<Option<Chat>, ChatMemoryError> {
         let document = self
             .backend
             .collection::<ChatDocument>("chats")
