@@ -2281,7 +2281,10 @@ impl MongoEntityRepository {
         Ok(result.modified_count == 1)
     }
 
-    pub async fn mark_all_notifications_read(&self, user_id: Uuid) -> Result<u64, MongoEntityError> {
+    pub async fn mark_all_notifications_read(
+        &self,
+        user_id: Uuid,
+    ) -> Result<u64, MongoEntityError> {
         let notifications = self
             .backend
             .collection::<NotificationDocument>("notifications");
