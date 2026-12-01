@@ -229,6 +229,7 @@ pub async fn get_agent_memory_document(
             agent_id,
             user.user_id,
             query.task_id,
+            query.project_id,
         )
         .await
         .map_err(|error| {
