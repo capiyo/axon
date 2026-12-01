@@ -94,7 +94,7 @@ fn response_header(headers: &header::HeaderMap, name: &str) -> Option<String> {
     headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_owned)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AgentRuntime {
     client: reqwest::Client,
     endpoint: Url,
@@ -102,6 +102,19 @@ pub struct AgentRuntime {
     model: String,
     provider: String,
     anthropic: bool,
+}
+
+impl std::fmt::Debug for AgentRuntime {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("AgentRuntime")
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("endpoint_host", &self.endpoint.host_str())
+            .field("has_api_key", &self.api_key.is_some())
+            .field("anthropic", &self.anthropic)
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -175,7 +188,7 @@ impl AgentRuntime {
         let anthropic = provider.to_ascii_lowercase().contains("claude")
             || provider.to_ascii_lowercase().contains("anthropic");
         let mut endpoint = Url::parse(&base_url)
-            .map_err(|error| AgentRuntimeError::InvalidEndpoint(error.to_string()))?;
+            .map_err(|_| AgentRuntimeError::InvalidEndpoint("invalid provider URL".into()))?;
         if !matches!(endpoint.scheme(), "https" | "http") || endpoint.host_str().is_none() {
             return Err(AgentRuntimeError::InvalidEndpoint(
                 "only absolute HTTP(S) endpoints are supported".into(),
