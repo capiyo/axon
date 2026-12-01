@@ -11,7 +11,7 @@ use axum::{
     Json,
 };
 use serde::Serialize;
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
 pub type ApiResult<T> = Result<T, (StatusCode, Json<ApiError>)>;
@@ -100,13 +100,36 @@ pub async fn get_chat(
     Path((workspace_id, chat_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<ChatDetail>> {
     require_workspace_member(&state, &user, workspace_id).await?;
+    let cache_namespace = format!("chat-detail:{}:{}", workspace_id, user.user_id);
+    let cache_key = chat_id.to_string();
+    if let Some(cache) = &state.cache {
+        match cache.get(&cache_namespace, &cache_key).await {
+            Ok(Some(value)) => {
+                if let Ok(detail) = serde_json::from_value::<ChatDetail>(value) {
+                    return Ok(Json(detail));
+                }
+                let _ = cache.invalidate(&cache_namespace, &cache_key).await;
+            }
+            Ok(None) => {}
+            Err(cache_error) => tracing::warn!(%cache_error, "chat detail cache read failed"),
+        }
+    }
     let detail = store(&state)?
         .get_chat_for_user(workspace_id, chat_id, user.user_id)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load chat."))?;
-    detail
-        .map(Json)
-        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))
+    let detail = detail.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    if let Some(cache) = &state.cache {
+        match serde_json::to_value(&detail) {
+            Ok(value) => {
+                if let Err(cache_error) = cache.set(&cache_namespace, &cache_key, value, Duration::from_secs(20)).await {
+                    tracing::warn!(%cache_error, "chat detail cache write failed");
+                }
+            }
+            Err(cache_error) => tracing::warn!(%cache_error, "chat detail cache serialization failed"),
+        }
+    }
+    Ok(Json(detail))
 }
 
 pub async fn mark_chat_read(
@@ -181,9 +204,14 @@ pub async fn append_message(
         .append_message(workspace_id, chat_id, &actor(&user), input)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save message."))?;
-    message
-        .map(|item| (StatusCode::CREATED, Json(item)))
-        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))
+    let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    if let Some(cache) = &state.cache {
+        let namespace = format!("chat-detail:{}:{}", workspace_id, user.user_id);
+        if let Err(cache_error) = cache.invalidate_namespace(&namespace).await {
+            tracing::warn!(%cache_error, "chat detail cache invalidation failed");
+        }
+    }
+    Ok((StatusCode::CREATED, Json(message)))
 }
 
 pub async fn archive_chat(
