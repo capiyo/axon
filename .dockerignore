@@ -1,0 +1,13 @@
+.git
+.github
+**/node_modules
+**/dist
+**/.expo
+**/.env
+**/.env.*
+!**/.env.example
+target
+**/target
+*.db
+*.db-shm
+*.db-wal
