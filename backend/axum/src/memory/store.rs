@@ -421,7 +421,7 @@ impl MongoMemoryRepository {
                 .delete_one_with_session(
                     mongodb::bson::doc! {
                         "id": &id,
-                        "workspace_id": context.workspace_id.to_string(),
+                        "workspace_id": workspace_id.to_string(),
                         "expires_at": { "$ne": mongodb::bson::Bson::Null, "$lte": &cutoff },
                     },
                     None,
@@ -470,7 +470,7 @@ impl MongoMemoryRepository {
         let mut cursor = self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
             .find(
                 mongodb::bson::doc! {
-                    "workspace_id": workspace_id.to_string(),
+                    "workspace_id": context.workspace_id.to_string(),
                     "id": { "$in": ids },
                 },
                 None,
