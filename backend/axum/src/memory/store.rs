@@ -806,7 +806,7 @@ impl MongoMemoryRepository {
                 continue;
             };
             let age_seconds = Utc::now()
-                .signed_duration_since(*created_at)
+                .signed_duration_since(created_at.clone())
                 .num_seconds()
                 .max(0) as f64;
             let freshness = 1.0 / (1.0 + age_seconds / (30.0 * 24.0 * 60.0 * 60.0));
