@@ -132,3 +132,12 @@ The current supervisor-run creation flow does not yet construct a `TaskGraph` fr
 MongoDB collection `provider_daily_usage` stores request and token counters keyed by stable Agent UUID and UTC usage date, with a unique compound index. Daily quota reservation atomically checks configured request/token ceilings and increments both counters only when the reservation is eligible. After a provider response, token usage can be reconciled against the estimate. Counters are independent of provider configuration reload, so Agent upserts do not erase daily quota history.
 
 The MongoDB repository and AppState expose read, reserve and reconcile operations. The unique index is created during API startup. Routing has not yet been connected to these operations in this stage; that occurs in the router/executor work. This change is **implemented (unbuilt)**.
+
+
+## Policy-aware provider router (implemented, unbuilt)
+
+The provider router evaluates configured live Agent records against explicit TaskNode policy: exact role (empty role metadata permits General only), every required skill, minimum context, active status, and private/public data terms. Private nodes are eligible only for local agents or providers explicitly configured with `data_may_be_trained_on: false`; cloud agents with unknown/default training terms are rejected. No cloud fallback is permitted.
+
+The router also filters provider cooldowns, process-local per-minute request/token windows and persisted daily request/token counters. Eligible candidates are scored using verified success history, latency, context headroom and provider-spreading pressure, with stable UUID tie-breaking. Minute admission is reserved under a shared lock. When no candidate qualifies, it returns the explicit `blocked_no_eligible_agent` reason consumed by the DAG scheduler.
+
+Unit tests as code cover private-data exclusion, role and required-skill filtering, and minimum-context filtering. The router policy is **implemented (unbuilt)**; its invocation by the concrete TaskNodeExecutor is part of the next execution stage.
