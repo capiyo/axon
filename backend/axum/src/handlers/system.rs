@@ -153,9 +153,7 @@ pub struct AuthSession {
     pub is_platform_admin: bool,
 }
 
-pub async fn auth_session(
-    Extension(user): Extension<Arc<AuthenticatedUser>>,
-) -> Json<AuthSession> {
+pub async fn auth_session(Extension(user): Extension<Arc<AuthenticatedUser>>) -> Json<AuthSession> {
     Json(AuthSession {
         user_id: user.user_id,
         email: user.email.clone(),
