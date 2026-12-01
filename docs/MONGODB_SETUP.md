@@ -1,51 +1,53 @@
-# MongoDB Memory Document Setup
+# MongoDB runtime configuration
 
-MongoDB is a separate document repository. SQLite remains authoritative for Axon identity, workspace membership, document-version metadata, lifecycle, and outbox state.
+> This guide documents the executable currently deployed from `master`. It supersedes older descriptions that say SQLite is the active production authority.
 
-## Environment
+## Current runtime
+
+`backend/axum/src/main.rs` requires `AXON_MONGODB_URI`, connects one shared MongoDB client, verifies the connection with a ping, and initializes:
+
+- `MongoEntityRepository` for workspace, user, agent, artifact, task, project, audit, chat, notification, and model-registry records.
+- `MemoryStore` for agent memory and vector-related collections.
+- `MemoryRepository` for capability memory.
+- `MongoMemoryDocumentRepository` for immutable versioned memory documents.
+
+The executable does **not** initialize `SqliteStorage`. `AXON_DATABASE_URL` is therefore not a production persistence setting for this entry point. SQLite code remains in the repository as an adapter/test path, but the current runtime uses MongoDB for the repositories above.
+
+This is a documented architecture discrepancy: the intended design in some architecture notes says SQLite owns identity, authorization, lifecycle, audit and outbox state while MongoDB stores immutable memory documents. That split is not what the current `main.rs` does. Reconcile the code and architecture decision before claiming the intended split is implemented.
+
+## Required environment
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `AXON_DATABASE_URL` | Authoritative SQLite database URL | `sqlite://axon.db` |
-| `AXON_MONGODB_URI` | MongoDB connection URI | unset |
-| `AXON_MONGODB_DATABASE` | Database name | `axon` |
-| `AXON_MONGODB_COLLECTION` | Memory document collection | `memory_documents` |
-| `AXON_MEMORY_DOCUMENTS_REQUIRED` | Require MongoDB outside production | `false`; production always requires MongoDB |
-| `AXON_MONGODB_CONNECT_TIMEOUT_MS` | Driver connection timeout | `10000` (100–120000) |
-| `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS` | Server selection/ping timeout | `5000` (100–120000) |
-| `AXON_MONGODB_MAX_POOL_SIZE` | Maximum pooled connections | `20` (1–500) |
-| `AXON_QOIN_MEMORY_SCORING_CONFIG` | Optional JSON versioned Qoin memory scoring policy | built-in `axon-qoin-memory-v1` policy |
-| `AXON_ENV` | Runtime environment | unset |
+| `AXON_MONGODB_URI` | MongoDB connection URI; required at startup | none |
+| `AXON_MONGODB_DATABASE` | MongoDB database | `axon` |
+| `AXON_MONGODB_COLLECTION` | Immutable memory-document collection | `memory_documents` |
+| `AXON_MONGODB_CONNECT_TIMEOUT_MS` | Driver connect timeout | `10000` |
+| `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS` | Server selection timeout | `5000` |
+| `AXON_MONGODB_MAX_POOL_SIZE` | Maximum connection pool | `20` |
+| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated accepted Google OAuth client IDs | required by API startup |
+| `AXON_QOIN_MEMORY_SCORING_CONFIG` | Optional validated versioned Qoin scoring policy JSON | built-in default |
+| `QOIN_API_URL` | Optional Qoin vector API endpoint | disabled |
+| `AXON_ENABLE_SIMULATOR` | Enable simulator ingress | `false` |
+| `AXON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed by CORS | unset |
 
-Local SQLite-only mode remains available when MongoDB is not configured. Production mode always requires MongoDB; `AXON_MEMORY_DOCUMENTS_REQUIRED=false` cannot disable that requirement. Non-production and test environments can use SQLite-only mode.
+The MongoDB URI is redacted from the settings Debug representation. Store it in the hosting provider's secret manager, never in Git.
 
-## Startup behavior
+## Atlas setup
 
-The API creates one MongoDB client, pings the selected database, and creates:
-- A unique compound index on `memory_id + version`.
-- A workspace/scope/status lookup index.
+1. Create a dedicated production database and least-privilege database user.
+2. Require TLS and use the Atlas-generated SRV connection URI.
+3. Configure Atlas network access for the Render service's outbound IP addresses or static egress range. Avoid broad public access where possible.
+4. Enable automated backups and test restoring into a separate database.
+5. Set `AXON_MONGODB_URI` in Render's secret environment variables.
 
-The MongoDB URI is never intentionally logged. Connection timeout and pool size are bounded and configurable. Startup errors intentionally avoid echoing the URI. Configure credentials through the deployment secret manager, not source control.
+## Readiness and operations
 
-## Document version rules
+- `GET /health` is the liveness endpoint.
+- `GET /ready` checks the entity repository and memory-document repository connections and is used by Render's health check.
+- The API creates indexes during MongoDB initialization. Startup fails if the required MongoDB connection or index initialization fails.
+- Back up the database and verify restore procedures before real user data is stored.
 
-A document version is immutable. Replaying an identical version is idempotent. Reusing the same memory ID and version with different document data is rejected. Content integrity is checked using SHA-256 of UTF-8 content. Each new document is also tied to the SQLite audit sequence that records its creation.
+## Known production gaps
 
-SQLite stores the authoritative metadata and pending outbox payload. The outbox payload is cleared after successful MongoDB persistence. SQLite and MongoDB must both be backed up.
-
-## Local example
-
-Start a local MongoDB instance, then set:
-
-```powershell
-$env:AXON_MONGODB_URI="mongodb://127.0.0.1:27017"
-$env:AXON_MONGODB_DATABASE="axon"
-$env:AXON_MONGODB_COLLECTION="memory_documents"
-$env:AXON_MEMORY_DOCUMENTS_REQUIRED="true"
-```
-
-Then run `cargo run -p axon-api`.
-
-## Current implementation boundary
-
-MongoDB connection lifecycle, immutable document writes, hash verification, and the SQLite outbox worker are implemented in this branch. Direct retrieval by memory ID/version is implemented after explicit SQLite approval and scope verification. Query-based search is available through deterministic lexical QKV attention followed by Qoin memory ranking. New immutable document versions include the precomputed lexical QKV key, its version, and a source-text SHA-256 integrity hash in `key_metadata`. The combined session-context endpoint returns progressive SQLite retrieval plus exact MongoDB versions pinned to the same agent session epoch, ranked through QKV attention and Qoin. It returns the scoring-policy fingerprint and refuses a policy mismatch against the pinned epoch. `GET /ready` probes SQLite and MongoDB readiness. The authenticated workspace reconciliation endpoint provides a bounded, read-only comparison of SQLite metadata and MongoDB document versions. Neural embedding-provider implementation, a separately searchable persisted vector index/rebuild, automated reconciliation repair, and MongoDB outage integration tests remain outstanding. A bounded read-only reconciliation report is implemented.
+The existence of a MongoDB connection and readiness response does not prove recovery readiness. Live outage/restart tests, backup/restore drills, index migration review, load testing, alerting, and an architecture reconciliation for SQLite versus MongoDB remain required. Neural memory embeddings and fully provider-backed agent execution are also not implied by the MongoDB setup.
