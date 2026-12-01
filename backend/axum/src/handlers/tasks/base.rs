@@ -1,7 +1,6 @@
 use crate::auth_middleware::AuthenticatedUser;
 use crate::{
     audit::AuditEvent,
-    memory_architecture::QoinVector,
     model::{Artifact, CreateTask, SubmitTask, Task, TaskStatus, TaskTransition, TransitionTask},
     storage::StoredEntity,
     AppState,
