@@ -29,8 +29,6 @@ pub enum FirebaseMessagingError {
     OAuth(String),
     #[error("Firebase Cloud Messaging request failed: {0}")]
     Delivery(String),
-    #[error("APNs device tokens cannot be sent through the FCM token field")]
-    ApnsTokenUnsupported,
     #[error("system clock is before the Unix epoch")]
     Clock,
 }
@@ -163,7 +161,7 @@ impl FirebaseMessagingSender {
     }
 
     /// Send a notification to a Firebase registration token (Android or Web).
-    /// The caller must not pass APNs device tokens as token.
+    /// The caller must pass an FCM registration token, including for iOS.
     pub async fn send_to_fcm_token(
         &self,
         token: &str,
@@ -172,10 +170,7 @@ impl FirebaseMessagingSender {
         body: &str,
         data: &std::collections::HashMap<String, String>,
     ) -> Result<(), FirebaseMessagingError> {
-        if platform == "ios" {
-            return Err(FirebaseMessagingError::ApnsTokenUnsupported);
-        }
-        if !matches!(platform, "android" | "web") {
+        if !matches!(platform, "android" | "ios" | "web") {
             return Err(FirebaseMessagingError::Delivery(
                 "unsupported platform".into(),
             ));
