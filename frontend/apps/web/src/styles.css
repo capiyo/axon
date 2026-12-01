@@ -765,3 +765,8 @@ body {
 .auth-primary { color: var(--axon-color-primary-text); }
 
 .auth-card .eyebrow { color: var(--axon-color-link); }
+
+/* Text on primary-filled surfaces uses the contrasting foreground token. */
+.profile-avatar, .topbar-profile, .chat-card-avatar, .explore-comment-avatar,
+.chat-unread-count, .notification-bell span, .axon-home-unread,
+.axon-home-tabs button.active { color: var(--axon-color-primary-text); }
