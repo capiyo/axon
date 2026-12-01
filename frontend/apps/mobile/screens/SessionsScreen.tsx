@@ -25,7 +25,7 @@ import * as ImagePicker from "expo-image-picker";
 import type { AxonTheme } from "../../../packages/theme/src";
 import { useAxonTheme } from "../theme-provider";
 import { auth } from "../firebase";
-import { getCurrentDevicePushToken, registerForPushNotifications } from "../push-notifications";
+import { getCurrentDevicePushToken, onFcmTokenRefresh, onForegroundFcmMessage, registerForPushNotifications } from "../push-notifications";
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
@@ -224,12 +224,12 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   useEffect(() => {
     let active = true;
-    const tokenRefresh = Notifications.addPushTokenListener(deviceToken => {
+    const tokenRefresh = onFcmTokenRefresh(token => {
       if (!active) return;
       void request("/api/v1/notifications/devices", {
         method: "POST",
         body: JSON.stringify({
-          token: String(deviceToken.data),
+          token,
           platform: Platform.OS === "ios" ? "ios" : "android"
         })
       }).catch(() => undefined);
@@ -245,7 +245,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       .catch(() => undefined);
     return () => {
       active = false;
-      tokenRefresh.remove();
+      tokenRefresh();
     };
   }, [user.uid]);
 
@@ -256,6 +256,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   useEffect(() => {
+    const stopFcmListener = onForegroundFcmMessage(() => {
+      void refreshNotifications().catch(() => undefined);
+    });
     const received = Notifications.addNotificationReceivedListener(() => {
       void refreshNotifications().catch(() => undefined);
     });
@@ -263,6 +266,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       void refreshNotifications().catch(() => undefined);
     });
     return () => {
+      stopFcmListener();
       received.remove();
       responded.remove();
     };
