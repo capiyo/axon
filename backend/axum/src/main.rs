@@ -29,15 +29,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let client_ids = env::var("GOOGLE_OAUTH_CLIENT_IDS")
-        .map_err(|_| "GOOGLE_OAUTH_CLIENT_IDS must be configured")?;
-    let client_ids = client_ids
-        .split(',')
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .map(str::to_owned)
-        .collect();
-    let verifier = axon_api::google_auth::GoogleVerifier::new(client_ids)?;
+    let firebase_project_id = env::var("FIREBASE_PROJECT_ID")
+        .map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
+    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;
 
     let config = BackendConfig::from_env()?;
     let settings = config.mongo.as_ref()
@@ -95,7 +89,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             memory_vector_provider,
             cache.clone(),
         ))))
-        .with_google_verifier(verifier, simulator_enabled);
+        .with_firebase_verifier(verifier, simulator_enabled);
 
     // Backfill every existing transcript after deployment. New messages are
     // indexed synchronously on write; this pass covers the historical corpus.
