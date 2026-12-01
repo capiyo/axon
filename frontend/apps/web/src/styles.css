@@ -103,9 +103,9 @@ footer { display: flex; justify-content: space-between; gap: 16px; color: var(--
 .task-card-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .task-card h4 { color: var(--axon-color-text); font: 700 13px Manrope; margin: 6px 0 0; }
 .task-status { flex: 0 0 auto; border-radius: 20px; background: var(--axon-color-surface-raised); color: var(--axon-color-text-muted); padding: 5px 8px; font: 500 9px "DM Mono", monospace; text-transform: uppercase; }
-.status-completed, .status-accepted { background: color-mix(in srgb, var(--axon-color-success) 14%, var(--axon-color-surface)); color: var(--axon-color-success); }
-.status-rejected, .status-cancelled { background: color-mix(in srgb, var(--axon-color-error) 12%, var(--axon-color-surface)); color: var(--axon-color-error); }
-.status-review_required, .status-submitted { background: color-mix(in srgb, var(--axon-color-warning) 14%, var(--axon-color-surface)); color: var(--axon-color-warning); }
+.status-completed, .status-accepted { background: color-mix(in srgb, var(--axon-color-success) 14%, var(--axon-color-surface)); color: var(--axon-color-success-text); }
+.status-rejected, .status-cancelled { background: color-mix(in srgb, var(--axon-color-error) 12%, var(--axon-color-surface)); color: var(--axon-color-error-text); }
+.status-review_required, .status-submitted { background: color-mix(in srgb, var(--axon-color-warning) 14%, var(--axon-color-surface)); color: var(--axon-color-warning-text); }
 .task-card > p { color: var(--axon-color-text-muted); font-size: 11px; line-height: 1.55; margin: 11px 0; }
 .task-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--axon-color-text-subtle); font-size: 10px; }
 .task-meta strong { color: var(--axon-color-text-muted); }
@@ -735,7 +735,7 @@ body {
 .chat-message.message-assistant { background: var(--axon-color-surface); border-left: 2px solid var(--axon-color-assistant); }
 .memory-item { border-left: 2px solid var(--axon-color-memory); }
 .agent-role-supervisor, .agent-role-assistant { color: var(--axon-role-supervisor); }
-.agent-role-memory, .agent-role-context { color: var(--axon-role-memory); }
+.agent-role-memory, .agent-role-context { color: var(--axon-color-memory-text); }
 .agent-role-frontend, .agent-role-design { color: var(--axon-role-frontend); }
 .agent-role-backend, .agent-role-architecture { color: var(--axon-role-backend); }
 .agent-role-qa.passing { color: var(--axon-role-qa-passing); }
