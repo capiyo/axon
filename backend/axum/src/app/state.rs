@@ -397,6 +397,16 @@ impl AppState {
         self
     }
 
+    pub async fn register_push_device(
+        &self,
+        user_id: Uuid,
+        token: &str,
+        platform: &str,
+    ) -> Result<(), StorageError> {
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.register_push_device(user_id, token, platform).await.map_err(StorageError::from)
+    }
+
     pub async fn ensure_firebase_user(
         &self,
         project_id: &str,
