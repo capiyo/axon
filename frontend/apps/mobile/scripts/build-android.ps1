@@ -93,8 +93,13 @@ try {
     Write-Step "Checking Expo and Firebase mobile dependencies."
     $expoCli = "node_modules\\expo\\bin\\cli"
     $firebasePlugin = "node_modules\\@react-native-firebase\\app\\app.plugin.js"
-    if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin)) {
-        Write-Step "Installing missing mobile dependencies (npm cache is on D:)."
+    $mobilePackage = Get-Content -Raw "package.json" | ConvertFrom-Json
+    $installedExpoPackage = "node_modules\\expo\\package.json"
+    $installedExpoVersion = if (Test-Path $installedExpoPackage) { (Get-Content -Raw $installedExpoPackage | ConvertFrom-Json).version } else { $null }
+    $expectedExpoRange = $mobilePackage.dependencies.expo.TrimStart("~", "^")
+    $expoVersionMismatch = $installedExpoVersion -ne $expectedExpoRange
+    if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin) -or $expoVersionMismatch) {
+        Write-Step "Synchronizing mobile dependencies with package.json (npm cache is on D:)."
         npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --loglevel=error --cache $env:npm_config_cache
         $npmExitCode = $LASTEXITCODE
         if ($npmExitCode -ne 0) { throw "Mobile dependency installation failed with exit code $npmExitCode." }
