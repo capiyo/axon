@@ -7,7 +7,7 @@ The roadmap is outcome-driven. A phase is complete only when its acceptance crit
 - [x] Define domain vocabulary and initial service boundaries.
 - [x] Draft exchange protocol and security invariants.
 - [x] Add initial service and client skeletons (build verification pending).
-- [x] Add CI workflow for Rust formatting, Clippy, Rust tests, web build, and mobile TypeScript check (all jobs passed in the verified run).
+- [x] Define CI workflow for Rust formatting, explicit Cargo check, Clippy, Rust tests, web build/typecheck, mobile TypeScript check, Python connector tests, and desktop build. (WRITTEN; current master run result not available in this session.)
 
 ## Phase 1 — Two-agent manual collaboration
 - [x] Define principal types and workspace-scoped capability grant policy primitives (policy engine only; no authentication).
@@ -80,7 +80,7 @@ The roadmap is outcome-driven. A phase is complete only when its acceptance crit
 - Automatic deployment or production changes.
 - A premature microservice fleet.
 
-## Autonomous execution — audited status
+## Verification levels\n\n- **WRITTEN:** source/configuration and tests exist; execution is not implied.\n- **TESTED:** the named command ran successfully on the exact commit.\n- **VALIDATED:** the end-to-end behavior was exercised against its real dependencies and acceptance criteria.\n\nA checkmark means the item is implemented or configured, not automatically tested or validated.\n\n## Autonomous execution — audited status
 
 The previous phase checkboxes describe broad milestones, not proof that individual foundations are absent. The current master includes:
 
@@ -99,4 +99,4 @@ The previous phase checkboxes describe broad milestones, not proof that individu
 - [ ] Sandboxed repository build/test/repair tool execution with retained evidence.
 - [ ] Full current-SHA CI, staging, recovery, security, multi-instance and production verification.
 
-The exact boundaries, safety requirements and acceptance criteria are maintained in [Autonomous execution capability audit](AUTONOMOUS_EXECUTION.md). Do not treat model catalog discovery as arbitrary agent discovery, model HTTP calls as general tool execution, process-local supervisor mutexes as distributed leases, or configured CI as a successful current build.
+The exact boundaries, safety requirements and acceptance criteria are maintained in [Autonomous execution capability audit](AUTONOMOUS_EXECUTION.md). Do not treat model catalog discovery as arbitrary agent discovery, model HTTP calls as general tool execution, process-local supervisor mutexes as distributed leases, or configured CI as a successful current build.\n\n**Current verification snapshot (2026-12-01):** WRITTEN — the CI workflow includes Rust format/check/Clippy/tests and web/mobile checks; task-graph source and tests are committed. TESTED — no current-master command could be run in this execution environment: GitHub DNS resolution failed during clone and Cargo is not installed. VALIDATED — no end-to-end or production validation is claimed. Web has a build script that runs TypeScript project compilation; mobile has a typecheck script. Neither package currently defines a `lint` script, so a separate frontend lint result cannot be claimed.
