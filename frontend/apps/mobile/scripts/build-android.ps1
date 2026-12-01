@@ -24,14 +24,12 @@ function Ensure-Directory([string]$Path) {
 }
 function Remove-GeneratedPath([string]$Path) {
     if (Test-Path -LiteralPath $Path) {
-        Write-Host "Cleaning generated output: $Path" -ForegroundColor DarkGray
         Remove-Item -LiteralPath $Path -Recurse -Force
     }
 }
 foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
 
-# The keystore password is cached with Windows DPAPI (current Windows user only).
-# The encrypted file is outside the repository; the plaintext exists only in this build process.
+# The signing credential is cached with Windows DPAPI outside the repository.
 $CredentialDirectory = Join-Path $BuildRoot "credentials"
 $CredentialFile = Join-Path $CredentialDirectory "funspot-keystore-password.dpapi"
 Ensure-Directory $CredentialDirectory
@@ -39,10 +37,9 @@ Ensure-Directory $CredentialDirectory
 $Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
 $Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "funzykey" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
-    throw "Original Funspot keystore not found at '$Keystore'. Put it in the Axon repository root as 'funspot-upload.jks' or set AXON_ANDROID_KEYSTORE. Do not generate a replacement key."
+    throw "Original signing keystore not found at '$Keystore'. Keep 'funspot-upload.jks' in the Axon repository root. Do not generate a replacement key."
 }
 if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
-    # If supplied in this session, refresh the protected cache.
     $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
     $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
     Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
@@ -52,10 +49,11 @@ if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
         $securePassword = ConvertTo-SecureString -String $encryptedPassword
         $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
     } catch {
-        throw "Could not decrypt the saved Android signing password for this Windows account. Remove '$CredentialFile' and rerun once to save it again."
+        throw "Could not load the locally cached Android signing credential for this Windows account."
     }
 } else {
-    $securePassword = Read-Host "Funspot keystore password (saved encrypted for future builds)" -AsSecureString
+    # Intentionally omit a descriptive prompt; Read-Host still masks the first-time entry.
+    $securePassword = Read-Host -AsSecureString
     $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
     Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
     $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
@@ -69,32 +67,28 @@ try {
     $appConfig = Get-Content -Raw "app.json" | ConvertFrom-Json
     $applicationId = $appConfig.expo.android.package
     if ($applicationId -ne "com.tech.Funzy") {
-        throw "Expected Android applicationId com.tech.Funzy for the reused Funspot Firebase registration; app.json currently has '$applicationId'."
+        throw "Expected Android applicationId com.tech.Funzy for the reused Firebase registration; app.json currently has '$applicationId'."
     }
 
     if (-not $SkipClean) {
         foreach ($relative in @("android\app\build", "android\build", "android\.gradle", ".expo", ".turbo", "node_modules\.cache", "android\app\.cxx")) {
             Remove-GeneratedPath (Join-Path $MobileRoot $relative)
         }
-        Write-Host "Generated outputs cleaned; signing files and D-drive dependency downloads preserved." -ForegroundColor Green
     }
 
-    # Expo being present does not prove every config plugin is installed.
-    # In particular, the Firebase plugin must exist before Expo prebuild resolves app.json.
     $expoCli = "node_modules\expo\bin\cli"
     $firebasePlugin = "node_modules\@react-native-firebase\app\app.plugin.js"
     if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin)) {
-        Write-Host "Installing/verifying mobile dependencies (npm cache is on D:)." -ForegroundColor Cyan
-        npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --cache $env:npm_config_cache
+        npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --loglevel=error --cache $env:npm_config_cache
         $npmExitCode = $LASTEXITCODE
-        if ($npmExitCode -ne 0) { throw "Mobile dependency installation failed with exit code $npmExitCode. See npm output above." }
+        if ($npmExitCode -ne 0) { throw "Mobile dependency installation failed with exit code $npmExitCode." }
     }
     if (-not (Test-Path $firebasePlugin)) {
-        throw "Firebase Expo config plugin is still missing at '$firebasePlugin' after npm install. Check npm output before retrying prebuild."
+        throw "Firebase Expo config plugin is missing after dependency installation: '$firebasePlugin'."
     }
 
     if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
-        npx.cmd expo prebuild --platform android --no-install
+        npx.cmd expo prebuild --platform android --no-install --no-telemetry
         if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
     }
 
@@ -132,11 +126,11 @@ try {
     Push-Location (Join-Path $MobileRoot "android")
     try {
         if ($Artifact -in @("apk", "both")) {
-            .\gradlew.bat --no-daemon :app:assembleRelease
+            .\gradlew.bat --no-daemon :app:assembleRelease --console=plain
             if ($LASTEXITCODE -ne 0) { throw "APK build failed: $LASTEXITCODE" }
         }
         if ($Artifact -in @("aab", "both")) {
-            .\gradlew.bat --no-daemon :app:bundleRelease
+            .\gradlew.bat --no-daemon :app:bundleRelease --console=plain
             if ($LASTEXITCODE -ne 0) { throw "AAB build failed: $LASTEXITCODE" }
         }
         if ($Artifact -in @("apk", "both")) {
