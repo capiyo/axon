@@ -466,7 +466,7 @@ impl MongoMemoryRepository {
         if memory_ids.is_empty() {
             return Ok(Vec::new());
         }
-        let ids = memory_ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
+        let ids = memory_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
         let mut cursor = self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
             .find(
                 mongodb::bson::doc! {
