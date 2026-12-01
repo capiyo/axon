@@ -203,13 +203,13 @@ pub struct CachingMemoryVectorProvider {
 
 impl CachingMemoryVectorProvider {
     pub fn new(inner: Arc<dyn MemoryVectorProvider>, cache: Arc<CacheLayer>) -> Self {
-        Self { inner, cache, ttl: Duration::from_secs(7 * 24 * 60 * 60) }
+        Self { inner, cache, ttl: Duration::from_secs(365 * 24 * 60 * 60) }
     }
 }
 
 #[async_trait]
 impl MemoryVectorProvider for CachingMemoryVectorProvider {
-    fn model_version(&self) -> &'static str {
+    fn model_version(&self) -> &str {
         self.inner.model_version()
     }
 
