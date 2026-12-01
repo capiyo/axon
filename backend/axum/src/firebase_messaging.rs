@@ -7,7 +7,10 @@
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use std::{sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
 use thiserror::Error;
 use tokio::sync::Mutex;
 
@@ -132,19 +135,24 @@ impl FirebaseMessagingSender {
         let assertion = encode(&Header::new(Algorithm::RS256), &claims, &self.key)
             .map_err(|error| FirebaseMessagingError::OAuth(error.to_string()))?;
         let token_uri = self.account.token_uri.as_deref().unwrap_or(TOKEN_ENDPOINT);
-        let response = self.client.post(token_uri)
+        let response = self
+            .client
+            .post(token_uri)
             .form(&[
                 ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
                 ("assertion", assertion.as_str()),
             ])
-            .send().await
+            .send()
+            .await
             .map_err(|error| FirebaseMessagingError::OAuth(error.to_string()))?;
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
             return Err(FirebaseMessagingError::OAuth(format!("{status}: {body}")));
         }
-        let token: OAuthTokenResponse = response.json().await
+        let token: OAuthTokenResponse = response
+            .json()
+            .await
             .map_err(|error| FirebaseMessagingError::OAuth(error.to_string()))?;
         let ttl = token.expires_in.saturating_sub(60).max(60);
         *self.cached_token.lock().await = Some((
@@ -168,10 +176,14 @@ impl FirebaseMessagingSender {
             return Err(FirebaseMessagingError::ApnsTokenUnsupported);
         }
         if !matches!(platform, "android" | "web") {
-            return Err(FirebaseMessagingError::Delivery("unsupported platform".into()));
+            return Err(FirebaseMessagingError::Delivery(
+                "unsupported platform".into(),
+            ));
         }
         if token.trim().is_empty() {
-            return Err(FirebaseMessagingError::Delivery("empty registration token".into()));
+            return Err(FirebaseMessagingError::Delivery(
+                "empty registration token".into(),
+            ));
         }
         let access_token = self.access_token().await?;
         let endpoint = format!(
@@ -185,15 +197,20 @@ impl FirebaseMessagingSender {
                 data,
             },
         };
-        let response = self.client.post(endpoint)
+        let response = self
+            .client
+            .post(endpoint)
             .bearer_auth(access_token)
             .json(&payload)
-            .send().await
+            .send()
+            .await
             .map_err(|error| FirebaseMessagingError::Delivery(error.to_string()))?;
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            return Err(FirebaseMessagingError::Delivery(format!("{status}: {body}")));
+            return Err(FirebaseMessagingError::Delivery(format!(
+                "{status}: {body}"
+            )));
         }
         Ok(())
     }
