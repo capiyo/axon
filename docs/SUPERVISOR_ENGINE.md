@@ -152,3 +152,12 @@ The existing `AgentRuntime` now exposes `execute_detailed`, returning content, i
 Authenticated workspace endpoints now accept structured planner node output at `POST /api/v1/workspaces/{workspace_id}/supervisor-runs/{run_id}/task-graph` and execute the persisted graph at `POST .../{run_id}/task-graph/execute`. Startup recovery resumes incomplete graphs with the concrete executor. The planner node JSON contract includes role, required skills, minimum context and privacy; no policy is derived from task prose.
 
 Unit tests as code cover HTTP status mapping, Retry-After extraction and rate-limit blocking without consuming a task retry. These changes are **implemented (unbuilt)**.
+
+
+## Independent verification and verified-only capability statistics (implemented, unbuilt)
+
+Every provider-produced Output artifact is passed to a separate Reviewer Agent before the DAG node can succeed. The verifier is a different Agent and Axon first excludes every Agent belonging to the producer's provider; only when no eligible cross-provider reviewer exists does it permit a distinct Agent on the same provider. The verifier receives the node objective and persisted output, returns a structured first-line PASS/FAIL verdict, and writes a fenced `ArtifactKind::Verdict` artifact with `verdict_passed`.
+
+A failed verdict is retained with the output and fed into the next bounded node attempt as repair context. A missing eligible verifier or exhausted verifier quota/rate limit blocks the node without consuming a retry. Existing Output/Verdict artifacts are reused on resume, avoiding duplicate work after a blocked verification stage.
+
+Producer success rate, verified-run count and average latency are updated only after an independent verdict is recorded. The durable provider-attempt record stores the verified outcome, and the Agent statistics are updated from that verified result; unverified model claims do not affect capability scores. These changes are **implemented (unbuilt)**.
