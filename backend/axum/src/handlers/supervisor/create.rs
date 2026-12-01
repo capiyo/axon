@@ -581,7 +581,8 @@ pub async fn create_run(
                             run_id = %background_run_id,
                             "could not persist supervisor execution pause notice"
                         );
-                    } else if let (Some(chat_id), Some(chat_store)) =
+                    }
+                    if let (Some(chat_id), Some(chat_store)) =
                         (source_chat_id, background_state.chat_memory.as_ref())
                     {
                         if let Err(error) = chat_store
@@ -595,6 +596,16 @@ pub async fn create_run(
                             .await
                         {
                             tracing::warn!(%error, run_id = %background_run_id, "could not publish pause notice to source Session");
+                        }
+                        if let Some(cache) = &background_state.cache {
+                            let namespace = format!(
+                                "chat-detail:{}:{}",
+                                background_workspace_id,
+                                background_user.user_id
+                            );
+                            if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                                tracing::warn!(%error, run_id = %background_run_id, "source Session cache invalidation failed after pause");
+                            }
                         }
                     }
                 }
