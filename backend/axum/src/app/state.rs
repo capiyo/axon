@@ -91,7 +91,9 @@ impl AppState {
         repository: Option<Arc<MongoEntityRepository>>,
     ) -> Result<Self, StorageError> {
         self.mongo_entities = repository;
-        self.explore = self.mongo_entities.as_ref().map(|repository| {\n            Arc::new(ExploreStore::new(repository.clone()))\n        });
+        self.explore = self.mongo_entities.as_ref().map(|repository| {
+            Arc::new(ExploreStore::new(repository.clone()))
+        });
         if let Some(repository) = &self.mongo_entities {
             self.workspaces.write().await.clear();
             self.agents.write().await.clear();
@@ -408,7 +410,15 @@ impl AppState {
         self
     }
 
-    pub fn with_firebase_messaging_sender(\n        mut self,\n        sender: Option<Arc<FirebaseMessagingSender>>,\n    ) -> Self {\n        self.firebase_messaging = sender;\n        self\n    }\n\n    pub fn with_firebase_verifier(
+    pub fn with_firebase_messaging_sender(
+        mut self,
+        sender: Option<Arc<FirebaseMessagingSender>>,
+    ) -> Self {
+        self.firebase_messaging = sender;
+        self
+    }
+
+    pub fn with_firebase_verifier(
         mut self,
         verifier: FirebaseVerifier,
         simulator_enabled: bool,
