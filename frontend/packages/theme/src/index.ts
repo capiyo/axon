@@ -24,6 +24,7 @@ export const agentRoleTextColors = { supervisor: brand.blue, assistant: brand.bl
 export const axonThemes = {
   light: {
     ...brand,
+    effects: { shadow: "#000000", overlay: "rgba(0,0,0,0.52)" },
     color: {
       bg: "#F7FAFF", canvas: "#F7FAFF", canvasGlow: "#EEF3FF", accent: brand.blue, accentText: "#FFFFFF", danger: semantic.error, successText: "#047857", warningText: "#92400E", errorText: "#B91C1C", infoText: brand.blue, memoryText: "#6D28D9", frontendText: brand.blue, surface: "#FFFFFF", surfaceRaised: "#EEF3FF", surfaceInput: "#FFFFFF",
       border: "#DCE5F7", borderStrong: "#B9C9EA", text: "#0B1230", textMuted: "#4A5578",
@@ -33,6 +34,7 @@ export const axonThemes = {
   },
   dark: {
     ...brand,
+    effects: { shadow: "#000000", overlay: "rgba(0,0,0,0.52)" },
     color: {
       bg: "#0A0F1F", canvas: "#0A0F1F", canvasGlow: "#151F40", accent: brand.blue, accentText: "#FFFFFF", danger: semantic.error, successText: semantic.success, warningText: semantic.warning, errorText: semantic.error, infoText: brand.sky, memoryText: "#A78BFA", frontendText: brand.cyan, surface: "#111833", surfaceRaised: "#1A2347", surfaceInput: "#111833",
       border: "#27325E", borderStrong: "#3B4B82", text: "#EAF0FF", textMuted: "#9AA7CC",
