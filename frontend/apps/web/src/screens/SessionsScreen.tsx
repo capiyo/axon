@@ -1163,7 +1163,7 @@ function AuthGate() {
   const signOutGoogle = () => {
     setUser(null);
     setAuthError("");
-    if (auth) void firebaseSignOut(firebaseAuth);
+    if (auth) void firebaseSignOut(auth);
   };
 
   if (!ready) return <main className="auth-shell"><section className="auth-card"><p>Restoring your secure session…</p></section></main>;
