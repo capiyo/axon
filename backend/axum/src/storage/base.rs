@@ -1,7 +1,6 @@
 use crate::{
     audit::AuditEvent,
     chat_memory::ChatMemoryStore,
-    memory_outbox::MemoryOutbox,
     model::{
         Agent, Artifact, Project, ProjectMembership, ProjectRole, Task, Workspace,
         WorkspaceMembership,
