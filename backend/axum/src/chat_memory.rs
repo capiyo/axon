@@ -1,5 +1,6 @@
 //! MongoDB-backed chat and transcript persistence.
-//! Original messages are authoritative; embeddings are derived, owner-scoped records.
+//! String identifiers are used in Mongo documents to match the rest of Axon's
+//! Mongo schema. Original message rows remain authoritative; vectors are derived.
 use crate::mongo_backend::MongoBackend;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
@@ -85,6 +86,42 @@ pub struct EditMemoryEntry {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChatDocument {
+    id: String,
+    workspace_id: String,
+    owner_id: String,
+    title: String,
+    created_at: String,
+    updated_at: String,
+    archived: bool,
+    #[serde(default)]
+    message_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChatMessageDocument {
+    id: String,
+    chat_id: String,
+    role: String,
+    content: String,
+    created_at: String,
+    answered_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MemoryEntryDocument {
+    id: String,
+    chat_id: String,
+    entry_type: String,
+    text: String,
+    reason: Option<String>,
+    source_message_id: Option<String>,
+    status: String,
+    created_at: String,
+    approved_at: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct ChatMemoryStore {
     backend: MongoBackend,
@@ -92,6 +129,68 @@ pub struct ChatMemoryStore {
 
 fn actor_id(actor: &str) -> Option<Uuid> {
     actor.strip_prefix("human:").and_then(|value| Uuid::parse_str(value).ok())
+}
+
+fn parse_time(value: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(value)
+        .map(|value| value.with_timezone(&Utc))
+        .unwrap_or_else(|_| Utc::now())
+}
+
+fn chat_from_document(document: ChatDocument) -> Option<Chat> {
+    Some(Chat {
+        id: Uuid::parse_str(&document.id).ok()?,
+        workspace_id: Uuid::parse_str(&document.workspace_id).ok()?,
+        owner_id: Uuid::parse_str(&document.owner_id).ok()?,
+        title: document.title,
+        created_at: parse_time(&document.created_at),
+        updated_at: parse_time(&document.updated_at),
+        archived: document.archived,
+        unread_count: 0,
+        is_liked: false,
+        message_count: document.message_count,
+        last_message: None,
+    })
+}
+
+fn message_from_document(document: ChatMessageDocument) -> Option<ChatMessage> {
+    Some(ChatMessage {
+        id: Uuid::parse_str(&document.id).ok()?,
+        chat_id: Uuid::parse_str(&document.chat_id).ok()?,
+        role: document.role,
+        content: document.content,
+        created_at: parse_time(&document.created_at),
+        answered_by: document.answered_by,
+    })
+}
+
+fn memory_from_document(document: MemoryEntryDocument) -> Option<MemoryEntry> {
+    Some(MemoryEntry {
+        id: Uuid::parse_str(&document.id).ok()?,
+        chat_id: Uuid::parse_str(&document.chat_id).ok()?,
+        entry_type: document.entry_type,
+        text: document.text,
+        reason: document.reason,
+        source_message_id: document.source_message_id
+            .and_then(|id| Uuid::parse_str(&id).ok()),
+        status: document.status,
+        created_at: parse_time(&document.created_at),
+        approved_at: document.approved_at.as_deref().map(parse_time),
+    })
+}
+
+fn memory_document(entry: &MemoryEntry) -> MemoryEntryDocument {
+    MemoryEntryDocument {
+        id: entry.id.to_string(),
+        chat_id: entry.chat_id.to_string(),
+        entry_type: entry.entry_type.clone(),
+        text: entry.text.clone(),
+        reason: entry.reason.clone(),
+        source_message_id: entry.source_message_id.map(|id| id.to_string()),
+        status: entry.status.clone(),
+        created_at: entry.created_at.to_rfc3339(),
+        approved_at: entry.approved_at.map(|value| value.to_rfc3339()),
+    }
 }
 
 impl ChatMemoryStore {
@@ -105,20 +204,21 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         owner_id: Uuid,
     ) -> Result<Option<Chat>, mongodb::error::Error> {
-        self.backend.collection::<Chat>("chats")
+        let document = self.backend.collection::<ChatDocument>("chats")
             .find_one(doc! {
                 "id": chat_id.to_string(),
                 "workspace_id": workspace_id.to_string(),
                 "owner_id": owner_id.to_string(),
             }, None)
-            .await
+            .await?;
+        Ok(document.and_then(chat_from_document))
     }
 
     async fn messages_for_chat(
         &self,
         chat_id: Uuid,
     ) -> Result<Vec<ChatMessage>, mongodb::error::Error> {
-        let mut cursor = self.backend.collection::<ChatMessage>("chat_messages")
+        let mut cursor = self.backend.collection::<ChatMessageDocument>("chat_messages")
             .find(
                 doc! { "chat_id": chat_id.to_string() },
                 mongodb::options::FindOptions::builder()
@@ -128,8 +228,10 @@ impl ChatMemoryStore {
             )
             .await?;
         let mut messages = Vec::new();
-        while let Some(message) = cursor.try_next().await? {
-            messages.push(message);
+        while let Some(document) = cursor.try_next().await? {
+            if let Some(message) = message_from_document(document) {
+                messages.push(message);
+            }
         }
         Ok(messages)
     }
@@ -138,7 +240,7 @@ impl ChatMemoryStore {
         &self,
         chat_id: Uuid,
     ) -> Result<Vec<MemoryEntry>, mongodb::error::Error> {
-        let mut cursor = self.backend.collection::<MemoryEntry>("chat_memory_entries")
+        let mut cursor = self.backend.collection::<MemoryEntryDocument>("chat_memory_entries")
             .find(
                 doc! { "chat_id": chat_id.to_string() },
                 mongodb::options::FindOptions::builder()
@@ -148,10 +250,21 @@ impl ChatMemoryStore {
             )
             .await?;
         let mut entries = Vec::new();
-        while let Some(entry) = cursor.try_next().await? {
-            entries.push(entry);
+        while let Some(document) = cursor.try_next().await? {
+            if let Some(entry) = memory_from_document(document) {
+                entries.push(entry);
+            }
         }
         Ok(entries)
+    }
+
+    async fn is_liked(&self, chat_id: Uuid, user_id: Uuid) -> Result<bool, mongodb::error::Error> {
+        Ok(self.backend.collection::<mongodb::bson::Document>("chat_reactions")
+            .find_one(doc! {
+                "chat_id": chat_id.to_string(),
+                "user_id": user_id.to_string(),
+                "reaction": "like",
+            }, None).await?.is_some())
     }
 
     pub async fn list_chats_for_user(
@@ -159,7 +272,7 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         owner_id: Uuid,
     ) -> Result<Vec<Chat>, mongodb::error::Error> {
-        let mut cursor = self.backend.collection::<Chat>("chats")
+        let mut cursor = self.backend.collection::<ChatDocument>("chats")
             .find(
                 doc! {
                     "workspace_id": workspace_id.to_string(),
@@ -173,16 +286,12 @@ impl ChatMemoryStore {
             )
             .await?;
         let mut chats = Vec::new();
-        while let Some(mut chat) = cursor.try_next().await? {
+        while let Some(document) = cursor.try_next().await? {
+            let Some(mut chat) = chat_from_document(document) else { continue; };
             let messages = self.messages_for_chat(chat.id).await?;
             chat.message_count = messages.len() as i64;
             chat.last_message = messages.last().cloned();
-            chat.is_liked = self.backend.collection::<mongodb::bson::Document>("chat_reactions")
-                .find_one(doc! {
-                    "chat_id": chat.id.to_string(),
-                    "user_id": owner_id.to_string(),
-                    "reaction": "like",
-                }, None).await?.is_some();
+            chat.is_liked = self.is_liked(chat.id, owner_id).await?;
             chats.push(chat);
         }
         Ok(chats)
@@ -195,6 +304,15 @@ impl ChatMemoryStore {
         _actor: &str,
         title: String,
     ) -> Result<Chat, mongodb::error::Error> {
+        let membership = self.backend.collection::<mongodb::bson::Document>("workspace_memberships")
+            .find_one(doc! {
+                "workspace_id": workspace_id.to_string(),
+                "user_id": owner_id.to_string(),
+                "revoked_at": mongodb::bson::Bson::Null,
+            }, None).await?;
+        if membership.is_none() {
+            return Err(mongodb::error::Error::custom("workspace membership required"));
+        }
         let now = Utc::now();
         let chat = Chat {
             id: Uuid::new_v4(),
@@ -209,7 +327,16 @@ impl ChatMemoryStore {
             message_count: 0,
             last_message: None,
         };
-        self.backend.insert_one("chats", chat.clone()).await?;
+        self.backend.insert_one("chats", ChatDocument {
+            id: chat.id.to_string(),
+            workspace_id: workspace_id.to_string(),
+            owner_id: owner_id.to_string(),
+            title: chat.title.clone(),
+            created_at: now.to_rfc3339(),
+            updated_at: now.to_rfc3339(),
+            archived: false,
+            message_count: 0,
+        }).await?;
         Ok(chat)
     }
 
@@ -226,12 +353,7 @@ impl ChatMemoryStore {
         let memory = self.memory_for_chat(chat_id).await?;
         chat.message_count = messages.len() as i64;
         chat.last_message = messages.last().cloned();
-        chat.is_liked = self.backend.collection::<mongodb::bson::Document>("chat_reactions")
-            .find_one(doc! {
-                "chat_id": chat_id.to_string(),
-                "user_id": owner_id.to_string(),
-                "reaction": "like",
-            }, None).await?.is_some();
+        chat.is_liked = self.is_liked(chat_id, owner_id).await?;
         let resume_brief = memory.iter()
             .filter(|entry| entry.status == "approved")
             .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
@@ -265,7 +387,14 @@ impl ChatMemoryStore {
             created_at: now,
             answered_by: input.answered_by,
         };
-        self.backend.insert_one("chat_messages", message.clone()).await?;
+        self.backend.insert_one("chat_messages", ChatMessageDocument {
+            id: message.id.to_string(),
+            chat_id: chat_id.to_string(),
+            role: message.role.clone(),
+            content: message.content.clone(),
+            created_at: now.to_rfc3339(),
+            answered_by: message.answered_by.clone(),
+        }).await?;
         self.backend.update_one(
             "chats",
             doc! {
@@ -273,7 +402,7 @@ impl ChatMemoryStore {
                 "workspace_id": workspace_id.to_string(),
                 "owner_id": owner_id.to_string(),
             },
-            doc! { "$set": { "updated_at": mongodb::bson::DateTime::from_chrono(now) }, "$inc": { "message_count": 1_i64 } },
+            doc! { "$set": { "updated_at": now.to_rfc3339() }, "$inc": { "message_count": 1_i64 } },
             false,
         ).await?;
         Ok(Some(message))
@@ -345,7 +474,7 @@ impl ChatMemoryStore {
                 "workspace_id": workspace_id.to_string(),
                 "owner_id": owner_id.to_string(),
             },
-            doc! { "$set": { "archived": true, "updated_at": mongodb::bson::DateTime::from_chrono(Utc::now()) } },
+            doc! { "$set": { "archived": true, "updated_at": Utc::now().to_rfc3339() } },
             false,
         ).await?;
         Ok(result.modified_count > 0)
@@ -363,9 +492,11 @@ impl ChatMemoryStore {
             return Ok(None);
         }
         if let Some(message_id) = input.source_message_id {
-            if self.backend.collection::<ChatMessage>("chat_messages")
-                .find_one(doc! { "id": message_id.to_string(), "chat_id": chat_id.to_string() }, None)
-                .await?.is_none()
+            if self.backend.collection::<ChatMessageDocument>("chat_messages")
+                .find_one(doc! {
+                    "id": message_id.to_string(),
+                    "chat_id": chat_id.to_string(),
+                }, None).await?.is_none()
             {
                 return Ok(None);
             }
@@ -381,7 +512,7 @@ impl ChatMemoryStore {
             created_at: Utc::now(),
             approved_at: None,
         };
-        self.backend.insert_one("chat_memory_entries", entry.clone()).await?;
+        self.backend.insert_one("chat_memory_entries", memory_document(&entry)).await?;
         Ok(Some(entry))
     }
 
@@ -398,9 +529,12 @@ impl ChatMemoryStore {
         if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
             return Ok(None);
         }
-        let collection = self.backend.collection::<MemoryEntry>("chat_memory_entries");
+        let collection = self.backend.collection::<MemoryEntryDocument>("chat_memory_entries");
         let filter = doc! { "id": entry_id.to_string(), "chat_id": chat_id.to_string() };
-        let Some(mut entry) = collection.find_one(filter.clone(), None).await? else {
+        let Some(document) = collection.find_one(filter.clone(), None).await? else {
+            return Ok(None);
+        };
+        let Some(mut entry) = memory_from_document(document) else {
             return Ok(None);
         };
         match action {
@@ -425,7 +559,7 @@ impl ChatMemoryStore {
             }
             _ => return Ok(None),
         }
-        collection.replace_one(filter, entry.clone(), None).await?;
+        collection.replace_one(filter, memory_document(&entry), None).await?;
         Ok(Some(entry))
     }
 }
