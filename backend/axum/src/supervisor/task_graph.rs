@@ -353,6 +353,7 @@ impl TaskGraph {
             _ => return Err(TaskGraphError::NotReady),
         }
         node.state = NodeState::BlockedNoEligibleAgent;
+        node.assigned_agent_id = None;
         node.blocked_reason = Some(reason.into().chars().take(500).collect());
         self.version = self.version.saturating_add(1);
         Ok(())
@@ -404,6 +405,7 @@ impl TaskGraph {
             return Err(TaskGraphError::NotRunning);
         }
         node.last_error = Some(error.into().chars().take(2_000).collect());
+        node.assigned_agent_id = None;
         node.state = if node.attempts < node.max_attempts {
             NodeState::Pending
         } else {
@@ -424,6 +426,7 @@ impl TaskGraph {
                     NodeState::Pending
                 };
                 node.last_error = Some("worker interrupted by process restart".into());
+                node.assigned_agent_id = None;
                 recovered += 1;
             }
         }
