@@ -256,6 +256,27 @@ pub struct RecordChecks {
     pub checks: Vec<DeterministicCheck>,
 }
 
+async fn require_workspace_member(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    workspace_id: Uuid,
+) -> ApiResult<()> {
+    if !state.workspaces.read().await.contains_key(&workspace_id)
+        || !state
+            .is_workspace_member(user.user_id, workspace_id)
+            .await
+            .map_err(|_| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Workspace membership could not be checked.",
+                )
+            })?
+    {
+        return Err(api_error(StatusCode::NOT_FOUND, "Workspace not found."));
+    }
+    Ok(())
+}
+
 fn api_error(status: StatusCode, message: impl Into<String>) -> (StatusCode, Json<ApiError>) {
     (
         status,
@@ -310,6 +331,54 @@ async fn persist_run(
         .write()
         .await
         .insert(run.id, run.clone());
+    let session_status = match &run.status {
+        SupervisorRunStatus::CollectingChecklists => {
+            "Axon is preparing the acceptance checklist with independent planning agents."
+        }
+        SupervisorRunStatus::ReadyForWorkers => {
+            "Planning is complete. The assigned worker agents are ready to execute."
+        }
+        SupervisorRunStatus::WorkersRunning => {
+            "Worker agents are executing the task and preparing deliverables."
+        }
+        SupervisorRunStatus::AwaitingChecks => {
+            "Worker deliverables are saved. Axon is checking their evidence."
+        }
+        SupervisorRunStatus::AwaitingReviews => {
+            "Deterministic checks are complete. Independent supervisors are reviewing the deliverables."
+        }
+        SupervisorRunStatus::RepairRequired => {
+            "The review requested changes. Axon is starting a bounded repair round."
+        }
+        SupervisorRunStatus::Accepted => {
+            "The supervised run completed and was accepted by review."
+        }
+        SupervisorRunStatus::Failed => {
+            "The run was not accepted after the maximum repair rounds."
+        }
+    };
+    if let (Some(chat_id), Some(chat_store)) =
+        (run.source_chat_id, state.chat_memory.as_ref())
+    {
+        if let Err(error) = chat_store
+            .append_supervisor_response(
+                run.workspace_id,
+                chat_id,
+                run.created_by,
+                run.id,
+                session_status.to_owned(),
+            )
+            .await
+        {
+            tracing::warn!(%error, run_id = %run.id, "could not publish supervisor stage to source Session");
+        }
+        if let Some(cache) = &state.cache {
+            let namespace = format!("chat-detail:{}:{}", run.workspace_id, run.created_by);
+            if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                tracing::warn!(%error, run_id = %run.id, "source Session cache invalidation failed");
+            }
+        }
+    }
     Ok(run)
 }
 

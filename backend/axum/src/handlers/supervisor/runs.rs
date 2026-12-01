@@ -1,10 +1,9 @@
 pub async fn list_runs(
     State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path(workspace_id): Path<Uuid>,
 ) -> ApiResult<Json<Vec<SupervisorRun>>> {
-    if !state.workspaces.read().await.contains_key(&workspace_id) {
-        return Err(api_error(StatusCode::NOT_FOUND, "Workspace not found."));
-    }
+    require_workspace_member(&state, &user, workspace_id).await?;
     let mut runs: Vec<_> = state
         .supervisor_runs
         .read()
@@ -19,8 +18,10 @@ pub async fn list_runs(
 
 pub async fn get_run(
     State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SupervisorRun>> {
+    require_workspace_member(&state, &user, workspace_id).await?;
     let runs = state.supervisor_runs.read().await;
     let run = runs
         .get(&run_id)
@@ -36,6 +37,7 @@ pub async fn submit_checklist(
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
     Json(proposal): Json<ChecklistProposal>,
 ) -> ApiResult<Json<SupervisorRun>> {
+    require_workspace_member(&state, &user, workspace_id).await?;
     let _guard = state.supervisor_run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.submit_checklist(proposal).map_err(supervisor_error)?;
@@ -51,8 +53,8 @@ pub async fn submit_worker_result(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
-    Json(result): Json<WorkerResult>,
-) -> ApiResult<Json<SupervisorRun>> {
+    Json(result): Json<SupervisorRun>> {
+    require_workspace_member(&state, &user, workspace_id).await?;
     let _guard = state.supervisor_run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.submit_worker_result(result).map_err(supervisor_error)?;
@@ -70,6 +72,7 @@ pub async fn record_checks(
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<RecordChecks>,
 ) -> ApiResult<Json<SupervisorRun>> {
+    require_workspace_member(&state, &user, workspace_id).await?;
     let _guard = state.supervisor_run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.record_checks(input.checks).map_err(supervisor_error)?;

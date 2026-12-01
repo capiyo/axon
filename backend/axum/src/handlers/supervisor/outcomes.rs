@@ -162,6 +162,7 @@ pub async fn submit_review(
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
     Json(review): Json<SupervisorReview>,
 ) -> ApiResult<Json<SupervisorRun>> {
+    require_workspace_member(&state, &user, workspace_id).await?;
     let _guard = state.supervisor_run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     let decision = run.submit_review(review).map_err(supervisor_error)?;
@@ -192,6 +193,7 @@ pub async fn start_repair(
     Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SupervisorRun>> {
+    require_workspace_member(&state, &user, workspace_id).await?;
     let _guard = state.supervisor_run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
     run.start_repair().map_err(supervisor_error)?;
