@@ -476,8 +476,8 @@ async fn canary_with_backoff(
             &format!("axon-provider-canary-{agent_id}"),
             std::time::Duration::from_secs(10),
         ).await {
-            Ok(result) if !result.content.trim().is_empty() => return Ok(()),
-            Ok(_) => return Err("canary response was empty"),
+            Ok(result) if result.content.trim().eq_ignore_ascii_case("OK") => return Ok(()),
+            Ok(_) => return Err("canary response did not match the expected probe output"),
             Err(crate::agent_runtime::ProviderError::RateLimited { retry_after }) if attempt < 2 => {
                 next_delay = retry_after.unwrap_or(next_delay.saturating_mul(2))
                     .min(std::time::Duration::from_secs(30));
