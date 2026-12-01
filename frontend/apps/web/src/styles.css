@@ -763,3 +763,5 @@ body {
 .chat-unread-count, .notification-bell span, .axon-home-unread { color: var(--axon-color-primary-text); }
 .explore-publish-form button, .explore-comment-form button, .explore-reply-form button,
 .auth-primary { color: var(--axon-color-primary-text); }
+
+.auth-card .eyebrow { color: var(--axon-color-link); }
