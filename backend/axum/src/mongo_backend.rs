@@ -188,29 +188,34 @@ impl MongoBackend {
             .await?;
         // Only supervisor artifacts carry these fields. The partial filter keeps
         // legacy artifact documents outside the unique idempotency constraint.
-        self.database.collection::<Document>("entities").create_index(
-            IndexModel::builder()
-                .keys(doc! {
-                    "payload.record.run_id": 1,
-                    "payload.record.node_id": 1,
-                    "payload.record.attempt_number": 1,
-                    "payload.record.kind": 1
-                })
-                .options(IndexOptions::builder()
-                    .unique(true)
-                    .partial_filter_expression(doc! {
-                        "kind": "artifact",
-                        "payload.record.run_id": {
-                            "$gt": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "payload.record.node_id": {
-                            "$gt": "00000000-0000-0000-0000-000000000000"
-                        }
+        self.database
+            .collection::<Document>("entities")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {
+                        "payload.record.run_id": 1,
+                        "payload.record.node_id": 1,
+                        "payload.record.attempt_number": 1,
+                        "payload.record.kind": 1
                     })
-                    .build())
-                .build(),
-            None,
-        ).await?;
+                    .options(
+                        IndexOptions::builder()
+                            .unique(true)
+                            .partial_filter_expression(doc! {
+                                "kind": "artifact",
+                                "payload.record.run_id": {
+                                    "$gt": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "payload.record.node_id": {
+                                    "$gt": "00000000-0000-0000-0000-000000000000"
+                                }
+                            })
+                            .build(),
+                    )
+                    .build(),
+                None,
+            )
+            .await?;
         self.ensure_index(
             "entities",
             doc! { "workspace_id": 1, "kind": 1, "created_at": 1 },

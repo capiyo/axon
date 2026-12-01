@@ -216,23 +216,28 @@ impl MongoEntityRepository {
         let node_id = artifact.node_id;
         let attempt_number = artifact.attempt_number;
         let kind = artifact.kind;
-        let token = i64::try_from(fencing_token)
-            .map_err(|_| MongoEntityError::InvalidDocument("fencing token exceeds MongoDB integer range"))?;
+        let token = i64::try_from(fencing_token).map_err(|_| {
+            MongoEntityError::InvalidDocument("fencing token exceeds MongoDB integer range")
+        })?;
         let now = Utc::now().to_rfc3339();
         let mut session = self.backend.client().start_session(None).await?;
         session.start_transaction(None).await?;
 
-        let graphs = self.backend.collection::<mongodb::bson::Document>("supervisor_task_graphs");
-        let fence = graphs.update_one_with_session(
-            doc! {
-                "run_id": run_id.to_string(),
-                "fencing_token": token,
-                "lease_expires_at": { "$gt": &now }
-            },
-            doc! { "$inc": { "artifact_write_sequence": 1_i64 } },
-            None,
-            &mut session,
-        ).await?;
+        let graphs = self
+            .backend
+            .collection::<mongodb::bson::Document>("supervisor_task_graphs");
+        let fence = graphs
+            .update_one_with_session(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "fencing_token": token,
+                    "lease_expires_at": { "$gt": &now }
+                },
+                doc! { "$inc": { "artifact_write_sequence": 1_i64 } },
+                None,
+                &mut session,
+            )
+            .await?;
 
         if fence.matched_count != 1 {
             let _ = session.abort_transaction().await;
@@ -246,23 +251,30 @@ impl MongoEntityRepository {
             created_at: artifact.captured_at.to_rfc3339(),
             payload: StoredEntity::Artifact(artifact.clone()),
         };
-        match self.entities.insert_one_with_session(stored, None, &mut session).await {
+        match self
+            .entities
+            .insert_one_with_session(stored, None, &mut session)
+            .await
+        {
             Ok(_) => {}
             Err(error) if error.to_string().contains("E11000") => {
                 let _ = session.abort_transaction().await;
-                let existing = self.entities.find_one(
-                    doc! {
-                        "kind": "artifact",
-                        "payload.record.run_id": run_id.to_string(),
-                        "payload.record.node_id": node_id.to_string(),
-                        "payload.record.attempt_number": i32::from(attempt_number),
-                        "payload.record.kind": match kind {
-                            crate::model::ArtifactKind::Output => "output",
-                            crate::model::ArtifactKind::Verdict => "verdict",
-                        }
-                    },
-                    None,
-                ).await?;
+                let existing = self
+                    .entities
+                    .find_one(
+                        doc! {
+                            "kind": "artifact",
+                            "payload.record.run_id": run_id.to_string(),
+                            "payload.record.node_id": node_id.to_string(),
+                            "payload.record.attempt_number": i32::from(attempt_number),
+                            "payload.record.kind": match kind {
+                                crate::model::ArtifactKind::Output => "output",
+                                crate::model::ArtifactKind::Verdict => "verdict",
+                            }
+                        },
+                        None,
+                    )
+                    .await?;
                 return existing
                     .and_then(|document| Uuid::parse_str(&document.id).ok())
                     .ok_or(MongoEntityError::InvalidDocument(
