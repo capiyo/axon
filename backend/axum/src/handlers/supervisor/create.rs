@@ -24,7 +24,10 @@ pub(crate) async fn discover_models_for_task(
     let mut known: std::collections::BTreeSet<(Uuid, String)> = existing
         .iter()
         .filter_map(|entity| match entity {
-            StoredEntity::Model(model) => Some((model.provider_id, model.model_name.trim().to_ascii_lowercase())),
+            StoredEntity::Model(model) => Some((
+                model.provider_id,
+                model.model_name.trim().to_ascii_lowercase(),
+            )),
             _ => None,
         })
         .collect();
@@ -131,7 +134,12 @@ pub async fn create_run(
         || !state
             .is_workspace_member(user.user_id, workspace_id)
             .await
-            .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Workspace membership could not be checked."))?
+            .map_err(|_| {
+                api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Workspace membership could not be checked.",
+                )
+            })?
     {
         return Err(api_error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
@@ -158,7 +166,12 @@ pub async fn create_run(
         .collect();
     let discovered_candidates = discover_models_for_task(&state, &providers)
         .await
-        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "New model candidates could not be persisted."))?;
+        .map_err(|_| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "New model candidates could not be persisted.",
+            )
+        })?;
     if discovered_candidates > 0 {
         tracing::info!(workspace_id = %workspace_id, discovered_candidates, "per-task model discovery completed");
     }
