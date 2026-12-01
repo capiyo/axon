@@ -1,7 +1,11 @@
 //! Server-side provider configuration and stable provider/model identities.
 //! API keys remain in this process and are intentionally excluded from persisted records.
 use serde::Deserialize;
-use std::{collections::HashSet, env, fs, path::{Path, PathBuf}};
+use std::{
+    collections::HashSet,
+    env, fs,
+    path::{Path, PathBuf},
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -19,7 +23,10 @@ pub enum ProviderConfigError {
     #[error("provider '{provider}' contains duplicate model id '{model}'")]
     DuplicateModel { provider: String, model: String },
     #[error("provider '{provider}' has invalid configuration: {reason}")]
-    Invalid { provider: String, reason: &'static str },
+    Invalid {
+        provider: String,
+        reason: &'static str,
+    },
 }
 
 #[derive(Clone, Deserialize)]
@@ -39,11 +46,18 @@ pub struct ProviderDefaults {
 }
 impl Default for ProviderDefaults {
     fn default() -> Self {
-        Self { max_parallel_per_provider: default_parallel(), cooldown_seconds_on_429: default_cooldown() }
+        Self {
+            max_parallel_per_provider: default_parallel(),
+            cooldown_seconds_on_429: default_cooldown(),
+        }
     }
 }
-fn default_parallel() -> usize { 2 }
-fn default_cooldown() -> u64 { 30 }
+fn default_parallel() -> usize {
+    2
+}
+fn default_cooldown() -> u64 {
+    30
+}
 
 #[derive(Clone, Deserialize)]
 pub struct ProviderConfig {
@@ -65,8 +79,12 @@ pub struct ProviderConfig {
     #[serde(default)]
     pub local: bool,
 }
-fn enabled_default() -> bool { true }
-fn training_default() -> bool { true }
+fn enabled_default() -> bool {
+    true
+}
+fn training_default() -> bool {
+    true
+}
 
 #[derive(Clone, Deserialize)]
 pub struct ProviderModelConfig {
@@ -132,7 +150,9 @@ fn default_base_url(provider_id: &str) -> Option<&'static str> {
     match provider_id.to_ascii_lowercase().as_str() {
         "openrouter" | "openrouter-1" => Some("https://openrouter.ai/api/v1"),
         "groq" | "groq-1" => Some("https://api.groq.com/openai/v1"),
-        "gemini" | "google-ai-studio" | "google-ai-studio-1" => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
+        "gemini" | "google-ai-studio" | "google-ai-studio-1" => {
+            Some("https://generativelanguage.googleapis.com/v1beta/openai")
+        }
         "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("https://integrate.api.nvidia.com/v1"),
         "mistral" | "mistral-1" => Some("https://api.mistral.ai/v1"),
         "cerebras" | "cerebras-1" => Some("https://api.cerebras.ai/v1"),
@@ -173,34 +193,58 @@ impl ProviderFile {
                 if let Some(url) = default_base_url(&provider.id) {
                     provider.base_url = url.to_owned();
                 } else {
-                    return Err(ProviderConfigError::Invalid { provider: provider.id, reason: "base_url is required" });
+                    return Err(ProviderConfigError::Invalid {
+                        provider: provider.id,
+                        reason: "base_url is required",
+                    });
                 }
             }
             if !provider.base_url.starts_with("https://")
-                && !(provider.local && (provider.base_url.starts_with("http://localhost") || provider.base_url.starts_with("http://127.0.0.1")))
+                && !(provider.local
+                    && (provider.base_url.starts_with("http://localhost")
+                        || provider.base_url.starts_with("http://127.0.0.1")))
             {
-                return Err(ProviderConfigError::Invalid { provider: provider.id, reason: "base_url must use HTTPS unless it is a local loopback provider" });
+                return Err(ProviderConfigError::Invalid {
+                    provider: provider.id,
+                    reason: "base_url must use HTTPS unless it is a local loopback provider",
+                });
             }
             let mut model_ids = HashSet::new();
             for model in &provider.models {
                 if model.id.trim().is_empty() || !model_ids.insert(model.id.clone()) {
-                    return Err(ProviderConfigError::DuplicateModel { provider: provider.id.clone(), model: model.id.clone() });
+                    return Err(ProviderConfigError::DuplicateModel {
+                        provider: provider.id.clone(),
+                        model: model.id.clone(),
+                    });
                 }
             }
-            if !provider.enabled { continue; }
+            if !provider.enabled {
+                continue;
+            }
             let configured_key = provider.api_key.take().filter(|key| !placeholder_key(key));
             let environment_key = env_key_name(&provider.id).and_then(|name| env::var(name).ok());
-            let api_key = configured_key.or_else(|| environment_key.filter(|key| !placeholder_key(key)));
+            let api_key =
+                configured_key.or_else(|| environment_key.filter(|key| !placeholder_key(key)));
             if !provider.local && api_key.is_none() {
-                warnings.push(format!("provider '{}' skipped: API key is missing or is a placeholder", provider.id));
+                warnings.push(format!(
+                    "provider '{}' skipped: API key is missing or is a placeholder",
+                    provider.id
+                ));
                 continue;
             }
             if provider.free_only {
                 provider.models.retain(|model| model.free);
             }
-            loaded.push(LoadedProvider { config: provider, api_key });
+            loaded.push(LoadedProvider {
+                config: provider,
+                api_key,
+            });
         }
-        Ok(LoadedProviderFile { defaults: file.defaults, providers: loaded, warnings })
+        Ok(LoadedProviderFile {
+            defaults: file.defaults,
+            providers: loaded,
+            warnings,
+        })
     }
 }
 
@@ -225,7 +269,9 @@ mod tests {
 
     #[test]
     fn missing_file_is_a_valid_empty_provider_pool() {
-        let loaded = ProviderFile::load_from_path(Path::new("this-file-should-not-exist.providers.json")).unwrap();
+        let loaded =
+            ProviderFile::load_from_path(Path::new("this-file-should-not-exist.providers.json"))
+                .unwrap();
         assert!(loaded.providers.is_empty());
         assert!(!loaded.warnings.is_empty());
     }
