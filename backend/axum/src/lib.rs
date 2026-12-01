@@ -1,3 +1,5 @@
+use uuid::Uuid;
+
 #[path = "agents/runtime.rs"]
 pub mod agent_runtime;
 #[path = "providers/ai.rs"]
