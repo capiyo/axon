@@ -27,7 +27,6 @@ services:
   - type: web
     name: axon
     runtime: static
-    plan: starter
     rootDir: frontend/apps/web
     buildCommand: npm install && npm run build
     staticPublishPath: dist
