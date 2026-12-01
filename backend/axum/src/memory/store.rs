@@ -162,6 +162,7 @@ impl MemoryStore {
                 owner_id,
                 message_id,
                 created_at,
+                content,
                 provider.model_version(),
             )
             .await?
@@ -206,6 +207,7 @@ impl MemoryStore {
                 owner_id,
                 summary_id,
                 updated_at,
+                summary,
                 provider.model_version(),
             )
             .await?
@@ -636,6 +638,7 @@ impl MongoMemoryRepository {
         owner_id: Uuid,
         message_id: Uuid,
         created_at: chrono::DateTime<Utc>,
+        content: &str,
         model_version: &str,
     ) -> Result<bool, MemoryStoreError> {
         Ok(self
@@ -647,6 +650,7 @@ impl MongoMemoryRepository {
                     "owner_id": owner_id.to_string(),
                     "message_id": message_id.to_string(),
                     "created_at": created_at.to_rfc3339(),
+                    "content": content,
                     "model_version": model_version,
                 },
                 None,
