@@ -13,6 +13,7 @@
   --axon-color-accent: var(--axon-brand-blue); --axon-color-accent-text: #FFFFFF;
   --axon-color-selected: #E4ECFF; --axon-color-floating: #FFFFFF;
   --axon-color-assistant: var(--axon-brand-blue); --axon-color-memory: var(--axon-brand-violet);
+  --axon-role-supervisor: var(--axon-brand-blue); --axon-role-assistant: var(--axon-brand-blue); --axon-role-memory: var(--axon-brand-violet); --axon-role-context: var(--axon-brand-violet); --axon-role-frontend: var(--axon-brand-cyan); --axon-role-design: var(--axon-brand-cyan); --axon-role-backend: var(--axon-brand-indigo); --axon-role-architecture: var(--axon-brand-indigo); --axon-role-qa-passing: var(--axon-color-success); --axon-role-qa-failing: var(--axon-color-error);
   --axon-focus-ring: 0 0 0 3px rgba(47,107,255,.35);
   --axon-shadow-soft: rgba(47,107,255,.10);
   --axon-radius-small: 8px; --axon-radius-medium: 12px; --axon-radius-large: 17px; --axon-radius-card: 18px;
