@@ -15,6 +15,9 @@ dist/
 !.env.example
 *.pem
 *.key
+*.jks
+*.keystore
+key.properties
 
 # Editors / OS
 .DS_Store
