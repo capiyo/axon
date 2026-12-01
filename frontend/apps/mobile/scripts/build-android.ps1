@@ -19,6 +19,9 @@ $env:ANDROID_HOME = "D:\Android\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $DefaultKeystore = Join-Path $RepoRoot "funspot-upload.jks"
 
+function Write-Step([string]$Message) {
+    Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message) -ForegroundColor Cyan
+}
 function Ensure-Directory([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
 }
@@ -27,6 +30,7 @@ function Remove-GeneratedPath([string]$Path) {
         Remove-Item -LiteralPath $Path -Recurse -Force
     }
 }
+Write-Step "Preparing D-drive build directories and caches."
 foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
 
 # The signing credential is cached with Windows DPAPI outside the repository.
@@ -34,11 +38,13 @@ $CredentialDirectory = Join-Path $BuildRoot "credentials"
 $CredentialFile = Join-Path $CredentialDirectory "funspot-keystore-password.dpapi"
 Ensure-Directory $CredentialDirectory
 
+Write-Step "Checking Android signing identity."
 $Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
 $Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "funzykey" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
     throw "Original signing keystore not found at '$Keystore'. Keep 'funspot-upload.jks' in the Axon repository root. Do not generate a replacement key."
 }
+Write-Step "Loading or securely caching the signing credential."
 if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
     $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
     $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
@@ -82,6 +88,7 @@ $env:AXON_ANDROID_KEYSTORE = $Keystore
 
 Push-Location $MobileRoot
 try {
+    Write-Step "Validating mobile app configuration."
     $appConfig = Get-Content -Raw "app.json" | ConvertFrom-Json
     $applicationId = $appConfig.expo.android.package
     if ($applicationId -ne "com.tech.Funzy") {
@@ -89,14 +96,17 @@ try {
     }
 
     if (-not $SkipClean) {
+        Write-Step "Cleaning generated Android and Expo build outputs."
         foreach ($relative in @("android\app\build", "android\build", "android\.gradle", ".expo", ".turbo", "node_modules\.cache", "android\app\.cxx")) {
             Remove-GeneratedPath (Join-Path $MobileRoot $relative)
         }
     }
 
+    Write-Step "Checking Expo and Firebase mobile dependencies."
     $expoCli = "node_modules\expo\bin\cli"
     $firebasePlugin = "node_modules\@react-native-firebase\app\app.plugin.js"
     if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin)) {
+        Write-Step "Installing missing mobile dependencies (npm cache is on D:)."
         npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --loglevel=error --cache $env:npm_config_cache
         $npmExitCode = $LASTEXITCODE
         if ($npmExitCode -ne 0) { throw "Mobile dependency installation failed with exit code $npmExitCode." }
@@ -106,10 +116,12 @@ try {
     }
 
     if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
+        Write-Step "Generating the native Android project with Expo."
         npx.cmd expo prebuild --platform android --no-install --no-telemetry
         if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
     }
 
+    Write-Step "Configuring release signing for the Android build."
     $gradleFile = Join-Path $MobileRoot "android\app\build.gradle"
     if (-not (Test-Path $gradleFile)) { throw "Missing generated Gradle file: $gradleFile" }
     $gradle = Get-Content -Raw $gradleFile
@@ -144,13 +156,16 @@ try {
     Push-Location (Join-Path $MobileRoot "android")
     try {
         if ($Artifact -in @("apk", "both")) {
+            Write-Step "Building signed release APK with Gradle."
             .\gradlew.bat --no-daemon :app:assembleRelease --console=plain
             if ($LASTEXITCODE -ne 0) { throw "APK build failed: $LASTEXITCODE" }
         }
         if ($Artifact -in @("aab", "both")) {
+            Write-Step "Building signed release AAB with Gradle."
             .\gradlew.bat --no-daemon :app:bundleRelease --console=plain
             if ($LASTEXITCODE -ne 0) { throw "AAB build failed: $LASTEXITCODE" }
         }
+        Write-Step "Verifying generated release artifacts."
         if ($Artifact -in @("apk", "both")) {
             $apk = Join-Path (Get-Location) "app\build\outputs\apk\release\app-release.apk"
             if (-not (Test-Path $apk)) { throw "APK output missing: $apk" }
@@ -163,6 +178,7 @@ try {
         }
     } finally { Pop-Location }
 } finally {
+    Write-Step "Clearing signing secrets from the process environment."
     Remove-Item Env:AXON_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
     Remove-Item Env:AXON_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
     Pop-Location
