@@ -44,7 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if firebase_messaging.is_none() {
         tracing::warn!(
-            "Firebase push delivery is disabled; configure FIREBASE_SERVICE_ACCOUNT_JSON"
+            "Firebase push delivery is disabled; configure FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY"
         );
     }
 

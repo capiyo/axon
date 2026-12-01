@@ -48,12 +48,12 @@ The checked-in `GoogleService-Info.plist` and `ios.googleServicesFile` use the m
 ## Backend
 
 - `FIREBASE_PROJECT_ID=funzy-d56d7` is required for Firebase ID-token verification.
-- `FIREBASE_SERVICE_ACCOUNT_JSON` optionally enables the server-side FCM HTTP v1 sender. Set its value to the complete service-account JSON in the backend deployment secret store. Grant the service account Firebase Cloud Messaging API send permission. Never add it to frontend environment files or the repository.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` optionally enables the server-side FCM HTTP v1 sender. Alternatively, set `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` separately; `FIREBASE_PROJECT_ID` is already required, and `FIREBASE_TOKEN_URI` is optional. Set every credential only in the backend deployment secret store. Grant the service account Firebase Cloud Messaging API send permission. Never add private keys to frontend environment files or the repository.
 - MongoDB connection settings remain separate and continue to be Axon's authoritative application persistence.
 
 ## Important push-delivery caveat
 
-The web client obtains a Firebase Messaging registration token with the VAPID key. Native Android and iOS clients use React Native Firebase Messaging to obtain FCM registration tokens, and token rotations are re-registered with Axon's API. The backend includes an FCM HTTP v1 sender and MongoDB-backed notification persistence/fan-out for Explore, task and chat events when `FIREBASE_SERVICE_ACCOUNT_JSON` is configured. Raw APNs tokens are not accepted as FCM registration tokens; iOS uses the FCM token returned by the native Firebase Messaging SDK.
+The web client obtains a Firebase Messaging registration token with the VAPID key. Native Android and iOS clients use React Native Firebase Messaging to obtain FCM registration tokens, and token rotations are re-registered with Axon's API. The backend includes an FCM HTTP v1 sender and MongoDB-backed notification persistence/fan-out for Explore, task and chat events when service-account credentials are configured (`FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_CLIENT_EMAIL` plus `FIREBASE_PRIVATE_KEY`). Raw APNs tokens are not accepted as FCM registration tokens; iOS uses the FCM token returned by the native Firebase Messaging SDK.
 
 ## Console checklist
 
