@@ -605,3 +605,114 @@ body {
 .auth-notice { color: #9de4b0; background: #173d29; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5; margin: 12px 0; }
 .auth-footnote { color: #82998a; font-size: 10px; text-align: center; margin: 20px 0 0; }
 @media (max-width: 520px) { .auth-card { padding: 26px 21px; border-radius: 18px; } .auth-shell { padding: 18px 12px; } }
+
+
+/* Funspot-scale conversation cards: rich previews, agent participation and useful activity metadata. */
+.chat-list { gap: 13px; }
+.session-card.chat-list-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  min-height: 190px;
+  padding: 19px 18px;
+  border: 1px solid var(--axon-color-border);
+  border-radius: 17px;
+  background: var(--axon-color-surface);
+  color: var(--axon-color-text);
+  text-align: left;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.session-card.chat-list-item:hover {
+  background: var(--axon-color-surface-raised);
+  border-color: var(--axon-color-border-strong);
+  transform: translateY(-1px);
+}
+.session-card.chat-list-item.active {
+  background: color-mix(in srgb, var(--axon-color-selected) 72%, var(--axon-color-surface));
+  border-color: var(--axon-color-accent);
+  box-shadow: inset 3px 0 0 var(--axon-color-accent);
+}
+.session-card-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 43px;
+  width: 43px;
+  height: 43px;
+  border-radius: 15px;
+  background: var(--axon-color-selected);
+  color: var(--axon-color-accent);
+  font: 800 16px Manrope, sans-serif;
+}
+.session-card-content { display: flex; flex: 1; flex-direction: column; gap: 10px; min-width: 0; }
+.session-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.session-card-heading strong {
+  min-width: 0;
+  color: var(--axon-color-text);
+  font: 800 14px Manrope, sans-serif;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.session-card-heading > small {
+  flex: 0 0 auto;
+  color: var(--axon-color-text-subtle);
+  font: 500 9px "DM Mono", monospace;
+  white-space: nowrap;
+}
+.session-card-last-label {
+  color: var(--axon-color-accent);
+  font: 700 8px "DM Mono", monospace;
+  letter-spacing: .1em;
+}
+.session-card-preview {
+  display: block;
+  color: var(--axon-color-text-muted);
+  font-size: 11px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.session-card-agent-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding-top: 2px; }
+.session-card-agent-stack { display: inline-flex; align-items: center; flex: 0 0 auto; padding-left: 2px; }
+.session-card-agent-avatar, .session-card-agent-overflow {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -3px;
+  border: 2px solid var(--axon-color-surface);
+  border-radius: 50%;
+  background: var(--axon-color-selected);
+  color: var(--axon-color-accent);
+  font: 800 8px Manrope, sans-serif;
+}
+.session-card-agent-overflow { background: var(--axon-color-surface-raised); color: var(--axon-color-text-muted); }
+.session-card-agent-copy { display: grid; gap: 3px; min-width: 0; }
+.session-card-agent-copy strong { color: var(--axon-color-text); font-size: 9px; font-weight: 800; }
+.session-card-agent-copy small { color: var(--axon-color-text-subtle); font-size: 9px; line-height: 1.4; overflow-wrap: anywhere; }
+.session-card-progress-wrap { display: grid; gap: 6px; width: 100%; }
+.session-card-progress-label { display: flex; justify-content: space-between; color: var(--axon-color-text-subtle); font: 700 8px "DM Mono", monospace; letter-spacing: .08em; }
+.session-card-progress-label strong { color: var(--axon-color-accent); }
+.session-card-progress { display: block; width: 100%; height: 5px; overflow: hidden; border-radius: 999px; background: var(--axon-color-selected); }
+.session-card-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--axon-color-accent); transition: width .2s ease; }
+.session-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 9px; border-top: 1px solid var(--axon-color-border); }
+.session-card-stats { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 12px; color: var(--axon-color-text-subtle); font-size: 9px; }
+.session-card-stats > span + span::before { content: "·"; margin-right: 12px; color: var(--axon-color-border-strong); }
+.session-card-stats strong { color: var(--axon-color-text); font-weight: 800; }
+.session-card-actions { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+.session-card-like { color: var(--axon-color-accent); font-size: 15px; cursor: pointer; line-height: 1; }
+.session-card-archive { color: var(--axon-color-text-muted); font-size: 9px; cursor: pointer; }
+.session-card-like:focus-visible, .session-card-archive:focus-visible { outline: 2px solid var(--axon-color-accent); outline-offset: 3px; border-radius: 4px; }
+@media (min-width: 901px) {
+  .chat-layout { grid-template-columns: minmax(330px, 42%) minmax(0, 1fr); }
+  .session-card.chat-list-item { padding: 20px 18px; }
+}
+@media (max-width: 560px) {
+  .session-card.chat-list-item { min-height: 0; padding: 18px 15px; gap: 11px; }
+  .session-card-avatar { flex-basis: 38px; width: 38px; height: 38px; border-radius: 13px; }
+  .session-card-heading { gap: 7px; }
+  .session-card-heading strong { font-size: 13px; }
+  .session-card-preview { font-size: 12px; line-height: 1.65; }
+  .session-card-footer { align-items: flex-start; flex-direction: column; }
+  .session-card-actions { align-self: flex-end; }
+}
