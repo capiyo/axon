@@ -7,7 +7,7 @@
 use reqwest::{header, Url};
 use serde::Deserialize;
 use serde_json::json;
-use std::{env, time::Duration};
+use std::{env, time::{Duration, Instant}};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -24,6 +24,67 @@ pub enum AgentRuntimeError {
     EmptyResponse,
     #[error("agent provider response was invalid: {0}")]
     InvalidResponse(String),
+    #[error(transparent)]
+    Provider(#[from] ProviderError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ProviderError {
+    #[error("provider rate limit reached")]
+    RateLimited { retry_after: Option<Duration> },
+    #[error("provider request timed out")]
+    Timeout,
+    #[error("provider credentials were rejected")]
+    Unauthorized,
+    #[error("provider context limit was exceeded")]
+    ContextTooLong,
+    #[error("provider server is temporarily unavailable")]
+    ServerError,
+    #[error("provider response was malformed")]
+    Malformed,
+    #[error("provider request failed: {0}")]
+    Other(String),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RateLimitHeaders {
+    pub limit: Option<String>,
+    pub remaining: Option<String>,
+    pub reset: Option<String>,
+    pub retry_after: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentExecutionResult {
+    pub content: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub tokens_estimated: bool,
+    pub latency_ms: u64,
+    pub rate_limit: Option<RateLimitHeaders>,
+}
+
+fn provider_error_for_status(
+    status: reqwest::StatusCode,
+    headers: &header::HeaderMap,
+) -> ProviderError {
+    match status.as_u16() {
+        401 | 403 => ProviderError::Unauthorized,
+        408 => ProviderError::Timeout,
+        413 => ProviderError::ContextTooLong,
+        429 => ProviderError::RateLimited {
+            retry_after: headers.get(header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse::<u64>().ok())
+                .map(Duration::from_secs),
+        },
+        500..=599 => ProviderError::ServerError,
+        code => ProviderError::Other(format!("http_status_{code}")),
+    }
+}
+
+fn response_header(headers: &header::HeaderMap, name: &str) -> Option<String> {
+    headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_owned)
 }
 
 #[derive(Debug, Clone)]
@@ -39,6 +100,16 @@ pub struct AgentRuntime {
 #[derive(Debug, Deserialize)]
 struct CompletionResponse {
     choices: Vec<CompletionChoice>,
+    #[serde(default)]
+    usage: Option<CompletionUsage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CompletionUsage {
+    #[serde(default)]
+    prompt_tokens: u64,
+    #[serde(default)]
+    completion_tokens: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,6 +125,16 @@ struct CompletionMessage {
 #[derive(Debug, Deserialize)]
 struct AnthropicResponse {
     content: Vec<AnthropicContent>,
+    #[serde(default)]
+    usage: Option<AnthropicUsage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnthropicUsage {
+    #[serde(default)]
+    input_tokens: u64,
+    #[serde(default)]
+    output_tokens: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -246,14 +327,27 @@ impl AgentRuntime {
         &self.provider
     }
 
-    /// Execute one bounded task. The caller handles authorization, memory
-    /// selection, persistence, retries, and task lifecycle transitions.
+    /// Backwards-compatible content-only execution method.
     pub async fn execute(
         &self,
         system_context: &str,
         objective: &str,
         idempotency_key: &str,
     ) -> Result<String, AgentRuntimeError> {
+        self.execute_detailed(system_context, objective, idempotency_key)
+            .await
+            .map(|result| result.content)
+            .map_err(AgentRuntimeError::Provider)
+    }
+
+    /// Execute a task and return structured usage, latency and rate-limit metadata.
+    pub async fn execute_detailed(
+        &self,
+        system_context: &str,
+        objective: &str,
+        idempotency_key: &str,
+    ) -> Result<AgentExecutionResult, ProviderError> {
+        let started = Instant::now();
         let request = self.client.post(self.endpoint.clone());
         let response = if self.anthropic {
             let request = request.header("anthropic-version", "2023-06-01");
@@ -272,7 +366,8 @@ impl AgentRuntime {
                     "messages": [{"role": "user", "content": objective}]
                 }))
                 .send()
-                .await?
+                .await
+                .map_err(|error| if error.is_timeout() { ProviderError::Timeout } else { ProviderError::Other("network request failed".into()) })?
         } else {
             let request = if let Some(api_key) = &self.api_key {
                 request.header(header::AUTHORIZATION, format!("Bearer {api_key}"))
@@ -291,38 +386,81 @@ impl AgentRuntime {
                     ]
                 }))
                 .send()
-                .await?
+                .await
+                .map_err(|error| if error.is_timeout() { ProviderError::Timeout } else { ProviderError::Other("network request failed".into()) })?
+        };
+
+        let headers = response.headers().clone();
+        let rate_limit = RateLimitHeaders {
+            limit: response_header(&headers, "x-ratelimit-limit")
+                .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-limit")),
+            remaining: response_header(&headers, "x-ratelimit-remaining")
+                .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-remaining")),
+            reset: response_header(&headers, "x-ratelimit-reset")
+                .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-reset")),
+            retry_after: response_header(&headers, "retry-after"),
         };
         if !response.status().is_success() {
-            return Err(AgentRuntimeError::HttpStatus(response.status()));
+            return Err(provider_error_for_status(response.status(), &headers));
         }
-        let content = if self.anthropic {
-            let body: AnthropicResponse = response
-                .json()
-                .await
-                .map_err(|error| AgentRuntimeError::InvalidResponse(error.to_string()))?;
-            body.content
-                .into_iter()
+
+        let (content, input_tokens, output_tokens, tokens_estimated) = if self.anthropic {
+            let body: AnthropicResponse = response.json().await.map_err(|_| ProviderError::Malformed)?;
+            let content = body.content.into_iter()
                 .filter_map(|block| block.text)
                 .collect::<Vec<_>>()
-                .join("\\n")
+                .join("\n")
+                .trim()
+                .to_owned();
+            let (input, output, estimated) = match body.usage {
+                Some(usage) => (usage.input_tokens, usage.output_tokens, false),
+                None => (
+                    ((system_context.chars().count() + objective.chars().count()) as u64 / 4).max(1),
+                    (content.chars().count() as u64 / 4).max(1),
+                    true,
+                ),
+            };
+            (content, input, output, estimated)
         } else {
-            let body: CompletionResponse = response
-                .json()
-                .await
-                .map_err(|error| AgentRuntimeError::InvalidResponse(error.to_string()))?;
-            body.choices
-                .into_iter()
+            let body: CompletionResponse = response.json().await.map_err(|_| ProviderError::Malformed)?;
+            let content = body.choices.into_iter()
                 .next()
                 .and_then(|choice| choice.message.content)
                 .unwrap_or_default()
+                .trim()
+                .to_owned();
+            let (input, output, estimated) = match body.usage {
+                Some(usage) => (usage.prompt_tokens, usage.completion_tokens, false),
+                None => (
+                    ((system_context.chars().count() + objective.chars().count()) as u64 / 4).max(1),
+                    (content.chars().count() as u64 / 4).max(1),
+                    true,
+                ),
+            };
+            (content, input, output, estimated)
         };
-        let content = content.trim().to_owned();
+
         if content.is_empty() {
-            return Err(AgentRuntimeError::EmptyResponse);
+            return Err(ProviderError::Malformed);
         }
-        Ok(content)
+        Ok(AgentExecutionResult {
+            content,
+            input_tokens,
+            output_tokens,
+            tokens_estimated,
+            latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+            rate_limit: if rate_limit.limit.is_some()
+                || rate_limit.remaining.is_some()
+                || rate_limit.reset.is_some()
+                || rate_limit.retry_after.is_some()
+            {
+                Some(rate_limit)
+            } else {
+                None
+            },
+        })
     }
+
 }
 
 #[cfg(test)]
@@ -337,6 +475,26 @@ mod tests {
             .flat_map(char::to_uppercase)
             .collect::<String>();
         assert_eq!(slug, "OPENAIGPT41");
+    }
+
+    #[test]
+    fn provider_http_statuses_map_to_structured_errors() {
+        let headers = header::HeaderMap::new();
+        assert_eq!(provider_error_for_status(reqwest::StatusCode::UNAUTHORIZED, &headers), ProviderError::Unauthorized);
+        assert_eq!(provider_error_for_status(reqwest::StatusCode::FORBIDDEN, &headers), ProviderError::Unauthorized);
+        assert_eq!(provider_error_for_status(reqwest::StatusCode::PAYLOAD_TOO_LARGE, &headers), ProviderError::ContextTooLong);
+        assert_eq!(provider_error_for_status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, &headers), ProviderError::ServerError);
+        assert_eq!(provider_error_for_status(reqwest::StatusCode::BAD_REQUEST, &headers), ProviderError::Other("http_status_400".into()));
+    }
+
+    #[test]
+    fn rate_limit_error_extracts_retry_after_without_response_body() {
+        let mut headers = header::HeaderMap::new();
+        headers.insert(header::RETRY_AFTER, header::HeaderValue::from_static("17"));
+        assert_eq!(
+            provider_error_for_status(reqwest::StatusCode::TOO_MANY_REQUESTS, &headers),
+            ProviderError::RateLimited { retry_after: Some(Duration::from_secs(17)) }
+        );
     }
 
     #[test]
