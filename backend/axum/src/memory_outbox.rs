@@ -378,10 +378,8 @@ impl MemoryOutbox {
         requester_user_id: Uuid,
         limit: usize,
         qoin_scoring_version: &str,
-    ) -> Result<
-        Option<(Uuid, Option<Uuid>, Option<String>, Vec<MemoryDocument>)>,
-        MemoryOutboxError,
-    > {
+    ) -> Result<Option<(Uuid, Option<Uuid>, Option<String>, Vec<MemoryDocument>)>, MemoryOutboxError>
+    {
         let chat = self
             .backend
             .collection::<mongodb::bson::Document>("chats")
@@ -415,9 +413,7 @@ impl MemoryOutbox {
         let epochs = self
             .backend
             .collection::<SessionEpochDocument>("memory_session_epochs");
-        let mut epoch = epochs
-            .find_one(doc! { "_id": &epoch_key }, None)
-            .await?;
+        let mut epoch = epochs.find_one(doc! { "_id": &epoch_key }, None).await?;
 
         if epoch.is_none() {
             let refs = self
@@ -479,8 +475,8 @@ impl MemoryOutbox {
         {
             return Ok(None);
         }
-        let epoch_id = Uuid::parse_str(&epoch.epoch_id)
-            .map_err(|_| MemoryOutboxError::VersionConflict)?;
+        let epoch_id =
+            Uuid::parse_str(&epoch.epoch_id).map_err(|_| MemoryOutboxError::VersionConflict)?;
         let pinned_task_id = epoch
             .task_id
             .as_deref()
@@ -495,10 +491,10 @@ impl MemoryOutbox {
             .map_err(|_| MemoryOutboxError::VersionConflict)?;
         let mut documents = Vec::with_capacity(epoch.documents.len().min(limit));
         for pin in epoch.documents.iter().take(limit.clamp(1, 100)) {
-            let memory_id = Uuid::parse_str(&pin.memory_id)
-                .map_err(|_| MemoryOutboxError::VersionConflict)?;
-            let version = u64::try_from(pin.version)
-                .map_err(|_| MemoryOutboxError::VersionConflict)?;
+            let memory_id =
+                Uuid::parse_str(&pin.memory_id).map_err(|_| MemoryOutboxError::VersionConflict)?;
+            let version =
+                u64::try_from(pin.version).map_err(|_| MemoryOutboxError::VersionConflict)?;
             let Some(document) = repository.get_version(memory_id, version).await? else {
                 return Err(MemoryOutboxError::VersionConflict);
             };
