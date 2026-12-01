@@ -79,7 +79,8 @@ tokens must never be registered as FCM tokens.
 
 The backend now includes an FCM HTTP v1 sender in
 `backend/axum/src/firebase_messaging.rs`, loads it from the server-only
-`FIREBASE_SERVICE_ACCOUNT_JSON` secret, caches OAuth access tokens, and
+`FIREBASE_SERVICE_ACCOUNT_JSON` or the server-only `FIREBASE_CLIENT_EMAIL` plus
+`FIREBASE_PRIVATE_KEY` secrets, caches OAuth access tokens, and
 supports push fan-out from Explore notification events. Notification records
 are persisted in MongoDB before delivery. The authenticated MongoDB device
 registry is the source of recipient tokens. Delivery failures are logged and
