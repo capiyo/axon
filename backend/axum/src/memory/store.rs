@@ -156,7 +156,8 @@ impl MemoryStore {
         created_at: chrono::DateTime<Utc>,
         provider: &dyn MemoryVectorProvider,
     ) -> Result<(), MemoryStoreError> {
-        if self.repository
+        if self
+            .repository
             .chat_vector_is_current(
                 workspace_id,
                 owner_id,
@@ -195,13 +196,15 @@ impl MemoryStore {
         provider: &dyn MemoryVectorProvider,
     ) -> Result<(), MemoryStoreError> {
         use sha2::{Digest, Sha256};
-        let digest = Sha256::digest([b"axon-chat-summary:".as_slice(), chat_id.as_bytes()].concat());
+        let digest =
+            Sha256::digest([b"axon-chat-summary:".as_slice(), chat_id.as_bytes()].concat());
         let mut bytes = [0u8; 16];
         bytes.copy_from_slice(&digest[..16]);
         bytes[6] = (bytes[6] & 0x0f) | 0x50;
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         let summary_id = Uuid::from_bytes(bytes);
-        if self.repository
+        if self
+            .repository
             .chat_vector_is_current(
                 workspace_id,
                 owner_id,

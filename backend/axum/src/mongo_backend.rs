@@ -295,12 +295,8 @@ impl MongoBackend {
         .await?;
         self.ensure_index("memory_events", doc! { "event_id": 1 }, true)
             .await?;
-        self.ensure_index(
-            "memory_event_sequences",
-            doc! { "workspace_id": 1 },
-            true,
-        )
-        .await?;
+        self.ensure_index("memory_event_sequences", doc! { "workspace_id": 1 }, true)
+            .await?;
         self.ensure_index(
             "memory_events",
             doc! { "workspace_id": 1, "sequence": 1 },

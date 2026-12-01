@@ -34,7 +34,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;
 
     let config = BackendConfig::from_env()?;
-    let settings = config.mongo.as_ref()
+    let settings = config
+        .mongo
+        .as_ref()
         .ok_or("AXON_MONGODB_URI is required; MongoDB is the only persistence backend")?;
     let backend = MongoBackend::connect(
         &settings.uri,
@@ -42,15 +44,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings.connect_timeout,
         settings.server_selection_timeout,
         settings.max_pool_size,
-    ).await?;
+    )
+    .await?;
 
     let cache = Arc::new(CacheLayer::new(&backend).await?);
     let entity_repository = Arc::new(MongoEntityRepository::new(backend.clone()));
-    let memory_documents: Arc<dyn MemoryDocumentRepository> =
-        Arc::new(MongoMemoryDocumentRepository::from_backend(backend.clone(), &settings.collection).await?);
-    let capability_memory = Arc::new(
-        MemoryRepository::connect(&settings.uri, &settings.database).await?
+    let memory_documents: Arc<dyn MemoryDocumentRepository> = Arc::new(
+        MongoMemoryDocumentRepository::from_backend(backend.clone(), &settings.collection).await?,
     );
+    let capability_memory =
+        Arc::new(MemoryRepository::connect(&settings.uri, &settings.database).await?);
     let agent_memory = MemoryStore::new(backend.clone());
     let semantic_embeddings = OpenAiCompatibleMemoryVectorProvider::from_environment()?;
     let memory_vector_provider: Arc<dyn MemoryVectorProvider> = match semantic_embeddings {
@@ -81,7 +84,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_chat_memory_store(Some(ChatMemoryStore::new(backend.clone())))
         .with_agent_memory_store(Some(agent_memory))
         .with_memory_document_repository(Some(memory_documents.clone()))
-        .with_memory_outbox(Some(MemoryOutbox::new(backend.clone(), memory_documents.clone())))
+        .with_memory_outbox(Some(MemoryOutbox::new(
+            backend.clone(),
+            memory_documents.clone(),
+        )))
         .with_memory_repository(Some(capability_memory))
         .with_qoin_vector_client(qoin_vectors)
         .with_qoin_memory_scoring_config(config.qoin_memory_scoring)
@@ -93,11 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Backfill every existing transcript after deployment. New messages are
     // indexed synchronously on write; this pass covers the historical corpus.
-    if let (
-        Some(chat_store),
-        Some(memory_store),
-        Some(vector_provider),
-    ) = (
+    if let (Some(chat_store), Some(memory_store), Some(vector_provider)) = (
         state.chat_memory.clone(),
         state.memory_store.clone(),
         state.memory_vector_provider.clone(),
@@ -155,14 +157,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             ),
                         }
                     }
-                    let approved_memory = detail.memory
+                    let approved_memory = detail
+                        .memory
                         .iter()
                         .filter(|entry| entry.status == "approved")
                         .take(30)
                         .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
                         .collect::<Vec<_>>()
                         .join("\n");
-                    let recent_messages = detail.messages
+                    let recent_messages = detail
+                        .messages
                         .iter()
                         .rev()
                         .take(24)
@@ -199,7 +203,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
-            tracing::info!(indexed_messages, "historical chat embedding backfill completed");
+            tracing::info!(
+                indexed_messages,
+                "historical chat embedding backfill completed"
+            );
         });
     }
 

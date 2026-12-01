@@ -1,7 +1,6 @@
 use crate::supervisor::{
-    ChecklistItem, ChecklistProposal, DeterministicCheck, EvidenceReference,
-    SupervisionOutcome, SupervisorReview, SupervisorRun, SupervisorRunStatus,
-    SupervisorVerdict, WorkerResult,
+    ChecklistItem, ChecklistProposal, DeterministicCheck, EvidenceReference, SupervisionOutcome,
+    SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict, WorkerResult,
 };
 use uuid::Uuid;
 
@@ -111,7 +110,10 @@ fn repair_rounds_are_bounded_and_terminal_failure_cannot_restart() {
             let previous_checks = run.deterministic_checks.clone();
             run.start_repair().unwrap();
             assert_eq!(run.repair_rounds_used, round + 1);
-            assert!(decision.reasons.iter().all(|reason| run.repair_feedback.contains(reason)));
+            assert!(decision
+                .reasons
+                .iter()
+                .all(|reason| run.repair_feedback.contains(reason)));
             assert_eq!(run.previous_worker_results, previous_workers);
             assert_eq!(run.previous_deterministic_checks, previous_checks);
             assert!(run.worker_results.is_empty());

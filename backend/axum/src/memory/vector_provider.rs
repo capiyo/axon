@@ -101,7 +101,6 @@ impl MemoryVectorProvider for LexicalMemoryVectorProvider {
     }
 }
 
-
 /// OpenAI-compatible semantic embeddings. Configure AXON_EMBEDDING_API_KEY,
 /// AXON_EMBEDDING_BASE_URL (optional), and AXON_EMBEDDING_MODEL (optional).
 #[derive(Clone)]
@@ -180,12 +179,13 @@ impl MemoryVectorProvider for OpenAiCompatibleMemoryVectorProvider {
             .json()
             .await
             .map_err(|_| MemoryVectorProviderError::InvalidVector)?;
-        let mut values = payload.data.into_iter().next()
+        let mut values = payload
+            .data
+            .into_iter()
+            .next()
             .ok_or(MemoryVectorProviderError::InvalidVector)?
             .embedding;
-        if values.is_empty()
-            || values.len() > 4096
-            || values.iter().any(|value| !value.is_finite())
+        if values.is_empty() || values.len() > 4096 || values.iter().any(|value| !value.is_finite())
         {
             return Err(MemoryVectorProviderError::InvalidVector);
         }
@@ -200,7 +200,10 @@ impl MemoryVectorProvider for OpenAiCompatibleMemoryVectorProvider {
         for value in &mut values {
             *value = (f64::from(*value) / norm) as f32;
         }
-        let vector = QoinVector { values, model_version: self.model_version.clone() };
+        let vector = QoinVector {
+            values,
+            model_version: self.model_version.clone(),
+        };
         validate_memory_key(&vector, self.model_version())?;
         Ok(vector)
     }

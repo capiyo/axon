@@ -2,7 +2,10 @@
 use crate::{
     audit::AuditEvent,
     mongo_backend::{MongoBackend, MongoBackendError},
-    storage::{AgentCredentialIdentity, EntityKind, IssuedAgentCredential, StorageError, StorageMutation, StoredEntity},
+    storage::{
+        AgentCredentialIdentity, EntityKind, IssuedAgentCredential, StorageError, StorageMutation,
+        StoredEntity,
+    },
 };
 use chrono::Utc;
 use futures_util::TryStreamExt;
@@ -150,7 +153,9 @@ impl MongoEntityRepository {
     }
 
     async fn next_audit_sequence(&self, workspace_id: Uuid) -> Result<u64, MongoEntityError> {
-        let counters = self.backend.collection::<AuditSequenceDocument>("audit_sequences");
+        let counters = self
+            .backend
+            .collection::<AuditSequenceDocument>("audit_sequences");
         let counter = counters.find_one_and_update(
             doc! { "workspace_id": workspace_id.to_string() },
             doc! { "$inc": { "sequence": 1_i64 }, "$setOnInsert": { "workspace_id": workspace_id.to_string() } },
@@ -263,12 +268,21 @@ impl MongoEntityRepository {
         user_id: Uuid,
         usage_date: &str,
     ) -> Result<u64, MongoEntityError> {
-        let spend = self.backend.collection::<DailySpendDocument>("model_daily_spend");
-        let record = spend.find_one(doc! {
-            "user_id": user_id.to_string(),
-            "usage_date": usage_date,
-        }, None).await?;
-        Ok(record.map(|value| value.spent_micros.max(0) as u64).unwrap_or(0))
+        let spend = self
+            .backend
+            .collection::<DailySpendDocument>("model_daily_spend");
+        let record = spend
+            .find_one(
+                doc! {
+                    "user_id": user_id.to_string(),
+                    "usage_date": usage_date,
+                },
+                None,
+            )
+            .await?;
+        Ok(record
+            .map(|value| value.spent_micros.max(0) as u64)
+            .unwrap_or(0))
     }
 
     /// Reserve budget with a single conditional increment. Competing requests
@@ -281,36 +295,48 @@ impl MongoEntityRepository {
         amount_micros: u64,
         daily_limit_micros: u64,
     ) -> Result<bool, MongoEntityError> {
-        let Ok(amount) = i64::try_from(amount_micros) else { return Ok(false) };
-        let Ok(limit) = i64::try_from(daily_limit_micros) else { return Ok(false) };
-        if amount > limit { return Ok(false) }
+        let Ok(amount) = i64::try_from(amount_micros) else {
+            return Ok(false);
+        };
+        let Ok(limit) = i64::try_from(daily_limit_micros) else {
+            return Ok(false);
+        };
+        if amount > limit {
+            return Ok(false);
+        }
 
         let now = Utc::now().to_rfc3339();
-        let spend = self.backend.collection::<DailySpendDocument>("model_daily_spend");
-        let result = spend.find_one_and_update(
-            doc! {
-                "user_id": user_id.to_string(),
-                "usage_date": usage_date,
-                "spent_micros": { "$lte": limit - amount },
-            },
-            doc! {
-                "$inc": { "spent_micros": amount },
-                "$set": { "updated_at": &now },
-                "$setOnInsert": {
+        let spend = self
+            .backend
+            .collection::<DailySpendDocument>("model_daily_spend");
+        let result = spend
+            .find_one_and_update(
+                doc! {
                     "user_id": user_id.to_string(),
                     "usage_date": usage_date,
-                }
-            },
-            FindOneAndUpdateOptions::builder()
-                .upsert(true)
-                .return_document(ReturnDocument::After)
-                .build(),
-        ).await;
+                    "spent_micros": { "$lte": limit - amount },
+                },
+                doc! {
+                    "$inc": { "spent_micros": amount },
+                    "$set": { "updated_at": &now },
+                    "$setOnInsert": {
+                        "user_id": user_id.to_string(),
+                        "usage_date": usage_date,
+                    }
+                },
+                FindOneAndUpdateOptions::builder()
+                    .upsert(true)
+                    .return_document(ReturnDocument::After)
+                    .build(),
+            )
+            .await;
         let Some(record) = (match result {
             Ok(value) => value,
             Err(error) if error.to_string().contains("E11000") => return Ok(false),
             Err(error) => return Err(error.into()),
-        }) else { return Ok(false) };
+        }) else {
+            return Ok(false);
+        };
 
         let mut event = AuditEvent::attributed(
             format!("human:{user_id}"),
@@ -325,12 +351,17 @@ impl MongoEntityRepository {
             }),
         );
         event.sequence = self.next_audit_sequence(workspace_id).await?;
-        self.audit_events.insert_one(AuditDocument {
-            event_id: event.event_id,
-            workspace_id: Some(workspace_id.to_string()),
-            occurred_at: event.occurred_at.to_rfc3339(),
-            event,
-        }, None).await?;
+        self.audit_events
+            .insert_one(
+                AuditDocument {
+                    event_id: event.event_id,
+                    workspace_id: Some(workspace_id.to_string()),
+                    occurred_at: event.occurred_at.to_rfc3339(),
+                    event,
+                },
+                None,
+            )
+            .await?;
         Ok(true)
     }
 
@@ -353,23 +384,28 @@ impl MongoEntityRepository {
         if let Some(avatar_url) = avatar_url {
             profile_update.insert("avatar_url", avatar_url);
         }
-        let user = users.find_one_and_update(
-            doc! { "provider": "google", "subject": subject },
-            doc! {
-                "$set": profile_update,
-                "$setOnInsert": {
-                    "id": candidate_id.to_string(),
-                    "provider": "google",
-                    "subject": subject,
-                    "created_at": &now,
-                    "personal_workspace_id": mongodb::bson::Bson::Null,
-                }
-            },
-            FindOneAndUpdateOptions::builder()
-                .upsert(true)
-                .return_document(ReturnDocument::After)
-                .build(),
-        ).await?.ok_or_else(|| MongoEntityError::InvalidDocument("Google user upsert returned no document"))?;
+        let user = users
+            .find_one_and_update(
+                doc! { "provider": "google", "subject": subject },
+                doc! {
+                    "$set": profile_update,
+                    "$setOnInsert": {
+                        "id": candidate_id.to_string(),
+                        "provider": "google",
+                        "subject": subject,
+                        "created_at": &now,
+                        "personal_workspace_id": mongodb::bson::Bson::Null,
+                    }
+                },
+                FindOneAndUpdateOptions::builder()
+                    .upsert(true)
+                    .return_document(ReturnDocument::After)
+                    .build(),
+            )
+            .await?
+            .ok_or_else(|| {
+                MongoEntityError::InvalidDocument("Google user upsert returned no document")
+            })?;
 
         let user_id = Uuid::parse_str(&user.id)
             .map_err(|_| MongoEntityError::InvalidDocument("stored user id is invalid"))?;
@@ -389,11 +425,15 @@ impl MongoEntityRepository {
                 created_at: candidate.created_at.to_rfc3339(),
                 payload: entity,
             };
-            self.entities.replace_one(
-                doc! { "kind": "workspace", "id": &stored.id },
-                stored,
-                mongodb::options::ReplaceOptions::builder().upsert(true).build(),
-            ).await?;
+            self.entities
+                .replace_one(
+                    doc! { "kind": "workspace", "id": &stored.id },
+                    stored,
+                    mongodb::options::ReplaceOptions::builder()
+                        .upsert(true)
+                        .build(),
+                )
+                .await?;
 
             let linked = users.find_one_and_update(
                 doc! { "id": user_id.to_string(), "personal_workspace_id": mongodb::bson::Bson::Null },
@@ -413,36 +453,50 @@ impl MongoEntityRepository {
                         serde_json::json!({"provisioned_by":"google_oauth"}),
                     );
                     event.sequence = self.next_audit_sequence(candidate.id).await?;
-                    self.audit_events.insert_one(AuditDocument {
-                        event_id: event.event_id,
-                        workspace_id: event.workspace_id.map(|id| id.to_string()),
-                        occurred_at: event.occurred_at.to_rfc3339(),
-                        event,
-                    }, None).await?;
+                    self.audit_events
+                        .insert_one(
+                            AuditDocument {
+                                event_id: event.event_id,
+                                workspace_id: event.workspace_id.map(|id| id.to_string()),
+                                occurred_at: event.occurred_at.to_rfc3339(),
+                                event,
+                            },
+                            None,
+                        )
+                        .await?;
                     candidate
                 }
                 Some(id) => self.load_workspace(&id).await?,
                 None => {
-                    let canonical = users.find_one(doc! { "id": user_id.to_string() }, None)
+                    let canonical = users
+                        .find_one(doc! { "id": user_id.to_string() }, None)
                         .await?
                         .and_then(|record| record.personal_workspace_id)
-                        .ok_or_else(|| MongoEntityError::InvalidDocument("personal workspace pointer missing"))?;
+                        .ok_or_else(|| {
+                            MongoEntityError::InvalidDocument("personal workspace pointer missing")
+                        })?;
                     self.load_workspace(&canonical).await?
                 }
             }
         };
 
-        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        memberships.update_one(
-            doc! { "workspace_id": workspace.id.to_string(), "user_id": user_id.to_string() },
-            doc! { "$setOnInsert": {
-                "workspace_id": workspace.id.to_string(),
-                "user_id": user_id.to_string(),
-                "role": "owner",
-                "created_at": Utc::now().to_rfc3339(),
-            }},
-            mongodb::options::UpdateOptions::builder().upsert(true).build(),
-        ).await?;
+        let memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        memberships
+            .update_one(
+                doc! { "workspace_id": workspace.id.to_string(), "user_id": user_id.to_string() },
+                doc! { "$setOnInsert": {
+                    "workspace_id": workspace.id.to_string(),
+                    "user_id": user_id.to_string(),
+                    "role": "owner",
+                    "created_at": Utc::now().to_rfc3339(),
+                }},
+                mongodb::options::UpdateOptions::builder()
+                    .upsert(true)
+                    .build(),
+            )
+            .await?;
         Ok(crate::storage::UserWorkspace { user_id, workspace })
     }
 
@@ -570,9 +624,7 @@ impl MongoEntityRepository {
                         .await?
                         .and_then(|record| record.personal_workspace_id)
                         .ok_or_else(|| {
-                            MongoEntityError::InvalidDocument(
-                                "personal workspace pointer missing",
-                            )
+                            MongoEntityError::InvalidDocument("personal workspace pointer missing")
                         })?;
                     self.load_workspace(&canonical).await?
                 }
@@ -606,12 +658,18 @@ impl MongoEntityRepository {
     }
 
     async fn load_workspace(&self, id: &str) -> Result<crate::model::Workspace, MongoEntityError> {
-        let document = self.entities.find_one(
-            doc! { "kind": "workspace", "id": id }, None
-        ).await?.ok_or_else(|| MongoEntityError::InvalidDocument("personal workspace document missing"))?;
+        let document = self
+            .entities
+            .find_one(doc! { "kind": "workspace", "id": id }, None)
+            .await?
+            .ok_or_else(|| {
+                MongoEntityError::InvalidDocument("personal workspace document missing")
+            })?;
         match document.payload {
             StoredEntity::Workspace(workspace) => Ok(workspace),
-            _ => Err(MongoEntityError::InvalidDocument("workspace document has invalid entity kind")),
+            _ => Err(MongoEntityError::InvalidDocument(
+                "workspace document has invalid entity kind",
+            )),
         }
     }
 
@@ -621,34 +679,60 @@ impl MongoEntityRepository {
         user_id: Uuid,
         name: String,
     ) -> Result<crate::model::Project, MongoEntityError> {
-        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        if memberships.find_one(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": user_id.to_string(),
-            "role": "owner",
-        }, None).await?.is_none() {
-            return Err(MongoEntityError::InvalidDocument("workspace owner authorization required to create project"));
+        let memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        if memberships
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": user_id.to_string(),
+                    "role": "owner",
+                },
+                None,
+            )
+            .await?
+            .is_none()
+        {
+            return Err(MongoEntityError::InvalidDocument(
+                "workspace owner authorization required to create project",
+            ));
         }
         let project = crate::model::Project {
-            id: Uuid::new_v4(), workspace_id, name, created_by_user_id: user_id, created_at: Utc::now(),
+            id: Uuid::new_v4(),
+            workspace_id,
+            name,
+            created_by_user_id: user_id,
+            created_at: Utc::now(),
         };
         let document = ProjectDocument {
-            id: project.id.to_string(), workspace_id: workspace_id.to_string(),
-            name: project.name.clone(), created_by_user_id: user_id.to_string(),
+            id: project.id.to_string(),
+            workspace_id: workspace_id.to_string(),
+            name: project.name.clone(),
+            created_by_user_id: user_id.to_string(),
             created_at: project.created_at.to_rfc3339(),
         };
         let membership = ProjectMembershipDocument {
-            project_id: project.id.to_string(), user_id: user_id.to_string(),
-            role: "owner".to_owned(), created_at: project.created_at.to_rfc3339(), revoked_at: None,
+            project_id: project.id.to_string(),
+            user_id: user_id.to_string(),
+            role: "owner".to_owned(),
+            created_at: project.created_at.to_rfc3339(),
+            revoked_at: None,
         };
         let mut event = AuditEvent::attributed(
-            format!("human:{user_id}"), Some(workspace_id), "project.created", "project",
-            project.id.to_string(), serde_json::json!({"name": project.name}),
+            format!("human:{user_id}"),
+            Some(workspace_id),
+            "project.created",
+            "project",
+            project.id.to_string(),
+            serde_json::json!({"name": project.name}),
         );
         event.sequence = self.next_audit_sequence(workspace_id).await?;
         let audit = AuditDocument {
-            event_id: event.event_id, workspace_id: Some(workspace_id.to_string()),
-            occurred_at: event.occurred_at.to_rfc3339(), event,
+            event_id: event.event_id,
+            workspace_id: Some(workspace_id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(),
+            event,
         };
         let mut session = self.backend.client().start_session(None).await?;
         session.start_transaction(None).await?;
@@ -668,34 +752,66 @@ impl MongoEntityRepository {
     }
 
     pub async fn list_user_projects(
-        &self, workspace_id: Uuid, user_id: Uuid,
+        &self,
+        workspace_id: Uuid,
+        user_id: Uuid,
     ) -> Result<Vec<crate::model::Project>, MongoEntityError> {
-        let active_workspace_membership = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
-            .find_one(doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": user_id.to_string(),
-            }, None).await?;
-        if active_workspace_membership.is_none() { return Ok(Vec::new()); }
-        let memberships = self.backend.collection::<ProjectMembershipDocument>("project_memberships");
-        let mut cursor = memberships.find(doc! {
-            "user_id": user_id.to_string(), "revoked_at": mongodb::bson::Bson::Null,
-        }, None).await?;
+        let active_workspace_membership = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": user_id.to_string(),
+                },
+                None,
+            )
+            .await?;
+        if active_workspace_membership.is_none() {
+            return Ok(Vec::new());
+        }
+        let memberships = self
+            .backend
+            .collection::<ProjectMembershipDocument>("project_memberships");
+        let mut cursor = memberships
+            .find(
+                doc! {
+                    "user_id": user_id.to_string(), "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+            )
+            .await?;
         let mut ids = Vec::new();
-        while let Some(membership) = cursor.try_next().await? { ids.push(membership.project_id); }
-        if ids.is_empty() { return Ok(Vec::new()); }
+        while let Some(membership) = cursor.try_next().await? {
+            ids.push(membership.project_id);
+        }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let projects = self.backend.collection::<ProjectDocument>("projects");
-        let mut cursor = projects.find(doc! {
-            "workspace_id": workspace_id.to_string(), "id": { "$in": ids },
-        }, None).await?;
+        let mut cursor = projects
+            .find(
+                doc! {
+                    "workspace_id": workspace_id.to_string(), "id": { "$in": ids },
+                },
+                None,
+            )
+            .await?;
         let mut result = Vec::new();
         while let Some(project) = cursor.try_next().await? {
             result.push(crate::model::Project {
-                id: Uuid::parse_str(&project.id).map_err(|_| MongoEntityError::InvalidDocument("project id is invalid"))?,
-                workspace_id: Uuid::parse_str(&project.workspace_id).map_err(|_| MongoEntityError::InvalidDocument("project workspace id is invalid"))?,
+                id: Uuid::parse_str(&project.id)
+                    .map_err(|_| MongoEntityError::InvalidDocument("project id is invalid"))?,
+                workspace_id: Uuid::parse_str(&project.workspace_id).map_err(|_| {
+                    MongoEntityError::InvalidDocument("project workspace id is invalid")
+                })?,
                 name: project.name,
-                created_by_user_id: Uuid::parse_str(&project.created_by_user_id).map_err(|_| MongoEntityError::InvalidDocument("project creator id is invalid"))?,
+                created_by_user_id: Uuid::parse_str(&project.created_by_user_id).map_err(|_| {
+                    MongoEntityError::InvalidDocument("project creator id is invalid")
+                })?,
                 created_at: chrono::DateTime::parse_from_rfc3339(&project.created_at)
-                    .map_err(|_| MongoEntityError::InvalidDocument("project timestamp is invalid"))?.with_timezone(&Utc),
+                    .map_err(|_| MongoEntityError::InvalidDocument("project timestamp is invalid"))?
+                    .with_timezone(&Utc),
             });
         }
         result.sort_by_key(|project| (project.created_at, project.id));
@@ -703,18 +819,51 @@ impl MongoEntityRepository {
     }
 
     pub async fn is_project_member(
-        &self, workspace_id: Uuid, project_id: Uuid, user_id: Uuid,
+        &self,
+        workspace_id: Uuid,
+        project_id: Uuid,
+        user_id: Uuid,
     ) -> Result<bool, MongoEntityError> {
-        if self.backend.collection::<ProjectDocument>("projects").find_one(doc! {
-            "id": project_id.to_string(), "workspace_id": workspace_id.to_string(),
-        }, None).await?.is_none() { return Ok(false); }
-        if self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships").find_one(doc! {
-            "workspace_id": workspace_id.to_string(), "user_id": user_id.to_string(),
-        }, None).await?.is_none() { return Ok(false); }
-        Ok(self.backend.collection::<ProjectMembershipDocument>("project_memberships").find_one(doc! {
-            "project_id": project_id.to_string(), "user_id": user_id.to_string(),
-            "revoked_at": mongodb::bson::Bson::Null,
-        }, None).await?.is_some())
+        if self
+            .backend
+            .collection::<ProjectDocument>("projects")
+            .find_one(
+                doc! {
+                    "id": project_id.to_string(), "workspace_id": workspace_id.to_string(),
+                },
+                None,
+            )
+            .await?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        if self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(), "user_id": user_id.to_string(),
+                },
+                None,
+            )
+            .await?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        Ok(self
+            .backend
+            .collection::<ProjectMembershipDocument>("project_memberships")
+            .find_one(
+                doc! {
+                    "project_id": project_id.to_string(), "user_id": user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+            )
+            .await?
+            .is_some())
     }
 
     pub async fn issue_agent_credential(
@@ -723,31 +872,64 @@ impl MongoEntityRepository {
         agent_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<IssuedAgentCredential, StorageError> {
-        let mut session = self.backend.client().start_session(None).await.map_err(MongoEntityError::from)?;
-        session.start_transaction(None).await.map_err(MongoEntityError::from)?;
-        let membership = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
-            .find_one_with_session(doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": owner_user_id.to_string(),
-            }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        let mut session = self
+            .backend
+            .client()
+            .start_session(None)
+            .await
+            .map_err(MongoEntityError::from)?;
+        session
+            .start_transaction(None)
+            .await
+            .map_err(MongoEntityError::from)?;
+        let membership = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": owner_user_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         if membership.is_none() {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
-        let entity = self.entities.find_one_with_session(doc! {
-            "kind": "agent",
-            "id": agent_id.to_string(),
-            "workspace_id": workspace_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        let entity = self
+            .entities
+            .find_one_with_session(
+                doc! {
+                    "kind": "agent",
+                    "id": agent_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         let Some(entity) = entity else {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectNotFound);
         };
         if !matches!(entity.payload, StoredEntity::Agent(ref agent)
             if agent.id == agent_id && agent.workspace_id == workspace_id
                 && agent.created_by_user_id == Some(owner_user_id))
         {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
 
@@ -756,18 +938,25 @@ impl MongoEntityRepository {
         let token = format!("axn_{credential_id}.{secret}");
         let now = Utc::now();
         let expires_at = now + chrono::Duration::days(90);
-        self.backend.collection::<AgentCredentialDocument>("agent_credentials")
-            .insert_one_with_session(AgentCredentialDocument {
-                credential_id: credential_id.to_string(),
-                workspace_id: workspace_id.to_string(),
-                agent_id: agent_id.to_string(),
-                owner_user_id: owner_user_id.to_string(),
-                secret_hash: super::agent_credential_hash(&secret),
-                created_at: now.to_rfc3339(),
-                expires_at: expires_at.to_rfc3339(),
-                revoked_at: None,
-                last_used_at: None,
-            }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        self.backend
+            .collection::<AgentCredentialDocument>("agent_credentials")
+            .insert_one_with_session(
+                AgentCredentialDocument {
+                    credential_id: credential_id.to_string(),
+                    workspace_id: workspace_id.to_string(),
+                    agent_id: agent_id.to_string(),
+                    owner_user_id: owner_user_id.to_string(),
+                    secret_hash: super::agent_credential_hash(&secret),
+                    created_at: now.to_rfc3339(),
+                    expires_at: expires_at.to_rfc3339(),
+                    revoked_at: None,
+                    last_used_at: None,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         let mut event = AuditEvent::attributed(
             format!("human:{owner_user_id}"),
             Some(workspace_id),
@@ -777,14 +966,29 @@ impl MongoEntityRepository {
             serde_json::json!({"credential_id": credential_id, "expires_at": expires_at}),
         );
         event.sequence = self.next_audit_sequence(workspace_id).await?;
-        self.audit_events.insert_one_with_session(AuditDocument {
-            event_id: event.event_id,
-            workspace_id: Some(workspace_id.to_string()),
-            occurred_at: event.occurred_at.to_rfc3339(),
-            event,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
-        session.commit_transaction().await.map_err(MongoEntityError::from)?;
-        Ok(IssuedAgentCredential { credential_id, token, created_at: now, expires_at })
+        self.audit_events
+            .insert_one_with_session(
+                AuditDocument {
+                    event_id: event.event_id,
+                    workspace_id: Some(workspace_id.to_string()),
+                    occurred_at: event.occurred_at.to_rfc3339(),
+                    event,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        session
+            .commit_transaction()
+            .await
+            .map_err(MongoEntityError::from)?;
+        Ok(IssuedAgentCredential {
+            credential_id,
+            token,
+            created_at: now,
+            expires_at,
+        })
     }
 
     pub async fn rotate_agent_credential(
@@ -794,112 +998,72 @@ impl MongoEntityRepository {
         credential_id: Uuid,
         owner_user_id: Uuid,
     ) -> Result<Option<IssuedAgentCredential>, StorageError> {
-        let mut session = self.backend.client().start_session(None).await.map_err(MongoEntityError::from)?;
-        session.start_transaction(None).await.map_err(MongoEntityError::from)?;
-        if self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
-            .find_one_with_session(doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": owner_user_id.to_string(),
-            }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+        let mut session = self
+            .backend
+            .client()
+            .start_session(None)
+            .await
+            .map_err(MongoEntityError::from)?;
+        session
+            .start_transaction(None)
+            .await
+            .map_err(MongoEntityError::from)?;
+        if self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": owner_user_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .is_none()
+        {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Ok(None);
         }
-        let entity = self.entities.find_one_with_session(doc! {
-            "kind": "agent",
-            "id": agent_id.to_string(),
-            "workspace_id": workspace_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        let entity = self
+            .entities
+            .find_one_with_session(
+                doc! {
+                    "kind": "agent",
+                    "id": agent_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         let Some(entity) = entity else {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Ok(None);
         };
         if !matches!(entity.payload, StoredEntity::Agent(ref agent)
             if agent.created_by_user_id == Some(owner_user_id))
         {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
 
         let now = Utc::now();
-        let credentials = self.backend.collection::<AgentCredentialDocument>("agent_credentials");
-        let revoked = credentials.update_one_with_session(
-            doc! {
-                "credential_id": credential_id.to_string(),
-                "workspace_id": workspace_id.to_string(),
-                "agent_id": agent_id.to_string(),
-                "owner_user_id": owner_user_id.to_string(),
-                "revoked_at": mongodb::bson::Bson::Null,
-            },
-            doc! { "$set": { "revoked_at": now.to_rfc3339() } },
-            None,
-            &mut session,
-        ).await.map_err(MongoEntityError::from)?;
-        if revoked.modified_count != 1 {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
-            return Ok(None);
-        }
-
-        let new_id = Uuid::new_v4();
-        let secret = Uuid::new_v4().simple().to_string();
-        let token = format!("axn_{new_id}.{secret}");
-        let expires_at = now + chrono::Duration::days(90);
-        credentials.insert_one_with_session(AgentCredentialDocument {
-            credential_id: new_id.to_string(),
-            workspace_id: workspace_id.to_string(),
-            agent_id: agent_id.to_string(),
-            owner_user_id: owner_user_id.to_string(),
-            secret_hash: super::agent_credential_hash(&secret),
-            created_at: now.to_rfc3339(),
-            expires_at: expires_at.to_rfc3339(),
-            revoked_at: None,
-            last_used_at: None,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
-        let mut event = AuditEvent::attributed(
-            format!("human:{owner_user_id}"),
-            Some(workspace_id),
-            "agent.credential_rotated",
-            "agent",
-            agent_id.to_string(),
-            serde_json::json!({"credential_id": credential_id, "new_credential_id": new_id}),
-        );
-        event.sequence = self.next_audit_sequence(workspace_id).await?;
-        self.audit_events.insert_one_with_session(AuditDocument {
-            event_id: event.event_id,
-            workspace_id: Some(workspace_id.to_string()),
-            occurred_at: event.occurred_at.to_rfc3339(),
-            event,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
-        session.commit_transaction().await.map_err(MongoEntityError::from)?;
-        Ok(Some(IssuedAgentCredential { credential_id: new_id, token, created_at: now, expires_at }))
-    }
-
-    pub async fn revoke_agent_credential(
-        &self,
-        workspace_id: Uuid,
-        agent_id: Uuid,
-        credential_id: Uuid,
-        owner_user_id: Uuid,
-    ) -> Result<bool, StorageError> {
-        let mut session = self.backend.client().start_session(None).await.map_err(MongoEntityError::from)?;
-        session.start_transaction(None).await.map_err(MongoEntityError::from)?;
-        let member = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
-            .find_one_with_session(doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": owner_user_id.to_string(),
-            }, None, &mut session).await.map_err(MongoEntityError::from)?;
-        let entity = self.entities.find_one_with_session(doc! {
-            "kind": "agent",
-            "id": agent_id.to_string(),
-            "workspace_id": workspace_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
-        let is_owner = entity.is_some_and(|document| matches!(document.payload, StoredEntity::Agent(ref agent)
-            if agent.created_by_user_id == Some(owner_user_id)));
-        if member.is_none() || !is_owner {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
-            return Ok(false);
-        }
-        let now = Utc::now();
-        let result = self.backend.collection::<AgentCredentialDocument>("agent_credentials")
+        let credentials = self
+            .backend
+            .collection::<AgentCredentialDocument>("agent_credentials");
+        let revoked = credentials
             .update_one_with_session(
                 doc! {
                     "credential_id": credential_id.to_string(),
@@ -911,7 +1075,145 @@ impl MongoEntityRepository {
                 doc! { "$set": { "revoked_at": now.to_rfc3339() } },
                 None,
                 &mut session,
-            ).await.map_err(MongoEntityError::from)?;
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        if revoked.modified_count != 1 {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
+            return Ok(None);
+        }
+
+        let new_id = Uuid::new_v4();
+        let secret = Uuid::new_v4().simple().to_string();
+        let token = format!("axn_{new_id}.{secret}");
+        let expires_at = now + chrono::Duration::days(90);
+        credentials
+            .insert_one_with_session(
+                AgentCredentialDocument {
+                    credential_id: new_id.to_string(),
+                    workspace_id: workspace_id.to_string(),
+                    agent_id: agent_id.to_string(),
+                    owner_user_id: owner_user_id.to_string(),
+                    secret_hash: super::agent_credential_hash(&secret),
+                    created_at: now.to_rfc3339(),
+                    expires_at: expires_at.to_rfc3339(),
+                    revoked_at: None,
+                    last_used_at: None,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        let mut event = AuditEvent::attributed(
+            format!("human:{owner_user_id}"),
+            Some(workspace_id),
+            "agent.credential_rotated",
+            "agent",
+            agent_id.to_string(),
+            serde_json::json!({"credential_id": credential_id, "new_credential_id": new_id}),
+        );
+        event.sequence = self.next_audit_sequence(workspace_id).await?;
+        self.audit_events
+            .insert_one_with_session(
+                AuditDocument {
+                    event_id: event.event_id,
+                    workspace_id: Some(workspace_id.to_string()),
+                    occurred_at: event.occurred_at.to_rfc3339(),
+                    event,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        session
+            .commit_transaction()
+            .await
+            .map_err(MongoEntityError::from)?;
+        Ok(Some(IssuedAgentCredential {
+            credential_id: new_id,
+            token,
+            created_at: now,
+            expires_at,
+        }))
+    }
+
+    pub async fn revoke_agent_credential(
+        &self,
+        workspace_id: Uuid,
+        agent_id: Uuid,
+        credential_id: Uuid,
+        owner_user_id: Uuid,
+    ) -> Result<bool, StorageError> {
+        let mut session = self
+            .backend
+            .client()
+            .start_session(None)
+            .await
+            .map_err(MongoEntityError::from)?;
+        session
+            .start_transaction(None)
+            .await
+            .map_err(MongoEntityError::from)?;
+        let member = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": owner_user_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        let entity = self
+            .entities
+            .find_one_with_session(
+                doc! {
+                    "kind": "agent",
+                    "id": agent_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        let is_owner = entity.is_some_and(|document| {
+            matches!(document.payload, StoredEntity::Agent(ref agent)
+            if agent.created_by_user_id == Some(owner_user_id))
+        });
+        if member.is_none() || !is_owner {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
+            return Ok(false);
+        }
+        let now = Utc::now();
+        let result = self
+            .backend
+            .collection::<AgentCredentialDocument>("agent_credentials")
+            .update_one_with_session(
+                doc! {
+                    "credential_id": credential_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "agent_id": agent_id.to_string(),
+                    "owner_user_id": owner_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                doc! { "$set": { "revoked_at": now.to_rfc3339() } },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         if result.modified_count == 1 {
             let mut event = AuditEvent::attributed(
                 format!("human:{owner_user_id}"),
@@ -922,14 +1224,24 @@ impl MongoEntityRepository {
                 serde_json::json!({"credential_id": credential_id}),
             );
             event.sequence = self.next_audit_sequence(workspace_id).await?;
-            self.audit_events.insert_one_with_session(AuditDocument {
-                event_id: event.event_id,
-                workspace_id: Some(workspace_id.to_string()),
-                occurred_at: event.occurred_at.to_rfc3339(),
-                event,
-            }, None, &mut session).await.map_err(MongoEntityError::from)?;
+            self.audit_events
+                .insert_one_with_session(
+                    AuditDocument {
+                        event_id: event.event_id,
+                        workspace_id: Some(workspace_id.to_string()),
+                        occurred_at: event.occurred_at.to_rfc3339(),
+                        event,
+                    },
+                    None,
+                    &mut session,
+                )
+                .await
+                .map_err(MongoEntityError::from)?;
         }
-        session.commit_transaction().await.map_err(MongoEntityError::from)?;
+        session
+            .commit_transaction()
+            .await
+            .map_err(MongoEntityError::from)?;
         Ok(result.modified_count == 1)
     }
 
@@ -941,48 +1253,93 @@ impl MongoEntityRepository {
             return Ok(None);
         };
         let now = Utc::now();
-        let credentials = self.backend.collection::<AgentCredentialDocument>("agent_credentials");
-        let credential = credentials.find_one(doc! {
-            "credential_id": credential_id.to_string(),
-            "secret_hash": super::agent_credential_hash(&secret),
-            "revoked_at": mongodb::bson::Bson::Null,
-            "expires_at": { "$gt": now.to_rfc3339() },
-        }, None).await.map_err(MongoEntityError::from)?;
-        let Some(credential) = credential else { return Ok(None); };
+        let credentials = self
+            .backend
+            .collection::<AgentCredentialDocument>("agent_credentials");
+        let credential = credentials
+            .find_one(
+                doc! {
+                    "credential_id": credential_id.to_string(),
+                    "secret_hash": super::agent_credential_hash(&secret),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                    "expires_at": { "$gt": now.to_rfc3339() },
+                },
+                None,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        let Some(credential) = credential else {
+            return Ok(None);
+        };
         let owner_id = Uuid::parse_str(&credential.owner_user_id)
             .map_err(|_| StorageError::InvalidStoredIdentifier)?;
         let workspace_id = Uuid::parse_str(&credential.workspace_id)
             .map_err(|_| StorageError::InvalidStoredIdentifier)?;
         let agent_id = Uuid::parse_str(&credential.agent_id)
             .map_err(|_| StorageError::InvalidStoredIdentifier)?;
-        if self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships")
-            .find_one(doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": owner_id.to_string(),
-            }, None).await.map_err(MongoEntityError::from)?.is_none() {
+        if self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": owner_id.to_string(),
+                },
+                None,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .is_none()
+        {
             return Ok(None);
         }
-        let entity = self.entities.find_one(doc! {
-            "kind": "agent",
-            "id": agent_id.to_string(),
-            "workspace_id": workspace_id.to_string(),
-        }, None).await.map_err(MongoEntityError::from)?;
-        if !entity.is_some_and(|document| matches!(document.payload, StoredEntity::Agent(ref agent)
-            if agent.created_by_user_id == Some(owner_id))) {
+        let entity = self
+            .entities
+            .find_one(
+                doc! {
+                    "kind": "agent",
+                    "id": agent_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                },
+                None,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        if !entity.is_some_and(|document| {
+            matches!(document.payload, StoredEntity::Agent(ref agent)
+            if agent.created_by_user_id == Some(owner_id))
+        }) {
             return Ok(None);
         }
-        let user = self.backend.collection::<UserDocument>("users").find_one(doc! {
-            "id": owner_id.to_string(),
-        }, None).await.map_err(MongoEntityError::from)?;
-        let Some(user) = user else { return Ok(None); };
-        let personal_workspace_id = user.personal_workspace_id.as_deref()
+        let user = self
+            .backend
+            .collection::<UserDocument>("users")
+            .find_one(
+                doc! {
+                    "id": owner_id.to_string(),
+                },
+                None,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        let Some(user) = user else {
+            return Ok(None);
+        };
+        let personal_workspace_id = user
+            .personal_workspace_id
+            .as_deref()
             .ok_or(StorageError::InvalidStoredIdentifier)
-            .and_then(|value| Uuid::parse_str(value).map_err(|_| StorageError::InvalidStoredIdentifier))?;
-        credentials.update_one(
-            doc! { "credential_id": credential_id.to_string() },
-            doc! { "$set": { "last_used_at": now.to_rfc3339() } },
-            None,
-        ).await.map_err(MongoEntityError::from)?;
+            .and_then(|value| {
+                Uuid::parse_str(value).map_err(|_| StorageError::InvalidStoredIdentifier)
+            })?;
+        credentials
+            .update_one(
+                doc! { "credential_id": credential_id.to_string() },
+                doc! { "$set": { "last_used_at": now.to_rfc3339() } },
+                None,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         Ok(Some(AgentCredentialIdentity {
             credential_id,
             agent_id,
@@ -1002,102 +1359,189 @@ impl MongoEntityRepository {
         target_user_id: Uuid,
         role: crate::model::ProjectRole,
     ) -> Result<crate::model::ProjectMembership, StorageError> {
-        let mut session = self.backend.client().start_session(None).await
+        let mut session = self
+            .backend
+            .client()
+            .start_session(None)
+            .await
             .map_err(MongoEntityError::from)?;
-        session.start_transaction(None).await.map_err(MongoEntityError::from)?;
+        session
+            .start_transaction(None)
+            .await
+            .map_err(MongoEntityError::from)?;
 
         let projects = self.backend.collection::<ProjectDocument>("projects");
-        if projects.find_one_with_session(doc! {
-            "id": project_id.to_string(),
-            "workspace_id": workspace_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+        if projects
+            .find_one_with_session(
+                doc! {
+                    "id": project_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .is_none()
+        {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectNotFound);
         }
 
-        let workspace_memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        if workspace_memberships.find_one_with_session(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": actor_user_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+        let workspace_memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        if workspace_memberships
+            .find_one_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": actor_user_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .is_none()
+        {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
 
-        let memberships = self.backend.collection::<ProjectMembershipDocument>("project_memberships");
-        let actor_membership = memberships.find_one_with_session(doc! {
-            "project_id": project_id.to_string(),
-            "user_id": actor_user_id.to_string(),
-            "revoked_at": mongodb::bson::Bson::Null,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
+        let memberships = self
+            .backend
+            .collection::<ProjectMembershipDocument>("project_memberships");
+        let actor_membership = memberships
+            .find_one_with_session(
+                doc! {
+                    "project_id": project_id.to_string(),
+                    "user_id": actor_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         let Some(actor_membership) = actor_membership else {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         };
         if actor_membership.role != "owner" && actor_membership.role != "admin" {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
         if role != crate::model::ProjectRole::Member
             && role != crate::model::ProjectRole::Viewer
             && actor_membership.role != "owner"
         {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
 
-        let target_membership = memberships.find_one_with_session(doc! {
-            "project_id": project_id.to_string(),
-            "user_id": target_user_id.to_string(),
-            "revoked_at": mongodb::bson::Bson::Null,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
-        if target_membership.as_ref().is_some_and(|item| item.role == "owner")
+        let target_membership = memberships
+            .find_one_with_session(
+                doc! {
+                    "project_id": project_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        if target_membership
+            .as_ref()
+            .is_some_and(|item| item.role == "owner")
             && role != crate::model::ProjectRole::Owner
         {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
         if actor_membership.role == "admin"
-            && target_membership.as_ref().is_some_and(|item| item.role == "admin" || item.role == "owner")
+            && target_membership
+                .as_ref()
+                .is_some_and(|item| item.role == "admin" || item.role == "owner")
         {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
 
-        if workspace_memberships.find_one_with_session(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": target_user_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+        if workspace_memberships
+            .find_one_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .is_none()
+        {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectWorkspaceMembershipRequired);
         }
 
         let now = Utc::now();
-        let saved = memberships.find_one_and_update_with_session(
-            doc! {
-                "project_id": project_id.to_string(),
-                "user_id": target_user_id.to_string(),
-            },
-            doc! {
-                "$set": {
-                    "role": role.as_str(),
-                    "revoked_at": mongodb::bson::Bson::Null,
-                },
-                "$setOnInsert": {
+        let saved = memberships
+            .find_one_and_update_with_session(
+                doc! {
                     "project_id": project_id.to_string(),
                     "user_id": target_user_id.to_string(),
-                    "created_at": now.to_rfc3339(),
                 },
-            },
-            FindOneAndUpdateOptions::builder()
-                .upsert(true)
-                .return_document(ReturnDocument::After)
-                .build(),
-            &mut session,
-        ).await.map_err(MongoEntityError::from)?
-            .ok_or(MongoEntityError::InvalidDocument("project membership upsert returned no document"))?;
+                doc! {
+                    "$set": {
+                        "role": role.as_str(),
+                        "revoked_at": mongodb::bson::Bson::Null,
+                    },
+                    "$setOnInsert": {
+                        "project_id": project_id.to_string(),
+                        "user_id": target_user_id.to_string(),
+                        "created_at": now.to_rfc3339(),
+                    },
+                },
+                FindOneAndUpdateOptions::builder()
+                    .upsert(true)
+                    .return_document(ReturnDocument::After)
+                    .build(),
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .ok_or(MongoEntityError::InvalidDocument(
+                "project membership upsert returned no document",
+            ))?;
         let created_at = chrono::DateTime::parse_from_rfc3339(&saved.created_at)
-            .map_err(|_| MongoEntityError::InvalidDocument("project membership timestamp is invalid"))?
+            .map_err(|_| {
+                MongoEntityError::InvalidDocument("project membership timestamp is invalid")
+            })?
             .with_timezone(&Utc);
 
         let mut event = AuditEvent::attributed(
@@ -1109,13 +1553,23 @@ impl MongoEntityRepository {
             serde_json::json!({"user_id": target_user_id, "role": role.as_str()}),
         );
         event.sequence = self.next_audit_sequence(workspace_id).await?;
-        self.audit_events.insert_one_with_session(AuditDocument {
-            event_id: event.event_id,
-            workspace_id: Some(workspace_id.to_string()),
-            occurred_at: event.occurred_at.to_rfc3339(),
-            event,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?;
-        session.commit_transaction().await.map_err(MongoEntityError::from)?;
+        self.audit_events
+            .insert_one_with_session(
+                AuditDocument {
+                    event_id: event.event_id,
+                    workspace_id: Some(workspace_id.to_string()),
+                    occurred_at: event.occurred_at.to_rfc3339(),
+                    event,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
+        session
+            .commit_transaction()
+            .await
+            .map_err(MongoEntityError::from)?;
 
         Ok(crate::model::ProjectMembership {
             project_id,
@@ -1132,61 +1586,121 @@ impl MongoEntityRepository {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<bool, StorageError> {
-        let mut session = self.backend.client().start_session(None).await
+        let mut session = self
+            .backend
+            .client()
+            .start_session(None)
+            .await
             .map_err(MongoEntityError::from)?;
-        session.start_transaction(None).await.map_err(MongoEntityError::from)?;
+        session
+            .start_transaction(None)
+            .await
+            .map_err(MongoEntityError::from)?;
 
-        if self.backend.collection::<ProjectDocument>("projects").find_one_with_session(doc! {
-            "id": project_id.to_string(),
-            "workspace_id": workspace_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+        if self
+            .backend
+            .collection::<ProjectDocument>("projects")
+            .find_one_with_session(
+                doc! {
+                    "id": project_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .is_none()
+        {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectNotFound);
         }
-        if self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships").find_one_with_session(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": actor_user_id.to_string(),
-        }, None, &mut session).await.map_err(MongoEntityError::from)?.is_none() {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+        if self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships")
+            .find_one_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": actor_user_id.to_string(),
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
+            .is_none()
+        {
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
 
-        let memberships = self.backend.collection::<ProjectMembershipDocument>("project_memberships");
-        let actor_role = memberships.find_one_with_session(doc! {
-            "project_id": project_id.to_string(),
-            "user_id": actor_user_id.to_string(),
-            "revoked_at": mongodb::bson::Bson::Null,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?
+        let memberships = self
+            .backend
+            .collection::<ProjectMembershipDocument>("project_memberships");
+        let actor_role = memberships
+            .find_one_with_session(
+                doc! {
+                    "project_id": project_id.to_string(),
+                    "user_id": actor_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
             .map(|item| item.role);
         if !matches!(actor_role.as_deref(), Some("owner" | "admin")) {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
-        let target_role = memberships.find_one_with_session(doc! {
-            "project_id": project_id.to_string(),
-            "user_id": target_user_id.to_string(),
-            "revoked_at": mongodb::bson::Bson::Null,
-        }, None, &mut session).await.map_err(MongoEntityError::from)?
+        let target_role = memberships
+            .find_one_with_session(
+                doc! {
+                    "project_id": project_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?
             .map(|item| item.role);
         if target_role.as_deref() == Some("owner")
             || (actor_role.as_deref() == Some("admin") && target_role.as_deref() == Some("admin"))
         {
-            session.abort_transaction().await.map_err(MongoEntityError::from)?;
+            session
+                .abort_transaction()
+                .await
+                .map_err(MongoEntityError::from)?;
             return Err(StorageError::ProjectAuthorizationDenied);
         }
 
         let now = Utc::now();
-        let changed = memberships.update_one_with_session(
-            doc! {
-                "project_id": project_id.to_string(),
-                "user_id": target_user_id.to_string(),
-                "revoked_at": mongodb::bson::Bson::Null,
-                "role": { "$ne": "owner" },
-            },
-            doc! { "$set": { "revoked_at": now.to_rfc3339() } },
-            None,
-            &mut session,
-        ).await.map_err(MongoEntityError::from)?;
+        let changed = memberships
+            .update_one_with_session(
+                doc! {
+                    "project_id": project_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                    "role": { "$ne": "owner" },
+                },
+                doc! { "$set": { "revoked_at": now.to_rfc3339() } },
+                None,
+                &mut session,
+            )
+            .await
+            .map_err(MongoEntityError::from)?;
         if changed.modified_count == 1 {
             let mut event = AuditEvent::attributed(
                 format!("human:{actor_user_id}"),
@@ -1197,14 +1711,24 @@ impl MongoEntityRepository {
                 serde_json::json!({"user_id": target_user_id}),
             );
             event.sequence = self.next_audit_sequence(workspace_id).await?;
-            self.audit_events.insert_one_with_session(AuditDocument {
-                event_id: event.event_id,
-                workspace_id: Some(workspace_id.to_string()),
-                occurred_at: event.occurred_at.to_rfc3339(),
-                event,
-            }, None, &mut session).await.map_err(MongoEntityError::from)?;
+            self.audit_events
+                .insert_one_with_session(
+                    AuditDocument {
+                        event_id: event.event_id,
+                        workspace_id: Some(workspace_id.to_string()),
+                        occurred_at: event.occurred_at.to_rfc3339(),
+                        event,
+                    },
+                    None,
+                    &mut session,
+                )
+                .await
+                .map_err(MongoEntityError::from)?;
         }
-        session.commit_transaction().await.map_err(MongoEntityError::from)?;
+        session
+            .commit_transaction()
+            .await
+            .map_err(MongoEntityError::from)?;
         Ok(changed.modified_count == 1)
     }
 
@@ -1214,39 +1738,61 @@ impl MongoEntityRepository {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<crate::model::WorkspaceMembership, MongoEntityError> {
-        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        let owner = memberships.find_one(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": actor_user_id.to_string(),
-            "role": "owner",
-        }, None).await?;
+        let memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        let owner = memberships
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": actor_user_id.to_string(),
+                    "role": "owner",
+                },
+                None,
+            )
+            .await?;
         if owner.is_none() {
-            return Err(MongoEntityError::InvalidDocument("workspace owner authorization required"));
+            return Err(MongoEntityError::InvalidDocument(
+                "workspace owner authorization required",
+            ));
         }
         let users = self.backend.collection::<UserDocument>("users");
-        if users.find_one(doc! { "id": target_user_id.to_string() }, None).await?.is_none() {
-            return Err(MongoEntityError::InvalidDocument("workspace member user does not exist"));
+        if users
+            .find_one(doc! { "id": target_user_id.to_string() }, None)
+            .await?
+            .is_none()
+        {
+            return Err(MongoEntityError::InvalidDocument(
+                "workspace member user does not exist",
+            ));
         }
         let now = Utc::now();
-        let membership = memberships.find_one_and_update(
-            doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": target_user_id.to_string(),
-            },
-            doc! { "$setOnInsert": {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": target_user_id.to_string(),
-                "role": "member",
-                "created_at": now.to_rfc3339(),
-            }},
-            FindOneAndUpdateOptions::builder()
-                .upsert(true)
-                .return_document(ReturnDocument::After)
-                .build(),
-        ).await?.ok_or(MongoEntityError::InvalidDocument("workspace membership upsert returned no document"))?;
+        let membership = memberships
+            .find_one_and_update(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                },
+                doc! { "$setOnInsert": {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                    "role": "member",
+                    "created_at": now.to_rfc3339(),
+                }},
+                FindOneAndUpdateOptions::builder()
+                    .upsert(true)
+                    .return_document(ReturnDocument::After)
+                    .build(),
+            )
+            .await?
+            .ok_or(MongoEntityError::InvalidDocument(
+                "workspace membership upsert returned no document",
+            ))?;
         let role = membership.role.clone();
         let created_at = chrono::DateTime::parse_from_rfc3339(&membership.created_at)
-            .map_err(|_| MongoEntityError::InvalidDocument("workspace membership timestamp is invalid"))?
+            .map_err(|_| {
+                MongoEntityError::InvalidDocument("workspace membership timestamp is invalid")
+            })?
             .with_timezone(&Utc);
         if membership.created_at == now.to_rfc3339() && role == "member" {
             let mut event = AuditEvent::attributed(
@@ -1258,12 +1804,17 @@ impl MongoEntityRepository {
                 serde_json::json!({"user_id": target_user_id, "role": role}),
             );
             event.sequence = self.next_audit_sequence(workspace_id).await?;
-            self.audit_events.insert_one(AuditDocument {
-                event_id: event.event_id,
-                workspace_id: Some(workspace_id.to_string()),
-                occurred_at: event.occurred_at.to_rfc3339(),
-                event,
-            }, None).await?;
+            self.audit_events
+                .insert_one(
+                    AuditDocument {
+                        event_id: event.event_id,
+                        workspace_id: Some(workspace_id.to_string()),
+                        occurred_at: event.occurred_at.to_rfc3339(),
+                        event,
+                    },
+                    None,
+                )
+                .await?;
         }
         Ok(crate::model::WorkspaceMembership {
             workspace_id,
@@ -1279,13 +1830,24 @@ impl MongoEntityRepository {
         actor_user_id: Uuid,
         target_user_id: Uuid,
     ) -> Result<bool, MongoEntityError> {
-        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        if memberships.find_one(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": actor_user_id.to_string(),
-            "role": "owner",
-        }, None).await?.is_none() {
-            return Err(MongoEntityError::InvalidDocument("workspace owner authorization required"));
+        let memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        if memberships
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": actor_user_id.to_string(),
+                    "role": "owner",
+                },
+                None,
+            )
+            .await?
+            .is_none()
+        {
+            return Err(MongoEntityError::InvalidDocument(
+                "workspace owner authorization required",
+            ));
         }
 
         let now = Utc::now();
@@ -1307,16 +1869,23 @@ impl MongoEntityRepository {
 
         let mut session = self.backend.client().start_session(None).await?;
         session.start_transaction(None).await?;
-        let removed = memberships.delete_one_with_session(doc! {
-            "workspace_id": workspace_id.to_string(),
-            "user_id": target_user_id.to_string(),
-            "role": "member",
-        }, None, &mut session).await?;
+        let removed = memberships
+            .delete_one_with_session(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": target_user_id.to_string(),
+                    "role": "member",
+                },
+                None,
+                &mut session,
+            )
+            .await?;
         if removed.deleted_count == 0 {
             session.abort_transaction().await?;
             return Ok(false);
         }
-        self.backend.collection::<mongodb::bson::Document>("agent_credentials")
+        self.backend
+            .collection::<mongodb::bson::Document>("agent_credentials")
             .update_many_with_session(
                 doc! {
                     "workspace_id": workspace_id.to_string(),
@@ -1326,13 +1895,18 @@ impl MongoEntityRepository {
                 doc! { "$set": { "revoked_at": now.to_rfc3339() } },
                 None,
                 &mut session,
-            ).await?;
-        let projects = self.backend.collection::<mongodb::bson::Document>("projects");
-        let mut project_cursor = projects.find_with_session(
-            doc! { "workspace_id": workspace_id.to_string() },
-            None,
-            &mut session,
-        ).await?;
+            )
+            .await?;
+        let projects = self
+            .backend
+            .collection::<mongodb::bson::Document>("projects");
+        let mut project_cursor = projects
+            .find_with_session(
+                doc! { "workspace_id": workspace_id.to_string() },
+                None,
+                &mut session,
+            )
+            .await?;
         let mut project_ids = Vec::new();
         while project_cursor.advance(&mut session).await? {
             if let Ok(id) = project_cursor.current().get_str("id") {
@@ -1340,7 +1914,8 @@ impl MongoEntityRepository {
             }
         }
         if !project_ids.is_empty() {
-            self.backend.collection::<mongodb::bson::Document>("project_memberships")
+            self.backend
+                .collection::<mongodb::bson::Document>("project_memberships")
                 .update_many_with_session(
                     doc! {
                         "project_id": { "$in": project_ids },
@@ -1368,8 +1943,14 @@ impl MongoEntityRepository {
         actor: String,
     ) -> Result<crate::model::Workspace, MongoEntityError> {
         let users = self.backend.collection::<UserDocument>("users");
-        if users.find_one(doc! { "id": user_id.to_string() }, None).await?.is_none() {
-            return Err(MongoEntityError::InvalidDocument("workspace owner does not exist"));
+        if users
+            .find_one(doc! { "id": user_id.to_string() }, None)
+            .await?
+            .is_none()
+        {
+            return Err(MongoEntityError::InvalidDocument(
+                "workspace owner does not exist",
+            ));
         }
 
         let workspace = crate::model::Workspace {
@@ -1434,19 +2015,31 @@ impl MongoEntityRepository {
         user_id: Uuid,
         workspace_id: Uuid,
     ) -> Result<bool, MongoEntityError> {
-        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        Ok(memberships.find_one(doc! {
-            "user_id": user_id.to_string(),
-            "workspace_id": workspace_id.to_string(),
-        }, None).await?.is_some())
+        let memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        Ok(memberships
+            .find_one(
+                doc! {
+                    "user_id": user_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                },
+                None,
+            )
+            .await?
+            .is_some())
     }
 
     pub async fn list_user_workspaces(
         &self,
         user_id: Uuid,
     ) -> Result<Vec<crate::model::Workspace>, MongoEntityError> {
-        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        let mut cursor = memberships.find(doc! { "user_id": user_id.to_string() }, None).await?;
+        let memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        let mut cursor = memberships
+            .find(doc! { "user_id": user_id.to_string() }, None)
+            .await?;
         let mut workspaces = Vec::new();
         while let Some(membership) = cursor.try_next().await? {
             workspaces.push(self.load_workspace(&membership.workspace_id).await?);
@@ -1527,10 +2120,7 @@ impl MongoEntityRepository {
             .backend
             .collection::<mongodb::bson::Document>("push_devices");
         devices
-            .delete_one(
-                doc! { "_id": token, "user_id": user_id.to_string() },
-                None,
-            )
+            .delete_one(doc! { "_id": token, "user_id": user_id.to_string() }, None)
             .await?;
         Ok(())
     }
@@ -1553,7 +2143,9 @@ impl MongoEntityRepository {
             return Err(MongoEntityError::InvalidDocument("push token is invalid"));
         }
         if !matches!(platform, "android" | "ios" | "web") {
-            return Err(MongoEntityError::InvalidDocument("push platform is invalid"));
+            return Err(MongoEntityError::InvalidDocument(
+                "push platform is invalid",
+            ));
         }
 
         let devices = self
@@ -1579,5 +2171,4 @@ impl MongoEntityRepository {
             .await?;
         Ok(())
     }
-
 }
