@@ -266,7 +266,12 @@ impl ProviderTaskNodeExecutor {
             artifact.clone(),
             fencing_token,
         ).await.map_err(|error| error.to_string())?;
-        self.state.artifacts.write().await.insert(artifact_id, artifact);
+        let mut artifacts = self.state.artifacts.write().await;
+        if !artifacts.contains_key(&artifact_id) {
+            let mut persisted = artifact;
+            persisted.id = artifact_id;
+            artifacts.insert(artifact_id, persisted);
+        }
         Ok(artifact_id)
     }
 }
