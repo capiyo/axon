@@ -707,5 +707,7 @@ pub async fn execute_run(
     {
         return Err(api_error(StatusCode::NOT_FOUND, "Supervisor run not found."));
     }
+    let existing = find_run(&state, workspace_id, run_id).await?;
+    require_run_owner(&user, &existing)?;
     Ok(Json(execute_assigned_run(&state, user, workspace_id, run_id).await?))
 }

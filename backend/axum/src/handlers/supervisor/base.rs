@@ -256,6 +256,16 @@ pub struct RecordChecks {
     pub checks: Vec<DeterministicCheck>,
 }
 
+fn require_run_owner(user: &AuthenticatedUser, run: &SupervisorRun) -> ApiResult<()> {
+    if run.source_chat_id.is_some() && run.created_by != user.user_id {
+        return Err(api_error(
+            StatusCode::NOT_FOUND,
+            "Supervisor run not found.",
+        ));
+    }
+    Ok(())
+}
+
 async fn require_workspace_member(
     state: &AppState,
     user: &AuthenticatedUser,

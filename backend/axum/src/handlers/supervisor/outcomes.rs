@@ -166,6 +166,7 @@ pub async fn submit_review(
     let run_lock = state.lock_supervisor_run(run_id).await;
     let _guard = run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
+    require_run_owner(&user, &run)?;
     let decision = run.submit_review(review).map_err(supervisor_error)?;
     let outcome = decision.as_ref().map(|item| item.outcome.clone());
     let event = match outcome.as_ref() {
@@ -198,6 +199,7 @@ pub async fn start_repair(
     let run_lock = state.lock_supervisor_run(run_id).await;
     let _guard = run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
+    require_run_owner(&user, &run)?;
     run.start_repair().map_err(supervisor_error)?;
     Ok(Json(
         persist_run(&state, &user, run, "supervisor_run.repair_started").await?,
