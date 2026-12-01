@@ -256,7 +256,7 @@ impl MongoEntityRepository {
         let collection = self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage");
         let key = doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date };
         let now = Utc::now().to_rfc3339();
-        collection.update_one(
+        if let Err(error) = collection.update_one(
             key.clone(),
             doc! { "$setOnInsert": {
                 "agent_id": agent_id.to_string(),
@@ -266,7 +266,12 @@ impl MongoEntityRepository {
                 "updated_at": &now
             }},
             UpdateOptions::builder().upsert(true).build(),
-        ).await?;
+        ).await {
+            // A concurrent first reservation may win the unique-key insert.
+            if !error.to_string().contains("E11000") {
+                return Err(error.into());
+            }
+        }
 
         let mut conditions = Vec::new();
         if let Some(limit) = request_limit {
