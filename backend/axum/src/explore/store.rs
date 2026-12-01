@@ -1,4 +1,4 @@
-//! MongoDB-backed Explore listings, discussions, reactions, moderation and notification access.
+// MongoDB-backed Explore listings, discussions, reactions, moderation and notification access.
 
 use crate::{
     auth_middleware::AuthenticatedUser,
