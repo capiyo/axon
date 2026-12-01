@@ -5,9 +5,7 @@ use crate::{
     explore::ExploreStore,
     google_auth::GoogleVerifier,
     memory::MemoryRepository,
-    memory_architecture::MemoryEpochCoordinator,
     memory_documents::MemoryDocumentRepository,
-    memory_intelligence::QoinScoringConfig,
     memory_outbox::MemoryOutbox,
     memory_vector_provider::MemoryVectorProvider,
     model::{
@@ -59,13 +57,11 @@ pub struct AppState {
     pub mongo_entities: Option<Arc<MongoEntityRepository>>,
     pub chat_memory: Option<ChatMemoryStore>,
     pub memory_store: Option<crate::memory_store::MemoryStore>,
-    pub memory_epochs: Option<MemoryEpochCoordinator>,
     /// Long-form document storage with MongoDB-backed authorization and lifecycle.
     pub memory_documents: Option<Arc<dyn MemoryDocumentRepository>>,
     pub memory: Option<Arc<MemoryRepository>>,
     pub memory_outbox: Option<MemoryOutbox>,
     pub qoin_vectors: Option<QoinVectorClient>,
-    pub qoin_memory_scoring: QoinScoringConfig,
     pub memory_vector_provider: Option<Arc<dyn MemoryVectorProvider>>,
     pub google_verifier: Option<GoogleVerifier>,
     pub simulator_enabled: bool,
@@ -147,11 +143,9 @@ impl AppState {
 
     pub async fn with_storage(storage: Arc<dyn Storage>) -> Result<Self, StorageError> {
         let chat_memory = Some(storage.chat_memory_store());
-        let memory_epochs = Some(storage.memory_epoch_coordinator());
         let state = Self {
             storage: Some(storage.clone()),
             chat_memory,
-            memory_epochs,
             google_verifier: None,
             simulator_enabled: false,
             ..Self::default()
