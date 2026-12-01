@@ -360,16 +360,19 @@ pub async fn append_message(
         .await
     {
         if detail.chat.owner_id != user.user_id {
-            if let Err(notification_error) = state.create_notification(
-                detail.chat.owner_id,
-                Some(workspace_id),
-                "chat.message",
-                "chat",
-                chat_id,
-                "New message in your conversation",
-                &message.content.chars().take(180).collect::<String>(),
-                user.user_id,
-            ).await {
+            if let Err(notification_error) = state
+                .create_notification(
+                    detail.chat.owner_id,
+                    Some(workspace_id),
+                    "chat.message",
+                    "chat",
+                    chat_id,
+                    "New message in your conversation",
+                    &message.content.chars().take(180).collect::<String>(),
+                    user.user_id,
+                )
+                .await
+            {
                 tracing::warn!(%notification_error, chat_id = %chat_id, "chat message notification could not be delivered");
             }
         }
