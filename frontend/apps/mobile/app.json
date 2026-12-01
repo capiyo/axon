@@ -10,7 +10,7 @@
       "bundleIdentifier": "co.axon.mobile"
     },
     "android": {
-      "package": "co.axon.mobile",
+      "package": "com.tech.Funzy",
       "adaptiveIcon": {
         "backgroundColor": "#eaf1fc"
       }
