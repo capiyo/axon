@@ -157,7 +157,13 @@ impl MemoryStore {
         provider: &dyn MemoryVectorProvider,
     ) -> Result<(), MemoryStoreError> {
         if self.repository
-            .chat_vector_is_current(workspace_id, owner_id, message_id, provider.model_version())
+            .chat_vector_is_current(
+                workspace_id,
+                owner_id,
+                message_id,
+                created_at,
+                provider.model_version(),
+            )
             .await?
         {
             return Ok(());
@@ -195,7 +201,13 @@ impl MemoryStore {
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         let summary_id = Uuid::from_bytes(bytes);
         if self.repository
-            .chat_vector_is_current(workspace_id, owner_id, summary_id, provider.model_version())
+            .chat_vector_is_current(
+                workspace_id,
+                owner_id,
+                summary_id,
+                updated_at,
+                provider.model_version(),
+            )
             .await?
         {
             return Ok(());
@@ -623,6 +635,7 @@ impl MongoMemoryRepository {
         workspace_id: Uuid,
         owner_id: Uuid,
         message_id: Uuid,
+        created_at: chrono::DateTime<Utc>,
         model_version: &str,
     ) -> Result<bool, MemoryStoreError> {
         Ok(self
@@ -633,6 +646,7 @@ impl MongoMemoryRepository {
                     "workspace_id": workspace_id.to_string(),
                     "owner_id": owner_id.to_string(),
                     "message_id": message_id.to_string(),
+                    "created_at": created_at.to_rfc3339(),
                     "model_version": model_version,
                 },
                 None,
