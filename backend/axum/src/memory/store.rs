@@ -237,10 +237,19 @@ impl MemoryStore {
         query: &str,
         token_budget: usize,
         provider: &dyn MemoryVectorProvider,
+        preferred_chat_id: Option<Uuid>,
         heads: usize,
     ) -> Result<Vec<ChatHistoryHit>, MemoryStoreError> {
         self.repository
-            .retrieve_chat_history(workspace_id, owner_id, query, token_budget, provider, heads)
+            .retrieve_chat_history(
+                workspace_id,
+                owner_id,
+                query,
+                token_budget,
+                provider,
+                preferred_chat_id,
+                heads,
+            )
             .await
     }
 
@@ -705,6 +714,7 @@ impl MongoMemoryRepository {
         query: &str,
         token_budget: usize,
         provider: &dyn MemoryVectorProvider,
+        preferred_chat_id: Option<Uuid>,
         heads: usize,
     ) -> Result<Vec<ChatHistoryHit>, MemoryStoreError> {
         if token_budget == 0 {
@@ -790,7 +800,7 @@ impl MongoMemoryRepository {
             query: query_key,
             heads: head_count,
             tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
-            dependency_ids: std::collections::BTreeSet::new(),
+            dependency_ids: preferred_chat_id.into_iter().collect(),
         };
         let attention_inputs = memories.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
         let scores = qkv_attention(&query, &attention_inputs)?;
