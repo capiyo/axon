@@ -1,5 +1,6 @@
 use axon_api::{
     cache::{CacheLayer, CachingMemoryVectorProvider},
+    chat_memory::ChatMemoryStore,
     app,
     config::BackendConfig,
     memory::MemoryRepository,
@@ -78,6 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_cache(cache)
         .with_mongo_entity_repository(Some(entity_repository))
         .await?
+        .with_chat_memory_store(Some(ChatMemoryStore::new(backend.clone())))
         .with_agent_memory_store(Some(agent_memory))
         .with_memory_document_repository(Some(memory_documents))
         .with_memory_repository(Some(capability_memory))
