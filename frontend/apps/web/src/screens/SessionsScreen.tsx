@@ -9,7 +9,7 @@ import SessionCard from "../views/SessionCard";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 import { auth } from "../firebase";
 import { registerForBrowserPush } from "../firebase-messaging";
-import { uploadWorkspaceFile } from "../firebase-storage";
+import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 declare global { interface Window { google?: any } }
 
@@ -141,11 +141,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     try {
       if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
       if (file.size > 10 * 1024 * 1024) throw new Error("Profile images must be 10 MB or smaller.");
-      const uploaded = await uploadWorkspaceFile(
-        user.uid,
-        selected?.id ?? "personal",
-        file
-      );
+      const uploaded = await uploadProfilePhoto(user.uid, file);
       await updateProfile(currentUser, { photoURL: uploaded.downloadUrl });
       await currentUser.getIdToken(true);
       onProfileUpdated({ photoURL: uploaded.downloadUrl });
