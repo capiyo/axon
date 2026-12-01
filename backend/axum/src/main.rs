@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
-    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;
+    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;\n    let firebase_messaging = axon_api::firebase_messaging::FirebaseMessagingSender::from_environment()?\n        .map(Arc::new);
 
     let config = BackendConfig::from_env()?;
     let settings = config
