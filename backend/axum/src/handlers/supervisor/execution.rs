@@ -91,6 +91,25 @@ async fn execute_assigned_run(
         .filter_map(|entity| match entity { StoredEntity::Model(item) => Some((item.id, item)), _ => None })
         .collect();
 
+    // Reuse previous coordinated model work in later runs in this workspace.
+    let mut prior_work = state.artifacts.read().await.values()
+        .filter(|artifact| {
+            artifact.workspace_id == run.workspace_id
+                && artifact.title.contains(" — worker ")
+                && !artifact.title.contains(&run.id.to_string())
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    prior_work.sort_by_key(|artifact| std::cmp::Reverse(artifact.captured_at));
+    let prior_work_context = prior_work.into_iter().take(3)
+        .map(|artifact| format!(
+            "\n<prior-coordinated-work title=\"{}\">\n{}\n</prior-coordinated-work>",
+            artifact.title.replace(['<', '>', '"'], ""),
+            truncate(&artifact.content, 2_000),
+        ))
+        .collect::<Vec<_>>()
+        .join("\n");
+
     if run.status == SupervisorRunStatus::CollectingChecklists {
         for decision in decisions.iter().filter(|item| item.role == AssignmentRole::ChecklistWriter) {
             let writer_id = decision.id.to_string();
@@ -101,7 +120,8 @@ async fn execute_assigned_run(
                 .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned model is no longer in the registry."))?;
             let provider = providers.get(&model.provider_id)
                 .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is no longer in the registry."))?;
-            let (system, objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
+            let (system, mut objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
+            objective.push_str(&prior_work_context);
             let runtime = AgentRuntime::from_registry(provider, model)
                 .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is not configured on the server."))?;
             let response = runtime.execute(&system, &objective, &format!("axon-supervisor-{}-{}", run.id, decision.id))
@@ -138,7 +158,8 @@ async fn execute_assigned_run(
                 .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is no longer in the registry."))?;
             let runtime = AgentRuntime::from_registry(provider, model)
                 .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is not configured on the server."))?;
-            let (system, objective) = role_prompt(&run, AssignmentRole::Worker, &checklist_text);
+            let (system, mut objective) = role_prompt(&run, AssignmentRole::Worker, &checklist_text);
+            objective.push_str(&prior_work_context);
             let response = runtime.execute(&system, &objective, &format!("axon-supervisor-{}-{}", run.id, decision.id))
                 .await.map_err(|_| api_error(StatusCode::BAD_GATEWAY, "A worker model failed. Retry this run to resume from its last saved stage."))?;
             if response.trim().is_empty() || response.len() > 512_000 {
@@ -226,7 +247,8 @@ async fn execute_assigned_run(
                 .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned supervisor provider is no longer in the registry."))?;
             let runtime = AgentRuntime::from_registry(provider, model)
                 .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned supervisor provider is not configured on the server."))?;
-            let (system, objective) = role_prompt(&run, AssignmentRole::Supervisor, &checklist_text);
+            let (system, mut objective) = role_prompt(&run, AssignmentRole::Supervisor, &checklist_text);
+            objective.push_str(&prior_work_context);
             let response = runtime.execute(&system, &objective, &format!("axon-supervisor-{}-{}", run.id, decision.id))
                 .await.map_err(|_| api_error(StatusCode::BAD_GATEWAY, "A supervisor model failed. Retry this run to resume from its last saved stage."))?;
             let first_line = response.lines().next().unwrap_or("").trim().to_ascii_uppercase();
