@@ -193,7 +193,12 @@ impl ProviderTaskNodeExecutor {
                     let verdict_id = repository.persist_supervisor_artifact_fenced(
                         verdict.clone(), fencing_token
                     ).await.map_err(|error| error.to_string())?;
-                    self.state.artifacts.write().await.insert(verdict_id, verdict);
+                    let mut artifacts = self.state.artifacts.write().await;
+                    if !artifacts.contains_key(&verdict_id) {
+                        let mut persisted = verdict;
+                        persisted.id = verdict_id;
+                        artifacts.insert(verdict_id, persisted);
+                    }
                     return Ok(passed);
                 }
                 Err(error) => {
