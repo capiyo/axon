@@ -204,12 +204,17 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         owner_id: Uuid,
     ) -> Result<Option<Chat>, mongodb::error::Error> {
-        let document = self.backend.collection::<ChatDocument>("chats")
-            .find_one(doc! {
-                "id": chat_id.to_string(),
-                "workspace_id": workspace_id.to_string(),
-                "owner_id": owner_id.to_string(),
-            }, None)
+        let document = self
+            .backend
+            .collection::<ChatDocument>("chats")
+            .find_one(
+                doc! {
+                    "id": chat_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                },
+                None,
+            )
             .await?;
         Ok(document.and_then(chat_from_document))
     }
@@ -218,7 +223,9 @@ impl ChatMemoryStore {
         &self,
         chat_id: Uuid,
     ) -> Result<Vec<ChatMessage>, mongodb::error::Error> {
-        let mut cursor = self.backend.collection::<ChatMessageDocument>("chat_messages")
+        let mut cursor = self
+            .backend
+            .collection::<ChatMessageDocument>("chat_messages")
             .find(
                 doc! { "chat_id": chat_id.to_string() },
                 mongodb::options::FindOptions::builder()
@@ -240,7 +247,9 @@ impl ChatMemoryStore {
         &self,
         chat_id: Uuid,
     ) -> Result<Vec<MemoryEntry>, mongodb::error::Error> {
-        let mut cursor = self.backend.collection::<MemoryEntryDocument>("chat_memory_entries")
+        let mut cursor = self
+            .backend
+            .collection::<MemoryEntryDocument>("chat_memory_entries")
             .find(
                 doc! { "chat_id": chat_id.to_string() },
                 mongodb::options::FindOptions::builder()
@@ -259,12 +268,19 @@ impl ChatMemoryStore {
     }
 
     async fn is_liked(&self, chat_id: Uuid, user_id: Uuid) -> Result<bool, mongodb::error::Error> {
-        Ok(self.backend.collection::<mongodb::bson::Document>("chat_reactions")
-            .find_one(doc! {
-                "chat_id": chat_id.to_string(),
-                "user_id": user_id.to_string(),
-                "reaction": "like",
-            }, None).await?.is_some())
+        Ok(self
+            .backend
+            .collection::<mongodb::bson::Document>("chat_reactions")
+            .find_one(
+                doc! {
+                    "chat_id": chat_id.to_string(),
+                    "user_id": user_id.to_string(),
+                    "reaction": "like",
+                },
+                None,
+            )
+            .await?
+            .is_some())
     }
 
     pub async fn list_chats_for_user(
@@ -272,7 +288,9 @@ impl ChatMemoryStore {
         workspace_id: Uuid,
         owner_id: Uuid,
     ) -> Result<Vec<Chat>, mongodb::error::Error> {
-        let mut cursor = self.backend.collection::<ChatDocument>("chats")
+        let mut cursor = self
+            .backend
+            .collection::<ChatDocument>("chats")
             .find(
                 doc! {
                     "workspace_id": workspace_id.to_string(),
