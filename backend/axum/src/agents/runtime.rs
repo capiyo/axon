@@ -127,6 +127,17 @@ impl AgentRuntime {
         api_key: Option<String>,
         model: &str,
     ) -> Result<Self, AgentRuntimeError> {
+        Self::from_credentials_with_kind(provider, provider, base_url, api_key, model)
+    }
+
+    /// Build a runtime using an explicit wire-protocol kind from providers.json.
+    pub fn from_credentials_with_kind(
+        provider: &str,
+        kind: &str,
+        base_url: &str,
+        api_key: Option<String>,
+        model: &str,
+    ) -> Result<Self, AgentRuntimeError> {
         if provider.trim().is_empty()
             || model.trim().is_empty()
             || api_key.as_ref().is_some_and(|key| key.trim().is_empty())
@@ -140,16 +151,15 @@ impl AgentRuntime {
                 "only absolute HTTP(S) endpoints are supported".into(),
             ));
         }
-        let anthropic = provider.to_ascii_lowercase().contains("claude")
-            || provider.to_ascii_lowercase().contains("anthropic");
+        let normalized_kind = kind.to_ascii_lowercase();
+        let anthropic = normalized_kind.contains("anthropic")
+            || normalized_kind.contains("claude")
+            || provider.to_ascii_lowercase().contains("anthropic")
+            || provider.to_ascii_lowercase().contains("claude");
         let path = endpoint.path().trim_end_matches('/').to_owned();
         endpoint.set_path(&format!(
             "{path}/{}",
-            if anthropic {
-                "messages"
-            } else {
-                "chat/completions"
-            }
+            if anthropic { "messages" } else { "chat/completions" }
         ));
         endpoint.set_query(None);
         endpoint.set_fragment(None);
