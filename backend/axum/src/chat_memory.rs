@@ -487,12 +487,17 @@ impl ChatMemoryStore {
             collection.delete_one(filter, None).await?;
             Ok(Some(false))
         } else {
-            self.backend.insert_one("chat_reactions", doc! {
-                "chat_id": chat_id.to_string(),
-                "user_id": user_id.to_string(),
-                "reaction": "like",
-                "created_at": Utc::now().to_rfc3339(),
-            }).await?;
+            self.backend
+                .insert_one(
+                    "chat_reactions",
+                    doc! {
+                        "chat_id": chat_id.to_string(),
+                        "user_id": user_id.to_string(),
+                        "reaction": "like",
+                        "created_at": Utc::now().to_rfc3339(),
+                    },
+                )
+                .await?;
             Ok(Some(true))
         }
     }
@@ -596,7 +601,9 @@ impl ChatMemoryStore {
             }
             _ => return Ok(None),
         }
-        collection.replace_one(filter, memory_document(&entry), None).await?;
+        collection
+            .replace_one(filter, memory_document(&entry), None)
+            .await?;
         Ok(Some(entry))
     }
 }
