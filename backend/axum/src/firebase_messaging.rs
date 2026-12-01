@@ -1,8 +1,8 @@
 //! Firebase Cloud Messaging HTTP v1 sender.
 //!
-//! Credentials are loaded from the server-only FIREBASE_SERVICE_ACCOUNT_JSON
-//! environment variable. This module deliberately refuses APNs tokens: iOS
-//! must register an FCM token or use a separate APNs provider implementation.
+//! Credentials are loaded from server-only Firebase service-account
+//! environment variables. Native clients must register FCM tokens; raw APNs
+//! device tokens are not accepted by this sender.
 
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use reqwest::Client;
