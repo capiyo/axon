@@ -740,3 +740,11 @@ body {
 .agent-role-backend, .agent-role-architecture { color: var(--axon-role-backend); }
 .agent-role-qa.passing { color: var(--axon-role-qa-passing); }
 .agent-role-qa.failing { color: var(--axon-role-qa-failing); }
+
+/* Ensure semantic labels remain AA-readable in both schemes. */
+.error { color: var(--axon-color-error-text); }
+.dev-warning, .request-changes-button, .qoin-coverage small { color: var(--axon-color-warning-text); }
+.response-linked, .terms-consent-copy strong { color: var(--axon-color-success-text); }
+.status-completed, .status-accepted { color: var(--axon-color-success-text); }
+.status-rejected, .status-cancelled { color: var(--axon-color-error-text); }
+.status-review_required, .status-submitted { color: var(--axon-color-warning-text); }
