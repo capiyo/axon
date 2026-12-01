@@ -117,12 +117,12 @@ struct AuditSequenceDocument {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct NotificationDocument {
-    id: Uuid,
+    id: String,
     recipient_id: String,
     workspace_id: Option<String>,
     event_type: String,
     entity_type: String,
-    entity_id: Uuid,
+    entity_id: String,
     title: String,
     body: String,
     created_at: String,
@@ -2181,12 +2181,12 @@ impl MongoEntityRepository {
         let notifications = self.backend.collection::<NotificationDocument>("notifications");
         notifications.insert_one(
             NotificationDocument {
-                id: Uuid::new_v4(),
+                id: Uuid::new_v4().to_string(),
                 recipient_id: recipient_id.to_string(),
                 workspace_id: workspace_id.map(|id| id.to_string()),
                 event_type: event_type.to_owned(),
                 entity_type: entity_type.to_owned(),
-                entity_id,
+                entity_id: entity_id.to_string(),
                 title: title.chars().take(160).collect(),
                 body: body.chars().take(220).collect(),
                 created_at: Utc::now().to_rfc3339(),
@@ -2225,11 +2225,11 @@ impl MongoEntityRepository {
                     .map_err(|_| MongoEntityError::InvalidDocument("notification read_at is invalid")))
                 .transpose()?;
             items.push(MongoNotification {
-                id: record.id,
+                id: Uuid::parse_str(&record.id).map_err(|_| MongoEntityError::InvalidDocument("notification id is invalid"))?,
                 workspace_id: record.workspace_id.as_deref().and_then(|value| Uuid::parse_str(value).ok()),
                 event_type: record.event_type,
                 entity_type: record.entity_type,
-                entity_id: record.entity_id,
+                entity_id: Uuid::parse_str(&record.entity_id).map_err(|_| MongoEntityError::InvalidDocument("notification entity_id is invalid"))?,
                 title: record.title,
                 body: record.body,
                 created_at,
@@ -2246,7 +2246,7 @@ impl MongoEntityRepository {
     ) -> Result<bool, MongoEntityError> {
         let notifications = self.backend.collection::<NotificationDocument>("notifications");
         let result = notifications.update_one(
-            doc! { "id": notification_id, "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
+            doc! { "id": notification_id.to_string(), "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
             doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
             None,
         ).await?;
