@@ -55,6 +55,12 @@ mod supervisor_run_tests;
 
 pub use routes::app;
 pub use state::AppState;
+
+/// Restart recovery for supervisor runs that were durably checkpointed before
+/// the previous API process stopped.
+pub async fn resume_pending_supervisor_runs(state: AppState) {
+    handlers::supervisor::resume_pending_runs(state).await;
+}
 #[path = "app/state.rs"]
 mod state;
 pub mod model {

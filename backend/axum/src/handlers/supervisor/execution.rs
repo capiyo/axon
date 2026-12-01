@@ -284,7 +284,10 @@ async fn execute_assigned_run(
                 .execute(
                     &system,
                     &objective,
-                    &format!("axon-supervisor-{}-{}", run.id, decision.id),
+                    &format!(
+                        "axon-supervisor-{}-repair-{}-{}",
+                        run.id, run.repair_rounds_used, decision.id
+                    ),
                 )
                 .await
                 .map_err(|_| {
@@ -367,7 +370,10 @@ async fn execute_assigned_run(
                 .execute(
                     &system,
                     &objective,
-                    &format!("axon-supervisor-{}-{}", run.id, decision.id),
+                    &format!(
+                        "axon-supervisor-{}-repair-{}-{}",
+                        run.id, run.repair_rounds_used, decision.id
+                    ),
                 )
                 .await
                 .map_err(|_| {
@@ -551,7 +557,10 @@ async fn execute_assigned_run(
                 .execute(
                     &system,
                     &objective,
-                    &format!("axon-supervisor-{}-{}", run.id, decision.id),
+                    &format!(
+                        "axon-supervisor-{}-repair-{}-{}",
+                        run.id, run.repair_rounds_used, decision.id
+                    ),
                 )
                 .await
                 .map_err(|_| {
@@ -593,8 +602,68 @@ async fn execute_assigned_run(
             crate::supervisor::SupervisionOutcome::RepairRequired => {}
         }
     }
+
+    // A repair-required review is not the end of the run. Start the next
+    // bounded repair round, persist the checkpoint, release the run lock, and
+    // re-enter the same pipeline. SupervisorRun enforces the two-round limit.
+    if run.status == SupervisorRunStatus::RepairRequired {
+        let mut repaired = run.clone();
+        repaired.start_repair().map_err(supervisor_error)?;
+        let repaired = persist_run(
+            state,
+            &user,
+            repaired,
+            "supervisor_run.repair_started_automatically",
+        )
+        .await?;
+        drop(_guard);
+        return execute_assigned_run(state, user, workspace_id, repaired.id).await;
+    }
+
     publish_run_result(state, &run).await;
     Ok(run)
+}
+
+/// Resume persisted, assigned runs after an API process restart. Unassigned
+/// manual runs and legacy runs without an owner are deliberately left untouched.
+pub async fn resume_pending_runs(state: AppState) {
+    let pending = state
+        .supervisor_runs
+        .read()
+        .await
+        .values()
+        .filter(|run| {
+            run.created_by != Uuid::nil()
+                && run.assignment_level.is_some()
+                && !matches!(
+                    &run.status,
+                    SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
+                )
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+
+    for run in pending {
+        let state = state.clone();
+        let user = Arc::new(AuthenticatedUser {
+            user_id: run.created_by,
+            identity_subject: format!("axon:supervisor-recovery:{}", run.id),
+            email: None,
+            personal_workspace_id: run.workspace_id,
+            is_platform_admin: false,
+        });
+        tokio::spawn(async move {
+            if let Err((status, _)) =
+                execute_assigned_run(&state, user, run.workspace_id, run.id).await
+            {
+                tracing::warn!(
+                    %status,
+                    run_id = %run.id,
+                    "persisted supervisor run could not resume after restart"
+                );
+            }
+        });
+    }
 }
 
 pub async fn execute_run(

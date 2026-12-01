@@ -209,6 +209,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    // Resume assigned supervisor runs from their last MongoDB checkpoint.
+    // This is independent of whether the originating browser Session remains open.
+    axon_api::resume_pending_supervisor_runs(state.clone()).await;
+
     let platform_port = env::var("PORT").ok();
     let host = env::var("AXON_HOST").unwrap_or_else(|_| {
         if platform_port.is_some() {
