@@ -2130,6 +2130,29 @@ impl MongoEntityRepository {
     ) -> Result<mongodb::bson::Document, MongoEntityError> {
         Ok(to_document(entity)?)
     }
+    /// List registered device tokens for one user. Tokens remain scoped to the
+    /// authenticated Axon user and are never exposed to clients.
+    pub async fn list_push_devices(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<(String, String)>, MongoEntityError> {
+        let devices = self
+            .backend
+            .collection::<mongodb::bson::Document>("push_devices");
+        let mut cursor = devices
+            .find(doc! { "user_id": user_id.to_string() }, None)
+            .await?;
+        let mut result = Vec::new();
+        while let Some(device) = cursor.try_next().await? {
+            let token = device.get_str("token").unwrap_or_default().to_owned();
+            let platform = device.get_str("platform").unwrap_or_default().to_owned();
+            if !token.is_empty() && matches!(platform.as_str(), "android" | "web" | "ios") {
+                result.push((token, platform));
+            }
+        }
+        Ok(result)
+    }
+
     /// Register or refresh one FCM/APNs device token for an authenticated user.
     /// The token is keyed by its own value so re-registration updates ownership
     /// instead of creating duplicate device records.
