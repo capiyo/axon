@@ -350,7 +350,7 @@ impl ExploreStore {
             .and_then(|row| parse_uuid(row, "id").ok())
             .unwrap_or_else(Uuid::new_v4);
         self.listings().update_one(
-            doc! { "agent_id": input.agent_id.to_string() },
+            doc! { "_id": input.agent_id.to_string() },
             doc! {
                 "$set": {
                     "id": id.to_string(),
@@ -385,22 +385,28 @@ impl ExploreStore {
             "discussed" => doc! { "updated_at": -1, "created_at": -1 },
             _ => doc! { "updated_at": -1, "created_at": -1 },
         };
-        let options = FindOptions::builder()
-            .sort(sort_doc)
-            .limit(Some(limit.clamp(1, 50)))
-            .skip(Some(offset.max(0) as u64))
-            .build();
+        let options = FindOptions::builder().sort(sort_doc).build();
         let mut cursor = self.listings().find(None, options).await?;
         let mut items = Vec::new();
         while let Some(row) = cursor.try_next().await? {
             items.push(self.parse_agent(row, user_id).await?);
         }
         if sort == "popular" {
-            items.sort_by(|a, b| b.like_count.cmp(&a.like_count).then(b.comment_count.cmp(&a.comment_count)));
+            items.sort_by(|a, b| {
+                b.like_count
+                    .cmp(&a.like_count)
+                    .then(b.comment_count.cmp(&a.comment_count))
+            });
         } else if sort == "discussed" {
-            items.sort_by(|a, b| b.comment_count.cmp(&a.comment_count).then(b.like_count.cmp(&a.like_count)));
+            items.sort_by(|a, b| {
+                b.comment_count
+                    .cmp(&a.comment_count)
+                    .then(b.like_count.cmp(&a.like_count))
+            });
         }
-        Ok(items)
+        let start = offset.max(0) as usize;
+        let count = limit.clamp(1, 50) as usize;
+        Ok(items.into_iter().skip(start).take(count).collect())
     }
 
     pub async fn get_agent(&self, listing_id: Uuid, user_id: Uuid) -> Result<Option<ExploreAgent>, MongoEntityError> {
