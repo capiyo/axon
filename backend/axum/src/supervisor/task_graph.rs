@@ -227,7 +227,10 @@ impl TaskGraph {
         node_id: Uuid,
         error: impl Into<String>,
     ) -> Result<(), TaskGraphError> {
-        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotRunning)?;
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or(TaskGraphError::NotRunning)?;
         if node.state != NodeState::Running {
             return Err(TaskGraphError::NotRunning);
         }
