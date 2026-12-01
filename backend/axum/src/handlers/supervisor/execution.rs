@@ -617,7 +617,7 @@ async fn execute_assigned_run(
         )
         .await?;
         drop(_guard);
-        return execute_assigned_run(state, user, workspace_id, repaired.id).await;
+        return Box::pin(execute_assigned_run(state, user, workspace_id, repaired.id)).await;
     }
 
     publish_run_result(state, &run).await;
