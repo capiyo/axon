@@ -5,6 +5,8 @@
 //! changing the QKV/Qoin ranking pipeline or mixing vector model versions.
 
 use crate::memory_architecture::QoinVector;
+use serde::Deserialize;
+use std::time::Duration;
 use async_trait::async_trait;
 use thiserror::Error;
 
@@ -25,7 +27,7 @@ pub enum MemoryVectorProviderError {
 
 #[async_trait]
 pub trait MemoryVectorProvider: Send + Sync {
-    fn model_version(&self) -> &'static str;
+    fn model_version(&self) -> &str;
     async fn key_for_text(&self, text: &str) -> Result<QoinVector, MemoryVectorProviderError>;
 }
 
@@ -59,7 +61,7 @@ pub struct LexicalMemoryVectorProvider;
 
 #[async_trait]
 impl MemoryVectorProvider for LexicalMemoryVectorProvider {
-    fn model_version(&self) -> &'static str {
+    fn model_version(&self) -> &str {
         LEXICAL_MEMORY_VECTOR_VERSION
     }
 
@@ -96,6 +98,95 @@ impl MemoryVectorProvider for LexicalMemoryVectorProvider {
             values,
             model_version: self.model_version().into(),
         })
+    }
+}
+
+
+/// OpenAI-compatible semantic embeddings. Configure AXON_EMBEDDING_API_KEY,
+/// AXON_EMBEDDING_BASE_URL (optional), and AXON_EMBEDDING_MODEL (optional).
+#[derive(Clone)]
+pub struct OpenAiCompatibleMemoryVectorProvider {
+    client: reqwest::Client,
+    endpoint: String,
+    api_key: String,
+    model: String,
+    model_version: String,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingResponse {
+    data: Vec<EmbeddingItem>,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingItem {
+    embedding: Vec<f32>,
+}
+
+impl OpenAiCompatibleMemoryVectorProvider {
+    pub fn from_environment() -> Result<Option<Self>, MemoryVectorProviderError> {
+        let api_key = match std::env::var("AXON_EMBEDDING_API_KEY")
+            .or_else(|_| std::env::var("OPENAI_API_KEY"))
+        {
+            Ok(value) if !value.trim().is_empty() => value,
+            _ => return Ok(None),
+        };
+        let base_url = std::env::var("AXON_EMBEDDING_BASE_URL")
+            .unwrap_or_else(|_| "https://api.openai.com/v1".to_owned());
+        let model = std::env::var("AXON_EMBEDDING_MODEL")
+            .unwrap_or_else(|_| "text-embedding-3-small".to_owned());
+        let endpoint = format!("{}/embeddings", base_url.trim_end_matches('/'));
+        let model_version = format!("openai-compatible:{}", model);
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|_| MemoryVectorProviderError::ProviderUnavailable)?;
+        Ok(Some(Self { client, endpoint, api_key, model, model_version }))
+    }
+}
+
+#[async_trait]
+impl MemoryVectorProvider for OpenAiCompatibleMemoryVectorProvider {
+    fn model_version(&self) -> &str {
+        &self.model_version
+    }
+
+    async fn key_for_text(&self, text: &str) -> Result<QoinVector, MemoryVectorProviderError> {
+        if text.trim().is_empty() {
+            return Err(MemoryVectorProviderError::EmptyQuery);
+        }
+        let response = self.client
+            .post(&self.endpoint)
+            .bearer_auth(&self.api_key)
+            .json(&serde_json::json!({
+                "model": self.model,
+                "input": text,
+                "encoding_format": "float"
+            }))
+            .send()
+            .await
+            .map_err(|_| MemoryVectorProviderError::ProviderUnavailable)?;
+        if !response.status().is_success() {
+            return Err(MemoryVectorProviderError::ProviderUnavailable);
+        }
+        let payload: EmbeddingResponse = response.json().await
+            .map_err(|_| MemoryVectorProviderError::InvalidVector)?;
+        let mut values = payload.data.into_iter().next()
+            .ok_or(MemoryVectorProviderError::InvalidVector)?
+            .embedding;
+        if values.is_empty() || values.len() > 4096 || values.iter().any(|v| !v.is_finite()) {
+            return Err(MemoryVectorProviderError::InvalidVector);
+        }
+        let norm = values.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>().sqrt();
+        if !norm.is_finite() || norm <= f64::EPSILON {
+            return Err(MemoryVectorProviderError::InvalidVector);
+        }
+        for value in &mut values {
+            *value = (f64::from(*value) / norm) as f32;
+        }
+        let vector = QoinVector { values, model_version: self.model_version.clone() };
+        validate_memory_key(&vector, self.model_version())?;
+        Ok(vector)
     }
 }
 
