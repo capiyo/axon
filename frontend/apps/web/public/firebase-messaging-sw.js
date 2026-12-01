@@ -14,12 +14,33 @@ const messaging = firebase.messaging();
 messaging.onBackgroundMessage(payload => {
   const title = payload.notification?.title || payload.data?.title || "Axon notification";
   const body = payload.notification?.body || payload.data?.body || "";
-  self.registration.showNotification(title, { body, icon: "/favicon.svg", data: payload.data || {} });
+  self.registration.showNotification(title, {
+    body,
+    icon: "/favicon.svg",
+    data: payload.data || {}
+  });
 });
+
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  event.waitUntil(clients.matchAll({ type: "window" }).then(clientList => {
-    if (clientList.length) return clientList[0].focus();
-    return clients.openWindow("/");
-  }));
+  const requestedPath = event.notification.data?.url;
+  let target = "/";
+  if (typeof requestedPath === "string") {
+    try {
+      const candidate = new URL(requestedPath, self.location.origin);
+      if (candidate.origin === self.location.origin) target = candidate.href;
+    } catch {
+      // Invalid notification destinations safely fall back to the app root.
+    }
+  }
+  event.waitUntil((async () => {
+    const windows = await clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if ("focus" in client) {
+        if ("navigate" in client) await client.navigate(target);
+        return client.focus();
+      }
+    }
+    return clients.openWindow(target);
+  })());
 });
