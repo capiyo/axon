@@ -8,6 +8,7 @@ import ProfileModal from "../modals/ProfileModal";
 import SessionCard from "../views/SessionCard";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 import { auth } from "../firebase";
+import { registerForBrowserPush } from "../firebase-messaging";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
 declare global { interface Window { google?: any } }
 
@@ -325,6 +326,22 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
   useEffect(() => {
     void refreshNotifications().catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void registerForBrowserPush(payload => {
+      window.dispatchEvent(new CustomEvent("axon:push-message", { detail: payload }));
+    })
+      .then(token => {
+        if (!active || !token) return;
+        return api("/api/v1/notifications/devices", {
+          method: "POST",
+          body: JSON.stringify({ token, platform: "web" })
+        });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [user.uid]);
 
   useEffect(() => {
     void refreshWorkspaces().catch(cause => setError(cause instanceof Error ? cause.message : "Could not reach the Axon API."));
