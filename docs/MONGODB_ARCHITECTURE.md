@@ -36,3 +36,15 @@ before the HTTP listener is opened. Startup fails closed when MongoDB is unavail
 Required: `AXON_MONGODB_URI`, `AXON_MONGODB_DATABASE`.
 Optional: `AXON_MONGODB_COLLECTION`, `AXON_MONGODB_CONNECT_TIMEOUT_MS`,
 `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS`, and `AXON_MONGODB_MAX_POOL_SIZE`.
+
+## Derived-data caching
+
+Axon initializes a disposable two-tier cache before opening the HTTP listener:
+
+- A bounded process-local cache (2,048 entries) serves hot reads without a database round trip.
+- The `axon_derived_cache` MongoDB collection backs cached values across process restarts and deployments.
+- MongoDB TTL indexes expire persistent entries; each value also carries an explicit expiry checked on reads.
+- Values are capped at 1 MiB. Cache writes reach MongoDB before they are published in process memory.
+- Chat-detail entries are scoped by workspace and authenticated user, have a short 20-second TTL, and are invalidated after message writes.
+- Cache contents are derived and disposable. MongoDB domain repositories remain authoritative; authorization is checked before cached chat data is returned.
+- Cache failures are logged and fall back to the authoritative repository rather than failing a chat read or write.
