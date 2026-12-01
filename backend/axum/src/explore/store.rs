@@ -2,7 +2,7 @@
 
 use crate::{
     auth_middleware::AuthenticatedUser,
-    firebase_messaging::FirebaseMessagingSender,
+    firebase_messaging::{FirebaseMessagingError, FirebaseMessagingSender},
     storage::mongo_entities::{MongoEntityError, MongoEntityRepository, MongoNotificationPage},
     AppState,
 };
