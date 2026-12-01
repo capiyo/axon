@@ -39,7 +39,7 @@ pub async fn approve_memory_document(
     }
     Ok(Json(MemoryDocumentApprovalResponse {
         memory_id,
-        version,
+        version: version.saturating_add(1),
         lifecycle_status: "approved",
     }))
 }
@@ -276,7 +276,7 @@ pub async fn retry_memory_document_sync(
     Ok(Json(MemoryDocumentRetryResponse {
         memory_id,
         version,
-        sync_status: "pending",
+        sync_status: "stored",
     }))
 }
 
