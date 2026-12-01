@@ -412,26 +412,11 @@ pub async fn list_notifications(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
     Query(query): Query<ExploreQuery>,
-) -> ApiResult<Json<NotificationPage>> {
-    let store = state.explore.as_ref().ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Notification storage is unavailable.",
-        )
-    })?;
-    let page = store
-        .list_notifications(
-            user.user_id,
-            query.limit.unwrap_or(30),
-            query.offset.unwrap_or(0),
-        )
+) -> ApiResult<Json<crate::storage::mongo_entities::MongoNotificationPage>> {
+    let page = state
+        .list_notifications(user.user_id, query.limit.unwrap_or(30), query.offset.unwrap_or(0))
         .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not load notifications.",
-            )
-        })?;
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load notifications."))?;
     Ok(Json(page))
 }
 
@@ -440,28 +425,14 @@ pub async fn mark_notification_read(
     Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path(notification_id): Path<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let store = state.explore.as_ref().ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Notification storage is unavailable.",
-        )
-    })?;
-    if store
+    if state
         .mark_notification_read(notification_id, user.user_id)
         .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not mark notification as read.",
-            )
-        })?
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not mark notification as read."))?
     {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(error(
-            StatusCode::NOT_FOUND,
-            "Notification not found or already read.",
-        ))
+        Err(error(StatusCode::NOT_FOUND, "Notification not found or already read."))
     }
 }
 
@@ -469,86 +440,9 @@ pub async fn mark_all_notifications_read(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let store = state.explore.as_ref().ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Notification storage is unavailable.",
-        )
-    })?;
-    let updated = store
+    let updated = state
         .mark_all_notifications_read(user.user_id)
         .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not mark notifications as read.",
-            )
-        })?;
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not mark notifications as read."))?;
     Ok(Json(serde_json::json!({ "updated": updated })))
 }
-
-pub async fn list_reports(
-    State(state): State<AppState>,
-    Extension(user): Extension<Arc<AuthenticatedUser>>,
-    Path(listing_id): Path<Uuid>,
-    Query(query): Query<ExploreQuery>,
-) -> ApiResult<Json<Vec<ModerationReport>>> {
-    let store = state.explore.as_ref().ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Moderation storage is unavailable.",
-        )
-    })?;
-    let reports = store
-        .list_reports(
-            listing_id,
-            user.user_id,
-            query.limit.unwrap_or(50),
-            query.offset.unwrap_or(0),
-        )
-        .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not load moderation reports.",
-            )
-        })?
-        .ok_or_else(|| {
-            error(
-                StatusCode::NOT_FOUND,
-                "Listing not found or caller is not its publisher.",
-            )
-        })?;
-    Ok(Json(reports))
-}
-
-pub async fn resolve_report(
-    State(state): State<AppState>,
-    Extension(user): Extension<Arc<AuthenticatedUser>>,
-    Path(report_id): Path<Uuid>,
-    Json(input): Json<ResolveReportInput>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let store = state.explore.as_ref().ok_or_else(|| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Moderation storage is unavailable.",
-        )
-    })?;
-    let status = store
-        .resolve_report(report_id, user.user_id, input.action.trim())
-        .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not resolve report.",
-            )
-        })?
-        .ok_or_else(|| {
-            error(
-                StatusCode::NOT_FOUND,
-                "Pending report not found or caller is not its publisher.",
-            )
-        })?;
-    Ok(Json(serde_json::json!({ "status": status })))
-}
-
