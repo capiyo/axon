@@ -29,7 +29,7 @@ AXON_ENV=development
 AXON_MONGODB_URI=mongodb://127.0.0.1:27017/?replicaSet=rs0
 AXON_MONGODB_DATABASE=axon
 AXON_MONGODB_COLLECTION=memory_documents
-GOOGLE_OAUTH_CLIENT_IDS=your-web-client-id.apps.googleusercontent.com,your-android-client-id.apps.googleusercontent.com,your-ios-client-id.apps.googleusercontent.com
+FIREBASE_PROJECT_ID=funzy-d56d7
 AXON_ENABLE_SIMULATOR=false
 ```
 
@@ -49,7 +49,7 @@ npm install
 npm run dev
 ```
 
-Set `VITE_GOOGLE_CLIENT_ID` to the Google Web OAuth client ID and `VITE_AXON_API_URL` to the Axon API URL in the app's local environment. Open the Vite URL printed in the terminal.
+Set the `VITE_FIREBASE_*` values from the shared Funspot Firebase web registration and `VITE_AXON_API_URL` in the app's local environment. Open the Vite URL printed in the terminal.
 
 ## 4. Start the mobile client
 
@@ -59,13 +59,13 @@ npm install
 npx expo start
 ```
 
-Set `EXPO_PUBLIC_AXON_API_URL` and the platform-specific Google OAuth client IDs in `frontend/apps/mobile/.env`. For an Android emulator, use `http://10.0.2.2:8080`; for a physical device, use the computer's LAN address or `adb reverse tcp:8080 tcp:8080`.
+Set the `EXPO_PUBLIC_FIREBASE_*` values and the platform-specific Google OAuth client IDs in `frontend/apps/mobile/.env`. For an Android emulator, use `http://10.0.2.2:8080`; for a physical device, use the computer's LAN address or `adb reverse tcp:8080 tcp:8080`.
 
 ## 5. Sign in and use Axon
 
-Axon uses Google Identity Services. The web and mobile clients obtain a Google ID token and send it to the API as a bearer token. The API validates the token's signature, issuer, audience, expiry and verified-email claim, then provisions the Axon user and personal workspace in MongoDB on first authenticated use.
+Axon uses Firebase Authentication with Google as the sign-in provider. The clients exchange the Google sign-in result with Firebase and send only a Firebase ID token to the API. The API validates its signature, issuer, audience, expiry and UID, then provisions the Axon user and personal workspace in MongoDB on first authenticated use. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md).
 
-Configure the OAuth consent screen and authorized origins/package IDs in Google Cloud. Add all accepted client IDs to `GOOGLE_OAUTH_CLIENT_IDS`. Do not configure Firebase as an intermediate identity/token database for this current implementation.
+Enable Google in Firebase Authentication. Ensure the Android package and signing certificate fingerprints match the existing Firebase registration. Firebase project identity is configured through `FIREBASE_PROJECT_ID`; MongoDB remains Axon's independent persistence backend.
 
 ## 6. Persistence and production
 
