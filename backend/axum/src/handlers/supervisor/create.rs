@@ -424,6 +424,22 @@ pub async fn create_run(
         }
     }
     let run = persist_created_run(&state, &user, run).await?;
+    if !run.assignment_decisions.is_empty() {
+        let background_state = state.clone();
+        let background_user = user.clone();
+        let background_workspace_id = workspace_id;
+        let background_run_id = run.id;
+        tokio::spawn(async move {
+            if let Err((status, _)) = execute_assigned_run(
+                &background_state,
+                background_user,
+                background_workspace_id,
+                background_run_id,
+            ).await {
+                tracing::warn!(%status, run_id = %background_run_id, "automatic supervisor execution paused; the persisted run can be resumed through its execute endpoint");
+            }
+        });
+    }
     Ok((StatusCode::CREATED, Json(run)))
 }
 
