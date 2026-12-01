@@ -1,0 +1,284 @@
+//! Bounded dependency-graph primitives for supervisor delegation.
+//!
+//! This module deliberately contains no scheduler or side-effecting executor.
+//! The persisted supervisor workflow can use these types to validate a plan
+//! before scheduling nodes through authorized providers/tools.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use thiserror::Error;
+use uuid::Uuid;
+
+pub const DEFAULT_MAX_NODES: usize = 64;
+pub const DEFAULT_MAX_ATTEMPTS: u8 = 3;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeState {
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskNode {
+    pub id: Uuid,
+    pub key: String,
+    pub objective: String,
+    pub dependencies: BTreeSet<Uuid>,
+    pub state: NodeState,
+    pub attempts: u8,
+    pub max_attempts: u8,
+    pub assigned_agent_id: Option<Uuid>,
+    pub output_artifact_ids: Vec<Uuid>,
+    pub last_error: Option<String>,
+}
+
+impl TaskNode {
+    pub fn new(key: impl Into<String>, objective: impl Into<String>) -> Self {
+        Self {
+            id: Uuid::new_v4(),
+            key: key.into(),
+            objective: objective.into(),
+            dependencies: BTreeSet::new(),
+            state: NodeState::Pending,
+            attempts: 0,
+            max_attempts: DEFAULT_MAX_ATTEMPTS,
+            assigned_agent_id: None,
+            output_artifact_ids: Vec::new(),
+            last_error: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskGraph {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub version: u64,
+    pub max_nodes: usize,
+    pub nodes: BTreeMap<Uuid, TaskNode>,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum TaskGraphError {
+    #[error("task graph exceeds its configured node limit")]
+    TooManyNodes,
+    #[error("task node key and objective must be non-empty and bounded")]
+    InvalidNode,
+    #[error("task node identifiers and keys must be unique")]
+    DuplicateNode,
+    #[error("task node references a missing or self dependency")]
+    InvalidDependency,
+    #[error("task graph contains a dependency cycle")]
+    Cycle,
+    #[error("task node is not ready to run")]
+    NotReady,
+    #[error("task node is not currently running")]
+    NotRunning,
+    #[error("task node has exhausted its retry budget")]
+    RetryExhausted,
+    #[error("successful task nodes must reference at least one persisted artifact")]
+    MissingOutput,
+}
+
+impl TaskGraph {
+    pub fn new(run_id: Uuid, nodes: Vec<TaskNode>) -> Result<Self, TaskGraphError> {
+        let mut graph = Self {
+            id: Uuid::new_v4(),
+            run_id,
+            version: 1,
+            max_nodes: DEFAULT_MAX_NODES,
+            nodes: BTreeMap::new(),
+        };
+        for node in nodes {
+            if node.key.trim().is_empty()
+                || node.key.len() > 100
+                || node.objective.trim().is_empty()
+                || node.objective.len() > 20_000
+                || node.max_attempts == 0
+                || node.max_attempts > DEFAULT_MAX_ATTEMPTS
+            {
+                return Err(TaskGraphError::InvalidNode);
+            }
+            if graph.nodes.contains_key(&node.id)
+                || graph.nodes.values().any(|existing| existing.key == node.key)
+            {
+                return Err(TaskGraphError::DuplicateNode);
+            }
+            graph.nodes.insert(node.id, node);
+        }
+        graph.validate()?;
+        Ok(graph)
+    }
+
+    pub fn validate(&self) -> Result<(), TaskGraphError> {
+        if self.nodes.is_empty() || self.nodes.len() > self.max_nodes {
+            return Err(TaskGraphError::TooManyNodes);
+        }
+        for node in self.nodes.values() {
+            if node.key.trim().is_empty()
+                || node.objective.trim().is_empty()
+                || node.dependencies.contains(&node.id)
+                || node.dependencies.iter().any(|id| !self.nodes.contains_key(id))
+            {
+                return Err(TaskGraphError::InvalidDependency);
+            }
+        }
+        let mut indegree: BTreeMap<Uuid, usize> = self.nodes
+            .iter()
+            .map(|(id, node)| (*id, node.dependencies.len()))
+            .collect();
+        let mut dependents: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
+        for node in self.nodes.values() {
+            for dependency in &node.dependencies {
+                dependents.entry(*dependency).or_default().push(node.id);
+            }
+        }
+        let mut ready: VecDeque<Uuid> = indegree
+            .iter()
+            .filter_map(|(id, count)| (*count == 0).then_some(*id))
+            .collect();
+        let mut visited = 0usize;
+        while let Some(id) = ready.pop_front() {
+            visited += 1;
+            if let Some(children) = dependents.get(&id) {
+                for child in children {
+                    if let Some(count) = indegree.get_mut(child) {
+                        *count -= 1;
+                        if *count == 0 {
+                            ready.push_back(*child);
+                        }
+                    }
+                }
+            }
+        }
+        if visited != self.nodes.len() {
+            return Err(TaskGraphError::Cycle);
+        }
+        Ok(())
+    }
+
+    /// Return nodes whose dependencies have all succeeded. The caller still
+    /// needs to atomically claim a node before executing it on a worker.
+    pub fn ready_nodes(&self) -> Vec<Uuid> {
+        self.nodes
+            .values()
+            .filter(|node| {
+                node.state == NodeState::Pending
+                    && node.attempts < node.max_attempts
+                    && node.dependencies.iter().all(|dependency| {
+                        self.nodes
+                            .get(dependency)
+                            .is_some_and(|parent| parent.state == NodeState::Succeeded)
+                    })
+            })
+            .map(|node| node.id)
+            .collect()
+    }
+
+    pub fn mark_running(&mut self, node_id: Uuid) -> Result<(), TaskGraphError> {
+        if !self.ready_nodes().contains(&node_id) {
+            return Err(TaskGraphError::NotReady);
+        }
+        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotReady)?;
+        node.attempts = node.attempts.saturating_add(1);
+        node.state = NodeState::Running;
+        node.last_error = None;
+        self.version = self.version.saturating_add(1);
+        Ok(())
+    }
+
+    pub fn mark_succeeded(
+        &mut self,
+        node_id: Uuid,
+        artifact_ids: Vec<Uuid>,
+    ) -> Result<(), TaskGraphError> {
+        if artifact_ids.is_empty() {
+            return Err(TaskGraphError::MissingOutput);
+        }
+        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotRunning)?;
+        if node.state != NodeState::Running {
+            return Err(TaskGraphError::NotRunning);
+        }
+        node.output_artifact_ids = artifact_ids;
+        node.state = NodeState::Succeeded;
+        self.version = self.version.saturating_add(1);
+        Ok(())
+    }
+
+    pub fn mark_failed(
+        &mut self,
+        node_id: Uuid,
+        error: impl Into<String>,
+    ) -> Result<(), TaskGraphError> {
+        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotRunning)?;
+        if node.state != NodeState::Running {
+            return Err(TaskGraphError::NotRunning);
+        }
+        node.last_error = Some(error.into().chars().take(2_000).collect());
+        node.state = if node.attempts < node.max_attempts {
+            NodeState::Pending
+        } else {
+            NodeState::Failed
+        };
+        self.version = self.version.saturating_add(1);
+        Ok(())
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.nodes.values().all(|node| {
+            matches!(node.state, NodeState::Succeeded | NodeState::Cancelled)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn graph_schedules_only_nodes_with_successful_dependencies() {
+        let first = TaskNode::new("research", "Collect source evidence");
+        let first_id = first.id;
+        let mut second = TaskNode::new("implement", "Implement the change");
+        second.dependencies.insert(first_id);
+        let second_id = second.id;
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![first, second]).unwrap();
+
+        assert_eq!(graph.ready_nodes(), vec![first_id]);
+        graph.mark_running(first_id).unwrap();
+        graph.mark_succeeded(first_id, vec![Uuid::new_v4()]).unwrap();
+        assert_eq!(graph.ready_nodes(), vec![second_id]);
+    }
+
+    #[test]
+    fn graph_rejects_cycles() {
+        let mut first = TaskNode::new("first", "First step");
+        let mut second = TaskNode::new("second", "Second step");
+        first.dependencies.insert(second.id);
+        second.dependencies.insert(first.id);
+        assert_eq!(
+            TaskGraph::new(Uuid::new_v4(), vec![first, second]).unwrap_err(),
+            TaskGraphError::Cycle
+        );
+    }
+
+    #[test]
+    fn failed_nodes_retry_only_within_their_budget() {
+        let mut node = TaskNode::new("bounded", "Retry a bounded operation");
+        node.max_attempts = 2;
+        let id = node.id;
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![node]).unwrap();
+
+        graph.mark_running(id).unwrap();
+        graph.mark_failed(id, "first failure").unwrap();
+        assert_eq!(graph.ready_nodes(), vec![id]);
+        graph.mark_running(id).unwrap();
+        graph.mark_failed(id, "second failure").unwrap();
+        assert!(graph.ready_nodes().is_empty());
+        assert_eq!(graph.nodes[&id].state, NodeState::Failed);
+    }
+}
