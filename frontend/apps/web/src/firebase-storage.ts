@@ -32,7 +32,7 @@ export async function uploadProfilePhoto(
   if (!uid.trim()) throw new Error("A signed-in user is required.");
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120) || "avatar";
   const contentType = file.type || "image/jpeg";
-  if (!/^image\\/(jpeg|png|webp|gif)$/.test(contentType)) throw new Error("Choose a JPEG, PNG, WebP, or GIF profile image.");
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(contentType)) throw new Error("Choose a JPEG, PNG, WebP, or GIF profile image.");
   if (file.size > 5 * 1024 * 1024) throw new Error("Profile images must be 5 MB or smaller.");
   const path = `users/${uid}/profile/avatar-${Date.now()}-${safeName}`;
   const target = ref(storage, path);
