@@ -53,7 +53,8 @@ pub async fn submit_worker_result(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
-    Json(result): Json<SupervisorRun>> {
+    Json(result): Json<WorkerResult>,
+) -> ApiResult<Json<SupervisorRun>> {
     require_workspace_member(&state, &user, workspace_id).await?;
     let _guard = state.supervisor_run_lock.lock().await;
     let mut run = find_run(&state, workspace_id, run_id).await?;
