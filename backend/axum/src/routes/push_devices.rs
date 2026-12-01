@@ -24,12 +24,13 @@ async fn register(
     Json(input): Json<RegisterPushDeviceInput>,
 ) -> Result<StatusCode, StatusCode> {
     let token = input.token.trim();
-    if token.is_empty() || token.len() > 4096 {
+    if token.is_empty() || token.len() > 1024 {
         return Err(StatusCode::BAD_REQUEST);
     }
     if !matches!(input.platform.as_str(), "android" | "ios" | "web") {
         return Err(StatusCode::BAD_REQUEST);
     }
+
     state
         .register_push_device(user.user_id, token, &input.platform)
         .await
