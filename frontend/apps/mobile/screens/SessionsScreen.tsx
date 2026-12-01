@@ -1257,7 +1257,7 @@ function AuthGate() {
   const signOutGoogle = () => {
     setUser(null);
     setAuthError("");
-    if (auth) void firebaseSignOut(firebaseAuth);
+    if (auth) void firebaseSignOut(auth);
   };
 
   if (!ready) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><ActivityIndicator/><Text style={styles.muted}>Restoring your secure session…</Text></View></SafeAreaView>;
