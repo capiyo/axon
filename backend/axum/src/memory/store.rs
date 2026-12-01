@@ -477,11 +477,27 @@ impl MongoMemoryRepository {
             )
             .await
             .map_err(Self::db_error)?;
+        let mut scoped_context = context.clone();
+        let mut grants = self.backend.collection::<MongoAgentMemoryGrantDocument>("agent_memory_grants")
+            .find(
+                mongodb::bson::doc! {
+                    "agent_id": context.agent_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+            )
+            .await
+            .map_err(Self::db_error)?;
+        while let Some(grant) = grants.try_next().await.map_err(Self::db_error)? {
+            if let Ok(memory_id) = Uuid::parse_str(&grant.memory_id) {
+                scoped_context.granted_memory_ids.insert(memory_id);
+            }
+        }
         let mut records = Vec::new();
         while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
             let record: MemoryRecord = serde_json::from_str(&document.payload_json)?;
             if record.workspace_id == context.workspace_id
-                && crate::memory_system::can_read(&record, context)
+                && crate::memory_system::can_read(&record, &scoped_context)
             {
                 records.push(record);
             }
