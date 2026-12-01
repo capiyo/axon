@@ -227,11 +227,26 @@ async fn execute_assigned_run(
                 continue;
             }
             let model = models.get(&decision.chosen_model_id)
-                .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned model is no longer in the registry."))?;
+                .ok_or_else(|| {
+                    api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "An assigned model is no longer in the registry.",
+                    )
+                })?;
             let provider = providers.get(&model.provider_id)
-                .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is no longer in the registry."))?;
+                .ok_or_else(|| {
+                    api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "An assigned provider is no longer in the registry.",
+                    )
+                })?;
             let runtime = AgentRuntime::from_registry(provider, model)
-                .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is not configured on the server."))?;
+                .map_err(|_| {
+                    api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "An assigned provider is not configured on the server.",
+                    )
+                })?;
             let (system, mut objective) =
                 role_prompt(&run, AssignmentRole::Worker, &checklist_text);
             objective.push_str(&prior_work_context);
@@ -249,7 +264,10 @@ async fn execute_assigned_run(
                     )
                 })?;
             if response.trim().is_empty() || response.len() > 512_000 {
-                return Err(api_error(StatusCode::BAD_GATEWAY, "A worker returned an empty or oversized deliverable."));
+                return Err(api_error(
+                    StatusCode::BAD_GATEWAY,
+                    "A worker returned an empty or oversized deliverable.",
+                ));
             }
 
             let title = format!(
