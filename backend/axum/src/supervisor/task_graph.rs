@@ -504,6 +504,21 @@ mod tests {
     }
 
     #[test]
+    fn provider_cooldown_blocking_does_not_consume_bounded_task_retries() {
+        let node = TaskNode::new("rate-limited", "Wait for another provider");
+        let id = node.id;
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![node]).unwrap();
+        graph.mark_running(id).unwrap();
+        assert_eq!(graph.nodes[&id].attempts, 1);
+        graph.mark_blocked_no_eligible_agent(id, "blocked_no_eligible_agent: cooling down").unwrap();
+        assert_eq!(graph.nodes[&id].attempts, 0);
+        assert_eq!(graph.nodes[&id].state, NodeState::BlockedNoEligibleAgent);
+        graph.unblock_agent_eligible_node(id).unwrap();
+        assert_eq!(graph.nodes[&id].attempts, 0);
+        assert!(graph.ready_nodes().contains(&id));
+    }
+
+    #[test]
     fn planner_policy_fields_round_trip_without_text_inference() {
         let mut node = TaskNode::new("review", "Review the implementation");
         node.role = TaskRole::Reviewer;
