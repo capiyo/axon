@@ -36,16 +36,4 @@ pub(super) fn router() -> Router<AppState> {
             "/api/v1/workspaces/:workspace_id/chats/:chat_id/memory/:entry_id/:action",
             routing::post(handlers::chats::mutate_memory_entry),
         )
-        .route(
-            "/api/v1/workspaces/:workspace_id/chats/:chat_id/messages/:message_id/memory-index",
-            routing::post(handlers::memory::index_chat_message),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/chats/:chat_id/memory-index/:entry_id/qoin",
-            routing::post(handlers::memory::index_memory_with_qoin),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/chats/:chat_id/messages/:message_id/qoin-index",
-            routing::post(handlers::memory::index_chat_message_with_qoin),
-        )
 }
