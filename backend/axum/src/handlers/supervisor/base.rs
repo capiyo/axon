@@ -1,13 +1,15 @@
 use crate::auth_middleware::AuthenticatedUser;
 use crate::{
+    agent_runtime::AgentRuntime,
     audit::AuditEvent,
     model_registry::{
-        AssignmentProfile, ModelProvider, ModelRecord, ModelStat, PrivacyRequirement, TaskLevel,
+        AssignmentDecision, AssignmentProfile, AssignmentRole, ModelProvider, ModelRecord,
+        ModelStat, PrivacyRequirement, TaskLevel,
     },
     storage::{EntityKind, StoredEntity},
     supervisor::{
-        ChecklistProposal, DeterministicCheck, SupervisorError, SupervisorReview, SupervisorRun,
-        SupervisorRunStatus, WorkerResult,
+        ChecklistItem, ChecklistProposal, DeterministicCheck, EvidenceReference, SupervisorError,
+        SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict, WorkerResult,
     },
     AppState,
 };
@@ -19,7 +21,7 @@ use axum::{
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 use uuid::Uuid;
 
 pub type ApiResult<T> = Result<T, (StatusCode, Json<ApiError>)>;
