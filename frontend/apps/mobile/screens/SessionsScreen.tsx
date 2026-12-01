@@ -785,7 +785,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     await perform(async () => {
       const memoryRequest = qoinVector
         ? {
-            memory_query: qoinVector.vector,
+            memory_query: qoinVector.symbol,
             heads: 2,
             tags: [`symbol:${qoinVector.symbol}`],
             progressive_limit: 10
