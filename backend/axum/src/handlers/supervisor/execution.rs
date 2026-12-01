@@ -1,7 +1,7 @@
 //! Executes the persisted model assignment plan against real provider adapters.
 //! Every stage is checkpointed to MongoDB so a failed provider call can be resumed.
 use crate::{
-    agents::runtime::AgentRuntime,
+    agent_runtime::AgentRuntime,
     audit::AuditEvent,
     auth_middleware::AuthenticatedUser,
     model_registry::{AssignmentDecision, AssignmentRole, ModelProvider, ModelRecord},
@@ -90,10 +90,6 @@ async fn execute_assigned_run(
     let models: BTreeMap<Uuid, ModelRecord> = model_entities.into_iter()
         .filter_map(|entity| match entity { StoredEntity::Model(item) => Some((item.id, item)), _ => None })
         .collect();
-
-    let checklist_text = run.merged_checklist.iter()
-        .map(|item| format!("- {}: {} [{}]", item.key, item.summary, item.acceptance_criteria.join("; ")))
-        .collect::<Vec<_>>().join("\n");
 
     if run.status == SupervisorRunStatus::CollectingChecklists {
         for decision in decisions.iter().filter(|item| item.role == AssignmentRole::ChecklistWriter) {
