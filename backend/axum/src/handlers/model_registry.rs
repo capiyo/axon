@@ -155,6 +155,7 @@ pub struct ProviderAdminStatus {
     pub configured_agents: usize,
     pub active_runtimes: usize,
     pub warnings: Vec<String>,
+    pub blocked_nodes: Vec<crate::task_graph_store::BlockedTaskNodeSummary>,
 }
 
 pub async fn list_providers(
@@ -171,6 +172,12 @@ pub async fn list_providers(
                 "Providers could not be loaded.",
             )
         })?;
+    let blocked_nodes = match &state.task_graph_store {
+        Some(store) => store.list_blocked_nodes().await.map_err(|_| {
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Blocked task nodes could not be loaded.")
+        })?,
+        None => Vec::new(),
+    };
     Ok(Json(ProviderAdminStatus {
         providers: entities
             .into_iter()
@@ -187,6 +194,7 @@ pub async fn list_providers(
         configured_agents: state.agents.read().await.values().filter(|agent| matches!(&agent.connection_mode, crate::model::ConnectionMode::Configured)).count(),
         active_runtimes: state.provider_runtimes.read().await.len(),
         warnings: state.provider_reload_warnings.read().await.clone(),
+        blocked_nodes,
     }))
 }
 
