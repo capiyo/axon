@@ -1,9 +1,11 @@
 //! MongoDB-backed Explore listings, discussions, reactions, moderation and notification access.
 
 use crate::{
+    auth_middleware::AuthenticatedUser,
     storage::mongo_entities::{MongoEntityError, MongoEntityRepository, MongoNotificationPage},
+    AppState,
 };
-use axum::{http::StatusCode, Json};
+use axum::{extract::{Extension, Path, Query, State}, http::StatusCode, Json};
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::{
