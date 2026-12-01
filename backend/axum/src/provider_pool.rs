@@ -145,6 +145,23 @@ fn task_role_name(role: TaskRole) -> &'static str {
     }
 }
 
+fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
+    if node.privacy == TaskPrivacy::Private && !(agent.local || !agent.data_may_be_trained_on) {
+        return false;
+    }
+    let role = task_role_name(node.role);
+    let role_matches = if agent.roles.is_empty() {
+        node.role == TaskRole::General
+    } else {
+        agent.roles.iter().any(|candidate| candidate.eq_ignore_ascii_case(role))
+    };
+    role_matches
+        && node.required_skills.iter().all(|required| {
+            agent.skills.iter().any(|skill| skill.eq_ignore_ascii_case(required))
+        })
+        && node.min_context_tokens.is_none_or(|minimum| agent.context_length >= u64::from(minimum))
+}
+
 /// Select a live configured Agent without inferring policy from task text.
 /// Private is fail-closed: only local or explicitly non-training providers qualify.
 pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<Uuid, String> {
@@ -158,31 +175,13 @@ pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<
     let now = Utc::now();
     let usage_date = now.date_naive().to_string();
     let estimated_tokens = (node.objective.chars().count() as u64 / 4).saturating_add(1024).max(1);
-    let requested_role = task_role_name(node.role);
     let mut minute_usage = state.provider_minute_usage.lock().await;
     let mut candidates: Vec<(f64, Uuid, String)> = Vec::new();
 
     for agent in agents {
-        if agent.status != "active" || !runtime_ids.contains(&agent.id) {
-            continue;
-        }
-        if node.privacy == TaskPrivacy::Private && !(agent.local || !agent.data_may_be_trained_on) {
-            continue;
-        }
-        let role_matches = if agent.roles.is_empty() {
-            node.role == TaskRole::General
-        } else {
-            agent.roles.iter().any(|role| role.eq_ignore_ascii_case(requested_role))
-        };
-        if !role_matches {
-            continue;
-        }
-        if !node.required_skills.iter().all(|required| {
-            agent.skills.iter().any(|skill| skill.eq_ignore_ascii_case(required))
-        }) {
-            continue;
-        }
-        if node.min_context_tokens.is_some_and(|minimum| agent.context_length < u64::from(minimum)) {
+        if agent.status != "active" || !runtime_ids.contains(&agent.id)
+            || !agent_matches_node(&agent, node)
+        {
             continue;
         }
         if cooldowns.get(&agent.external_provider_id).is_some_and(|until| *until > now) {
@@ -224,7 +223,7 @@ pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<
             agent.success_rate.clamp(0.0, 1.0) * 1000.0
         };
         let latency_penalty = agent.average_latency_ms as f64 / 100.0;
-        let spread_penalty = provider_counts.get(&agent.external_provider_id).copied().unwrap_or(0) as f64 * 100.0;
+        let spread_penalty = provider_counts.get(&agent.external_provider_id).copied().unwrap_or(0).min(10) as f64 * 100.0;
         let context_bonus = (agent.context_length.saturating_sub(estimated_tokens).min(1_000_000) as f64) / 100_000.0;
         let score = reliability + context_bonus - latency_penalty - spread_penalty;
         candidates.push((score, agent.id, agent.external_provider_id));
@@ -238,20 +237,18 @@ pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<
         return Err("blocked_no_eligible_agent: no configured model satisfies role, skills, context, privacy, quota and cooldown".into());
     };
 
-    if let Some(agent) = state.agents.read().await.get(&agent_id) {
-        let window = minute_usage.entry(agent_id).or_insert(ProviderMinuteUsage {
-            window_started_at: now,
-            requests: 0,
-            tokens: 0,
-        });
-        if now.signed_duration_since(window.window_started_at) >= ChronoDuration::seconds(60) {
-            window.window_started_at = now;
-            window.requests = 0;
-            window.tokens = 0;
-        }
-        window.requests = window.requests.saturating_add(1);
-        window.tokens = window.tokens.saturating_add(estimated_tokens);
+    let window = minute_usage.entry(agent_id).or_insert(ProviderMinuteUsage {
+        window_started_at: now,
+        requests: 0,
+        tokens: 0,
+    });
+    if now.signed_duration_since(window.window_started_at) >= ChronoDuration::seconds(60) {
+        window.window_started_at = now;
+        window.requests = 0;
+        window.tokens = 0;
     }
+    window.requests = window.requests.saturating_add(1);
+    window.tokens = window.tokens.saturating_add(estimated_tokens);
     drop(minute_usage);
     let mut counts = state.provider_selection_counts.write().await;
     *counts.entry(provider_id).or_insert(0) += 1;
@@ -639,6 +636,73 @@ impl ProviderFile {
             providers: loaded,
             warnings,
         })
+    }
+}
+
+#[cfg(test)]
+mod routing_policy_tests {
+    use super::*;
+    use chrono::Utc;
+
+    fn configured_agent(roles: Vec<String>, skills: Vec<String>, local: bool, training: bool, context: u64) -> Agent {
+        Agent {
+            id: Uuid::new_v4(),
+            workspace_id: Uuid::nil(),
+            created_by_user_id: None,
+            display_name: "test-model".into(),
+            provider: "openai_compatible".into(),
+            connection_mode: ConnectionMode::Configured,
+            created_at: Utc::now(),
+            external_provider_id: "test-provider".into(),
+            model_id: "test-model".into(),
+            roles,
+            skills,
+            context_length: context,
+            rate_limit_per_minute: None,
+            rate_limit_per_day: None,
+            token_limit_per_minute: None,
+            token_limit_per_day: None,
+            success_rate: 0.0,
+            verified_runs: 0,
+            average_latency_ms: 0,
+            status: "active".into(),
+            local,
+            data_may_be_trained_on: training,
+        }
+    }
+
+    #[test]
+    fn private_task_never_routes_to_training_enabled_cloud_agent() {
+        let node = TaskNode::new("private", "Handle private workspace content");
+        let cloud_training = configured_agent(vec!["general".into()], vec![], false, true, 32_000);
+        let cloud_no_training = configured_agent(vec!["general".into()], vec![], false, false, 32_000);
+        let local = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
+        assert!(!agent_matches_node(&cloud_training, &node));
+        assert!(agent_matches_node(&cloud_no_training, &node));
+        assert!(agent_matches_node(&local, &node));
+    }
+
+    #[test]
+    fn role_and_all_required_skills_are_enforced() {
+        let mut node = TaskNode::new("code", "Implement a Rust change");
+        node.role = TaskRole::Coder;
+        node.required_skills = vec!["rust".into(), "testing".into()];
+        let wrong_role = configured_agent(vec!["reviewer".into()], vec!["rust".into(), "testing".into()], true, true, 32_000);
+        let missing_skill = configured_agent(vec!["coder".into()], vec!["rust".into()], true, true, 32_000);
+        let eligible = configured_agent(vec!["coder".into()], vec!["rust".into(), "testing".into()], true, true, 32_000);
+        assert!(!agent_matches_node(&wrong_role, &node));
+        assert!(!agent_matches_node(&missing_skill, &node));
+        assert!(agent_matches_node(&eligible, &node));
+    }
+
+    #[test]
+    fn minimum_context_is_enforced() {
+        let mut node = TaskNode::new("large-context", "Review a large source corpus");
+        node.min_context_tokens = Some(64_000);
+        let insufficient = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
+        let sufficient = configured_agent(vec!["general".into()], vec![], true, true, 128_000);
+        assert!(!agent_matches_node(&insufficient, &node));
+        assert!(agent_matches_node(&sufficient, &node));
     }
 }
 
