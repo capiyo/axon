@@ -122,6 +122,8 @@ struct ProviderAttemptDocument {
     outcome: String,
     error_kind: Option<String>,
     #[serde(default)]
+    latency_ms: Option<i64>,
+    #[serde(default)]
     verified_outcome: Option<bool>,
     occurred_at: String,
 }
@@ -323,6 +325,36 @@ impl MongoEntityRepository {
         Ok(())
     }
 
+    pub async fn mark_latest_provider_attempt_verified(
+        &self,
+        run_id: Uuid,
+        node_id: Uuid,
+        agent_id: Uuid,
+        task_attempt: u8,
+        passed: bool,
+    ) -> Result<Option<u64>, MongoEntityError> {
+        let first_attempt = i32::from(task_attempt).saturating_mul(8).saturating_add(1);
+        let last_attempt = first_attempt.saturating_add(7);
+        let updated = self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+            .find_one_and_update(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "node_id": node_id.to_string(),
+                    "agent_id": agent_id.to_string(),
+                    "provider_attempt": { "$gte": first_attempt, "$lte": last_attempt },
+                    "outcome": "succeeded",
+                    "verified_outcome": mongodb::bson::Bson::Null
+                },
+                doc! { "$set": { "verified_outcome": passed } },
+                FindOneAndUpdateOptions::builder()
+                    .sort(doc! { "provider_attempt": -1 })
+                    .return_document(ReturnDocument::After)
+                    .build(),
+            ).await?;
+        Ok(updated.and_then(|attempt| attempt.latency_ms)
+            .map(|latency| u64::try_from(latency).unwrap_or(0)))
+    }
+
     pub async fn mark_provider_attempt_verified(
         &self,
         run_id: Uuid,
@@ -357,6 +389,7 @@ impl MongoEntityRepository {
         provider_attempt: u8,
         outcome: &str,
         error_kind: Option<&str>,
+        latency_ms: Option<u64>,
     ) -> Result<(), MongoEntityError> {
         self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
             .replace_one(
@@ -375,6 +408,7 @@ impl MongoEntityRepository {
                     provider_attempt: i32::from(provider_attempt),
                     outcome: outcome.to_owned(),
                     error_kind: error_kind.map(str::to_owned),
+                    latency_ms: latency_ms.map(|value| value.min(i64::MAX as u64) as i64),
                     verified_outcome: None,
                     occurred_at: Utc::now().to_rfc3339(),
                 },
