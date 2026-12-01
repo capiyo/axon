@@ -151,6 +151,21 @@ pub async fn create_task_graph(
     store.save(&graph).await.map_err(|_| {
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner task graph could not be persisted.")
     })?;
+    let background_store = store.clone();
+    let background_state = state.clone();
+    let owner_id = user.user_id;
+    tokio::spawn(async move {
+        let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state));
+        if let Err(error) = background_store.execute_ready(
+            run_id,
+            owner_id,
+            std::time::Duration::from_secs(120),
+            4,
+            executor,
+        ).await {
+            tracing::warn!(%error, %run_id, "new provider task graph could not start automatically");
+        }
+    });
     Ok((StatusCode::CREATED, Json(graph)))
 }
 
