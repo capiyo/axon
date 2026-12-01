@@ -84,9 +84,9 @@ if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
         $UseDebugSigning = $true
     }
 } else {
-    $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
-    $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword -ErrorAction Stop
-    Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
+    # Use explicitly supplied credentials for this process only. Do not serialize
+    # SecureString values; Windows PowerShell and PowerShell 7 differ here.
+    Write-Step "Using the supplied upload-signing credential for this build."
 }
 if (-not $UseDebugSigning) {
     if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) { throw "Android upload signing credential resolved to an empty value." }
