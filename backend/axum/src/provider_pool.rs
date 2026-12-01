@@ -265,6 +265,57 @@ pub async fn upsert_provider_agents(
     Ok(())
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ProviderReloadSummary {
+    pub configured_agents: usize,
+    pub active_runtimes: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Atomically replace the process-local runtime map after durable Agent upserts.
+/// Provider secrets are held only by AgentRuntime instances and never returned.
+pub async fn reload_providers(
+    state: &AppState,
+) -> Result<ProviderReloadSummary, String> {
+    let loaded = ProviderFile::load().map_err(|error| error.to_string())?;
+    upsert_provider_agents(state, &loaded).await?;
+
+    let mut runtimes = std::collections::HashMap::new();
+    let mut warnings = loaded.warnings.clone();
+    let configured_agents = loaded.providers.iter().map(|provider| provider.config.models.len()).sum();
+
+    for provider in &loaded.providers {
+        for model in &provider.config.models {
+            let agent_id = stable_agent_id(&provider.config.id, &model.id);
+            match crate::agent_runtime::AgentRuntime::from_credentials_with_kind(
+                &provider.config.id,
+                &provider.config.kind,
+                &provider.config.base_url,
+                provider.api_key.clone(),
+                &model.id,
+            ) {
+                Ok(runtime) => {
+                    runtimes.insert(agent_id, runtime);
+                }
+                Err(error) => warnings.push(format!(
+                    "provider '{}' model '{}' runtime unavailable: {}",
+                    provider.config.id, model.id, error
+                )),
+            }
+        }
+    }
+
+    let active_runtimes = runtimes.len();
+    *state.provider_runtimes.write().await = runtimes;
+    *state.provider_reload_warnings.write().await = warnings.clone();
+
+    Ok(ProviderReloadSummary {
+        configured_agents,
+        active_runtimes,
+        warnings,
+    })
+}
+
 impl ProviderFile {
     pub fn load() -> Result<LoadedProviderFile, ProviderConfigError> {
         let path = env::var_os("AXON_PROVIDERS_FILE")
