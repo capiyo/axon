@@ -124,7 +124,7 @@ Every `TaskNode` now carries typed `role` (`planner`, `coder`, `reviewer`, `test
 
 Nodes with no eligible provider can be checkpointed as `blocked_no_eligible_agent` without consuming a task attempt. The reason, role and privacy are included in the platform-admin provider status response. Blocked nodes are re-evaluated when their graph is resumed, so a later provider reload can make them runnable. This policy schema and blocked-state handling are **implemented (unbuilt)**.
 
-The current supervisor-run creation flow does not yet construct a `TaskGraph` from a model planner's per-node JSON output. The DAG constructor accepts the typed node records and validates them, but the planner-to-DAG creation integration remains outstanding; the existing checklist planner is a separate workflow.
+The authenticated task-graph creation endpoint accepts planner-produced node JSON directly, or invokes a private-safe Planner Agent when the request omits `nodes`. The model is prompted to emit a structured node array with explicit policy fields and UUID dependencies; Axon validates the response through `TaskGraph::from_planner` before persistence. The older checklist planner remains a separate workflow for the legacy supervisor pipeline.
 
 
 ## Persistent provider quota counters (implemented, unbuilt)
