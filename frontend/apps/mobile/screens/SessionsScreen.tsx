@@ -25,7 +25,7 @@ import * as ImagePicker from "expo-image-picker";
 import type { AxonTheme } from "../../../packages/theme/src";
 import { useAxonTheme } from "../theme-provider";
 import { auth } from "../firebase";
-import { getCurrentDevicePushToken, onFcmTokenRefresh, onForegroundFcmMessage, registerForPushNotifications } from "../push-notifications";
+import { getCurrentDevicePushToken, onFcmNotificationOpened, onFcmTokenRefresh, onForegroundFcmMessage, registerForPushNotifications } from "../push-notifications";
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
@@ -259,6 +259,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     const stopFcmListener = onForegroundFcmMessage(() => {
       void refreshNotifications().catch(() => undefined);
     });
+    const stopFcmOpenListener = onFcmNotificationOpened(() => {
+      void refreshNotifications()
+        .then(() => setNotificationsOpen(true))
+        .catch(() => undefined);
+    });
     const received = Notifications.addNotificationReceivedListener(() => {
       void refreshNotifications().catch(() => undefined);
     });
@@ -267,6 +272,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     });
     return () => {
       stopFcmListener();
+      stopFcmOpenListener();
       received.remove();
       responded.remove();
     };
