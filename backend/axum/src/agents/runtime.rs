@@ -93,7 +93,7 @@ impl AgentRuntime {
                 "only absolute HTTP(S) endpoints are supported".into(),
             ));
         }
-        let path = endpoint.path().trim_end_matches('/');
+        let path = endpoint.path().trim_end_matches('/').to_owned();
         endpoint.set_path(&format!(
             "{path}/{}",
             if anthropic {
