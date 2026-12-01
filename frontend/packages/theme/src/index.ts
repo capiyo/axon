@@ -18,7 +18,7 @@ const semantic = {
   info: brand.sky,
 } as const;
 
-export const agentRoleColors = { supervisor: brand.blue, assistant: brand.blue, memory: brand.violet, context: brand.violet, frontend: brand.cyan, design: brand.cyan, backend: brand.indigo, architecture: brand.indigo, qaPassing: semantic.success, qaFailing: semantic.error } as const;
+export const agentRoleColors = { supervisor: "#1D4ED8", assistant: "#1D4ED8", memory: brand.violet, context: brand.violet, frontend: brand.cyan, design: brand.cyan, backend: brand.indigo, architecture: brand.indigo, qaPassing: semantic.success, qaFailing: semantic.error } as const;
 export const agentRoleTextColors = { supervisor: brand.blue, assistant: brand.blue, memory: "#6D28D9", context: "#6D28D9", frontend: brand.blue, design: brand.blue, backend: brand.indigo, architecture: brand.indigo, qaPassing: "#047857", qaFailing: "#B91C1C" } as const;
 
 export const axonThemes = {
