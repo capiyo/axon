@@ -91,9 +91,10 @@ impl AppState {
         repository: Option<Arc<MongoEntityRepository>>,
     ) -> Result<Self, StorageError> {
         self.mongo_entities = repository;
-        self.explore = self.mongo_entities.as_ref().map(|repository| {
-            Arc::new(ExploreStore::new(repository.clone()))
-        });
+        self.explore = self
+            .mongo_entities
+            .as_ref()
+            .map(|repository| Arc::new(ExploreStore::new(repository.clone())));
         if let Some(repository) = &self.mongo_entities {
             self.workspaces.write().await.clear();
             self.agents.write().await.clear();
@@ -516,17 +517,31 @@ impl AppState {
         body: &str,
         actor_id: Uuid,
     ) -> Result<bool, String> {
-        let repository = self.mongo_entities.as_ref()
+        let repository = self
+            .mongo_entities
+            .as_ref()
             .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?;
-        let created = repository.create_notification(
-            recipient_id, workspace_id, event_type, entity_type, entity_id, title, body, actor_id
-        ).await.map_err(|error| error.to_string())?;
+        let created = repository
+            .create_notification(
+                recipient_id,
+                workspace_id,
+                event_type,
+                entity_type,
+                entity_id,
+                title,
+                body,
+                actor_id,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
         if created {
             let mut data = HashMap::new();
             data.insert("event_type".to_owned(), event_type.to_owned());
             data.insert("entity_type".to_owned(), entity_type.to_owned());
             data.insert("entity_id".to_owned(), entity_id.to_string());
-            let _ = self.send_push_to_user(recipient_id, title, body, &data).await;
+            let _ = self
+                .send_push_to_user(recipient_id, title, body, &data)
+                .await;
         }
         Ok(created)
     }
@@ -537,7 +552,8 @@ impl AppState {
         limit: i64,
         offset: i64,
     ) -> Result<crate::storage::mongo_entities::MongoNotificationPage, String> {
-        self.mongo_entities.as_ref()
+        self.mongo_entities
+            .as_ref()
             .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?
             .list_notifications(user_id, limit, offset)
             .await
