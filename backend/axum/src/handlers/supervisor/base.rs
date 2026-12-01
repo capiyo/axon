@@ -43,6 +43,9 @@ pub struct CreateSupervisorRun {
     pub required_context_tokens: u64,
     #[serde(default)]
     pub privacy: Option<PrivacyRequirement>,
+    /// Optional Chat whose Session initiated this supervised run.
+    #[serde(default)]
+    pub source_chat_id: Option<Uuid>,
 }
 fn default_category() -> String {
     "general".into()

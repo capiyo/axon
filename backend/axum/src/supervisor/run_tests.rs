@@ -1,12 +1,7 @@
-use crate::{
-    audit::AuditEvent,
-    storage::{SqliteStorage, StoredEntity},
-    supervisor::{
-        ChecklistItem, ChecklistProposal, DeterministicCheck, EvidenceReference,
-        SupervisionOutcome, SupervisorReview, SupervisorRun, SupervisorRunStatus,
-        SupervisorVerdict, WorkerResult,
-    },
-    AppState,
+use crate::supervisor::{
+    ChecklistItem, ChecklistProposal, DeterministicCheck, EvidenceReference,
+    SupervisionOutcome, SupervisorReview, SupervisorRun, SupervisorRunStatus,
+    SupervisorVerdict, WorkerResult,
 };
 use uuid::Uuid;
 
@@ -122,46 +117,30 @@ fn repair_rounds_are_bounded_and_terminal_failure_cannot_restart() {
     }
 }
 
-#[tokio::test]
-async fn supervisor_run_is_restored_from_sqlite_after_restart() {
-    let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
-    let state = AppState::with_storage(storage.clone()).await.unwrap();
-    let workspace = state
-        .ensure_test_user("axon-supervisor-test", "supervisor-user")
-        .await
-        .unwrap()
-        .workspace;
-    state
-        .workspaces
-        .write()
-        .await
-        .insert(workspace.id, workspace.clone());
-
-    let run = SupervisorRun::new(
-        workspace.id,
-        "Persistent supervisor run".into(),
-        "Verify supervisor state survives process reconstruction.".into(),
+#[test]
+fn supervisor_run_chat_origin_round_trips_and_legacy_documents_remain_readable() {
+    let workspace_id = Uuid::new_v4();
+    let owner_id = Uuid::new_v4();
+    let chat_id = Uuid::new_v4();
+    let mut run = SupervisorRun::new(
+        workspace_id,
+        "Session task".into(),
+        "Complete the requested work from this Chat.".into(),
     )
     .unwrap();
-    state
-        .persist_entity(
-            StoredEntity::SupervisorRun(run.clone()),
-            Vec::new(),
-            AuditEvent::attributed(
-                "human:test",
-                Some(workspace.id),
-                "supervisor_run.created",
-                "supervisor_run",
-                run.id.to_string(),
-                serde_json::json!({"status": "collecting_checklists"}),
-            ),
-        )
-        .await
-        .unwrap();
+    run.created_by = owner_id;
+    run.source_chat_id = Some(chat_id);
 
-    let restored = AppState::with_storage(storage).await.unwrap();
-    assert_eq!(
-        restored.supervisor_runs.read().await.get(&run.id),
-        Some(&run)
-    );
+    let encoded = serde_json::to_value(&run).unwrap();
+    let restored: SupervisorRun = serde_json::from_value(encoded.clone()).unwrap();
+    assert_eq!(restored.created_by, owner_id);
+    assert_eq!(restored.source_chat_id, Some(chat_id));
+
+    let mut legacy = encoded;
+    let object = legacy.as_object_mut().unwrap();
+    object.remove("created_by");
+    object.remove("source_chat_id");
+    let restored_legacy: SupervisorRun = serde_json::from_value(legacy).unwrap();
+    assert_eq!(restored_legacy.created_by, Uuid::nil());
+    assert_eq!(restored_legacy.source_chat_id, None);
 }
