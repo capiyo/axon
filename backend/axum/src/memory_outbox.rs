@@ -302,6 +302,7 @@ impl MemoryOutbox {
         requester_agent_id: Uuid,
         _requester_user_id: Uuid,
         task_id: Option<Uuid>,
+        project_id: Option<Uuid>,
     ) -> Result<Option<MemoryDocument>, MemoryOutboxError> {
         let Some(document) = repository.get_version(memory_id, version).await? else {
             return Ok(None);
@@ -309,7 +310,7 @@ impl MemoryOutbox {
         if document.workspace_id != workspace_id
             || document.status != "ready"
             || document.validate().is_err()
-            || !Self::is_visible(&document, requester_agent_id, task_id, None)
+            || !Self::is_visible(&document, requester_agent_id, task_id, project_id)
         {
             return Ok(None);
         }
@@ -422,6 +423,7 @@ impl MemoryOutbox {
             .find_one(doc! {
                 "workspace_id": workspace_id.to_string(),
                 "user_id": actor_user_id.to_string(),
+                "revoked_at": mongodb::bson::Bson::Null,
             }, None)
             .await?;
         if membership.is_none() {
