@@ -189,7 +189,7 @@ pub struct TaskSubmission {
 #[derive(Debug, Default, Deserialize)]
 pub struct ExecuteTaskRequest {
     #[serde(default)]
-    pub memory_query: Option<QoinVector>,
+    pub memory_query: Option<String>,
     #[serde(default)]
     pub heads: usize,
     #[serde(default)]
