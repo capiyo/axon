@@ -175,7 +175,8 @@ async fn execute_task_claimed(
         .values()
         .filter(|artifact| {
             artifact.workspace_id == task.workspace_id
-                && artifact.source_agent_id == Some(agent.id)
+                && (artifact.source_agent_id == Some(agent.id)
+                    || artifact.title.contains(" — worker "))
         })
         .cloned()
         .collect();
