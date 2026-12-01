@@ -679,6 +679,12 @@ pub async fn resume_pending_runs(state: AppState) {
                     {
                         tracing::warn!(%error, run_id = %run.id, "could not publish recovery pause notice to source Session");
                     }
+                    if let Some(cache) = &state.cache {
+                        let namespace = format!("chat-detail:{}:{}", run.workspace_id, user.user_id);
+                        if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                            tracing::warn!(%error, run_id = %run.id, "source Session cache invalidation failed after recovery pause");
+                        }
+                    }
                 }
             }
         });

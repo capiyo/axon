@@ -526,6 +526,12 @@ pub async fn create_run(
         {
             tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "could not publish supervisor status to the source Session");
         }
+        if let Some(cache) = &state.cache {
+            let namespace = format!("chat-detail:{}:{}", run.workspace_id, run.created_by);
+            if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                tracing::warn!(%error, run_id = %run.id, "source Session cache invalidation failed after run creation");
+            }
+        }
     }
     if !run.assignment_decisions.is_empty() {
         let background_state = state.clone();
