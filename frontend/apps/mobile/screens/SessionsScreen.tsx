@@ -1274,8 +1274,13 @@ function AuthGate() {
     const registration = await getCurrentDevicePushToken();
     if (registration && auth?.currentUser) {
       try {
-        await request("/api/v1/notifications/devices", {
+        const idToken = await auth.currentUser.getIdToken();
+        await fetch(`${API_BASE_URL}/api/v1/notifications/devices`, {
           method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`
+          },
           body: JSON.stringify({ token: registration.token })
         });
       } catch {
