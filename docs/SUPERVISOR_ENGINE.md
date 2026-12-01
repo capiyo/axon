@@ -116,3 +116,12 @@ This stage does not yet implement model discovery, canary probing, quota counter
 Providers with `discover_models: true` are queried through their configured `/models` endpoint during startup/reload. OpenAI-compatible `data` and `models` response collections are accepted. Newly discovered IDs are merged with explicit model configuration and receive deterministic Agent identities. Discovery failures are isolated to that provider and reported as sanitized admin warnings. Providers marked `free_only` do not accept discovered models because the discovery response does not establish free-tier eligibility; they remain restricted to explicitly configured models marked `free: true`.
 
 Each runtime candidate must pass a bounded canary call before it is placed in the live runtime map. Canary retries use short exponential backoff and report only a generic failure reason; request content and credentials are not included in warnings. This check performs a real provider request on startup/reload and may incur provider usage charges. These changes are **implemented (unbuilt)**.
+
+
+## Explicit planner policy on DAG nodes (implemented, unbuilt)
+
+Every `TaskNode` now carries typed `role` (`planner`, `coder`, `reviewer`, `tester`, `researcher`, or `general`), `required_skills`, optional `min_context_tokens`, and `privacy` (`private` or `public`). These are structured planner fields and are never inferred from the node objective. Missing fields in legacy stored graphs default to `general`, no required skills, no minimum context, and **private** privacy. Unknown role/privacy values fail deserialization; graph creation rejects empty objectives and malformed skill entries.
+
+Nodes with no eligible provider can be checkpointed as `blocked_no_eligible_agent` without consuming a task attempt. The reason, role and privacy are included in the platform-admin provider status response. Blocked nodes are re-evaluated when their graph is resumed, so a later provider reload can make them runnable. This policy schema and blocked-state handling are **implemented (unbuilt)**.
+
+The current supervisor-run creation flow does not yet construct a `TaskGraph` from a model planner's per-node JSON output. The DAG constructor accepts the typed node records and validates them, but the planner-to-DAG creation integration remains outstanding; the existing checklist planner is a separate workflow.
