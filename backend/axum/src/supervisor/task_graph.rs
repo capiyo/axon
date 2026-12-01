@@ -317,7 +317,8 @@ mod tests {
     fn independent_nodes_are_ready_in_parallel() {
         let first = TaskNode::new("one", "Independent work one");
         let second = TaskNode::new("two", "Independent work two");
-        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![first.clone(), second.clone()]).unwrap();
+        let mut graph =
+            TaskGraph::new(Uuid::new_v4(), vec![first.clone(), second.clone()]).unwrap();
         let mut ready = graph.ready_nodes();
         ready.sort();
         let mut expected = vec![first.id, second.id];
@@ -347,7 +348,9 @@ mod tests {
         assert!(!resumed.ready_nodes().contains(&second_id));
 
         resumed.mark_running(first_id).unwrap();
-        resumed.mark_succeeded(first_id, vec![Uuid::new_v4()]).unwrap();
+        resumed
+            .mark_succeeded(first_id, vec![Uuid::new_v4()])
+            .unwrap();
         assert!(resumed.ready_nodes().contains(&second_id));
     }
 
@@ -366,7 +369,6 @@ mod tests {
             TaskGraphError::InvalidNode
         );
     }
-
 
     #[test]
     fn ready_node_batch_respects_concurrency_limit() {
