@@ -279,6 +279,8 @@ impl MongoBackend {
             false,
         )
         .await?;
+        self.ensure_index("chat_memory_entries", doc! { "id": 1 }, true)
+            .await?;
         self.ensure_index(
             "chat_message_vectors",
             doc! { "workspace_id": 1, "owner_id": 1, "message_id": 1 },
