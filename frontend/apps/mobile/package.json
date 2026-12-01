@@ -18,7 +18,10 @@
     "expo-auth-session": "~5.5.2",
     "expo-web-browser": "~13.0.3",
     "expo-crypto": "~13.0.2",
-    "expo-secure-store": "~13.0.2"
+    "expo-secure-store": "~13.0.2",
+    "firebase": "^11.10.0",
+    "expo-notifications": "~0.28.19",
+    "expo-device": "~6.0.2"
   },
   "devDependencies": {
     "@types/node": "^20.14.10",
