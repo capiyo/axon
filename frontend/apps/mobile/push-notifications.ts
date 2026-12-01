@@ -36,3 +36,17 @@ export async function registerForPushNotifications(): Promise<AxonDevicePushToke
     platform: Platform.OS === "ios" ? "ios" : "android"
   };
 }
+
+/** Resolve the current native device token for an authenticated sign-out cleanup. */
+export async function getCurrentDevicePushToken(): Promise<AxonDevicePushToken | null> {
+  if (!Device.isDevice || Platform.OS === "web") return null;
+  try {
+    const deviceToken = await Notifications.getDevicePushTokenAsync();
+    return {
+      token: String(deviceToken.data),
+      platform: Platform.OS === "ios" ? "ios" : "android"
+    };
+  } catch {
+    return null;
+  }
+}
