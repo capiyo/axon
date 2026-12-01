@@ -863,6 +863,17 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
               <View style={styles.panel}>
                 <View style={styles.chatAgentHeader}><View style={styles.exploreAvatar}><Text style={styles.exploreAvatarText}>A</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{chatDetail.chat.title}</Text><Text style={styles.rowMeta}>Session</Text></View><Pressable onPress={archiveChat}><Text style={styles.back}>Archive</Text></Pressable></View>
                 <View style={styles.resumeBriefMobile}><Text style={styles.fieldLabel}>APPROVED MEMORY · RESUME BRIEF</Text><Text style={styles.rowMeta}>{chatDetail.resume_brief || "No approved context yet."}</Text></View>
+                {chatDetail.supervisor_runs?.map(run => <View key={run.id} style={styles.panel}>
+                  <Text style={styles.fieldLabel}>AGENT EXECUTION · {run.status.replaceAll("_", " ")} · REPAIR {run.repair_rounds_used}/2</Text>
+                  <Text style={styles.rowTitle}>{run.title}</Text>
+                  <Text style={styles.rowMeta}>{run.objective}</Text>
+                  {run.assignment_notice ? <Text style={styles.rowMeta}>{run.assignment_notice}</Text> : null}
+                  {run.checklist_proposals.map((proposal, index) => <View key={proposal.writer_id}><Text style={styles.rowTitle}>Planner {index + 1}</Text>{proposal.items.map(item => <Text key={item.key} style={styles.rowMeta}>{item.summary} — {item.acceptance_criteria.join("; ")}</Text>)}</View>)}
+                  {run.worker_results.map((result, index) => <View key={result.worker_id}><Text style={styles.rowTitle}>Worker {index + 1}</Text><Text style={styles.rowMeta}>{result.summary}</Text><Text style={styles.muted}>{result.artifact_ids.length} saved artifacts</Text></View>)}
+                  {run.deterministic_checks.map(check => <Text key={check.id} style={styles.rowMeta}>{check.passed ? "✓" : "!"} {check.id}</Text>)}
+                  {run.reviews.map((review, index) => <View key={review.supervisor_id}><Text style={styles.rowTitle}>Reviewer {index + 1} · {review.verdict.replaceAll("_", " ")}</Text>{review.evidence.map((evidence, evidenceIndex) => <Text key={evidenceIndex} style={styles.rowMeta}>{evidence.observation}</Text>)}</View>)}
+                  {run.decision ? <Text style={styles.rowMeta}>{run.decision.outcome.replaceAll("_", " ")} · {run.decision.reasons.join(" · ")}</Text> : null}
+                </View>)}
                 {chatDetail.messages.map(message => <View key={message.id} style={[styles.messageBubbleMobile,message.role==="user" && styles.userMessageBubble]}><Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? (message.answered_by || "Agent") : "System"} · {new Date(message.created_at).toLocaleString()}</Text><Text style={styles.messageTextMobile}>{message.content}</Text><ActionButton label="Index with Qoin" onPress={() => indexChatMessageWithQoin(message)} disabled={busy} secondary/></View>)}
                 {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No activity yet. Prompt Axon to begin.</Text> : null}
                 <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Prompt Axon…" style={[styles.input,styles.multiline]} multiline/>

@@ -2,6 +2,7 @@
 //! String identifiers are used in Mongo documents to match the rest of Axon's
 //! Mongo schema. Original message rows remain authoritative; vectors are derived.
 use crate::mongo_backend::MongoBackend;
+use crate::supervisor::SupervisorRun;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::bson::doc;
@@ -61,6 +62,8 @@ pub struct ChatDetail {
     pub messages: Vec<ChatMessage>,
     pub memory: Vec<MemoryEntry>,
     pub resume_brief: String,
+    #[serde(default)]
+    pub supervisor_runs: Vec<SupervisorRun>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -474,6 +477,7 @@ impl ChatMemoryStore {
             messages,
             memory,
             resume_brief: resume_brief.chars().take(8_000).collect(),
+            supervisor_runs: Vec::new(),
         }))
     }
 

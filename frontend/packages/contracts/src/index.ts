@@ -365,11 +365,56 @@ export type ProjectMemoryEntry = {
   approved_at: string | null;
 };
 
+export type SupervisorRun = {
+  id: string;
+  workspace_id: string;
+  created_by: string;
+  source_chat_id: string | null;
+  title: string;
+  objective: string;
+  status:
+    | "collecting_checklists"
+    | "ready_for_workers"
+    | "workers_running"
+    | "awaiting_checks"
+    | "awaiting_reviews"
+    | "repair_required"
+    | "accepted"
+    | "failed";
+  version: number;
+  repair_rounds_used: number;
+  checklist_proposals: {
+    writer_id: string;
+    items: { key: string; summary: string; acceptance_criteria: string[]; required: boolean }[];
+  }[];
+  merged_checklist: {
+    key: string;
+    summary: string;
+    acceptance_criteria: string[];
+    priority: "required" | "optional";
+    proposed_by: string[];
+  }[];
+  worker_results: { worker_id: string; summary: string; artifact_ids: string[] }[];
+  deterministic_checks: { id: string; passed: boolean; evidence_uri: string | null }[];
+  reviews: {
+    supervisor_id: string;
+    verdict: "approve" | "request_changes";
+    evidence: { check_id: string; source: string; observation: string }[];
+  }[];
+  decision: { outcome: "accepted" | "repair_required" | "failed"; repair_rounds_used: number; reasons: string[] } | null;
+  assignment_level?: "quick" | "normal" | "important" | null;
+  assignment_category?: string | null;
+  assignment_notice?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ChatDetail = {
   chat: Chat;
   messages: ChatMessage[];
   memory: ProjectMemoryEntry[];
   resume_brief: string;
+  supervisor_runs?: SupervisorRun[];
 };
 
 

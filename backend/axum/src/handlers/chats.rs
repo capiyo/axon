@@ -45,6 +45,27 @@ fn actor(user: &AuthenticatedUser) -> String {
     format!("human:{}", user.user_id)
 }
 
+async fn attach_supervisor_runs(
+    state: &AppState,
+    owner_id: Uuid,
+    detail: &mut ChatDetail,
+) {
+    let mut runs = state
+        .supervisor_runs
+        .read()
+        .await
+        .values()
+        .filter(|run| {
+            run.workspace_id == detail.chat.workspace_id
+                && run.created_by == owner_id
+                && run.source_chat_id == Some(detail.chat.id)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    runs.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    detail.supervisor_runs = runs;
+}
+
 async fn index_chat_history(
     state: &AppState,
     workspace_id: Uuid,
@@ -200,7 +221,8 @@ pub async fn get_chat(
     if let Some(cache) = &state.cache {
         match cache.get(&cache_namespace, &cache_key).await {
             Ok(Some(value)) => {
-                if let Ok(detail) = serde_json::from_value::<ChatDetail>(value) {
+                if let Ok(mut detail) = serde_json::from_value::<ChatDetail>(value) {
+                    attach_supervisor_runs(&state, user.user_id, &mut detail).await;
                     index_chat_detail(&state, user.user_id, &detail).await;
                     return Ok(Json(detail));
                 }
@@ -214,7 +236,8 @@ pub async fn get_chat(
         .get_chat_for_user(workspace_id, chat_id, user.user_id)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load chat."))?;
-    let detail = detail.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    let mut detail = detail.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    attach_supervisor_runs(&state, user.user_id, &mut detail).await;
     index_chat_history(&state, workspace_id, user.user_id, &detail.messages).await;
     if let Some(cache) = &state.cache {
         match serde_json::to_value(&detail) {
