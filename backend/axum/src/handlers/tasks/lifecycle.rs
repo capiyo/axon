@@ -119,6 +119,23 @@ pub async fn create_task(
         .await
         .map_err(|_| storage_failure())?;
     state.tasks.write().await.insert(task.id, task.clone());
+    let assignee_owner = state.agents.read().await
+        .get(&task.assignee_agent_id)
+        .and_then(|agent| agent.created_by_user_id);
+    if let Some(recipient_id) = assignee_owner {
+        if let Err(notification_error) = state.create_notification(
+            recipient_id,
+            Some(workspace_id),
+            "task.assigned",
+            "task",
+            task.id,
+            "A task was assigned to your agent",
+            &task.title,
+            user.user_id,
+        ).await {
+            tracing::warn!(%notification_error, task_id = %task.id, "task assignment notification could not be delivered");
+        }
+    }
     Ok((StatusCode::CREATED, Json(task)))
 }
 
