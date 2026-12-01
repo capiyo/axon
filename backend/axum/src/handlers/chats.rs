@@ -136,12 +136,40 @@ async fn index_chat_detail(state: &AppState, owner_id: Uuid, detail: &ChatDetail
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let accepted_agent_work = detail
+        .supervisor_runs
+        .iter()
+        .filter(|run| run.status == crate::supervisor::SupervisorRunStatus::Accepted)
+        .take(5)
+        .map(|run| {
+            let deliverables = run
+                .worker_results
+                .iter()
+                .map(|result| format!("- {}", result.summary))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let review = run
+                .decision
+                .as_ref()
+                .map(|decision| decision.reasons.join("\n"))
+                .unwrap_or_default();
+            format!(
+                "Accepted project work: {}\nObjective: {}\nDeliverables:\n{}\nReview:\n{}",
+                run.title, run.objective, deliverables, review
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
     let summary = format!(
-        "Conversation title: {}\nApproved conversation memories:\n{}\nRecent conversation history:\n{}",
+        "Conversation title: {}\nApproved conversation memories:\n{}\nAccepted agent work:\n{}\nRecent conversation history:\n{}",
         detail.chat.title,
         approved_memory,
+        accepted_agent_work,
         recent_messages,
-    );
+    )
+    .chars()
+    .take(12_000)
+    .collect::<String>();
     if let Err(index_error) = memory_store
         .index_chat_summary(
             detail.chat.workspace_id,
