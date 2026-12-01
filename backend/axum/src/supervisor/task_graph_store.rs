@@ -1,7 +1,7 @@
 //! MongoDB persistence and bounded concurrent dispatch for supervisor task DAGs.
 use crate::{
     mongo_backend::MongoBackend,
-    task_graph::{TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor},
+    task_graph::{TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor, NodeState, TaskPrivacy, TaskRole},
 };
 use futures_util::StreamExt;
 use mongodb::{
@@ -94,6 +94,16 @@ impl From<&TaskGraph> for TaskGraphDocument {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct BlockedTaskNodeSummary {
+    pub run_id: Uuid,
+    pub node_id: Uuid,
+    pub key: String,
+    pub reason: String,
+    pub role: TaskRole,
+    pub privacy: TaskPrivacy,
+}
+
 #[derive(Clone)]
 pub struct MongoTaskGraphStore {
     backend: MongoBackend,
@@ -122,6 +132,33 @@ impl MongoTaskGraphStore {
             )
             .await?;
         Ok(Self { backend })
+    }
+
+    pub async fn list_blocked_nodes(&self) -> Result<Vec<BlockedTaskNodeSummary>, TaskGraphStoreError> {
+        let collection = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION);
+        let mut cursor = collection
+            .find(doc! { "nodes.state": "blocked_no_eligible_agent" }, None)
+            .await?;
+        let mut blocked = Vec::new();
+        while let Some(raw) = cursor.next().await {
+            let document = raw?;
+            let run_id = Uuid::parse_str(&document.run_id)
+                .map_err(|_| TaskGraphStoreError::InvalidDocument)?;
+            for node in document.nodes.into_iter().filter(|node| node.state == NodeState::BlockedNoEligibleAgent) {
+                blocked.push(BlockedTaskNodeSummary {
+                    run_id,
+                    node_id: node.id,
+                    key: node.key,
+                    reason: node.blocked_reason.unwrap_or_else(|| "blocked_no_eligible_agent".into()),
+                    role: node.role,
+                    privacy: node.privacy,
+                });
+            }
+        }
+        Ok(blocked)
     }
 
     pub async fn save(&self, graph: &TaskGraph) -> Result<(), TaskGraphStoreError> {
