@@ -45,6 +45,43 @@ fn actor(user: &AuthenticatedUser) -> String {
     format!("human:{}", user.user_id)
 }
 
+async fn index_chat_history(
+    state: &AppState,
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    messages: &[crate::chat_memory::ChatMessage],
+) {
+    let (Some(memory_store), Some(vector_provider)) = (
+        state.memory_store.as_ref(),
+        state.memory_vector_provider.as_ref(),
+    ) else {
+        return;
+    };
+    for message in messages {
+        if let Err(index_error) = memory_store
+            .index_chat_message(
+                workspace_id,
+                owner_id,
+                message.chat_id,
+                message.id,
+                &message.role,
+                &message.content,
+                message.created_at,
+                vector_provider.as_ref(),
+            )
+            .await
+        {
+            tracing::warn!(
+                %index_error,
+                %workspace_id,
+                chat_id = %message.chat_id,
+                message_id = %message.id,
+                "chat message saved but numerical history indexing failed; it will retry when the chat is opened"
+            );
+        }
+    }
+}
+
 async fn require_workspace_member(
     state: &AppState,
     user: &AuthenticatedUser,
@@ -106,6 +143,7 @@ pub async fn get_chat(
         match cache.get(&cache_namespace, &cache_key).await {
             Ok(Some(value)) => {
                 if let Ok(detail) = serde_json::from_value::<ChatDetail>(value) {
+                    index_chat_history(&state, workspace_id, user.user_id, &detail.messages).await;
                     return Ok(Json(detail));
                 }
                 let _ = cache.invalidate(&cache_namespace, &cache_key).await;
@@ -119,6 +157,7 @@ pub async fn get_chat(
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load chat."))?;
     let detail = detail.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    index_chat_history(&state, workspace_id, user.user_id, &detail.messages).await;
     if let Some(cache) = &state.cache {
         match serde_json::to_value(&detail) {
             Ok(value) => {
@@ -205,6 +244,7 @@ pub async fn append_message(
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save message."))?;
     let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    index_chat_history(&state, workspace_id, user.user_id, std::slice::from_ref(&message)).await;
     if let Some(cache) = &state.cache {
         let namespace = format!("chat-detail:{}:{}", workspace_id, user.user_id);
         if let Err(cache_error) = cache.invalidate_namespace(&namespace).await {
