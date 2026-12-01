@@ -794,31 +794,58 @@ impl MongoMemoryRepository {
         };
         let attention_inputs = memories.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
         let scores = qkv_attention(&query, &attention_inputs)?;
-        let by_id = memories.into_iter().map(|item| (item.4.timestamp_millis(), item))
-            .collect::<Vec<_>>();
+        let by_id = memories
+            .into_iter()
+            .map(|item| (item.3, item))
+            .collect::<std::collections::HashMap<_, _>>();
+        let mut ranked = Vec::new();
+        for score in scores {
+            let Some((_, document, chat_id, message_id, created_at)) =
+                by_id.get(&score.memory_id)
+            else {
+                continue;
+            };
+            let age_seconds = Utc::now()
+                .signed_duration_since(*created_at)
+                .num_seconds()
+                .max(0) as f64;
+            let freshness = 1.0 / (1.0 + age_seconds / (30.0 * 24.0 * 60.0 * 60.0));
+            let attention = 0.90 * score.total + 0.10 * freshness;
+            let is_summary = document.role == "chat_summary";
+            ranked.push((
+                attention,
+                ChatHistoryHit {
+                    workspace_id,
+                    chat_id: *chat_id,
+                    message_id: if is_summary { None } else { Some(*message_id) },
+                    source_kind: if is_summary {
+                        "chat_summary"
+                    } else {
+                        "chat_message"
+                    }
+                    .to_owned(),
+                    role: document.role.clone(),
+                    content: document.content.clone(),
+                    created_at: *created_at,
+                    attention,
+                },
+            ));
+        }
+        ranked.sort_by(|left, right| {
+            right
+                .0
+                .total_cmp(&left.0)
+                .then_with(|| right.1.created_at.cmp(&left.1.created_at))
+        });
         let mut hits = Vec::new();
         let mut allocated = 0usize;
-        for score in scores {
-            let Some((_, (_, document, chat_id, message_id, created_at))) = by_id
-                .iter()
-                .find(|(_, item)| item.3 == score.memory_id)
-            else { continue; };
-            let token_cost = document.content.len().saturating_add(3) / 4;
+        for (_, hit) in ranked {
+            let token_cost = hit.content.len().saturating_add(3) / 4;
             if allocated.saturating_add(token_cost) > token_budget {
                 continue;
             }
             allocated += token_cost;
-            let is_summary = document.role == "chat_summary";
-            hits.push(ChatHistoryHit {
-                workspace_id,
-                chat_id: *chat_id,
-                message_id: if is_summary { None } else { Some(*message_id) },
-                source_kind: if is_summary { "chat_summary" } else { "chat_message" }.to_owned(),
-                role: document.role.clone(),
-                content: document.content.clone(),
-                created_at: *created_at,
-                attention: score.total,
-            });
+            hits.push(hit);
             if hits.len() >= 20 {
                 break;
             }
