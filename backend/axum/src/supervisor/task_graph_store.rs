@@ -109,10 +109,25 @@ impl MongoTaskGraphStore {
     }
 
     pub async fn recover_interrupted(&self) -> Result<usize, TaskGraphStoreError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);
+        let mut cursor = collection.find(doc! { "lease_expires_at": { "$lte": &now } }, None).await?;
         let mut total = 0;
-        for mut graph in self.load_incomplete(10_000).await? {
+        while let Some(raw) = cursor.next().await {
+            let document = raw?;
+            let mut graph = TaskGraph::try_from(document.clone())?;
             let recovered = graph.recover_interrupted_nodes();
-            if recovered > 0 { total += recovered; self.save(&graph).await?; }
+            if recovered == 0 { continue; }
+            let mut replacement = TaskGraphDocument::from(&graph);
+            replacement.fencing_token = document.fencing_token;
+            replacement.lease_owner_id = None;
+            replacement.lease_expires_at = now.clone();
+            let result = collection.replace_one(
+                doc! { "run_id": graph.run_id.to_string(), "fencing_token": document.fencing_token, "lease_expires_at": { "$lte": &now } },
+                replacement,
+                ReplaceOptions::builder().upsert(false).build(),
+            ).await?;
+            total += recovered * result.modified_count as usize;
         }
         Ok(total)
     }
