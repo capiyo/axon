@@ -414,7 +414,12 @@ impl AppState {
         mut self,
         sender: Option<Arc<FirebaseMessagingSender>>,
     ) -> Self {
-        self.firebase_messaging = sender;
+        self.firebase_messaging = sender.clone();
+        if let Some(repository) = self.mongo_entities.as_ref() {
+            self.explore = Some(Arc::new(
+                ExploreStore::new(repository.clone()).with_messaging_sender(sender),
+            ));
+        }
         self
     }
 
