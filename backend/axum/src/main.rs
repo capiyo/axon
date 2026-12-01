@@ -5,6 +5,7 @@ use axon_api::{
     config::BackendConfig,
     memory::MemoryRepository,
     memory_documents::{MemoryDocumentRepository, MongoMemoryDocumentRepository},
+    memory_outbox::MemoryOutbox,
     memory_store::MemoryStore,
     memory_vector_provider::{
         LexicalMemoryVectorProvider, MemoryVectorProvider, OpenAiCompatibleMemoryVectorProvider,
@@ -83,7 +84,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?
         .with_chat_memory_store(Some(ChatMemoryStore::new(backend.clone())))
         .with_agent_memory_store(Some(agent_memory))
-        .with_memory_document_repository(Some(memory_documents))
+        .with_memory_document_repository(Some(memory_documents.clone()))
+        .with_memory_outbox(Some(MemoryOutbox::new(backend.clone(), memory_documents.clone())))
         .with_memory_repository(Some(capability_memory))
         .with_qoin_vector_client(qoin_vectors)
         .with_qoin_memory_scoring_config(config.qoin_memory_scoring)
