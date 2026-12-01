@@ -348,7 +348,12 @@ pub async fn reload_providers(
     let mut loaded = ProviderFile::load().map_err(|error| error.to_string())?;
     let mut warnings = loaded.warnings.clone();
     for provider in &mut loaded.providers {
-        if provider.config.discover_models {
+        if provider.config.discover_models && provider.config.free_only {
+            warnings.push(format!(
+                "provider '{}' discovery skipped: catalog does not establish free-model eligibility",
+                provider.config.id
+            ));
+        } else if provider.config.discover_models {
             match discover_openai_compatible_models(provider).await {
                 Ok(discovered) => {
                     let mut known: HashSet<String> = provider.config.models.iter().map(|model| model.id.clone()).collect();
