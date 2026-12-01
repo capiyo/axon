@@ -8,14 +8,14 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $MobileRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$RepoRoot = (Resolve-Path (Join-Path $MobileRoot "..\..\..")).Path
-$BuildRoot = "D:\AxonBuild"
+$RepoRoot = (Resolve-Path (Join-Path $MobileRoot "..\\..\\..")).Path
+$BuildRoot = "D:\\AxonBuild"
 $env:GRADLE_USER_HOME = Join-Path $BuildRoot "gradle"
 $env:npm_config_cache = Join-Path $BuildRoot "npm"
 $env:TEMP = Join-Path $BuildRoot "tmp"
 $env:TMP = $env:TEMP
 $env:EXPO_NO_TELEMETRY = "1"
-$env:ANDROID_HOME = "D:\Android\Sdk"
+$env:ANDROID_HOME = "D:\\Android\\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $DefaultKeystore = Join-Path $RepoRoot "funspot-upload.jks"
 
@@ -33,7 +33,8 @@ function Remove-GeneratedPath([string]$Path) {
 Write-Step "Preparing D-drive build directories and caches."
 foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
 
-# The signing credential is cached with Windows DPAPI outside the repository.
+# Signing credentials are loaded non-interactively from the process environment
+# or the current Windows user's DPAPI-protected cache. Never prompt during builds.
 $CredentialDirectory = Join-Path $BuildRoot "credentials"
 $CredentialFile = Join-Path $CredentialDirectory "funspot-keystore-password.dpapi"
 Ensure-Directory $CredentialDirectory
@@ -44,44 +45,26 @@ $Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else {
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
     throw "Original signing keystore not found at '$Keystore'. Keep 'funspot-upload.jks' in the Axon repository root. Do not generate a replacement key."
 }
-Write-Step "Loading or securely caching the signing credential."
-if (-not [string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
-    $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
-    $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
-    Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
-} elseif (Test-Path -LiteralPath $CredentialFile -PathType Leaf) {
+Write-Step "Loading cached Android signing credentials."
+if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
+    if (-not (Test-Path -LiteralPath $CredentialFile -PathType Leaf)) {
+        throw "Android signing credentials are not provisioned for this Windows account. Build stopped without prompting. Provision the existing DPAPI credential cache once, then rerun the build."
+    }
     try {
         $encryptedPassword = (Get-Content -LiteralPath $CredentialFile -Raw).Trim()
-        $securePassword = ConvertTo-SecureString -String $encryptedPassword
+        if ([string]::IsNullOrWhiteSpace($encryptedPassword)) { throw "Credential cache is empty." }
+        $securePassword = ConvertTo-SecureString -String $encryptedPassword -ErrorAction Stop
         $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
     } catch {
-        throw "Could not load the locally cached Android signing credential for this Windows account."
+        throw "Could not decrypt the locally cached Android signing credential for this Windows account. Build stopped without prompting."
     }
 } else {
-    # Read a masked value, reject an empty entry, then normalize it into a fresh
-    # SecureString before asking Windows DPAPI to protect it.
-    Write-Step "First-time signing credential entry required; input is masked."
-    do {
-        $enteredPassword = Read-Host -AsSecureString
-        if ($null -eq $enteredPassword -or $enteredPassword.Length -eq 0) {
-            Write-Host "A signing credential is required." -ForegroundColor Yellow
-        }
-    } while ($null -eq $enteredPassword -or $enteredPassword.Length -eq 0)
-
-    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($enteredPassword)
-    try {
-        $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
-        $securePassword = ConvertTo-SecureString -String $plainPassword -AsPlainText -Force
-        $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword -ErrorAction Stop
-        Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
-        $env:AXON_ANDROID_KEYSTORE_PASSWORD = $plainPassword
-    } finally {
-        if ($passwordPointer -ne [IntPtr]::Zero) {
-            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
-        }
-        $plainPassword = $null
-        $enteredPassword = $null
-    }
+    $securePassword = ConvertTo-SecureString -String $env:AXON_ANDROID_KEYSTORE_PASSWORD -AsPlainText -Force
+    $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword -ErrorAction Stop
+    Set-Content -LiteralPath $CredentialFile -Value $encryptedPassword -Encoding ASCII
+}
+if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
+    throw "Android signing credential resolved to an empty value. Build stopped."
 }
 if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
 $env:AXON_ANDROID_KEY_ALIAS = $Alias
@@ -98,14 +81,14 @@ try {
 
     if (-not $SkipClean) {
         Write-Step "Cleaning generated Android and Expo build outputs."
-        foreach ($relative in @("android\app\build", "android\build", "android\.gradle", ".expo", ".turbo", "node_modules\.cache", "android\app\.cxx")) {
+        foreach ($relative in @("android\\app\\build", "android\\build", "android\\.gradle", ".expo", ".turbo", "node_modules\\.cache", "android\\app\\.cxx")) {
             Remove-GeneratedPath (Join-Path $MobileRoot $relative)
         }
     }
 
     Write-Step "Checking Expo and Firebase mobile dependencies."
-    $expoCli = "node_modules\expo\bin\cli"
-    $firebasePlugin = "node_modules\@react-native-firebase\app\app.plugin.js"
+    $expoCli = "node_modules\\expo\\bin\\cli"
+    $firebasePlugin = "node_modules\\@react-native-firebase\\app\\app.plugin.js"
     if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin)) {
         Write-Step "Installing missing mobile dependencies (npm cache is on D:)."
         npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --loglevel=error --cache $env:npm_config_cache
@@ -116,14 +99,14 @@ try {
         throw "Firebase Expo config plugin is missing after dependency installation: '$firebasePlugin'."
     }
 
-    if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
+    if (-not $SkipPrebuild -or -not (Test-Path "android\\gradlew.bat")) {
         Write-Step "Generating the native Android project with Expo."
         npx.cmd expo prebuild --platform android --no-install --no-telemetry
         if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
     }
 
     Write-Step "Configuring release signing for the Android build."
-    $gradleFile = Join-Path $MobileRoot "android\app\build.gradle"
+    $gradleFile = Join-Path $MobileRoot "android\\app\\build.gradle"
     if (-not (Test-Path $gradleFile)) { throw "Missing generated Gradle file: $gradleFile" }
     $gradle = Get-Content -Raw $gradleFile
 
@@ -140,15 +123,15 @@ try {
         }
     }
 '@
-        if ($gradle -notmatch "(?m)^\s*buildTypes\s*\{") { throw "Could not locate Gradle buildTypes block; refusing unsafe edit." }
-        $gradle = [regex]::Replace($gradle, "(?m)^(\s*)buildTypes\s*\{", ($signingBlock + [Environment]::NewLine + '$1buildTypes {'), 1)
+        if ($gradle -notmatch "(?m)^\\s*buildTypes\\s*\\{") { throw "Could not locate Gradle buildTypes block; refusing unsafe edit." }
+        $gradle = [regex]::Replace($gradle, "(?m)^(\\s*)buildTypes\\s*\\{", ($signingBlock + [Environment]::NewLine + '$1buildTypes {'), 1)
     }
 
-    $releasePattern = "(?s)(buildTypes\s*\{.*?\brelease\s*\{.*?)(signingConfig\s+signingConfigs\.(?:debug|release))"
+    $releasePattern = "(?s)(buildTypes\\s*\\{.*?\\brelease\\s*\\{.*?)(signingConfig\\s+signingConfigs\\.(?:debug|release))"
     if ([regex]::IsMatch($gradle, $releasePattern)) {
         $gradle = [regex]::Replace($gradle, $releasePattern, '$1signingConfig signingConfigs.release', 1)
     } else {
-        $releaseOpen = "(?s)(buildTypes\s*\{.*?\brelease\s*\{)"
+        $releaseOpen = "(?s)(buildTypes\\s*\\{.*?\\brelease\\s*\\{)"
         if (-not [regex]::IsMatch($gradle, $releaseOpen)) { throw "Could not locate release buildType in Gradle file." }
         $gradle = [regex]::Replace($gradle, $releaseOpen, ('$1' + [Environment]::NewLine + '            signingConfig signingConfigs.release'), 1)
     }
@@ -158,22 +141,22 @@ try {
     try {
         if ($Artifact -in @("apk", "both")) {
             Write-Step "Building signed release APK with Gradle."
-            .\gradlew.bat --no-daemon :app:assembleRelease --console=plain
+            .\\gradlew.bat --no-daemon :app:assembleRelease --console=plain
             if ($LASTEXITCODE -ne 0) { throw "APK build failed: $LASTEXITCODE" }
         }
         if ($Artifact -in @("aab", "both")) {
             Write-Step "Building signed release AAB with Gradle."
-            .\gradlew.bat --no-daemon :app:bundleRelease --console=plain
+            .\\gradlew.bat --no-daemon :app:bundleRelease --console=plain
             if ($LASTEXITCODE -ne 0) { throw "AAB build failed: $LASTEXITCODE" }
         }
         Write-Step "Verifying generated release artifacts."
         if ($Artifact -in @("apk", "both")) {
-            $apk = Join-Path (Get-Location) "app\build\outputs\apk\release\app-release.apk"
+            $apk = Join-Path (Get-Location) "app\\build\\outputs\\apk\\release\\app-release.apk"
             if (-not (Test-Path $apk)) { throw "APK output missing: $apk" }
             Write-Host "Built: $apk" -ForegroundColor Green
         }
         if ($Artifact -in @("aab", "both")) {
-            $aab = Join-Path (Get-Location) "app\build\outputs\bundle\release\app-release.aab"
+            $aab = Join-Path (Get-Location) "app\\build\\outputs\\bundle\\release\\app-release.aab"
             if (-not (Test-Path $aab)) { throw "AAB output missing: $aab" }
             Write-Host "Built: $aab" -ForegroundColor Green
         }
