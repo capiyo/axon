@@ -123,7 +123,7 @@ async fn execute_assigned_run(
 ) -> ApiResult<SupervisorRun> {
     let run_lock = state.lock_supervisor_run(run_id).await;
     let _guard = run_lock.lock().await;
-    let mut run = find_run(state, workspace_id, run_id).await;
+    let mut run = find_run(state, workspace_id, run_id).await?;
 
     if matches!(
         &run.status,
