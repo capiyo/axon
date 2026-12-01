@@ -245,10 +245,7 @@ impl ChatMemoryStore {
         Ok(document.and_then(chat_from_document))
     }
 
-    async fn messages_for_chat(
-        &self,
-        chat_id: Uuid,
-    ) -> Result<Vec<ChatMessage>, ChatMemoryError> {
+    async fn messages_for_chat(&self, chat_id: Uuid) -> Result<Vec<ChatMessage>, ChatMemoryError> {
         let mut cursor = self
             .backend
             .collection::<ChatMessageDocument>("chat_messages")
@@ -269,10 +266,7 @@ impl ChatMemoryStore {
         Ok(messages)
     }
 
-    async fn memory_for_chat(
-        &self,
-        chat_id: Uuid,
-    ) -> Result<Vec<MemoryEntry>, ChatMemoryError> {
+    async fn memory_for_chat(&self, chat_id: Uuid) -> Result<Vec<MemoryEntry>, ChatMemoryError> {
         let mut cursor = self
             .backend
             .collection::<MemoryEntryDocument>("chat_memory_entries")
