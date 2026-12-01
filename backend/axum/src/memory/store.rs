@@ -143,6 +143,21 @@ impl MemoryStore {
             .await
     }
 
+    /// Create and persist a versioned numerical key for a durable memory record.
+    pub async fn index_record(
+        &self,
+        workspace_id: Uuid,
+        memory_id: Uuid,
+        content: &str,
+        provider: &dyn MemoryVectorProvider,
+    ) -> Result<crate::memory_architecture::QoinVector, MemoryStoreError> {
+        let vector = provider.key_for_text(content).await?;
+        self.repository
+            .persist_vector(workspace_id, memory_id, vector.clone())
+            .await?;
+        Ok(vector)
+    }
+
     /// Load only the records selected by an allocation, scoped to its workspace.
     pub async fn selected_records(
         &self,
@@ -172,6 +187,15 @@ struct MongoAgentMemoryDocument {
     token_cost: i64,
     updated_at: String,
     payload_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoAgentMemoryVectorDocument {
+    workspace_id: String,
+    memory_id: String,
+    model_version: String,
+    values: Vec<f32>,
+    updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -482,6 +506,34 @@ impl MongoMemoryRepository {
         Ok(removed)
     }
 
+    async fn persist_vector(
+        &self,
+        workspace_id: Uuid,
+        memory_id: Uuid,
+        vector: crate::memory_architecture::QoinVector,
+    ) -> Result<(), MemoryStoreError> {
+        vector.validate()?;
+        let document = MongoAgentMemoryVectorDocument {
+            workspace_id: workspace_id.to_string(),
+            memory_id: memory_id.to_string(),
+            model_version: vector.model_version,
+            values: vector.values,
+            updated_at: Utc::now().to_rfc3339(),
+        };
+        self.backend.collection::<MongoAgentMemoryVectorDocument>("agent_memory_vectors")
+            .replace_one(
+                mongodb::bson::doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "memory_id": memory_id.to_string(),
+                },
+                document,
+                mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+            )
+            .await
+            .map_err(Self::db_error)?;
+        Ok(())
+    }
+
     async fn selected_records(
         &self,
         context: &RetrievalContext,
@@ -571,10 +623,41 @@ impl MongoMemoryRepository {
         }
 
         let query_key = vector_provider.key_for_text(query).await?;
+        let candidate_ids = records
+            .iter()
+            .filter(|record| crate::memory_system::can_read(record, &scoped_context))
+            .map(|record| record.id.to_string())
+            .collect::<Vec<_>>();
+        let mut vector_cursor = self.backend.collection::<MongoAgentMemoryVectorDocument>("agent_memory_vectors")
+            .find(
+                mongodb::bson::doc! {
+                    "workspace_id": context.workspace_id.to_string(),
+                    "memory_id": { "$in": candidate_ids },
+                    "model_version": vector_provider.model_version(),
+                },
+                None,
+            )
+            .await
+            .map_err(Self::db_error)?;
+        let mut indexed_vectors = std::collections::HashMap::new();
+        while let Some(document) = vector_cursor.try_next().await.map_err(Self::db_error)? {
+            if let Ok(memory_id) = Uuid::parse_str(&document.memory_id) {
+                indexed_vectors.insert(memory_id, crate::memory_architecture::QoinVector {
+                    values: document.values,
+                    model_version: document.model_version,
+                });
+            }
+        }
         let mut memories = Vec::new();
         for record in records.iter().filter(|record| crate::memory_system::can_read(record, &scoped_context)) {
-            let Ok(key) = vector_provider.key_for_text(&record.content).await else {
-                continue;
+            let key = if let Some(key) = indexed_vectors.get(&record.id) {
+                key.clone()
+            } else {
+                let Ok(key) = vector_provider.key_for_text(&record.content).await else {
+                    continue;
+                };
+                self.persist_vector(context.workspace_id, record.id, key.clone()).await?;
+                key
             };
             let mut tags = std::collections::BTreeSet::new();
             tags.insert(scope_label(record.scope).to_owned());
