@@ -1,4 +1,5 @@
 use axon_api::{
+    cache::CacheLayer,
     app,
     config::BackendConfig,
     memory::MemoryRepository,
@@ -45,6 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings.max_pool_size,
     ).await?;
 
+    let cache = Arc::new(CacheLayer::new(&backend).await?);
     let entity_repository = Arc::new(MongoEntityRepository::new(backend.clone()));
     let memory_documents: Arc<dyn MemoryDocumentRepository> =
         Arc::new(MongoMemoryDocumentRepository::from_backend(backend.clone(), &settings.collection).await?);
@@ -62,6 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(false);
 
     let state = AppState::default()
+        .with_cache(cache)
         .with_mongo_entity_repository(Some(entity_repository))
         .await?
         .with_agent_memory_store(Some(agent_memory))
