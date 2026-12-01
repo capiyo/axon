@@ -484,6 +484,12 @@ impl MongoMemoryRepository {
                 records.push(record);
             }
         }
+        records.sort_by_key(|record| {
+            memory_ids
+                .iter()
+                .position(|memory_id| *memory_id == record.id)
+                .unwrap_or(usize::MAX)
+        });
         Ok(records)
     }
 
