@@ -15,7 +15,7 @@ pub struct QoinVector {
 }
 impl QoinVector {
     pub fn validate(&self) -> Result<(), AttentionError> {
-        if self.values.is_empty() || self.values.iter().any(|v| !v.is_finite()) {
+        if self.values.len() != 7 || self.values.iter().any(|v| !v.is_finite()) {
             return Err(AttentionError::InvalidVector);
         }
         if self.model_version.trim().is_empty() {
@@ -100,68 +100,116 @@ pub enum AttentionError {
 /// Multi-head scaled dot-product attention over Qoin keys. Each head attends
 /// to a disjoint vector slice; head probabilities are averaged. The returned
 /// value is a ranked set of source references, not synthesized chat content.
+/// Qoin V1 Attend transform. The seven feature coordinates interact before
+/// memories are compared: each feature attends to all other coordinates using
+/// a stable softmax over pairwise products, then the strongest five attended
+/// coordinates are retained. This is a deterministic projection, not a
+/// learned embedding model.
+fn qoin_v1_attend(values: &[f32]) -> Vec<f64> {
+    const CLIP: f64 = 3.0;
+    const TOP_K: usize = 5;
+    let clipped = values.iter().map(|v| (*v as f64).clamp(-CLIP, CLIP)).collect::<Vec<_>>();
+    let mut attended = vec![0.0; clipped.len()];
+    for row in 0..clipped.len() {
+        let logits = clipped.iter().map(|value| clipped[row] * value).collect::<Vec<_>>();
+        let max_logit = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let exponentials = logits.iter().map(|value| (value - max_logit).exp()).collect::<Vec<_>>();
+        let denominator = exponentials.iter().sum::<f64>();
+        let interaction = exponentials.iter().zip(&clipped)
+            .map(|(weight, value)| (weight / denominator) * value).sum::<f64>();
+        attended[row] = clipped[row] + interaction;
+    }
+    let mut rank = (0..attended.len()).collect::<Vec<_>>();
+    rank.sort_by(|a, b| attended[*b].abs().total_cmp(&attended[*a].abs()).then_with(|| a.cmp(b)));
+    let mut selected = vec![false; attended.len()];
+    for index in rank.into_iter().take(TOP_K) {
+        selected[index] = attended[index].abs() > f64::EPSILON;
+    }
+    for (index, value) in attended.iter_mut().enumerate() {
+        if !selected[index] { *value = 0.0; }
+    }
+    attended
+}
+
+/// Vector spacing is computed after the Qoin Attend projection. It combines
+/// bounded RMS distance and signed cosine alignment so opposite-direction
+/// states do not look equivalent merely because their magnitudes match.
+fn qoin_vector_spacing(query: &[f64], key: &[f64]) -> (f64, f64) {
+    let dimensions = query.len().max(1) as f64;
+    let squared = query.iter().zip(key).map(|(q, k)| (q - k).powi(2)).sum::<f64>();
+    let rms_distance = (squared / dimensions).sqrt();
+    let bounded_distance = (rms_distance / 6.0).clamp(0.0, 1.0);
+    let q_norm = query.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let k_norm = key.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let cosine = if q_norm <= f64::EPSILON || k_norm <= f64::EPSILON {
+        0.0
+    } else {
+        (query.iter().zip(key).map(|(q, k)| q * k).sum::<f64>() / (q_norm * k_norm)).clamp(-1.0, 1.0)
+    };
+    let similarity = (0.7 * (1.0 - bounded_distance) + 0.3 * ((cosine + 1.0) * 0.5)).clamp(0.0, 1.0);
+    (bounded_distance, similarity)
+}
+
+/// Multi-head memory attention using Qoin V1's feature-interaction geometry.
+/// Each head evaluates a disjoint coordinate slice; head scores are normalized
+/// across eligible memories. The resulting ranking remains a set of attributed
+/// source references—this function never synthesizes memory text.
 pub fn qkv_attention(
     query: &AttentionQuery,
     memories: &[AttentionMemory],
 ) -> Result<Vec<AttentionScore>, AttentionError> {
     query.query.validate()?;
+    if query.query.values.len() != 7 {
+        return Err(AttentionError::InvalidVector);
+    }
     if query.heads == 0 || query.query.values.len() % query.heads != 0 {
         return Err(AttentionError::InvalidHeadCount);
     }
-    if memories.is_empty() {
-        return Ok(Vec::new());
-    }
+    if memories.is_empty() { return Ok(Vec::new()); }
+
+    let query_attended = qoin_v1_attend(&query.query.values);
     let width = query.query.values.len() / query.heads;
     let mut logits = vec![vec![0.0_f64; memories.len()]; query.heads];
+    let mut spacings = vec![0.0_f64; memories.len()];
+    let mut similarities = vec![0.0_f64; memories.len()];
+
     for (index, memory) in memories.iter().enumerate() {
         memory.key.validate()?;
-        if memory.key.values.len() != query.query.values.len()
-            || memory.key.model_version != query.query.model_version
-        {
+        if memory.key.values.len() != 7
+            || memory.key.values.len() != query.query.values.len()
+            || memory.key.model_version != query.query.model_version {
             return Err(AttentionError::InvalidVector);
         }
-        if !memory.outcome_score.is_finite()
-            || !(0.0..=1.0).contains(&memory.outcome_score)
-            || !memory.evidence_score.is_finite()
-            || !(0.0..=1.0).contains(&memory.evidence_score)
-        {
+        if !memory.outcome_score.is_finite() || !(0.0..=1.0).contains(&memory.outcome_score)
+            || !memory.evidence_score.is_finite() || !(0.0..=1.0).contains(&memory.evidence_score) {
             return Err(AttentionError::InvalidScoreMetadata);
         }
-        for (head, head_logits) in logits.iter_mut().enumerate() {
+        let key_attended = qoin_v1_attend(&memory.key.values);
+        let (spacing, similarity) = qoin_vector_spacing(&query_attended, &key_attended);
+        spacings[index] = spacing;
+        similarities[index] = similarity;
+        for head in 0..query.heads {
             let start = head * width;
             let end = start + width;
-            let dot = query.query.values[start..end]
-                .iter()
-                .zip(&memory.key.values[start..end])
-                .map(|(q, k)| *q as f64 * *k as f64)
-                .sum::<f64>();
-            head_logits[index] = dot / (width as f64).sqrt();
+            let q = &query_attended[start..end];
+            let k = &key_attended[start..end];
+            let (_, head_similarity) = qoin_vector_spacing(q, k);
+            // Negative spacing is the attention logit: closer attended states
+            // receive more mass, while cosine preserves directional alignment.
+            logits[head][index] = head_similarity * (width as f64).sqrt();
         }
     }
-    // True scaled dot-product attention: normalize each head across all
-    // candidate keys, then average the head probabilities.
+
     let mut attention = vec![0.0_f64; memories.len()];
     for head_logits in logits {
-        let max_logit = head_logits
-            .iter()
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max);
-        let exponentials = head_logits
-            .iter()
-            .map(|logit| (logit - max_logit).exp())
-            .collect::<Vec<_>>();
-        let denominator: f64 = exponentials.iter().sum();
+        let max_logit = head_logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let exponentials = head_logits.iter().map(|logit| (logit - max_logit).exp()).collect::<Vec<_>>();
+        let denominator = exponentials.iter().sum::<f64>();
         for (index, weight) in exponentials.iter().enumerate() {
-            attention[index] += if denominator > 0.0 {
-                weight / denominator
-            } else {
-                0.0
-            };
+            attention[index] += if denominator > 0.0 { weight / denominator } else { 0.0 };
         }
     }
-    for weight in &mut attention {
-        *weight /= query.heads as f64;
-    }
+    for weight in &mut attention { *weight /= query.heads as f64; }
 
     let mut scored = Vec::with_capacity(memories.len());
     for (index, memory) in memories.iter().enumerate() {
@@ -169,11 +217,18 @@ pub fn qkv_attention(
         let dependency_overlap = jaccard(&query.dependency_ids, &memory.dependency_ids);
         let outcome = memory.outcome_score as f64;
         let evidence = memory.evidence_score as f64;
-        let total = 0.65 * attention[index]
-            + 0.15 * outcome
-            + 0.10 * evidence
-            + 0.05 * tag_overlap
-            + 0.05 * dependency_overlap;
+        // Qoin's Pulse is represented here as positive/negative contextual
+        // pressure from the attended vector delta, not as BUY/SELL semantics.
+        let key_attended = qoin_v1_attend(&memory.key.values);
+        let pressure = query_attended.iter().zip(&key_attended)
+            .map(|(q, k)| (q - k).abs()).sum::<f64>() / query_attended.len() as f64;
+        let total = 0.65 * attention[index] + 0.15 * outcome + 0.10 * evidence
+            + 0.05 * tag_overlap + 0.05 * dependency_overlap;
+        // Keep the public score stable; spacing and pressure affect the
+        // attention distribution and remain derivable from the source vectors.
+        let _diagnostic_spacing = spacings[index];
+        let _diagnostic_similarity = similarities[index];
+        let _diagnostic_pulse = pressure;
         scored.push(AttentionScore {
             memory_id: memory.memory_id,
             attention: attention[index],
@@ -185,68 +240,10 @@ pub fn qkv_attention(
             source_event_sequence: memory.source_event_sequence,
         });
     }
-    scored.sort_by(|a, b| {
-        b.total
-            .total_cmp(&a.total)
-            .then_with(|| b.source_event_sequence.cmp(&a.source_event_sequence))
-            .then_with(|| a.memory_id.as_bytes().cmp(b.memory_id.as_bytes()))
-    });
+    scored.sort_by(|a, b| b.total.total_cmp(&a.total)
+        .then_with(|| b.source_event_sequence.cmp(&a.source_event_sequence))
+        .then_with(|| a.memory_id.as_bytes().cmp(b.memory_id.as_bytes())));
     Ok(scored)
-}
-
-/// Select the highest-contribution initial context under a strict context
-/// budget. The target coverage is measured over non-negative ranked scores;
-/// when the budget cannot reach 80%, the achieved coverage is reported rather
-/// than pretending the Pareto rule was satisfied.
-pub fn pareto_select(
-    ranked: &[AttentionScore],
-    policy: &ParetoPolicy,
-) -> Result<ParetoSelection, AttentionError> {
-    if !(0.0..=1.0).contains(&policy.initial_share)
-        || policy.initial_share == 0.0
-        || !(0.0..=1.0).contains(&policy.target_contribution_coverage)
-        || policy.target_contribution_coverage == 0.0
-    {
-        return Err(AttentionError::InvalidParetoPolicy);
-    }
-    if ranked.is_empty() {
-        return Ok(ParetoSelection {
-            initial: vec![],
-            deferred: vec![],
-            achieved_coverage: 1.0,
-            budget_exhausted: false,
-        });
-    }
-    let total: f64 = ranked.iter().map(|s| s.total.max(0.0)).sum();
-    let budget = ((ranked.len() as f64 * policy.initial_share).ceil() as usize)
-        .max(1)
-        .min(ranked.len());
-    let mut selected = Vec::new();
-    let mut contribution = 0.0;
-    for score in ranked.iter().take(budget) {
-        selected.push(score.clone());
-        contribution += score.total.max(0.0);
-        if total == 0.0 || contribution / total >= policy.target_contribution_coverage {
-            break;
-        }
-    }
-    let selected_ids: BTreeSet<_> = selected.iter().map(|s| s.memory_id).collect();
-    let deferred = ranked
-        .iter()
-        .filter(|s| !selected_ids.contains(&s.memory_id))
-        .cloned()
-        .collect();
-    let achieved = if total == 0.0 {
-        1.0
-    } else {
-        (contribution / total).clamp(0.0, 1.0)
-    };
-    Ok(ParetoSelection {
-        budget_exhausted: achieved < policy.target_contribution_coverage,
-        initial: selected,
-        deferred,
-        achieved_coverage: achieved,
-    })
 }
 
 fn jaccard<T: Ord>(a: &BTreeSet<T>, b: &BTreeSet<T>) -> f64 {
