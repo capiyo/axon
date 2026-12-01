@@ -14,7 +14,7 @@ export default function ProfileModal({ visible, onClose, children }: ProfileModa
             <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
               <Pressable accessibilityRole="button" accessibilityLabel={`Theme is ${modeLabel}. Switch to ${nextMode}.`} onPress={() => setMode(nextMode)} style={{ minHeight: 42, borderRadius: 12, paddingHorizontal: 13, marginBottom: 14, backgroundColor: theme.color.surfaceRaised, borderWidth: 1, borderColor: theme.color.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                 <Text style={{ color: theme.color.text, fontSize: 12, fontWeight: "700" }}>Appearance · {modeLabel}</Text>
-                <Text style={{ color: theme.color.primary, fontSize: 11, fontWeight: "800" }}>Change</Text>
+                <Text style={{ color: theme.color.link, fontSize: 11, fontWeight: "800" }}>Change</Text>
               </Pressable>
               {children}
             </ScrollView>
