@@ -143,8 +143,29 @@ pub async fn create_run(
     {
         return Err(api_error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
+    let source_chat_id = input.source_chat_id;
+    if let Some(chat_id) = source_chat_id {
+        let Some(chat_store) = state.chat_memory.as_ref() else {
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Persistent chat storage is unavailable.",
+            ));
+        };
+        let owned_chat = chat_store
+            .get_chat_for_user(workspace_id, chat_id, user.user_id)
+            .await
+            .map_err(|_| api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The source Chat could not be verified.",
+            ))?;
+        if owned_chat.is_none() {
+            return Err(api_error(StatusCode::NOT_FOUND, "Chat not found."));
+        }
+    }
     let mut run =
         SupervisorRun::new(workspace_id, input.title, input.objective).map_err(supervisor_error)?;
+    run.created_by = user.user_id;
+    run.source_chat_id = source_chat_id;
 
     let providers: Vec<ModelProvider> = state
         .list_entities(EntityKind::Provider, None)
@@ -457,6 +478,27 @@ pub async fn create_run(
         }
     }
     let run = persist_created_run(&state, &user, run).await?;
+    if run.assignment_decisions.is_empty() {
+        if let (Some(chat_id), Some(chat_store)) =
+            (run.source_chat_id, state.chat_memory.as_ref())
+        {
+            let notice = run.assignment_notice.clone().unwrap_or_else(|| {
+                "Axon could not assign an approved and healthy agent team to this request. The run is saved for manual work.".into()
+            });
+            if let Err(error) = chat_store
+                .append_supervisor_response(
+                    run.workspace_id,
+                    chat_id,
+                    run.created_by,
+                    run.id,
+                    format!("I saved this request, but automatic execution could not start. {notice}"),
+                )
+                .await
+            {
+                tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "could not publish assignment notice to the source Session");
+            }
+        }
+    }
     if !run.assignment_decisions.is_empty() {
         let background_state = state.clone();
         let background_user = user.clone();
