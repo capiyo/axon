@@ -12,6 +12,7 @@ its backend/data model remain independent.
 - Android app ID: `1:661929781606:android:56a13272d99e6865f780a7`
 - Web app ID: `1:661929781606:web:3f306a659ae64ac7f780a7`
 - iOS bundle ID registered in the existing Flutter options: `com.futa.clasha`
+- iOS Firebase app ID: `1:661929781606:ios:f5a7aa65f4440bfcf780a7`
 
 ## Identity flow
 
@@ -23,9 +24,9 @@ project before provisioning a Firebase-scoped identity in MongoDB.
 
 Enable the Google provider in Firebase Authentication. For mobile, configure
 the existing platform OAuth client IDs in the Expo environment. The Android
-OAuth client ID available in the Funspot Android registration is included as a
-starting value; provide the iOS client ID from the existing iOS registration
-if building for iOS.
+OAuth client ID available in the Funspot Android registration is included. The
+iOS OAuth client ID was not present in the checked-in Funspot configuration;
+provide it from Firebase/Google Cloud before enabling iOS Google sign-in.
 
 ## Client configuration
 
