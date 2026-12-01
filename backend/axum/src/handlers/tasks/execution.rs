@@ -156,7 +156,7 @@ async fn execute_task_claimed(
                     && system_context.len() + artifact.content.len() <= 96_000
                 {
                     system_context.push_str("\n\n<reference-artifact title=\"");
-                    system_context.push_str(&artifact.title.replace(['<', '>', '"'], ""));
+                    system_context.push_str(&artifact.title.replace('<', "").replace('>', "").replace('"', ""));
                     system_context.push_str("\">\n");
                     system_context.push_str(&artifact.content);
                     system_context.push_str("\n</reference-artifact>");
@@ -192,7 +192,7 @@ async fn execute_task_claimed(
             let remaining = 24_000usize.saturating_sub(prior_context.len());
             let content: String = artifact.content.chars().take(remaining.min(6_000)).collect();
             prior_context.push_str("\n\n<prior-agent-artifact title=\"");
-            prior_context.push_str(&artifact.title.replace(['<', '>', '"'], ""));
+            prior_context.push_str(&artifact.title.replace('<', "").replace('>', "").replace('"', ""));
             prior_context.push_str("\">\n");
             prior_context.push_str(&content);
             prior_context.push_str("\n</prior-agent-artifact>");
