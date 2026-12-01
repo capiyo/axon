@@ -440,7 +440,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             ).await.map_err(|_| "provider daily quota could not be reserved".to_owned())?;
             if !reserved {
                 saw_rate_limit_or_quota = true;
-                self.persist_attempt(run_id, &node, &agent, attempt_record, "quota_exhausted", Some("daily_quota")).await?;
+                self.persist_attempt(run_id, &node, &agent, attempt_record, "quota_exhausted", Some("daily_quota"), None).await?;
                 next_agent = select_provider_agent_excluding(&self.state, &node, &excluded).await.ok();
                 continue;
             }
