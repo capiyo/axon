@@ -471,8 +471,8 @@ impl AppState {
     }
 
     /// Deliver a push to a user's currently registered FCM devices.
-    /// APNs-only iOS tokens are intentionally skipped until the iOS client
-    /// registers an FCM token or a dedicated APNs sender is configured.
+    /// All native clients register Firebase Messaging tokens; raw APNs tokens
+    /// must never be inserted into the FCM device registry.
     pub async fn send_push_to_user(
         &self,
         user_id: Uuid,
@@ -492,9 +492,6 @@ impl AppState {
             .map_err(|error| error.to_string())?;
         let mut delivered = 0;
         for (token, platform) in devices {
-            if platform == "ios" {
-                continue;
-            }
             match sender
                 .send_to_fcm_token(&token, &platform, title, body, data)
                 .await
