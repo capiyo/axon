@@ -285,7 +285,28 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         let max_provider_attempts = self.state.provider_runtimes.read().await.len().clamp(1, 8) as u8;
         let usage_date = Utc::now().date_naive().to_string();
         let estimated_tokens = Self::estimated_tokens(&node, &run);
-        let system_context = Self::system_context(&node, &run);
+        let mut system_context = Self::system_context(&node, &run);
+        let mut previous_attempts: Vec<Artifact> = self.state.artifacts.read().await.values()
+            .filter(|artifact| artifact.run_id == run_id
+                && artifact.node_id == node.id
+                && artifact.attempt_number < node.attempts)
+            .cloned()
+            .collect();
+        previous_attempts.sort_by_key(|artifact| (artifact.attempt_number, matches!(artifact.kind, ArtifactKind::Verdict)));
+        let repair_context = previous_attempts.iter().rev().take(2).collect::<Vec<_>>()
+            .into_iter().rev()
+            .map(|artifact| format!(
+                "\nPrevious attempt {} {} (passed={:?}):\n{}",
+                artifact.attempt_number,
+                if artifact.kind == ArtifactKind::Verdict { "verdict" } else { "output" },
+                artifact.verdict_passed,
+                artifact.content.chars().take(6_000).collect::<String>()
+            ))
+            .collect::<String>();
+        if !repair_context.is_empty() {
+            system_context.push_str("\nRepair the previous rejected attempt using this saved evidence:");
+            system_context.push_str(&repair_context);
+        }
         let idempotency_key = format!("axon-task-{}-{}-{}", run_id, node.id, node.attempts);
         let mut saw_rate_limit_or_quota = false;
         let mut last_retryable_error = "provider execution failed".to_owned();
