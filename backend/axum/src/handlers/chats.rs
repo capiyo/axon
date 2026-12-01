@@ -82,11 +82,7 @@ async fn index_chat_history(
     }
 }
 
-async fn index_chat_detail(
-    state: &AppState,
-    owner_id: Uuid,
-    detail: &ChatDetail,
-) {
+async fn index_chat_detail(state: &AppState, owner_id: Uuid, detail: &ChatDetail) {
     index_chat_history(state, detail.chat.workspace_id, owner_id, &detail.messages).await;
     let (Some(memory_store), Some(vector_provider)) = (
         state.memory_store.as_ref(),
@@ -94,14 +90,16 @@ async fn index_chat_detail(
     ) else {
         return;
     };
-    let approved_memory = detail.memory
+    let approved_memory = detail
+        .memory
         .iter()
         .filter(|entry| entry.status == "approved")
         .take(30)
         .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
         .collect::<Vec<_>>()
         .join("\n");
-    let recent_messages = detail.messages
+    let recent_messages = detail
+        .messages
         .iter()
         .rev()
         .take(24)
@@ -228,7 +226,9 @@ pub async fn get_chat(
                     tracing::warn!(%cache_error, "chat detail cache write failed");
                 }
             }
-            Err(cache_error) => tracing::warn!(%cache_error, "chat detail cache serialization failed"),
+            Err(cache_error) => {
+                tracing::warn!(%cache_error, "chat detail cache serialization failed")
+            }
         }
     }
     Ok(Json(detail))
@@ -307,7 +307,13 @@ pub async fn append_message(
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save message."))?;
     let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
-    index_chat_history(&state, workspace_id, user.user_id, std::slice::from_ref(&message)).await;
+    index_chat_history(
+        &state,
+        workspace_id,
+        user.user_id,
+        std::slice::from_ref(&message),
+    )
+    .await;
     if let Some(cache) = &state.cache {
         let namespace = format!("chat-detail:{}:{}", workspace_id, user.user_id);
         if let Err(cache_error) = cache.invalidate_namespace(&namespace).await {
