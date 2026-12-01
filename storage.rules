@@ -1,0 +1,29 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Every object is namespaced by the authenticated Firebase UID.
+    // MongoDB remains the authority for workspace membership; these rules
+    // intentionally do not pretend Firebase can query Axon's MongoDB ACLs.
+    match /users/{userId}/profile/{fileName} {
+      allow read, delete: if request.auth != null
+        && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
+    }
+
+    match /users/{userId}/workspaces/{workspaceId}/uploads/{fileName} {
+      allow read, delete: if request.auth != null
+        && request.auth.uid == userId;
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 50 * 1024 * 1024;
+    }
+
+    // Deny access to all paths that are not explicitly namespaced above.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
