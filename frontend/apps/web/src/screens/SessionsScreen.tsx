@@ -8,7 +8,7 @@ import ProfileModal from "../modals/ProfileModal";
 import SessionCard from "../views/SessionCard";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 import { auth } from "../firebase";
-import { registerForBrowserPush } from "../firebase-messaging";
+import { getRegisteredBrowserPushToken, registerForBrowserPush } from "../firebase-messaging";
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 declare global { interface Window { google?: any } }
@@ -347,6 +347,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   useEffect(() => {
     void refreshNotifications().catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    const handlePush = () => {
+      void refreshNotifications().catch(() => undefined);
+    };
+    window.addEventListener("axon:push-message", handlePush);
+    return () => window.removeEventListener("axon:push-message", handlePush);
+  }, [user.uid]);
 
   useEffect(() => {
     let active = true;
@@ -1160,10 +1168,25 @@ function AuthGate() {
     }
   }
 
-  const signOutGoogle = () => {
+  const signOutGoogle = async () => {
     setUser(null);
     setAuthError("");
-    if (auth) void firebaseSignOut(auth);
+    const token = getRegisteredBrowserPushToken();
+    if (token && auth?.currentUser) {
+      try {
+        await fetch(`${API_BASE_URL}/api/v1/notifications/devices`, {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${await auth.currentUser.getIdToken()}`
+          },
+          body: JSON.stringify({ token })
+        });
+      } catch {
+        // Preserve sign-out availability when device cleanup is offline.
+      }
+    }
+    if (auth) await firebaseSignOut(auth);
   };
 
   if (!ready) return <main className="auth-shell"><section className="auth-card"><p>Restoring your secure session…</p></section></main>;
