@@ -748,3 +748,18 @@ body {
 .status-completed, .status-accepted { color: var(--axon-color-success-text); }
 .status-rejected, .status-cancelled { color: var(--axon-color-error-text); }
 .status-review_required, .status-submitted { color: var(--axon-color-warning-text); }
+
+/* Link and button text contrast on raised and selected surfaces. */
+.advance-button, .auth-secondary, .auth-text-button, .auth-notice, .auth-password-toggle,
+.agent-avatar, .auth-mark, .explore-social-actions button, .explore-comment-actions button,
+.explore-reply button, .chat-card-like, .chat-card-open, .agent-availability,
+.topbar-action, .mobile-bottom-nav button.active, .chat-mobile-back button,
+.profile-overlay-header button, .signout-button, .notification-bell,
+.notification-panel-header button, .explore-load-more, .explore-moderation-list > strong,
+.session-card-like, .back-link, .create-icon, .empty-symbol, .project-glyph,
+.eyebrow, .kicker, .qoin-notice, .qoin-coverage strong, .chat-list-meta span {
+  color: var(--axon-color-link);
+}
+.chat-unread-count, .notification-bell span, .axon-home-unread { color: var(--axon-color-primary-text); }
+.explore-publish-form button, .explore-comment-form button, .explore-reply-form button,
+.auth-primary { color: var(--axon-color-primary-text); }
