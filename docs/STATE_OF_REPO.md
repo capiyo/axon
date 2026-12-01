@@ -29,7 +29,7 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 
 ## Authentication
 
-The current backend accepts Google ID tokens directly and validates signature, issuer, audience, expiry and verified-email claims. It provisions identity using Google's stable subject identifier. The active implementation is not a Firebase ID-token bridge. Web and mobile OAuth client IDs must be configured in Google Cloud and supplied through `GOOGLE_OAUTH_CLIENT_IDS`; the web client also needs `VITE_GOOGLE_CLIENT_ID`.
+The current backend accepts Google ID tokens directly and validates signature, issuer, audience, expiry and verified-email claims. It provisions identity using Google's stable subject identifier. The active implementation is not a Firebase ID-token bridge. Web stores the short-lived ID token in `sessionStorage`; mobile stores it in Expo SecureStore. Axon-issued refreshable sessions, HttpOnly web cookies and Tauri system-browser PKCE are not implemented yet. Web and mobile OAuth client IDs must be configured in Google Cloud and supplied through `GOOGLE_OAUTH_CLIENT_IDS`; the web client also needs `VITE_GOOGLE_CLIENT_ID`.
 
 ## Hosting
 
@@ -51,6 +51,7 @@ These items are not claimed complete merely because deployment files exist:
 - Configure Atlas replica-set deployment, network allowlist, least-privilege credentials, backups and restore test.
 - Complete real web and mobile Google sign-in tests, including release Android signing fingerprints.
 - Exercise MongoDB outage, restart, transaction retry and data-recovery behavior.
+- Add a MongoDB-backed distributed run lease before running multiple API instances; current per-run mutexes coordinate concurrent work only inside one process.
 - Review workspace isolation, authorization, CORS, rate limits, secrets, logs and abuse controls.
 - Verify every user-facing workflow against the hosted API.
 - Complete load, latency, error-rate and operational alerting checks.
