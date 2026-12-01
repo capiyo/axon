@@ -304,15 +304,6 @@ impl ChatMemoryStore {
         _actor: &str,
         title: String,
     ) -> Result<Chat, mongodb::error::Error> {
-        let membership = self.backend.collection::<mongodb::bson::Document>("workspace_memberships")
-            .find_one(doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": owner_id.to_string(),
-                "revoked_at": mongodb::bson::Bson::Null,
-            }, None).await?;
-        if membership.is_none() {
-            return Err(mongodb::error::Error::custom("workspace membership required"));
-        }
         let now = Utc::now();
         let chat = Chat {
             id: Uuid::new_v4(),
