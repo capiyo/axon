@@ -48,6 +48,16 @@ AXON_ENABLE_SIMULATOR=false
 
 The API fetches Google's signing keys from `https://www.googleapis.com/oauth2/v3/certs`, validates RS256 signatures, issuer, audience, expiry and `email_verified`, then uses Google's immutable `sub` as the external identity key.
 
+## Session validation and expiry
+
+Both web and mobile clients validate a Google ID token with `GET /api/v1/auth/session` before opening the workspace or restoring a saved session. This endpoint is protected by the same bearer-token middleware as the rest of the API and returns the Axon user ID, email, and personal workspace ID only after Google verification and MongoDB identity provisioning succeed.
+
+- Web stores the short-lived Google ID token in session storage for the current browser tab.
+- Mobile stores the token in the platform secure store.
+- A rejected or expired token clears the local session and returns the user to **Continue with Google**.
+- The API does not accept a client-decoded JWT as proof of identity; every protected request is independently verified by the backend.
+
+
 ## Existing accounts
 
 Legacy Firebase-provider rows, if any, must not be automatically linked to Google accounts by display name or an unverified email. Any migration of existing identities requires an explicit, verified account-link flow.
