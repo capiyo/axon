@@ -161,7 +161,7 @@ async fn execute_assigned_run(
                         .map(|record| {
                             format!(
                                 "\n<verified-prior-work source=\"{}\">\n{}\n</verified-prior-work>",
-                                record.source.replace(['<', '>', '"'], ""),
+                                record.source.replace('<', "").replace('>', "").replace('"', ""),
                                 truncate(&record.content, 2_000),
                             )
                         })
