@@ -1,4 +1,5 @@
 use crate::{
+    cache::CacheLayer,
     audit::{AuditEvent, AuditStore},
     chat_memory::ChatMemoryStore,
     explore::ExploreStore,
@@ -39,6 +40,8 @@ pub struct TelemetryStore {
 #[derive(Clone, Default)]
 pub struct AppState {
     pub explore: Option<Arc<ExploreStore>>,
+    /// Bounded process-local cache with expiring MongoDB backing.
+    pub cache: Option<Arc<CacheLayer>>,
     pub workspaces: Arc<RwLock<HashMap<Uuid, Workspace>>>,
     pub agents: Arc<RwLock<HashMap<Uuid, Agent>>>,
     pub artifacts: Arc<RwLock<HashMap<Uuid, Artifact>>>,
@@ -130,6 +133,11 @@ impl AppState {
             self.audit.write().await.restore(events);
         }
         Ok(self)
+    }
+
+    pub fn with_cache(mut self, cache: Arc<CacheLayer>) -> Self {
+        self.cache = Some(cache);
+        self
     }
 
     pub fn with_explore_store(mut self, store: Arc<ExploreStore>) -> Self {
