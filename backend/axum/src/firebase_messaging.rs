@@ -93,24 +93,24 @@ impl FirebaseMessagingSender {
             serde_json::from_str(&raw)
                 .map_err(|error| FirebaseMessagingError::InvalidCredentials(error.to_string()))?
         } else {
-                match (
-                    std::env::var("FIREBASE_CLIENT_EMAIL").ok(),
-                    std::env::var("FIREBASE_PRIVATE_KEY").ok(),
-                ) {
-                    (Some(client_email), Some(private_key)) => ServiceAccount {
-                        project_id: std::env::var("FIREBASE_PROJECT_ID").unwrap_or_default(),
-                        client_email,
-                        private_key: private_key.replace("\\n", "\n"),
-                        token_uri: std::env::var("FIREBASE_TOKEN_URI").ok(),
-                    },
-                    (None, None) => return Ok(None),
-                    _ => {
-                        return Err(FirebaseMessagingError::InvalidCredentials(
-                            "FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY must both be set".into(),
-                        ));
-                    }
+            match (
+                std::env::var("FIREBASE_CLIENT_EMAIL").ok(),
+                std::env::var("FIREBASE_PRIVATE_KEY").ok(),
+            ) {
+                (Some(client_email), Some(private_key)) => ServiceAccount {
+                    project_id: std::env::var("FIREBASE_PROJECT_ID").unwrap_or_default(),
+                    client_email,
+                    private_key: private_key.replace("\\n", "\n"),
+                    token_uri: std::env::var("FIREBASE_TOKEN_URI").ok(),
+                },
+                (None, None) => return Ok(None),
+                _ => {
+                    return Err(FirebaseMessagingError::InvalidCredentials(
+                        "FIREBASE_CLIENT_EMAIL and FIREBASE_PRIVATE_KEY must both be set".into(),
+                    ));
                 }
-            };
+            }
+        };
         if account.project_id.trim().is_empty() || account.client_email.trim().is_empty() {
             return Err(FirebaseMessagingError::InvalidCredentials(
                 "project_id and client_email are required".into(),
