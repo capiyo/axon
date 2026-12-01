@@ -10,7 +10,7 @@ use mongodb::{
     IndexModel,
 };
 use serde::{Deserialize, Serialize};
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -468,14 +468,13 @@ impl MongoTaskGraphStore {
             .ok_or(TaskGraphStoreError::InvalidDocument)?;
         let blocked_ids = graph.blocked_node_ids();
         let mut unblocked = false;
+        let mut preselected_agents = HashMap::new();
         for node_id in blocked_ids {
             let node = graph.nodes.get(&node_id)
                 .ok_or(TaskGraphStoreError::InvalidDocument)?;
             if let Ok(agent_id) = executor.select_agent(node).await {
                 graph.unblock_agent_eligible_node(node_id)?;
-                if let Some(unblocked_node) = graph.nodes.get_mut(&node_id) {
-                    unblocked_node.assigned_agent_id = Some(agent_id);
-                }
+                preselected_agents.insert(node_id, agent_id);
                 unblocked = true;
             }
         }
@@ -496,7 +495,7 @@ impl MongoTaskGraphStore {
                     .nodes
                     .get(&node_id)
                     .ok_or(TaskGraphStoreError::InvalidDocument)?;
-                let agent_id = if let Some(preselected) = candidate.assigned_agent_id {
+                let agent_id = if let Some(preselected) = preselected_agents.remove(&node_id) {
                     preselected
                 } else {
                     match executor.select_agent(candidate).await {
