@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import WorkspaceView from "../views/WorkspaceView";
 import HomeScreen from "./HomeScreen";
 import SessionPanel from "./ChatsScreen";
@@ -21,7 +21,8 @@ import {
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
-import { axonTheme } from "../../../packages/theme/src";
+import type { AxonTheme } from "../../../packages/theme/src";
+import { useAxonTheme } from "../theme-provider";
 import { auth } from "../firebase";
 import { getCurrentDevicePushToken, registerForPushNotifications } from "../push-notifications";
 import { uploadProfilePhoto } from "../firebase-storage";
@@ -88,15 +89,17 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
   disabled?: boolean;
   secondary?: boolean;
 }) {
-
+  const { theme } = useAxonTheme();
   return (
-    <Pressable onPress={onPress} disabled={disabled} style={[styles.button, secondary && styles.secondaryButton, disabled && styles.disabled]}>
-      <Text style={[styles.buttonText, secondary && styles.secondaryButtonText]}>{label}</Text>
+    <Pressable onPress={onPress} disabled={disabled} style={{ borderRadius: 10, backgroundColor: secondary ? theme.color.surfaceRaised : theme.color.primary, paddingVertical: 12, paddingHorizontal: 14, alignItems: "center", marginVertical: 5, opacity: disabled ? 0.45 : 1 }}>
+      <Text style={{ color: secondary ? theme.color.primary : theme.color.primaryText, fontSize: 11, fontWeight: "800" }}>{label}</Text>
     </Pressable>
   );
 }
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
+  const { theme: axonTheme } = useAxonTheme();
+  const styles = useMemo(() => createStyles(axonTheme), [axonTheme]);
   const [health, setHealth] = useState<Health | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selected, setSelected] = useState<Workspace | null>(null);
@@ -989,7 +992,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <Pressable style={styles.mobileMenuItem} onPress={() => { setActiveTab("explore"); setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Explore agents</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setSelected(null); setActiveTab("chats"); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>All workspaces</Text></Pressable>
-          <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: "#F0A0A0" }]}>Sign out</Text></Pressable>
+          <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: axonTheme.color.error }]}>Sign out</Text></Pressable>
         </View> : null}
         {selected ? <HomeScreen activeTab={activeTab} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveTab(tab); setMobileChatOpen(false); }} /> : null}
 
@@ -1020,23 +1023,23 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   );
 }
 
-const styles = StyleSheet.create({
-  authPage: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 26, paddingVertical: 42, backgroundColor: "#0E1612" },
+function createStyles(axonTheme: AxonTheme) { return StyleSheet.create({
+  authPage: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 26, paddingVertical: 42, backgroundColor: axonTheme.color.canvas },
   authBrand: { flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 42 },
-  authEyebrow: { color: "#9DE4B0", fontSize: 10, fontWeight: "800", letterSpacing: 2, marginBottom: 12 },
-  authTitle: { color: "#E7F6EB", fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -0.8, marginBottom: 10 },
-  authLabel: { color: "#B8CBBE", fontSize: 10, fontWeight: "700", letterSpacing: 1.1, marginTop: 18, marginBottom: 8 },
-  authInput: { height: 52, borderRadius: 13, borderWidth: 1, borderColor: "#294536", backgroundColor: "#14231B", color: "#E7F6EB", paddingHorizontal: 15, fontSize: 14 },
-  authPasswordWrap: { minHeight: 52, flexDirection: "row", alignItems: "center", borderRadius: 13, borderWidth: 1, borderColor: "#294536", backgroundColor: "#14231B" },
-  authPasswordInput: { flex: 1, height: 52, color: "#E7F6EB", paddingHorizontal: 15, fontSize: 14 },
-  authShowPassword: { color: "#9DE4B0", fontSize: 12, fontWeight: "700", paddingHorizontal: 15, paddingVertical: 16 },
-  authForgot: { color: "#9DE4B0", fontSize: 12, fontWeight: "700", textAlign: "right", marginTop: 17 },
+  authEyebrow: { color: axonTheme.color.primary, fontSize: 10, fontWeight: "800", letterSpacing: 2, marginBottom: 12 },
+  authTitle: { color: axonTheme.color.text, fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -0.8, marginBottom: 10 },
+  authLabel: { color: axonTheme.color.textMuted, fontSize: 10, fontWeight: "700", letterSpacing: 1.1, marginTop: 18, marginBottom: 8 },
+  authInput: { height: 52, borderRadius: 13, borderWidth: 1, borderColor: axonTheme.color.border, backgroundColor: axonTheme.color.surface, color: axonTheme.color.text, paddingHorizontal: 15, fontSize: 14 },
+  authPasswordWrap: { minHeight: 52, flexDirection: "row", alignItems: "center", borderRadius: 13, borderWidth: 1, borderColor: axonTheme.color.border, backgroundColor: axonTheme.color.surface },
+  authPasswordInput: { flex: 1, height: 52, color: axonTheme.color.text, paddingHorizontal: 15, fontSize: 14 },
+  authShowPassword: { color: axonTheme.color.primary, fontSize: 12, fontWeight: "700", paddingHorizontal: 15, paddingVertical: 16 },
+  authForgot: { color: axonTheme.color.primary, fontSize: 12, fontWeight: "700", textAlign: "right", marginTop: 17 },
   authDivider: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 28, marginBottom: 15 },
-  authDividerLine: { flex: 1, height: 1, backgroundColor: "#294034" },
-  authDividerText: { color: "#82998A", fontSize: 9, fontWeight: "800", letterSpacing: 1 },
-  authLink: { color: "#9DE4B0", fontSize: 13, fontWeight: "700", textAlign: "center", paddingVertical: 12 },
-  authFootnote: { color: "#82998A", fontSize: 10, textAlign: "center", marginTop: 22 },
-  authNotice: { color: "#9DE4B0", backgroundColor: "#173D29", borderRadius: 10, padding: 12, fontSize: 12, lineHeight: 18, marginTop: 12 },
+  authDividerLine: { flex: 1, height: 1, backgroundColor: axonTheme.color.border },
+  authDividerText: { color: axonTheme.color.textSubtle, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
+  authLink: { color: axonTheme.color.primary, fontSize: 13, fontWeight: "700", textAlign: "center", paddingVertical: 12 },
+  authFootnote: { color: axonTheme.color.textSubtle, fontSize: 10, textAlign: "center", marginTop: 22 },
+  authNotice: { color: axonTheme.color.primary, backgroundColor: axonTheme.color.selected, borderRadius: 10, padding: 12, fontSize: 12, lineHeight: 18, marginTop: 12 },
 
   safe: { flex: 1, backgroundColor: axonTheme.color.canvas },
   page: { padding: 22, paddingTop: 26, paddingBottom: 48 },
@@ -1077,112 +1080,114 @@ const styles = StyleSheet.create({
   workspaceCopy: { flex: 1, marginLeft: 11 },
   chevron: { color: axonTheme.color.textSubtle, fontSize: 24 },
   back: { color: axonTheme.color.accent, fontSize: 12, marginBottom: 20 },
-  error: { backgroundColor: "#43292d", borderRadius: 10, padding: 12, marginTop: 14 },
+  error: { backgroundColor: axonTheme.color.surfaceRaised, borderRadius: 10, padding: 12, marginTop: 14 },
   errorText: { color: axonTheme.color.danger, fontSize: 11 },
   footer: { color: axonTheme.color.textSubtle, fontSize: 9, letterSpacing: 1.1, marginTop: 34, textAlign: "center" },
   warning: { color: axonTheme.color.warning, fontSize: 10, lineHeight: 15, marginTop: 10, textAlign: "center" },
 
-  mobileRoot: { flex:  1, backgroundColor: "#0E1612" },
-  mobileHeader: { minHeight: 64, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: "#0E1612" },
-  mobileMenuButton: { width: 34, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: "#14231B" },
-  mobileMenuIcon: { color: "#9DE4B0", fontSize: 19, fontWeight: "700" },
-  mobileMenu: { position: "absolute", zIndex: 42, top: 60, left: 12, width: 224, padding: 7, borderRadius: 15, backgroundColor: "#17271D", elevation: 20, shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
+  mobileRoot: { flex:  1, backgroundColor: axonTheme.color.canvas },
+  mobileHeader: { minHeight: 64, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: axonTheme.color.canvas },
+  mobileMenuButton: { width: 34, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: axonTheme.color.surface },
+  mobileMenuIcon: { color: axonTheme.color.primary, fontSize: 19, fontWeight: "700" },
+  mobileMenu: { position: "absolute", zIndex: 42, top: 60, left: 12, width: 224, padding: 7, borderRadius: 15, backgroundColor: axonTheme.color.surfaceRaised, elevation: 20, shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
   mobileMenuItem: { minHeight: 43, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10 },
-  mobileMenuItemText: { color: "#E7F6EB", fontSize: 12, fontWeight: "700" },
-  mobileBrandMark: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#28583D", alignItems: "center", justifyContent: "center" },
-  mobileBrandMarkText: { color: "#E7F6EB", fontSize: 18, fontWeight: "900" },
+  mobileMenuItemText: { color: axonTheme.color.text, fontSize: 12, fontWeight: "700" },
+  mobileBrandMark: { width: 38, height: 38, borderRadius: 19, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  mobileBrandMarkText: { color: axonTheme.color.text, fontSize: 18, fontWeight: "900" },
   mobileHeaderCopy: { flex: 1, gap: 2 },
-  mobileBrand: { color: "#E7F6EB", fontSize: 11, fontWeight: "900", letterSpacing: 2 },
-  mobileWorkspace: { color: "#9AAFA1", fontSize: 10 },
-  mobileProfileButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#28583D", alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  mobileNotificationButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: "#17271D", alignItems: "center", justifyContent: "center" },
-  mobileNotificationIcon: { color: "#9DE4B0", fontSize: 17 },
-  mobileNotificationBadge: { position: "absolute", top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: "#28583D", color: "#E7F6EB", fontSize: 8, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
+  mobileBrand: { color: axonTheme.color.text, fontSize: 11, fontWeight: "900", letterSpacing: 2 },
+  mobileWorkspace: { color: axonTheme.color.textMuted, fontSize: 10 },
+  mobileProfileButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  mobileNotificationButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised, alignItems: "center", justifyContent: "center" },
+  mobileNotificationIcon: { color: axonTheme.color.primary, fontSize: 17 },
+  mobileNotificationBadge: { position: "absolute", top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: axonTheme.color.primary, color: axonTheme.color.text, fontSize: 8, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
   mobileProfileImage: { width: 38, height: 38, borderRadius: 19 },
-  mobileProfileInitial: { color: "#E7F6EB", fontSize: 14, fontWeight: "800" },
+  mobileProfileInitial: { color: axonTheme.color.text, fontSize: 14, fontWeight: "800" },
   mobileContent: { paddingHorizontal: 13, paddingTop: 10, paddingBottom: 160 },
   screenHeading: { marginBottom: 15, gap: 6 },
-  screenTitle: { color: "#E7F6EB", fontSize: 25, fontWeight: "800", letterSpacing: -0.6 },
+  screenTitle: { color: axonTheme.color.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.6 },
   profileIdentityMobile: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 18 },
-  profileMetricsMobile: { gap: 8, paddingVertical: 14, marginBottom: 14, borderTopWidth: 1, borderTopColor: "#294034", borderBottomWidth: 1, borderBottomColor: "#294034" },
+  profileMetricsMobile: { gap: 8, paddingVertical: 14, marginBottom: 14, borderTopWidth: 1, borderTopColor: axonTheme.color.border, borderBottomWidth: 1, borderBottomColor: axonTheme.color.border },
   profileAvatarMobile: { width: 48, height: 48, borderRadius: 24 },
-  profileAvatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: "#28583D", alignItems: "center", justifyContent: "center" },
-  profileAvatarFallbackText: { color: "#E7F6EB", fontSize: 18, fontWeight: "800" },
+  profileAvatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  profileAvatarFallbackText: { color: axonTheme.color.text, fontSize: 18, fontWeight: "800" },
   mobileStatsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 20 },
-  mobileStat: { width: "31%", minHeight: 65, borderRadius: 12, padding: 10, backgroundColor: "#17271D", justifyContent: "center", gap: 3 },
-  mobileStatValue: { color: "#E7F6EB", fontSize: 19, fontWeight: "800" },
-  mobileStatLabel: { color: "#9AAFA1", fontSize: 9 },
-  chatCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: "#14231B", marginBottom: 12, gap: 13 },
+  mobileStat: { width: "31%", minHeight: 65, borderRadius: 12, padding: 10, backgroundColor: axonTheme.color.surfaceRaised, justifyContent: "center", gap: 3 },
+  mobileStatValue: { color: axonTheme.color.text, fontSize: 19, fontWeight: "800" },
+  mobileStatLabel: { color: axonTheme.color.textMuted, fontSize: 9 },
+  chatCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: axonTheme.color.surface, marginBottom: 12, gap: 13 },
   chatCardMobileHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
-  chatCardMobileAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#28583D", alignItems: "center", justifyContent: "center" },
-  chatCardMobileAvatarText: { color: "#E7F6EB", fontSize: 15, fontWeight: "800" },
-  chatCardMobileTitle: { color: "#E7F6EB", fontSize: 13, fontWeight: "800" },
-  chatCardMobileAgent: { color: "#9AAFA1", fontSize: 10, marginTop: 4 },
-  chatCardMobileTime: { color: "#82998A", fontSize: 9, maxWidth: 86, textAlign: "right" },
-  chatCardMobilePreview: { color: "#E7F6EB", fontSize: 12, lineHeight: 19 },
-  chatCardMobileProgress: { width: "100%", height: 4, overflow: "hidden", borderRadius: 999, backgroundColor: "#294A35" },
-  chatCardMobileProgressFill: { height: 4, borderRadius: 999, backgroundColor: "#9DE4B0" },
+  chatCardMobileAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  chatCardMobileAvatarText: { color: axonTheme.color.text, fontSize: 15, fontWeight: "800" },
+  chatCardMobileTitle: { color: axonTheme.color.text, fontSize: 13, fontWeight: "800" },
+  chatCardMobileAgent: { color: axonTheme.color.textMuted, fontSize: 10, marginTop: 4 },
+  chatCardMobileTime: { color: axonTheme.color.textSubtle, fontSize: 9, maxWidth: 86, textAlign: "right" },
+  chatCardMobilePreview: { color: axonTheme.color.text, fontSize: 12, lineHeight: 19 },
+  chatCardMobileProgress: { width: "100%", height: 4, overflow: "hidden", borderRadius: 999, backgroundColor: axonTheme.color.borderStrong },
+  chatCardMobileProgressFill: { height: 4, borderRadius: 999, backgroundColor: axonTheme.color.primary },
   chatCardMobileFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   chatCardMobileActions: { flexDirection: "row", alignItems: "center", gap: 13 },
-  chatUnreadCount: { minWidth: 19, height: 19, overflow: "hidden", borderRadius: 10, textAlign: "center", textAlignVertical: "center", paddingHorizontal: 5, backgroundColor: "#28583D", color: "#E7F6EB", fontSize: 9, fontWeight: "900" },
-  chatCardMobileLike: { color: "#9DE4B0", fontSize: 16, fontWeight: "800" },
-  chatCardMobileArchive: { color: "#9AAFA1", fontSize: 9, fontWeight: "700" },
-  chatCardMobileMeta: { color: "#9AAFA1", fontSize: 9, flex: 1 },
-  chatCardMobileOpen: { color: "#9DE4B0", fontSize: 9, fontWeight: "800" },
-  homeFab: { position: "absolute", right: 22, bottom: 88, width: 58, height: 58, borderRadius: 29, backgroundColor: "#2F8A52", alignItems: "center", justifyContent: "center", elevation: 16, shadowColor: "#000", shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
-  homeFabText: { color: "#F2FFF5", fontSize: 32, fontWeight: "400", lineHeight: 36 },
-  quickChatComposer: { position: "absolute", zIndex: 30, left: 14, right: 14, bottom: 162, padding: 15, borderRadius: 18, backgroundColor: "#17271D", gap: 10, elevation: 18 },
+  chatUnreadCount: { minWidth: 19, height: 19, overflow: "hidden", borderRadius: 10, textAlign: "center", textAlignVertical: "center", paddingHorizontal: 5, backgroundColor: axonTheme.color.primary, color: axonTheme.color.text, fontSize: 9, fontWeight: "900" },
+  chatCardMobileLike: { color: axonTheme.color.primary, fontSize: 16, fontWeight: "800" },
+  chatCardMobileArchive: { color: axonTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
+  chatCardMobileMeta: { color: axonTheme.color.textMuted, fontSize: 9, flex: 1 },
+  chatCardMobileOpen: { color: axonTheme.color.primary, fontSize: 9, fontWeight: "800" },
+  homeFab: { position: "absolute", right: 22, bottom: 88, width: 58, height: 58, borderRadius: 29, backgroundColor: axonTheme.color.success, alignItems: "center", justifyContent: "center", elevation: 16, shadowColor: "#000", shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
+  homeFabText: { color: axonTheme.color.text, fontSize: 32, fontWeight: "400", lineHeight: 36 },
+  quickChatComposer: { position: "absolute", zIndex: 30, left: 14, right: 14, bottom: 162, padding: 15, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised, gap: 10, elevation: 18 },
 
   mobileNavItem: { flex: 1, borderRadius: 22, paddingVertical: 9, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 7 },
-  mobileNavItemActive: { backgroundColor: "#244B33" },
-  mobileNavIcon: { color: "#9AAFA1", fontSize: 17 },
-  mobileNavText: { color: "#9AAFA1", fontSize: 11, fontWeight: "700" },
-  mobileNavBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, backgroundColor: "#28583D", color: "#E7F6EB", fontSize: 9, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
-  mobileError: { marginHorizontal: 14, marginBottom: 72, padding: 10, borderRadius: 10, backgroundColor: "#43292d" },
-  notificationsOverlay: { position: "absolute", zIndex: 45, top: 64, left: 10, right: 10, bottom: 78, padding: 14, borderRadius: 18, backgroundColor: "#14231B", elevation: 16 },
+  mobileNavItemActive: { backgroundColor: axonTheme.color.selected },
+  mobileNavIcon: { color: axonTheme.color.textMuted, fontSize: 17 },
+  mobileNavText: { color: axonTheme.color.textMuted, fontSize: 11, fontWeight: "700" },
+  mobileNavBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, backgroundColor: axonTheme.color.primary, color: axonTheme.color.text, fontSize: 9, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
+  mobileError: { marginHorizontal: 14, marginBottom: 72, padding: 10, borderRadius: 10, backgroundColor: axonTheme.color.surfaceRaised },
+  notificationsOverlay: { position: "absolute", zIndex: 45, top: 64, left: 10, right: 10, bottom: 78, padding: 14, borderRadius: 18, backgroundColor: axonTheme.color.surface, elevation: 16 },
   notificationsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: 12 },
   notificationsHeaderActions: { flexDirection: "row", alignItems: "center", gap: 12 },
   notificationsList: { gap: 8, paddingBottom: 20 },
-  notificationItemMobile: { padding: 12, borderRadius: 12, backgroundColor: "#17271D", gap: 5 },
+  notificationItemMobile: { padding: 12, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, gap: 5 },
   notificationReadMobile: { opacity: 0.65 },
-  notificationTime: { color: "#82998A", fontSize: 9 },
-  exploreCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: "#14231B", marginBottom: 12, gap: 12 },
+  notificationTime: { color: axonTheme.color.textSubtle, fontSize: 9 },
+  exploreCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: axonTheme.color.surface, marginBottom: 12, gap: 12 },
   exploreCardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
-  exploreAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#28583D", alignItems: "center", justifyContent: "center" },
-  exploreAvatarText: { color: "#E7F6EB", fontSize: 15, fontWeight: "800" },
-  exploreStatus: { color: "#9DE4B0", fontSize: 9, fontWeight: "700" },
-  exploreDescription: { color: "#E7F6EB", fontSize: 12, lineHeight: 19 },
+  exploreAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  exploreAvatarText: { color: axonTheme.color.text, fontSize: 15, fontWeight: "800" },
+  exploreStatus: { color: axonTheme.color.primary, fontSize: 9, fontWeight: "700" },
+  exploreDescription: { color: axonTheme.color.text, fontSize: 12, lineHeight: 19 },
   exploreMeta: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   chatAgentHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
-  resumeBriefMobile: { padding: 12, borderRadius: 12, backgroundColor: "#17271D", marginBottom: 12 },
-  messageBubbleMobile: { padding: 13, borderRadius: 14, backgroundColor: "#17271D", marginBottom: 10, gap: 7 },
-  userMessageBubble: { backgroundColor: "#244B33", marginLeft: 18 },
-  messageSenderMobile: { color: "#9DE4B0", fontSize: 9, fontWeight: "700" },
-  messageTextMobile: { color: "#E7F6EB", fontSize: 12, lineHeight: 19 },
+  resumeBriefMobile: { padding: 12, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, marginBottom: 12 },
+  messageBubbleMobile: { padding: 13, borderRadius: 14, backgroundColor: axonTheme.color.surfaceRaised, marginBottom: 10, gap: 7 },
+  userMessageBubble: { backgroundColor: axonTheme.color.selected, marginLeft: 18 },
+  messageSenderMobile: { color: axonTheme.color.primary, fontSize: 9, fontWeight: "700" },
+  messageTextMobile: { color: axonTheme.color.text, fontSize: 12, lineHeight: 19 },
   memoryTypeRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 8 },
-  memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: "#17271D" },
+  memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised },
   newChatRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 13 },
   newChatInput: { flex: 1, marginBottom: 0 },
 
   exploreSortRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 12 },
-  exploreSortChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: "#17271D" },
+  exploreSortChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised },
   exploreActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 15, marginTop: 9 },
-  exploreActionText: { color: "#9DE4B0", fontSize: 10, fontWeight: "700" },
-  exploreDiscussionMobile: { borderTopWidth: 1, borderTopColor: "#294034", paddingTop: 12, marginTop: 4, gap: 12 },
-  exploreModerationMobile: { padding: 11, borderRadius: 12, backgroundColor: "#17271D", gap: 9 },
-  exploreModerationItemMobile: { gap: 5, paddingVertical: 8, borderTopWidth: 1, borderTopColor: "#294034" },
-  exploreReportForm: { padding: 10, borderRadius: 12, backgroundColor: "#17271D", gap: 8 },
+  exploreActionText: { color: axonTheme.color.primary, fontSize: 10, fontWeight: "700" },
+  exploreDiscussionMobile: { borderTopWidth: 1, borderTopColor: axonTheme.color.border, paddingTop: 12, marginTop: 4, gap: 12 },
+  exploreModerationMobile: { padding: 11, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, gap: 9 },
+  exploreModerationItemMobile: { gap: 5, paddingVertical: 8, borderTopWidth: 1, borderTopColor: axonTheme.color.border },
+  exploreReportForm: { padding: 10, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, gap: 8 },
   exploreCommentMobile: { flexDirection: "row", alignItems: "flex-start", gap: 9 },
-  exploreCommentAvatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: "#28583D", alignItems: "center", justifyContent: "center" },
-  exploreCommentAuthor: { color: "#9AAFA1", fontSize: 9, fontWeight: "700" },
-  exploreCommentBody: { color: "#E7F6EB", fontSize: 11, lineHeight: 17, marginTop: 4 },
-  exploreReplyMobile: { marginTop: 10, marginLeft: 10, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: "#244B33" },
+  exploreCommentAvatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  exploreCommentAuthor: { color: axonTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
+  exploreCommentBody: { color: axonTheme.color.text, fontSize: 11, lineHeight: 17, marginTop: 4 },
+  exploreReplyMobile: { marginTop: 10, marginLeft: 10, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: axonTheme.color.selected },
   exploreCommentInputRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 8 },
   exploreCommentInput: { flex: 1, marginBottom: 0 },
-});
+}); }
 
 
 function AuthGate() {
+  const { theme: axonTheme } = useAxonTheme();
+  const styles = useMemo(() => createStyles(axonTheme), [axonTheme]);
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState("");
