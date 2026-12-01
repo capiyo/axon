@@ -732,7 +732,7 @@ body {
 
 /* Conversation semantics and agent role accents */
 .chat-message.message-user { background: var(--axon-color-surface-raised); border-color: var(--axon-color-border); }
-.chat-message.message-assistant { background: var(--axon-color-surface); border-left: 2px solid var(--axon-color-assistant); }
+.chat-message.message-assistant { background: var(--axon-color-surface); border-left: 2px solid transparent; border-image: var(--axon-gradient) 1; }
 .memory-item { border-left: 2px solid var(--axon-color-memory); }
 .agent-role-supervisor, .agent-role-assistant { color: var(--axon-role-supervisor); }
 .agent-role-memory, .agent-role-context { color: var(--axon-color-memory-text); }
