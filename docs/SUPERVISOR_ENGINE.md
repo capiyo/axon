@@ -109,3 +109,10 @@ At startup and through platform-admin `POST /api/v1/admin/providers/reload`, Axo
 `GET /api/v1/admin/providers` includes configured Agent count, active runtime count and sanitized configuration warnings in addition to the existing provider registry and execution status. The reload endpoint and status endpoint require platform-admin authorization. The configured provider `kind` selects the runtime wire protocol, including explicit Anthropic-compatible configuration.
 
 This stage does not yet implement model discovery, canary probing, quota counters, task routing, concrete task execution or independent verification. All changes in this section are **implemented (unbuilt)**; no build or tests have been run.
+
+
+## Provider model discovery and canary (implemented, unbuilt)
+
+Providers with `discover_models: true` are queried through their configured `/models` endpoint during startup/reload. OpenAI-compatible `data` and `models` response collections are accepted. Newly discovered IDs are merged with explicit model configuration and receive deterministic Agent identities. Discovery failures are isolated to that provider and reported as sanitized admin warnings. Providers marked `free_only` do not accept discovered models because the discovery response does not establish free-tier eligibility; they remain restricted to explicitly configured models marked `free: true`.
+
+Each runtime candidate must pass a bounded canary call before it is placed in the live runtime map. Canary retries use short exponential backoff and report only a generic failure reason; request content and credentials are not included in warnings. This check performs a real provider request on startup/reload and may incur provider usage charges. These changes are **implemented (unbuilt)**.
