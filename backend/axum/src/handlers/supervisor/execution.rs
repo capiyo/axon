@@ -140,14 +140,15 @@ async fn execute_assigned_run(
             granted_memory_ids: Default::default(),
             now: chrono::Utc::now(),
         };
-        match memory_store
-            .allocate(
-                &retrieval,
-                &format!("{} {}", run.title, run.objective),
-                4_000,
-            )
-            .await
-        {
+        let query = format!("{} {}", run.title, run.objective);
+        let allocation = if let Some(vector_provider) = state.memory_vector_provider.as_ref() {
+            memory_store
+                .allocate_attended(&retrieval, &query, 4_000, vector_provider.as_ref(), 2)
+                .await
+        } else {
+            memory_store.allocate(&retrieval, &query, 4_000).await
+        };
+        match allocation {
             Ok(allocation) => {
                 let ids = allocation
                     .selected
