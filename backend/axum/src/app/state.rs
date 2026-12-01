@@ -448,6 +448,47 @@ impl AppState {
             .map_err(StorageError::from)
     }
 
+    /// Deliver a push to a user's currently registered FCM devices.
+    /// APNs-only iOS tokens are intentionally skipped until the iOS client
+    /// registers an FCM token or a dedicated APNs sender is configured.
+    pub async fn send_push_to_user(
+        &self,
+        user_id: Uuid,
+        title: &str,
+        body: &str,
+        data: &HashMap<String, String>,
+    ) -> Result<usize, String> {
+        let Some(repository) = self.mongo_entities.as_ref() else {
+            return Err("MongoDB device registry is unavailable".into());
+        };
+        let Some(sender) = self.firebase_messaging.as_ref() else {
+            return Ok(0);
+        };
+        let devices = repository
+            .list_push_devices(user_id)
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut delivered = 0;
+        for (token, platform) in devices {
+            if platform == "ios" {
+                continue;
+            }
+            match sender
+                .send_to_fcm_token(&token, &platform, title, body, data)
+                .await
+            {
+                Ok(()) => delivered += 1,
+                Err(error) => tracing::warn!(
+                    user_id = %user_id,
+                    platform = %platform,
+                    error = %error,
+                    "push notification delivery failed"
+                ),
+            }
+        }
+        Ok(delivered)
+    }
+
     pub async fn ensure_firebase_user(
         &self,
         project_id: &str,
