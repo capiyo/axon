@@ -69,7 +69,7 @@ fn parse_retry_after(headers: &header::HeaderMap) -> Option<Duration> {
     if let Ok(seconds) = value.parse::<u64>() {
         return Some(Duration::from_secs(seconds));
     }
-    let retry_at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    let retry_at = chrono::DateTime::parse_from_rfc2822(value).ok()?.with_timezone(&chrono::Utc);
     let remaining = retry_at.signed_duration_since(chrono::Utc::now());
     remaining.to_std().ok()
 }
