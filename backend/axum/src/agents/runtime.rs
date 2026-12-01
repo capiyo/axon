@@ -508,6 +508,7 @@ mod tests {
         let headers = header::HeaderMap::new();
         assert_eq!(provider_error_for_status(reqwest::StatusCode::UNAUTHORIZED, &headers), ProviderError::Unauthorized);
         assert_eq!(provider_error_for_status(reqwest::StatusCode::FORBIDDEN, &headers), ProviderError::Unauthorized);
+        assert_eq!(provider_error_for_status(reqwest::StatusCode::REQUEST_TIMEOUT, &headers), ProviderError::Timeout);
         assert_eq!(provider_error_for_status(reqwest::StatusCode::PAYLOAD_TOO_LARGE, &headers), ProviderError::ContextTooLong);
         assert_eq!(provider_error_for_status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, &headers), ProviderError::ServerError);
         assert_eq!(provider_error_for_status(reqwest::StatusCode::BAD_REQUEST, &headers), ProviderError::Other("http_status_400".into()));
