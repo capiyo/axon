@@ -56,7 +56,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) {
-      if (auth) void firebaseSignOut(auth);
+      if (auth) void firebaseSignOut(firebaseAuth);
       handleAuthExpired?.();
     }
     const body = await response.json().catch(() => ({ error: response.statusText }));
@@ -1144,13 +1144,14 @@ function AuthGate() {
   });
 
   useEffect(() => {
-    if (!auth) { setReady(true); return; }
+    const firebaseAuth = auth;
+    if (!firebaseAuth) { setReady(true); return; }
     let active = true;
     handleAuthExpired = () => {
       setUser(null);
       setAuthError("Your Axon session expired. Sign in again.");
     };
-    const unsubscribe = onAuthStateChanged(auth, async current => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, async current => {
       if (!active) return;
       if (!current) {
         setUser(null);
@@ -1170,7 +1171,7 @@ function AuthGate() {
         setAuthError("");
       } catch (cause) {
         if (active) {
-          await firebaseSignOut(auth);
+          await firebaseSignOut(firebaseAuth);
           setAuthError(cause instanceof Error ? cause.message : "Firebase session verification failed.");
         }
       } finally {
@@ -1220,7 +1221,7 @@ function AuthGate() {
   const signOutGoogle = () => {
     setUser(null);
     setAuthError("");
-    if (auth) void firebaseSignOut(auth);
+    if (auth) void firebaseSignOut(firebaseAuth);
   };
 
   if (!ready) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><ActivityIndicator/><Text style={styles.muted}>Restoring your secure session…</Text></View></SafeAreaView>;
