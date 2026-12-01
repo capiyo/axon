@@ -4,6 +4,7 @@ use crate::{
     chat_memory::ChatMemoryStore,
     explore::ExploreStore,
     google_auth::GoogleVerifier,
+    firebase_auth::FirebaseVerifier,
     memory::MemoryRepository,
     memory_documents::MemoryDocumentRepository,
     memory_outbox::MemoryOutbox,
@@ -68,6 +69,7 @@ pub struct AppState {
     pub qoin_memory_scoring: QoinScoringConfig,
     pub memory_vector_provider: Option<Arc<dyn MemoryVectorProvider>>,
     pub google_verifier: Option<GoogleVerifier>,
+    pub firebase_verifier: Option<FirebaseVerifier>,
     pub simulator_enabled: bool,
 }
 
@@ -165,6 +167,7 @@ impl AppState {
             storage: Some(storage.clone()),
             chat_memory,
             google_verifier: None,
+            firebase_verifier: None,
             simulator_enabled: false,
             ..Self::default()
         };
@@ -386,6 +389,24 @@ impl AppState {
     ) -> Self {
         self.memory_vector_provider = provider;
         self
+    }
+
+    pub fn with_firebase_verifier(mut self, verifier: FirebaseVerifier) -> Self {
+        self.firebase_verifier = Some(verifier);
+        self
+    }
+
+    pub async fn ensure_firebase_user(
+        &self,
+        project_id: &str,
+        uid: &str,
+        email: Option<&str>,
+        display_name: Option<&str>,
+        avatar_url: Option<&str>,
+    ) -> Result<UserWorkspace, StorageError> {
+        let repository = self.mongo_entities.as_ref().ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.ensure_firebase_user(project_id, uid, email, display_name, avatar_url)
+            .await.map_err(StorageError::from)
     }
 
     pub fn with_google_verifier(
