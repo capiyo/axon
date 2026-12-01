@@ -8,6 +8,7 @@ use crate::{
     AppState,
 };
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use reqwest::Url;
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -339,7 +340,7 @@ pub async fn upsert_provider_agents(
                 display_name: model.id.clone(),
                 provider: provider.config.kind.clone(),
                 connection_mode: ConnectionMode::Configured,
-                created_at: existing.as_ref().map(|agent| agent.created_at).unwrap_or_else(Utc::now),
+                created_at: existing.as_ref().map(|agent| agent.created_at.clone()).unwrap_or_else(Utc::now),
                 external_provider_id: provider.config.id.clone(),
                 model_id: model.id.clone(),
                 roles: model.roles.clone(),
@@ -600,14 +601,22 @@ impl ProviderFile {
                     });
                 }
             }
-            if !provider.base_url.starts_with("https://")
-                && !(provider.local
-                    && (provider.base_url.starts_with("http://localhost")
-                        || provider.base_url.starts_with("http://127.0.0.1")))
+            let parsed_url = Url::parse(&provider.base_url).map_err(|_| ProviderConfigError::Invalid {
+                provider: provider.id.clone(),
+                reason: "base_url must be a valid absolute URL",
+            })?;
+            let local_loopback = provider.local
+                && parsed_url.scheme() == "http"
+                && matches!(parsed_url.host_str(), Some("localhost" | "127.0.0.1"));
+            if (parsed_url.scheme() != "https" && !local_loopback)
+                || !parsed_url.username().is_empty()
+                || parsed_url.password().is_some()
+                || parsed_url.query().is_some()
+                || parsed_url.fragment().is_some()
             {
                 return Err(ProviderConfigError::Invalid {
                     provider: provider.id,
-                    reason: "base_url must use HTTPS unless it is a local loopback provider",
+                    reason: "base_url must use HTTPS (or local loopback HTTP) without embedded credentials or query parameters",
                 });
             }
             let mut model_ids = HashSet::new();
