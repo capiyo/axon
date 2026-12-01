@@ -16,8 +16,9 @@ its backend/data model remain independent.
 
 See [FIREBASE_ENVIRONMENT.md](./FIREBASE_ENVIRONMENT.md) for the exact client
 environment variable names, known registration values, and console setup
-checklist. Missing iOS OAuth and VAPID values are intentionally marked as
-console-supplied values rather than guessed.
+checklist. The Web Push VAPID public key is configured in the web environment
+example. The iOS Google OAuth client ID remains a console-supplied value and is
+not guessed.
 
 ## Identity flow
 
