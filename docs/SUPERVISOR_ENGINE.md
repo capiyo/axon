@@ -100,3 +100,12 @@ Each configured provider/model pair receives a deterministic UUIDv5 agent identi
 A non-replica-set MongoDB deployment disables task-graph autonomous execution and fenced artifact writes while leaving the ordinary API online. `GET /api/v1/admin/providers` reports `execution_enabled` and the reason. The current implementation uses transactions for fenced artifacts only when replica-set support is present.
 
 **Documented alternative (not implemented):** store each task node's output/verdict subdocument inside its task-graph document and use one conditional atomic document update that matches the current fencing token. This avoids multi-document transactions but changes the artifact storage/query contract.
+
+
+## Provider/model Agent synchronization and runtime reload (implemented, unbuilt)
+
+At startup and through platform-admin `POST /api/v1/admin/providers/reload`, Axon reads the configured provider file, upserts each provider/model pair as an Agent using its stable UUIDv5 identity, and constructs an in-memory `AgentRuntime` for each usable model. Existing Agent success statistics, creation metadata and status are preserved on reload. Provider/model pairs that disappear from the configuration are retained and marked disabled. Provider credentials remain encapsulated by process-local runtime objects and are not written to Agent documents or audit metadata.
+
+`GET /api/v1/admin/providers` includes configured Agent count, active runtime count and sanitized configuration warnings in addition to the existing provider registry and execution status. The reload endpoint and status endpoint require platform-admin authorization. The configured provider `kind` selects the runtime wire protocol, including explicit Anthropic-compatible configuration.
+
+This stage does not yet implement model discovery, canary probing, quota counters, task routing, concrete task execution or independent verification. All changes in this section are **implemented (unbuilt)**; no build or tests have been run.
