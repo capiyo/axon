@@ -33,7 +33,7 @@
     --axon-color-primary: var(--axon-brand-blue); --axon-color-primary-text: #FFFFFF;
     --axon-color-link: var(--axon-brand-sky); --axon-color-accent: var(--axon-color-link); --axon-color-accent-text: #0A0F1F;
     --axon-color-selected: #202F60; --axon-color-floating: #151F40;
-    --axon-color-assistant: var(--axon-brand-sky); --axon-color-memory: var(--axon-brand-violet); --axon-role-supervisor: var(--axon-color-link); --axon-role-assistant: var(--axon-color-link); --axon-color-success-text: var(--axon-color-success); --axon-color-warning-text: var(--axon-color-warning); --axon-color-error-text: var(--axon-color-error); --axon-color-info-text: var(--axon-brand-sky); --axon-color-memory-text: #A78BFA; --axon-role-frontend: var(--axon-brand-cyan); --axon-role-design: var(--axon-brand-cyan); --axon-role-qa-passing: var(--axon-color-success); --axon-role-qa-failing: var(--axon-color-error);
+    --axon-color-assistant: var(--axon-brand-sky); --axon-color-memory: var(--axon-brand-violet); --axon-role-supervisor: var(--axon-color-link); --axon-role-assistant: var(--axon-color-link); --axon-color-success-text: var(--axon-color-success); --axon-color-warning-text: var(--axon-color-warning); --axon-color-error-text: var(--axon-color-error); --axon-color-info-text: var(--axon-brand-sky); --axon-color-memory-text: #A78BFA; --axon-role-frontend: var(--axon-brand-cyan); --axon-role-design: var(--axon-brand-cyan); --axon-role-backend: #A5B4FC; --axon-role-architecture: #A5B4FC; --axon-role-qa-passing: var(--axon-color-success); --axon-role-qa-failing: var(--axon-color-error);
   }
 }
 :root[data-theme="dark"] {
