@@ -1,8 +1,10 @@
 //! Concrete provider-backed executor for persisted supervisor task DAG nodes.
 use crate::{
+    audit::AuditEvent,
     agent_runtime::{AgentExecutionResult, AgentRuntime, ProviderError},
-    model::{Artifact, ArtifactKind},
+    model::{Agent, Artifact, ArtifactKind},
     provider_pool::{cooldown_provider, select_provider_agent_excluding},
+    storage::StoredEntity,
     task_graph::{TaskNode, TaskNodeExecutor, TaskRole},
     AppState,
 };
@@ -46,6 +48,44 @@ impl ProviderTaskNodeExecutor {
             outcome,
             error_kind,
         ).await.map_err(|_| "provider attempt record could not be persisted".to_owned())
+    }
+
+    async fn update_verified_agent_stats(
+        &self,
+        agent: &Agent,
+        passed: bool,
+        latency_ms: u64,
+    ) -> Result<(), String> {
+        let mut updated = agent.clone();
+        let previous_runs = updated.verified_runs;
+        let next_runs = previous_runs.saturating_add(1);
+        let previous_successes = updated.success_rate.clamp(0.0, 1.0) * previous_runs as f64;
+        updated.success_rate = (previous_successes + if passed { 1.0 } else { 0.0 })
+            / next_runs.max(1) as f64;
+        let previous_latency = updated.average_latency_ms.saturating_mul(previous_runs);
+        updated.average_latency_ms = previous_latency.saturating_add(latency_ms)
+            / next_runs.max(1);
+        updated.verified_runs = next_runs;
+
+        self.state.persist_entity(
+            StoredEntity::Agent(updated.clone()),
+            Vec::new(),
+            AuditEvent::attributed(
+                "system:verified-provider-outcome",
+                None,
+                "provider_agent.capability_updated",
+                "agent",
+                updated.id.to_string(),
+                serde_json::json!({
+                    "verified": true,
+                    "passed": passed,
+                    "latency_ms": latency_ms,
+                    "verified_runs": updated.verified_runs
+                }),
+            ),
+        ).await.map_err(|_| "verified Agent capability statistics could not be persisted".to_owned())?;
+        self.state.agents.write().await.insert(updated.id, updated);
+        Ok(())
     }
 
     fn estimated_tokens(node: &TaskNode, run: &crate::supervisor::SupervisorRun) -> u64 {
@@ -406,12 +446,22 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         estimated_tokens,
                         result.input_tokens.saturating_add(result.output_tokens),
                     ).await.map_err(|_| "provider token usage could not be reconciled".to_owned())?;
+                    let latency_ms = result.latency_ms;
                     self.persist_attempt(run_id, &node, &agent, attempt_record, "succeeded", None).await?;
                     let output_id = self.save_output(run_id, fencing_token, &node, &agent, result).await?;
-                    match self.verify_output(run_id, fencing_token, &node, &run, &agent, output_id).await? {
-                        true => return Ok(output_id),
-                        false => return Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into()),
+                    let passed = self.verify_output(run_id, fencing_token, &node, &run, &agent, output_id).await?;
+                    let newly_verified = self.state.mark_provider_attempt_verified(
+                        run_id, node.id, agent.id, attempt_record, passed
+                    ).await.map_err(|_| "provider verification outcome could not be recorded".to_owned())?;
+                    if newly_verified {
+                        if let Err(error) = self.update_verified_agent_stats(&agent, passed, latency_ms).await {
+                            tracing::warn!(%error, agent_id = %agent.id, run_id = %run_id, "verified Agent capability statistics could not be updated");
+                        }
                     }
+                    if passed {
+                        return Ok(output_id);
+                    }
+                    return Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into());
                 }
                 Err(error) => {
                     let (kind, should_failover, is_rate_limited) = match &error {
