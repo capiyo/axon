@@ -607,11 +607,60 @@ impl MongoMemoryRepository {
         };
         let scores = qkv_attention(&query_vector, &memories)?;
         let pareto = pareto_select(&scores, &ParetoPolicy::default())?;
-        let relevance = scores
+        let initial_ids = pareto
+            .initial
             .iter()
+            .map(|score| score.memory_id)
+            .collect::<std::collections::BTreeSet<_>>();
+        let initial_relevance = scores
+            .iter()
+            .filter(|score| initial_ids.contains(&score.memory_id))
             .map(|score| (score.memory_id, score.total.clamp(0.0, 1.0)))
             .collect::<Vec<_>>();
-        let allocation = allocate_context(&records, &scoped_context, &relevance, token_budget)?;
+        let initial_allocation =
+            allocate_context(&records, &scoped_context, &initial_relevance, token_budget)?;
+        let remaining_budget = token_budget.saturating_sub(initial_allocation.tokens_allocated);
+        let deferred_allocation = if remaining_budget > 0 {
+            let deferred_relevance = scores
+                .iter()
+                .filter(|score| !initial_ids.contains(&score.memory_id))
+                .map(|score| (score.memory_id, score.total.clamp(0.0, 1.0)))
+                .collect::<Vec<_>>();
+            Some(allocate_context(
+                &records,
+                &scoped_context,
+                &deferred_relevance,
+                remaining_budget,
+            )?)
+        } else {
+            None
+        };
+        let mut selected = initial_allocation.selected;
+        let mut excluded = initial_allocation.excluded;
+        if let Some(deferred) = deferred_allocation {
+            for mut item in deferred.selected {
+                item.rank = selected.len() + 1;
+                selected.push(item);
+            }
+            excluded.extend(deferred.excluded);
+        }
+        let tokens_allocated = selected.iter().map(|item| item.token_cost).sum();
+        let selected_ids = selected
+            .iter()
+            .map(|item| item.memory_id)
+            .collect::<std::collections::BTreeSet<_>>();
+        excluded.retain(|memory_id| !selected_ids.contains(memory_id));
+        excluded.sort();
+        excluded.dedup();
+        let allocation = MemoryAllocation {
+            workspace_id: context.workspace_id,
+            task_id: context.task_id,
+            agent_id: context.agent_id,
+            token_budget,
+            tokens_allocated,
+            selected,
+            excluded,
+        };
         let attention_by_id = scores
             .iter()
             .map(|score| (score.memory_id, score.total))
