@@ -3,8 +3,8 @@ use crate::{
     memory_architecture::{qkv_attention, AttentionMemory, AttentionQuery, QoinVector},
     memory_documents::MemoryDocument,
     memory_intelligence::{
-        retrieve_memories_with_config, IndexedMemory, MemoryQuery, MemoryStatus, MemoryVector,
-        MemoryVisibility, QoinScoringConfig, ScoreBreakdown,
+        apply_qkv_attention, retrieve_memories_with_config, IndexedMemory, MemoryQuery,
+        MemoryStatus, MemoryVector, MemoryVisibility, QoinScoringConfig, ScoreBreakdown,
     },
     memory_outbox::{MemoryLifecycleAction, MemoryReconciliationReport},
     memory_vector_provider::{
@@ -22,7 +22,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::Arc,
 };
 use uuid::Uuid;

@@ -37,14 +37,23 @@ mod scoring_config_tests {
             baseline.effective_version(),
             changed_feedback_weight.effective_version()
         );
+
+        let mut changed_qkv_weight = baseline.clone();
+        changed_qkv_weight.qkv_attention_weight = 0.35;
+        assert_ne!(
+            baseline.effective_version(),
+            changed_qkv_weight.effective_version()
+        );
     }
 
     #[test]
     fn legacy_scoring_config_defaults_feedback_weight_without_breaking_deserialization() {
         let mut value = serde_json::to_value(QoinScoringConfig::default()).unwrap();
         value.as_object_mut().unwrap().remove("feedback_weight");
+        value.as_object_mut().unwrap().remove("qkv_attention_weight");
         let parsed: QoinScoringConfig = serde_json::from_value(value).unwrap();
         assert_eq!(parsed.feedback_weight, 0.25);
+        assert_eq!(parsed.qkv_attention_weight, 0.20);
         assert!(parsed.validate().is_ok());
     }
 
@@ -60,6 +69,10 @@ mod scoring_config_tests {
 
         let mut policy = QoinScoringConfig::default();
         policy.feedback_weight = 1.1;
+        assert_eq!(policy.validate(), Err(VectorError::InvalidScoringConfig));
+
+        let mut policy = QoinScoringConfig::default();
+        policy.qkv_attention_weight = 1.1;
         assert_eq!(policy.validate(), Err(VectorError::InvalidScoringConfig));
     }
 

@@ -379,12 +379,21 @@ pub async fn search_agent_memory_documents(
         &attention_candidates,
     )
     .map_err(|_| api_error(StatusCode::BAD_REQUEST, "QKV query could not be evaluated."))?;
-    let attention_scores: HashMap<Uuid, f64> = attention
-        .into_iter()
-        .map(|score| (score.memory_id, score.total))
+    let attention_count = attention.len();
+    let attention_scores: BTreeMap<Uuid, f64> = attention
+        .iter()
+        .enumerate()
+        .map(|(rank, score)| {
+            let normalized_rank = if attention_count <= 1 {
+                1.0
+            } else {
+                1.0 - rank as f64 / (attention_count - 1) as f64
+            };
+            (score.memory_id, normalized_rank)
+        })
         .collect();
 
-    let qoin = retrieve_memories_with_config(
+    let mut qoin = retrieve_memories_with_config(
         &MemoryQuery {
             workspace_id,
             requester_agent_id: Some(agent_id),
@@ -399,7 +408,9 @@ pub async fn search_agent_memory_documents(
             tags: input.tags,
             dependency_ids: input.dependency_ids,
             outcome_labels: BTreeSet::new(),
-            limit: input.limit.clamp(1, 20),
+            // Retrieve every authorized candidate before blending QKV rank so a
+            // memory outside the preliminary Qoin top-N can still be promoted.
+            limit: indexed_memories.len().max(1),
         },
         &indexed_memories,
         &state.qoin_memory_scoring,
@@ -410,6 +421,8 @@ pub async fn search_agent_memory_documents(
             "Qoin memory ranking could not be evaluated.",
         )
     })?;
+    apply_qkv_attention(&mut qoin, &attention_scores, input.limit.clamp(1, 20))
+        .map_err(|_| api_error(StatusCode::BAD_REQUEST, "QKV/Qoin ranking could not be blended."))?;
     let qoin_scoring_version = qoin.scoring_config.effective_version();
     let qoin_scoring_config = qoin.scoring_config.clone();
 
@@ -428,10 +441,7 @@ pub async fn search_agent_memory_documents(
             source: document.source,
             source_kind: document.source_kind,
             source_event_sequence: document.source_event_sequence,
-            qkv_attention_score: attention_scores
-                .get(&ranked.memory_id)
-                .copied()
-                .unwrap_or(0.0),
+            qkv_attention_score: ranked.score.qkv_attention,
             qoin_score: ranked.score,
             qoin_reasons: ranked.reasons,
         });

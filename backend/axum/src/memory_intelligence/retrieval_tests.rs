@@ -141,6 +141,29 @@ mod tests {
     }
 
     #[test]
+    fn qkv_attention_contributes_to_final_memory_order() {
+        let workspace = Uuid::new_v4();
+        let first = memory(workspace, vec![1.0], MemoryStatus::Approved);
+        let second = memory(workspace, vec![1.0], MemoryStatus::Approved);
+        let first_id = first.id;
+        let second_id = second.id;
+        let mut policy = QoinScoringConfig::default();
+        policy.qkv_attention_weight = 0.5;
+        let mut result = retrieve_memories_with_config(
+            &query(workspace, vec![1.0]),
+            &[first, second],
+            &policy,
+        )
+        .unwrap();
+        let attention = BTreeMap::from([(first_id, 0.0), (second_id, 1.0)]);
+        apply_qkv_attention(&mut result, &attention, 10).unwrap();
+
+        assert_eq!(result.ranked[0].memory_id, second_id);
+        assert_eq!(result.ranked[0].score.qkv_attention, 1.0);
+        assert_eq!(result.ranked[0].classification, RelevanceClass::Relevant);
+    }
+
+    #[test]
     fn vector_validation_rejects_invalid_values_and_dimensions() {
         let workspace = Uuid::new_v4();
         let mut item = memory(workspace, vec![1.0, 0.0], MemoryStatus::Approved);

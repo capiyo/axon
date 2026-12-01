@@ -9,11 +9,15 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
-pub const QOIN_MEMORY_SCORING_VERSION: &str = "axon-qoin-memory-v2";
+pub const QOIN_MEMORY_SCORING_VERSION: &str = "axon-qoin-memory-v3";
 pub const LEGACY_QOIN_MEMORY_SCORING_VERSION: &str = "axon-qoin-memory-v1";
 
 fn default_feedback_weight() -> f64 {
     0.25
+}
+
+fn default_qkv_attention_weight() -> f64 {
+    0.20
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -88,6 +92,9 @@ pub struct QoinScoringConfig {
     pub weak_evidence_threshold: f64,
     #[serde(default = "default_feedback_weight")]
     pub feedback_weight: f64,
+    /// Share of the final retrieval score contributed by normalized QKV rank.
+    #[serde(default = "default_qkv_attention_weight")]
+    pub qkv_attention_weight: f64,
 }
 
 impl Default for QoinScoringConfig {
@@ -102,6 +109,7 @@ impl Default for QoinScoringConfig {
             strong_semantic_similarity_threshold: 0.75,
             weak_evidence_threshold: 0.25,
             feedback_weight: default_feedback_weight(),
+            qkv_attention_weight: default_qkv_attention_weight(),
         }
     }
 }
@@ -132,7 +140,11 @@ impl QoinScoringConfig {
             self.strong_semantic_similarity_threshold.to_bits(),
             self.weak_evidence_threshold.to_bits(),
         );
-        let material = format!("{material}|{:016x}", self.feedback_weight.to_bits());
+        let material = format!(
+            "{material}|{:016x}|{:016x}",
+            self.feedback_weight.to_bits(),
+            self.qkv_attention_weight.to_bits(),
+        );
         let digest = Sha256::digest(material.as_bytes());
         format!("{}:{digest:x}", self.version)
     }
@@ -145,6 +157,7 @@ impl QoinScoringConfig {
             self.strong_semantic_similarity_threshold,
             self.weak_evidence_threshold,
             self.feedback_weight,
+            self.qkv_attention_weight,
         ];
         if self.version.trim().is_empty()
             || self.version.len() > 80
@@ -261,6 +274,8 @@ pub struct ScoreBreakdown {
     pub evidence: f64,
     pub recency: f64,
     pub tags: f64,
+    #[serde(default)]
+    pub qkv_attention: f64,
     pub total: f64,
 }
 
@@ -372,6 +387,53 @@ pub fn retrieve_memories_with_config(
     })
 }
 
+/// Blend normalized multi-head QKV relevance into Qoin's weighted memory score.
+/// Attention scores are percentile ranks in [0, 1], avoiding softmax dilution
+/// as the candidate corpus grows.
+pub fn apply_qkv_attention(
+    result: &mut RetrievalResult,
+    attention_scores: &BTreeMap<Uuid, f64>,
+    limit: usize,
+) -> Result<(), VectorError> {
+    let weight = result.scoring_config.qkv_attention_weight;
+    if !weight.is_finite() || !(0.0..=1.0).contains(&weight) {
+        return Err(VectorError::InvalidScoringConfig);
+    }
+    for ranked in &mut result.ranked {
+        let attention = attention_scores
+            .get(&ranked.memory_id)
+            .copied()
+            .unwrap_or(0.0);
+        if !attention.is_finite() || !(0.0..=1.0).contains(&attention) {
+            return Err(VectorError::DimensionOutOfRange);
+        }
+        ranked.score.qkv_attention = attention;
+        ranked.score.total =
+            (1.0 - weight) * ranked.score.total + weight * attention;
+        ranked.classification = if ranked.score.total >= result.scoring_config.relevant_threshold {
+            RelevanceClass::Relevant
+        } else if ranked.score.total >= result.scoring_config.conditional_threshold {
+            RelevanceClass::ConditionallyRelevant
+        } else {
+            RelevanceClass::Irrelevant
+        };
+        if attention >= 0.80 {
+            ranked
+                .reasons
+                .push("QKV multi-head attention ranked this memory among the strongest contextual matches.".into());
+        }
+    }
+    result.ranked.sort_by(|left, right| {
+        right
+            .score
+            .total
+            .total_cmp(&left.score.total)
+            .then_with(|| left.memory_id.as_bytes().cmp(right.memory_id.as_bytes()))
+    });
+    result.ranked.truncate(limit.max(1));
+    Ok(())
+}
+
 fn visible_to(memory: &IndexedMemory, query: &MemoryQuery) -> bool {
     match memory.visibility {
         MemoryVisibility::AgentPrivate => {
@@ -422,6 +484,7 @@ fn score_memory(
         evidence,
         recency,
         tags,
+        qkv_attention: 0.0,
         total,
     }
 }
