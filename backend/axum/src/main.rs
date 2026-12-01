@@ -31,9 +31,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
-    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;
+    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id.clone())?;
     let firebase_messaging = axon_api::firebase_messaging::FirebaseMessagingSender::from_environment()?
         .map(Arc::new);
+    if let Some(sender) = &firebase_messaging {
+        if sender.project_id() != firebase_project_id {
+            return Err("Firebase service-account project_id must match FIREBASE_PROJECT_ID".into());
+        }
+    }
 
     let config = BackendConfig::from_env()?;
     let settings = config
