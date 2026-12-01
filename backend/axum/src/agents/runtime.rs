@@ -354,8 +354,24 @@ impl AgentRuntime {
         objective: &str,
         idempotency_key: &str,
     ) -> Result<AgentExecutionResult, ProviderError> {
+        self.execute_detailed_with_timeout(
+            system_context,
+            objective,
+            idempotency_key,
+            Duration::from_secs(120),
+        ).await
+    }
+
+    /// Detailed execution with an explicit request timeout, used by bounded canary probes.
+    pub async fn execute_detailed_with_timeout(
+        &self,
+        system_context: &str,
+        objective: &str,
+        idempotency_key: &str,
+        timeout: Duration,
+    ) -> Result<AgentExecutionResult, ProviderError> {
         let started = Instant::now();
-        let request = self.client.post(self.endpoint.clone());
+        let request = self.client.post(self.endpoint.clone()).timeout(timeout);
         let response = if self.anthropic {
             let request = request.header("anthropic-version", "2023-06-01");
             let request = if let Some(api_key) = &self.api_key {
