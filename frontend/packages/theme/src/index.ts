@@ -4,7 +4,7 @@ export type ThemeMode = "light" | "dark" | "system";
 const brand = {
   cyan: "#22D3EE",
   sky: "#38A8F8",
-  blue: "#2F6BFF",
+  blue: "#2E69F5",
   indigo: "#4338CA",
   violet: "#8B5CF6",
   purple: "#A855F7",
