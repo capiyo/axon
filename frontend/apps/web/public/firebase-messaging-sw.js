@@ -12,8 +12,11 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 messaging.onBackgroundMessage(payload => {
-  const title = payload.notification?.title || payload.data?.title || "Axon notification";
-  const body = payload.notification?.body || payload.data?.body || "";
+  // FCM automatically displays notification payloads while the page is in
+  // the background. Only render data-only messages here to avoid duplicates.
+  if (payload.notification) return;
+  const title = payload.data?.title || "Axon notification";
+  const body = payload.data?.body || "";
   self.registration.showNotification(title, {
     body,
     icon: "/favicon.svg",
