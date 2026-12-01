@@ -112,6 +112,19 @@ struct DailySpendDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct ProviderAttemptDocument {
+    run_id: String,
+    node_id: String,
+    agent_id: String,
+    provider_id: String,
+    model_id: String,
+    provider_attempt: i32,
+    outcome: String,
+    error_kind: Option<String>,
+    occurred_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ProviderDailyUsageDocument {
     agent_id: String,
     usage_date: String,
@@ -192,6 +205,15 @@ impl MongoEntityRepository {
     }
 
     pub async fn ensure_provider_usage_indexes(&self) -> Result<(), MongoEntityError> {
+        self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+            .create_index(
+                mongodb::IndexModel::builder()
+                    .keys(doc! { "run_id": 1, "node_id": 1, "provider_attempt": 1, "agent_id": 1 })
+                    .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            ).await?;
+
         self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage")
             .create_index(
                 mongodb::IndexModel::builder()
@@ -290,6 +312,41 @@ impl MongoEntityRepository {
                 doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date },
                 doc! { "$inc": { "tokens": delta }, "$set": { "updated_at": Utc::now().to_rfc3339() }},
                 None,
+            ).await?;
+        Ok(())
+    }
+
+    pub async fn record_provider_attempt(
+        &self,
+        run_id: Uuid,
+        node_id: Uuid,
+        agent_id: Uuid,
+        provider_id: &str,
+        model_id: &str,
+        provider_attempt: u8,
+        outcome: &str,
+        error_kind: Option<&str>,
+    ) -> Result<(), MongoEntityError> {
+        self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+            .replace_one(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "node_id": node_id.to_string(),
+                    "provider_attempt": i32::from(provider_attempt),
+                    "agent_id": agent_id.to_string()
+                },
+                ProviderAttemptDocument {
+                    run_id: run_id.to_string(),
+                    node_id: node_id.to_string(),
+                    agent_id: agent_id.to_string(),
+                    provider_id: provider_id.to_owned(),
+                    model_id: model_id.to_owned(),
+                    provider_attempt: i32::from(provider_attempt),
+                    outcome: outcome.to_owned(),
+                    error_kind: error_kind.map(str::to_owned),
+                    occurred_at: Utc::now().to_rfc3339(),
+                },
+                mongodb::options::ReplaceOptions::builder().upsert(true).build(),
             ).await?;
         Ok(())
     }
