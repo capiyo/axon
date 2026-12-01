@@ -152,6 +152,9 @@ pub struct ProviderAdminStatus {
     pub providers: Vec<ModelProvider>,
     pub execution_enabled: bool,
     pub reason: Option<String>,
+    pub configured_agents: usize,
+    pub active_runtimes: usize,
+    pub warnings: Vec<String>,
 }
 
 pub async fn list_providers(
@@ -181,7 +184,21 @@ pub async fn list_providers(
             .collect(),
         execution_enabled: state.execution_enabled(),
         reason: state.execution_disabled_reason.clone(),
+        configured_agents: state.agents.read().await.values().filter(|agent| matches!(&agent.connection_mode, crate::model::ConnectionMode::Configured)).count(),
+        active_runtimes: state.provider_runtimes.read().await.len(),
+        warnings: state.provider_reload_warnings.read().await.clone(),
     }))
+}
+
+pub async fn reload_provider_configuration(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+) -> AdminResult<Json<crate::provider_pool::ProviderReloadSummary>> {
+    require_admin(&user)?;
+    let summary = crate::provider_pool::reload_providers(&state).await.map_err(|_| {
+        error(StatusCode::INTERNAL_SERVER_ERROR, "Provider configuration could not be reloaded.")
+    })?;
+    Ok(Json(summary))
 }
 
 pub async fn create_provider(
