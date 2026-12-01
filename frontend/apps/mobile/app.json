@@ -7,13 +7,17 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "co.axon.mobile"
+      "bundleIdentifier": "com.futa.clasha"
     },
     "android": {
-      "package": "co.axon.mobile",
+      "package": "com.tech.Funzy",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#eaf1fc"
       }
-    }
+    },
+    "plugins": [
+      "expo-notifications"
+    ]
   }
 }
