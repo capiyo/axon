@@ -4,10 +4,18 @@
 //! The persisted supervisor workflow can use these types to validate a plan
 //! before scheduling nodes through authorized providers/tools.
 
+use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use thiserror::Error;
 use uuid::Uuid;
+
+#[async_trait]
+pub trait TaskNodeExecutor: Send + Sync {
+    async fn select_agent(&self, node: &TaskNode) -> Result<Uuid, String>;
+    /// Must persist the returned artifact before returning its identifier.
+    async fn execute(&self, run_id: Uuid, node: TaskNode) -> Result<Uuid, String>;
+}
 
 pub const DEFAULT_MAX_NODES: usize = 64;
 pub const DEFAULT_MAX_ATTEMPTS: u8 = 3;
@@ -255,6 +263,20 @@ impl TaskGraph {
         };
         self.version = self.version.saturating_add(1);
         Ok(())
+    }
+
+    /// Requeue interrupted nodes without resetting their bounded attempt counters.
+    pub fn recover_interrupted_nodes(&mut self) -> usize {
+        let mut recovered = 0;
+        for node in self.nodes.values_mut() {
+            if node.state == NodeState::Running {
+                node.state = if node.attempts >= node.max_attempts { NodeState::Failed } else { NodeState::Pending };
+                node.last_error = Some("worker interrupted by process restart".into());
+                recovered += 1;
+            }
+        }
+        if recovered > 0 { self.version = self.version.saturating_add(1); }
+        recovered
     }
 
     pub fn is_complete(&self) -> bool {

@@ -1,5 +1,7 @@
 # Chats and Project Memory
 
+**Runtime status:** MongoDB persistence and Firebase ID-token authentication are implemented (unbuilt). This document describes the current runtime, not the retired SQLite design.
+
 Phase B adds workspace-scoped project conversations and reviewable, event-sourced memory.
 
 ## Data model
@@ -34,7 +36,7 @@ The brief is deterministic and bounded to 190 words. It includes the latest conv
 
 ## Transaction and privacy guarantees
 
-Each chat/message mutation and its audit record are committed in one SQLite transaction. Each memory mutation appends a memory event, increments the chat memory version, purges the derived brief cache and writes its audit event in one transaction. Audit metadata contains IDs, roles, types and statuses only; message and memory text is not copied into audit metadata or request logs. Memory-event update/delete triggers reject attempts to rewrite history.
+Each chat/message mutation and its audit record are persisted through the MongoDB repository. Memory mutations append a memory event, increment the chat memory version, invalidate the derived brief cache and write the corresponding audit event through the MongoDB-backed storage path. MongoDB is the runtime persistence backend; SQLite transaction guarantees do not apply. Audit metadata contains IDs, roles, types and statuses only; message and memory text is not copied into audit metadata or request logs. Memory-event update/delete triggers reject attempts to rewrite history.
 
 The web and mobile clients expose chat creation, message history, resume briefs and memory proposal/approval. Axon does not fabricate an assistant response: assistant messages are persisted only when a real agent/provider response is supplied to the message API.
 
@@ -45,3 +47,10 @@ A task may optionally include `source_chat_id`. The API verifies that the conver
 This link does not trigger provider execution at task creation. Provider execution still requires the explicit task execution endpoint and its existing owner-scoped execution lease.
 
 When a task references `source_chat_id`, creation verifies that the conversation belongs to the authenticated user as well as the workspace. Only that task creator may execute a task that injects the private source conversation into agent context; other workspace members receive the same not-found response as for an inaccessible task. This prevents cross-member chat disclosure and avoids claiming an execution lease for a task whose source chat cannot be read by the caller.
+
+
+## Runtime authority
+
+- Persistence: MongoDB is required by `backend/axum/src/main.rs` through `AXON_MONGODB_URI`; the runtime wires MongoDB repositories for entities, chats, memory documents and agent memory.
+- Authentication: Firebase ID tokens are verified by `FirebaseVerifier`, initialized from `FIREBASE_PROJECT_ID` in `main.rs`. Firebase push delivery uses the configured service account when enabled.
+- The previous SQLite transaction wording was stale and has been removed. No SQLite runtime is introduced by this implementation.
