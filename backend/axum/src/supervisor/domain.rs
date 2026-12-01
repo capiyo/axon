@@ -107,12 +107,6 @@ pub enum SupervisorRunStatus {
 pub struct SupervisorRun {
     pub id: Uuid,
     pub workspace_id: Uuid,
-    /// Human account that initiated the run; used for authorization-safe recovery and chat delivery.
-    #[serde(default)]
-    pub created_by: Uuid,
-    /// When initiated from a Chat, the Session receives the supervised result.
-    #[serde(default)]
-    pub source_chat_id: Option<Uuid>,
     pub title: String,
     pub objective: String,
     pub status: SupervisorRunStatus,
@@ -198,8 +192,6 @@ impl SupervisorRun {
         Ok(Self {
             id: Uuid::new_v4(),
             workspace_id,
-            created_by: Uuid::nil(),
-            source_chat_id: None,
             title: title.to_owned(),
             objective: objective.to_owned(),
             status: SupervisorRunStatus::CollectingChecklists,

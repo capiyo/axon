@@ -25,21 +25,25 @@ interface SessionCardProps {
   session: Chat;
   linkedTaskCount: number;
   progress: number | null;
+  involvedAgents: string[];
   styles: SessionCardStyles;
   onOpen: () => void;
   onLike: () => void;
   onArchive: () => void;
 }
 
-export default function SessionCard({ session, linkedTaskCount, progress, styles, onOpen, onLike, onArchive }: SessionCardProps) {
+export default function SessionCard({ session, linkedTaskCount, progress, involvedAgents, styles, onOpen, onLike, onArchive }: SessionCardProps) {
   const last = session.last_message;
-  const replyLabel = last?.role === "assistant" ? "Axon responded" : last?.role === "user" ? "Your prompt" : "New session";
+  const replyLabel = last?.role === "assistant" ? "Axon responded" : last?.role === "user" ? "Your prompt" : "New chat";
+  const agentSummary = involvedAgents.length
+    ? `${involvedAgents.length} ${involvedAgents.length === 1 ? "agent" : "agents"} · ${involvedAgents.slice(0, 3).join(" · ")}`
+    : "No agents involved yet";
   return (
     <View style={styles.chatCardMobile}>
       <Pressable onPress={onOpen}>
         <View style={styles.chatCardMobileHeader}>
           <View style={styles.chatCardMobileAvatar}><Text style={styles.chatCardMobileAvatarText}>{(last?.answered_by || session.title || "A").slice(0, 1).toUpperCase()}</Text></View>
-          <View style={{ flex: 1 }}><Text style={styles.chatCardMobileTitle}>{session.title}</Text><Text style={styles.chatCardMobileAgent}>{last?.answered_by || "Session"}</Text></View>
+          <View style={{ flex: 1 }}><Text style={styles.chatCardMobileTitle}>{session.title}</Text><Text style={styles.chatCardMobileAgent}>{agentSummary}</Text></View>
           <Text style={styles.chatCardMobileTime}>{new Date(session.updated_at).toLocaleString()}</Text>
         </View>
         <Text style={styles.chatCardMobilePreview}>{last?.content || "No messages yet. Open this session to begin."}</Text>

@@ -25,60 +25,6 @@ fn truncate(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
 
-async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
-    if !matches!(
-        &run.status,
-        SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
-    ) {
-        return;
-    }
-    let (Some(chat_id), Some(chat_store)) = (run.source_chat_id, state.chat_memory.as_ref()) else {
-        return;
-    };
-
-    let accepted = run.status == SupervisorRunStatus::Accepted;
-    let mut sections = vec![if accepted {
-        "The supervised run completed and was accepted by review.".to_owned()
-    } else {
-        "The supervised run reached its repair limit and was not accepted.".to_owned()
-    }];
-    if !run.worker_results.is_empty() {
-        sections.push(format!(
-            "Worker deliverables:\n{}",
-            run.worker_results
-                .iter()
-                .map(|result| format!("- {}", result.summary))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ));
-    }
-    if let Some(decision) = &run.decision {
-        if !decision.reasons.is_empty() {
-            sections.push(format!("Review findings:\n{}", decision.reasons.join("\n")));
-        }
-    }
-    let content = sections.join("\n\n");
-    if let Err(error) = chat_store
-        .append_supervisor_response(
-            run.workspace_id,
-            chat_id,
-            run.created_by,
-            run.id,
-            content,
-        )
-        .await
-    {
-        tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "terminal supervisor result could not be delivered to its source Session");
-        return;
-    }
-    if let Some(cache) = &state.cache {
-        let namespace = format!("chat-detail:{}:{}", run.workspace_id, run.created_by);
-        if let Err(error) = cache.invalidate_namespace(&namespace).await {
-            tracing::warn!(%error, run_id = %run.id, "source Session cache invalidation failed");
-        }
-    }
-}
-
 fn role_prompt(run: &SupervisorRun, role: AssignmentRole, checklist: &str) -> (String, String) {
     let objective = format!("Task title: {}\nObjective: {}", run.title, run.objective);
     match role {
@@ -128,7 +74,6 @@ async fn execute_assigned_run(
         &run.status,
         SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
     ) {
-        publish_run_result(state, &run).await;
         return Ok(run);
     }
 
@@ -593,7 +538,6 @@ async fn execute_assigned_run(
             crate::supervisor::SupervisionOutcome::RepairRequired => {}
         }
     }
-    publish_run_result(state, &run).await;
     Ok(run)
 }
 

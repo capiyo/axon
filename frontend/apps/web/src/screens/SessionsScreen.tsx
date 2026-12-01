@@ -359,14 +359,25 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
 
   useEffect(() => {
     if (!selected || !activeChat) { setChatDetail(null); return; }
+    const workspaceId = selected.id;
     const chatId = activeChat;
-    void api(`/api/v1/workspaces/${selected.id}/chats/${chatId}/read`, { method: "POST" })
-      .then(() => Promise.all([
-        api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chatId}`),
-        api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
-      ]))
-      .then(([detail, items]) => { setChatDetail(detail); setChats(items); })
+    const refreshSession = async () => {
+      const [detail, items] = await Promise.all([
+        api<ChatDetail>(`/api/v1/workspaces/${workspaceId}/chats/${chatId}`),
+        api<Chat[]>(`/api/v1/workspaces/${workspaceId}/chats`)
+      ]);
+      setChatDetail(detail);
+      setChats(items);
+    };
+    void api(`/api/v1/workspaces/${workspaceId}/chats/${chatId}/read`, { method: "POST" })
+      .then(refreshSession)
       .catch(cause => setError(cause instanceof Error ? cause.message : "Could not load session."));
+    // A Session is a live view of its persisted run. Refresh only while it is open
+    // so asynchronously completed supervisor work appears without reopening it.
+    const poll = window.setInterval(() => {
+      void refreshSession().catch(cause => setError(cause instanceof Error ? cause.message : "Could not refresh session."));
+    }, 5_000);
+    return () => window.clearInterval(poll);
   }, [selected?.id, activeChat]);
 
   async function createChat(event: FormEvent<HTMLFormElement>) {
@@ -421,10 +432,23 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
   async function sendChatMessage(event: FormEvent<HTMLFormElement>) {
     if (!selected || !activeChat || !messageDraft.trim()) return;
     await runForm(event, async () => {
+      const prompt = messageDraft.trim();
       await api<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
-        method: "POST", body: JSON.stringify({ role: "user", content: messageDraft.trim() })
+        method: "POST", body: JSON.stringify({ role: "user", content: prompt })
       });
       setMessageDraft("");
+      // Persist the prompt in its Chat, then hand the same objective to the
+      // durable 2-2-2 supervisor pipeline. Provider execution remains server-side.
+      await api(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: chatDetail?.chat.title ?? "Session task",
+          objective: prompt,
+          category: "general",
+          level: "important",
+          source_chat_id: activeChat
+        })
+      });
       const [detail, chatItems] = await Promise.all([
         api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`),
         api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
@@ -840,7 +864,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                         .filter((value): value is string => Boolean(value));
                       const answeredBy = chat.last_message?.answered_by;
                       const messageAgentName = answeredBy
-                        ? agents.find(agent => agent.id === answeredBy || agent.display_name === answeredBy)?.display_name ?? answeredBy
+                        ? agents.find(agent => agent.id === answeredBy || agent.display_name === answeredBy)?.display_name ?? null
                         : null;
                       const involvedAgents = Array.from(new Set([...taskAgentNames, ...(messageAgentName ? [messageAgentName] : [])]));
                       const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;

@@ -367,14 +367,24 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
 
   useEffect(() => {
     if (!selected || !activeChat || !mobileChatOpen) { setChatDetail(null); return; }
+    const workspaceId = selected.id;
     const chatId = activeChat;
-    request(`/api/v1/workspaces/${selected.id}/chats/${chatId}/read`, { method: "POST" })
-      .then(() => Promise.all([
-        request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chatId}`),
-        request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
-      ]))
-      .then(([detail, items]) => { setChatDetail(detail); setChats(items); })
+    const refreshSession = async () => {
+      const [detail, items] = await Promise.all([
+        request<ChatDetail>(`/api/v1/workspaces/${workspaceId}/chats/${chatId}`),
+        request<Chat[]>(`/api/v1/workspaces/${workspaceId}/chats`)
+      ]);
+      setChatDetail(detail);
+      setChats(items);
+    };
+    request(`/api/v1/workspaces/${workspaceId}/chats/${chatId}/read`, { method: "POST" })
+      .then(refreshSession)
       .catch(cause => setError(cause instanceof Error ? cause.message : "Could not load session"));
+    // Keep the open Session synchronized with its persisted background run.
+    const poll = setInterval(() => {
+      void refreshSession().catch(cause => setError(cause instanceof Error ? cause.message : "Could not refresh session"));
+    }, 5_000);
+    return () => clearInterval(poll);
   }, [selected?.id, activeChat, mobileChatOpen]);
 
   function createChat() {
@@ -407,10 +417,22 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
   function sendChatMessage() {
     if (!selected || !activeChat || !messageDraft.trim()) return;
     void perform(async () => {
+      const prompt = messageDraft.trim();
       await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
-        method: "POST", body: JSON.stringify({ role: "user", content: messageDraft.trim() })
+        method: "POST", body: JSON.stringify({ role: "user", content: prompt })
       });
       setMessageDraft("");
+      // Route each Session prompt through the persisted 2-2-2 supervisor.
+      await request(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: chatDetail?.chat.title ?? "Session task",
+          objective: prompt,
+          category: "general",
+          level: "important",
+          source_chat_id: activeChat
+        })
+      });
       const [detail, items] = await Promise.all([
         request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`),
         request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
@@ -854,14 +876,22 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
             </>
           ) : (
             <SessionPanel>
-              <View style={styles.screenHeading}><Text style={styles.eyebrow}>PRIVATE WORKSPACE</Text><Text style={styles.screenTitle}>Sessions</Text><Text style={styles.description}>Sessions, agent work and project context in one place.</Text></View>
-              <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="Start a new session…" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
+              <View style={styles.screenHeading}><Text style={styles.eyebrow}>PRIVATE WORKSPACE</Text><Text style={styles.screenTitle}>Chats</Text><Text style={styles.description}>Each Chat is a topic. Open it to enter its Session and coordinate agents.</Text></View>
+              <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="Start a new chat…" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
               {chats.map(chat => {
                 const linkedTasks = tasks.filter(task => task.source_chat_id === chat.id);
+                const taskAgentNames = linkedTasks
+                  .map(task => agents.find(agent => agent.id === task.assignee_agent_id)?.display_name)
+                  .filter((value): value is string => Boolean(value));
+                const answeredBy = chat.last_message?.answered_by;
+                const messageAgent = answeredBy
+                  ? agents.find(agent => agent.id === answeredBy || agent.display_name === answeredBy)
+                  : undefined;
+                const involvedAgents = Array.from(new Set([...taskAgentNames, ...(messageAgent ? [messageAgent.display_name] : [])]));
                 const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;
-                return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} styles={styles} onOpen={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} onLike={() => toggleChatLike(chat.id)} onArchive={() => archiveChatById(chat.id)} />;
+                return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} involvedAgents={involvedAgents} styles={styles} onOpen={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} onLike={() => toggleChatLike(chat.id)} onArchive={() => archiveChatById(chat.id)} />;
               })}
-              {chats.length === 0 ? <View style={styles.panel}><Text style={styles.rowTitle}>No sessions yet</Text><Text style={styles.muted}>Create your first session above to open a session.</Text></View> : null}
+              {chats.length === 0 ? <View style={styles.panel}><Text style={styles.rowTitle}>No chats yet</Text><Text style={styles.muted}>Create a Chat topic, then open it to enter its Session.</Text></View> : null}
             </SessionPanel>
             )}
             </>
