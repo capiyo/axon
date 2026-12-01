@@ -66,7 +66,7 @@ async fn index_chat_history(
                 message.id,
                 &message.role,
                 &message.content,
-                message.created_at,
+                message.created_at.clone(),
                 vector_provider.as_ref(),
             )
             .await
@@ -129,7 +129,7 @@ async fn index_chat_detail(
             owner_id,
             detail.chat.id,
             &summary,
-            detail.chat.updated_at,
+            detail.chat.updated_at.clone(),
             vector_provider.as_ref(),
         )
         .await
