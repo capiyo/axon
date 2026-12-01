@@ -4,8 +4,8 @@
 //! embedding. A neural provider can implement this trait later without
 //! changing the QKV/Qoin ranking pipeline or mixing vector model versions.
 
-use async_trait::async_trait;
 use crate::memory_architecture::QoinVector;
+use async_trait::async_trait;
 use serde::Deserialize;
 use std::time::Duration;
 use thiserror::Error;
