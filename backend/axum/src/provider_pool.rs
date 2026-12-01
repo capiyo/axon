@@ -489,7 +489,13 @@ async fn canary_with_backoff(
 pub async fn reload_providers(
     state: &AppState,
 ) -> Result<ProviderReloadSummary, String> {
-    let mut loaded = ProviderFile::load().map_err(|error| error.to_string())?;
+    let mut loaded = match ProviderFile::load() {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            *state.provider_reload_warnings.write().await = vec![error.to_string()];
+            return Err(error.to_string());
+        }
+    };
     let mut warnings = loaded.warnings.clone();
     for provider in &mut loaded.providers {
         if provider.config.discover_models && provider.config.free_only {
@@ -521,7 +527,10 @@ pub async fn reload_providers(
             }
         }
     }
-    upsert_provider_agents(state, &loaded).await?;
+    if let Err(error) = upsert_provider_agents(state, &loaded).await {
+        *state.provider_reload_warnings.write().await = vec![error.clone()];
+        return Err(error);
+    }
 
     let mut runtimes = std::collections::HashMap::new();
     let configured_agents = loaded.providers.iter().map(|provider| provider.config.models.len()).sum();
