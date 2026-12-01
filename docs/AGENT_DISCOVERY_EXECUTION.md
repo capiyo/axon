@@ -49,14 +49,18 @@ current persisted stage. The endpoint requires authenticated workspace membershi
 
 ## Reuse of prior work
 
-Worker outputs are durable workspace artifacts. Subsequent supervisor runs include up to three
-recent coordinated worker artifacts as labelled reference context. Ordinary task execution also
-includes up to three recent artifacts from its assigned agent and coordinated model workers.
-Artifacts remain reference data, not system instructions.
+Worker outputs are durable workspace artifacts and pending MongoDB memory records. They are
+promoted to verified workspace memory only when the supervisor accepts the run; failed work is
+rejected and repair-required work remains proposed. Subsequent supervisor runs retrieve only
+verified workspace memories through the memory store's scope, sensitivity and relevance policy.
+Ordinary task execution also includes up to three recent artifacts from its assigned agent and
+allocates persistent agent memory for the new objective. Agent-owned proposed memories can be
+reused by that same agent; shared workspace memories must be verified first. All retrieved
+artifacts and memories are labelled as reference data, never system instructions.
 
-Ordinary tasks derive a deterministic lexical QKV query from the task title and objective when
-the client does not supply a query. If a memory epoch coordinator is configured, the normal
-initial/progressive memory handover is used in addition to the durable artifact history.
+When a memory epoch coordinator is configured and a client supplies a QKV query, the normal
+initial/progressive QKV handover is also used. The persistent MongoDB memory allocation path
+works independently of that optional coordinator.
 
 ## Operational requirements
 
