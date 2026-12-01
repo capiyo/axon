@@ -1,4 +1,4 @@
-async fn discover_models_for_task(
+pub(crate) async fn discover_models_for_task(
     state: &AppState,
     providers: &[ModelProvider],
 ) -> Result<usize, crate::storage::StorageError> {
