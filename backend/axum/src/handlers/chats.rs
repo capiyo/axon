@@ -63,6 +63,7 @@ async fn attach_supervisor_runs(
         .cloned()
         .collect::<Vec<_>>();
     runs.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+    runs.truncate(5);
     detail.supervisor_runs = runs;
 }
 
