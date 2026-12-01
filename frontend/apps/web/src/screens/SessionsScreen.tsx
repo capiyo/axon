@@ -825,8 +825,9 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                       const taskAgentNames = linkedTasks
                         .map(task => agents.find(agent => agent.id === task.assignee_agent_id)?.display_name)
                         .filter((value): value is string => Boolean(value));
-                      const messageAgentName = chat.last_message?.answered_by
-                        ? agents.find(agent => agent.id === chat.last_message?.answered_by || agent.display_name === chat.last_message?.answered_by)?.display_name ?? chat.last_message.answered_by
+                      const answeredBy = chat.last_message?.answered_by;
+                      const messageAgentName = answeredBy
+                        ? agents.find(agent => agent.id === answeredBy || agent.display_name === answeredBy)?.display_name ?? answeredBy
                         : null;
                       const involvedAgents = Array.from(new Set([...taskAgentNames, ...(messageAgentName ? [messageAgentName] : [])]));
                       const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;
