@@ -280,6 +280,7 @@ async fn execute_task_claimed(
                 &history_query,
                 3_500,
                 vector_provider.as_ref(),
+                task.source_chat_id,
                 2,
             )
             .await
