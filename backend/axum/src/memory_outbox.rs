@@ -24,7 +24,7 @@ use uuid::Uuid;
 pub enum MemoryOutboxError {
     #[error("MongoDB backend operation failed: {0}")]
     Backend(#[from] crate::mongo_backend::MongoBackendError),
-    #[error("MongoDB memory metadata operation failed: {0}") ]
+    #[error("MongoDB memory metadata operation failed: {0}")]
     Mongo(#[from] mongodb::error::Error),
     #[error("MongoDB memory document operation failed: {0}")]
     Document(#[from] MemoryDocumentError),
