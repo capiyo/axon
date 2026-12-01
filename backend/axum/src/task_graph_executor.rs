@@ -326,7 +326,11 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         result.input_tokens.saturating_add(result.output_tokens),
                     ).await.map_err(|_| "provider token usage could not be reconciled".to_owned())?;
                     self.persist_attempt(run_id, &node, &agent, provider_attempt, "succeeded", None).await?;
-                    return self.save_output(run_id, fencing_token, &node, &agent, result).await;
+                    let output_id = self.save_output(run_id, fencing_token, &node, &agent, result).await?;
+                    match self.verify_output(run_id, fencing_token, &node, &run, &agent, output_id).await? {
+                        true => return Ok(output_id),
+                        false => return Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into()),
+                    }
                 }
                 Err(error) => {
                     let (kind, should_failover, is_rate_limited) = match &error {
