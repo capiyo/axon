@@ -188,15 +188,26 @@ pub fn qkv_attention(
         let (spacing, similarity) = qoin_vector_spacing(&query_attended, &key_attended);
         spacings[index] = spacing;
         similarities[index] = similarity;
+        // Qoin's seven pressure blades are retained as signed contextual
+        // contributions. They are not interpreted as trading instructions.
+        const PRESSURE_WEIGHTS: [f64; 7] = [0.30, 0.18, 0.0, -0.10, 0.0, 0.12, -0.08];
+        let pressure_blades = (0..7).map(|i|
+            (query_attended[i] - key_attended[i]) * PRESSURE_WEIGHTS[i]
+        ).collect::<Vec<_>>();
+        let pulse_positive = pressure_blades.iter().map(|v| v.max(0.0)).sum::<f64>();
+        let pulse_negative = pressure_blades.iter().map(|v| (-v).max(0.0)).sum::<f64>();
+        let pulse_pressure = pulse_positive + pulse_negative;
         for head in 0..query.heads {
             let start = head * width;
             let end = start + width;
             let q = &query_attended[start..end];
             let k = &key_attended[start..end];
             let (_, head_similarity) = qoin_vector_spacing(q, k);
-            // Negative spacing is the attention logit: closer attended states
-            // receive more mass, while cosine preserves directional alignment.
-            logits[head][index] = head_similarity * (width as f64).sqrt();
+            // Attend similarity is reduced by the absolute Pulse pressure.
+            // This favors memories whose state is close without erasing the
+            // signed feature-level explanation of how the states differ.
+            logits[head][index] = (head_similarity - 0.02 * pulse_pressure)
+                * (width as f64).sqrt();
         }
     }
 
@@ -217,18 +228,10 @@ pub fn qkv_attention(
         let dependency_overlap = jaccard(&query.dependency_ids, &memory.dependency_ids);
         let outcome = memory.outcome_score as f64;
         let evidence = memory.evidence_score as f64;
-        // Qoin's Pulse is represented here as positive/negative contextual
-        // pressure from the attended vector delta, not as BUY/SELL semantics.
-        let key_attended = qoin_v1_attend(&memory.key.values);
-        let pressure = query_attended.iter().zip(&key_attended)
-            .map(|(q, k)| (q - k).abs()).sum::<f64>() / query_attended.len() as f64;
         let total = 0.65 * attention[index] + 0.15 * outcome + 0.10 * evidence
             + 0.05 * tag_overlap + 0.05 * dependency_overlap;
-        // Keep the public score stable; spacing and pressure affect the
-        // attention distribution and remain derivable from the source vectors.
         let _diagnostic_spacing = spacings[index];
         let _diagnostic_similarity = similarities[index];
-        let _diagnostic_pulse = pressure;
         scored.push(AttentionScore {
             memory_id: memory.memory_id,
             attention: attention[index],
