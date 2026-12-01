@@ -110,7 +110,7 @@ pub async fn authenticate(
         return next.run(request).await;
     }
 
-    let Some(verifier) = state.google_verifier.as_ref() else {
+    let Some(verifier) = state.firebase_verifier.as_ref() else {
         return response(StatusCode::SERVICE_UNAVAILABLE);
     };
     let identity = match verifier.verify(token).await {
@@ -118,22 +118,23 @@ pub async fn authenticate(
         Err(_) => return response(StatusCode::UNAUTHORIZED),
     };
     let account = match state
-        .ensure_google_user(
-            &identity.sub,
-            &identity.email,
-            identity.name.as_deref(),
-            identity.picture.as_deref(),
+        .ensure_firebase_user(
+            &identity.project_id,
+            &identity.uid,
+            identity.email.as_deref(),
+            identity.display_name.as_deref(),
+            identity.avatar_url.as_deref(),
         )
         .await
     {
         Ok(account) => account,
         Err(_) => return response(StatusCode::INTERNAL_SERVER_ERROR),
     };
-    let is_platform_admin = platform_admin_allowed(Some(&identity.email));
+    let is_platform_admin = platform_admin_allowed(identity.email.as_deref());
     let user = Arc::new(AuthenticatedUser {
         user_id: account.user_id,
-        identity_subject: identity.sub,
-        email: Some(identity.email),
+        identity_subject: format!("firebase:{}:{}", identity.project_id, identity.uid),
+        email: identity.email,
         personal_workspace_id: account.workspace.id,
         is_platform_admin,
     });
