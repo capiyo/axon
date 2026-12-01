@@ -128,6 +128,31 @@ async fn update_model_outcomes(
             })?;
         updated_keys.push((decision.chosen_model_id, decision.role));
     }
+    if let Some(memory_store) = state.memory_store.as_ref() {
+        for result in &run.worker_results {
+            for artifact_id in &result.artifact_ids {
+                let Ok(memory_id) = Uuid::parse_str(artifact_id) else {
+                    continue;
+                };
+                if let Err(error) = memory_store
+                    .review(
+                        run.workspace_id,
+                        memory_id,
+                        accepted,
+                        &format!("supervisor-run:{}", run.id),
+                    )
+                    .await
+                {
+                    tracing::warn!(
+                        %error,
+                        run_id = %run.id,
+                        memory_id = %memory_id,
+                        "worker memory could not be promoted or rejected with the supervisor outcome"
+                    );
+                }
+            }
+        }
+    }
     Ok(())
 }
 
