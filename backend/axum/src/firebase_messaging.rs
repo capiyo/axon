@@ -87,12 +87,12 @@ pub struct FirebaseMessagingSender {
 impl FirebaseMessagingSender {
     /// Returns None when no service-account secret is configured.
     pub fn from_environment() -> Result<Option<Self>, FirebaseMessagingError> {
-        let account: ServiceAccount =
-            if let Ok(raw) = std::env::var("FIREBASE_SERVICE_ACCOUNT_JSON") {
-                serde_json::from_str(&raw).map_err(|error| {
-                    FirebaseMessagingError::InvalidCredentials(error.to_string())
-                })?
-            } else {
+        let account: ServiceAccount = if let Ok(raw) =
+            std::env::var("FIREBASE_SERVICE_ACCOUNT_JSON")
+        {
+            serde_json::from_str(&raw)
+                .map_err(|error| FirebaseMessagingError::InvalidCredentials(error.to_string()))?
+        } else {
                 match (
                     std::env::var("FIREBASE_CLIENT_EMAIL").ok(),
                     std::env::var("FIREBASE_PRIVATE_KEY").ok(),

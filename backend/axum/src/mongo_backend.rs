@@ -20,7 +20,6 @@ pub enum MongoBackendError {
     InvalidConfiguration,
     #[error("MongoDB operation failed: {0}")]
     Mongo(#[from] mongodb::error::Error),
-
 }
 
 #[derive(Clone)]
@@ -69,7 +68,11 @@ impl MongoBackend {
             );
         }
 
-        let backend = Self { client, database, transactions_supported };
+        let backend = Self {
+            client,
+            database,
+            transactions_supported,
+        };
         backend.ensure_indexes().await?;
         Ok(backend)
     }

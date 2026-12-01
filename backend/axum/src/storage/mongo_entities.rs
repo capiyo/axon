@@ -310,22 +310,31 @@ impl MongoEntityRepository {
                     created_at: entity.created_at().to_rfc3339(),
                     payload: entity,
                 };
-                self.entities.replace_one(
-                    doc! { "kind": &stored.kind, "id": &stored.id },
-                    stored,
-                    mongodb::options::ReplaceOptions::builder().upsert(true).build(),
-                ).await?;
+                self.entities
+                    .replace_one(
+                        doc! { "kind": &stored.kind, "id": &stored.id },
+                        stored,
+                        mongodb::options::ReplaceOptions::builder()
+                            .upsert(true)
+                            .build(),
+                    )
+                    .await?;
             }
             let mut event = mutation.audit;
             if let Some(workspace_id) = event.workspace_id {
                 event.sequence = self.next_audit_sequence(workspace_id).await?;
             }
-            self.audit_events.insert_one(AuditDocument {
-                event_id: event.event_id,
-                workspace_id: event.workspace_id.map(|id| id.to_string()),
-                occurred_at: event.occurred_at.to_rfc3339(),
-                event,
-            }, None).await?;
+            self.audit_events
+                .insert_one(
+                    AuditDocument {
+                        event_id: event.event_id,
+                        workspace_id: event.workspace_id.map(|id| id.to_string()),
+                        occurred_at: event.occurred_at.to_rfc3339(),
+                        event,
+                    },
+                    None,
+                )
+                .await?;
             return Ok(());
         }
         let mut session = self.backend.client().start_session(None).await?;
