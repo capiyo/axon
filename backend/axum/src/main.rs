@@ -29,8 +29,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    let firebase_project_id = env::var("FIREBASE_PROJECT_ID")
-        .map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
+    let firebase_project_id =
+        env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
     let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;
 
     let config = BackendConfig::from_env()?;
