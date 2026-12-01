@@ -4,9 +4,10 @@ use crate::{
     audit::AuditEvent,
     model::{Agent, ConnectionMode},
     storage::StoredEntity,
+    task_graph::{TaskNode, TaskPrivacy, TaskRole},
     AppState,
 };
-use chrono::Utc;
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -124,6 +125,142 @@ pub struct LoadedProviderFile {
     pub defaults: ProviderDefaults,
     pub providers: Vec<LoadedProvider>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProviderMinuteUsage {
+    pub window_started_at: DateTime<Utc>,
+    pub requests: u32,
+    pub tokens: u64,
+}
+
+fn task_role_name(role: TaskRole) -> &'static str {
+    match role {
+        TaskRole::Planner => "planner",
+        TaskRole::Coder => "coder",
+        TaskRole::Reviewer => "reviewer",
+        TaskRole::Tester => "tester",
+        TaskRole::Researcher => "researcher",
+        TaskRole::General => "general",
+    }
+}
+
+/// Select a live configured Agent without inferring policy from task text.
+/// Private is fail-closed: only local or explicitly non-training providers qualify.
+pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<Uuid, String> {
+    let agents: Vec<Agent> = state.agents.read().await.values()
+        .filter(|agent| matches!(&agent.connection_mode, ConnectionMode::Configured))
+        .cloned()
+        .collect();
+    let runtime_ids: HashSet<Uuid> = state.provider_runtimes.read().await.keys().copied().collect();
+    let cooldowns = state.provider_cooldowns.read().await.clone();
+    let provider_counts = state.provider_selection_counts.read().await.clone();
+    let now = Utc::now();
+    let usage_date = now.date_naive().to_string();
+    let estimated_tokens = (node.objective.chars().count() as u64 / 4).saturating_add(1024).max(1);
+    let requested_role = task_role_name(node.role);
+    let mut minute_usage = state.provider_minute_usage.lock().await;
+    let mut candidates: Vec<(f64, Uuid, String)> = Vec::new();
+
+    for agent in agents {
+        if agent.status != "active" || !runtime_ids.contains(&agent.id) {
+            continue;
+        }
+        if node.privacy == TaskPrivacy::Private && !(agent.local || !agent.data_may_be_trained_on) {
+            continue;
+        }
+        let role_matches = if agent.roles.is_empty() {
+            node.role == TaskRole::General
+        } else {
+            agent.roles.iter().any(|role| role.eq_ignore_ascii_case(requested_role))
+        };
+        if !role_matches {
+            continue;
+        }
+        if !node.required_skills.iter().all(|required| {
+            agent.skills.iter().any(|skill| skill.eq_ignore_ascii_case(required))
+        }) {
+            continue;
+        }
+        if node.min_context_tokens.is_some_and(|minimum| agent.context_length < u64::from(minimum)) {
+            continue;
+        }
+        if cooldowns.get(&agent.external_provider_id).is_some_and(|until| *until > now) {
+            continue;
+        }
+
+        let daily = match state.provider_daily_usage(agent.id, &usage_date).await {
+            Ok(usage) => usage,
+            Err(_) if agent.rate_limit_per_day.is_some() || agent.token_limit_per_day.is_some() => continue,
+            Err(_) => (0, 0),
+        };
+        if agent.rate_limit_per_day.is_some_and(|limit| daily.0 >= u64::from(limit)) {
+            continue;
+        }
+        if agent.token_limit_per_day.is_some_and(|limit| daily.1.saturating_add(estimated_tokens) > limit) {
+            continue;
+        }
+
+        let window = minute_usage.entry(agent.id).or_insert(ProviderMinuteUsage {
+            window_started_at: now,
+            requests: 0,
+            tokens: 0,
+        });
+        if now.signed_duration_since(window.window_started_at) >= ChronoDuration::seconds(60) {
+            window.window_started_at = now;
+            window.requests = 0;
+            window.tokens = 0;
+        }
+        if agent.rate_limit_per_minute.is_some_and(|limit| window.requests >= limit) {
+            continue;
+        }
+        if agent.token_limit_per_minute.is_some_and(|limit| window.tokens.saturating_add(estimated_tokens) > limit) {
+            continue;
+        }
+
+        let reliability = if agent.verified_runs == 0 {
+            500.0
+        } else {
+            agent.success_rate.clamp(0.0, 1.0) * 1000.0
+        };
+        let latency_penalty = agent.average_latency_ms as f64 / 100.0;
+        let spread_penalty = provider_counts.get(&agent.external_provider_id).copied().unwrap_or(0) as f64 * 100.0;
+        let context_bonus = (agent.context_length.saturating_sub(estimated_tokens).min(1_000_000) as f64) / 100_000.0;
+        let score = reliability + context_bonus - latency_penalty - spread_penalty;
+        candidates.push((score, agent.id, agent.external_provider_id));
+    }
+
+    candidates.sort_by(|left, right| {
+        right.0.partial_cmp(&left.0).unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| left.1.cmp(&right.1))
+    });
+    let Some((_, agent_id, provider_id)) = candidates.into_iter().next() else {
+        return Err("blocked_no_eligible_agent: no configured model satisfies role, skills, context, privacy, quota and cooldown".into());
+    };
+
+    if let Some(agent) = state.agents.read().await.get(&agent_id) {
+        let window = minute_usage.entry(agent_id).or_insert(ProviderMinuteUsage {
+            window_started_at: now,
+            requests: 0,
+            tokens: 0,
+        });
+        if now.signed_duration_since(window.window_started_at) >= ChronoDuration::seconds(60) {
+            window.window_started_at = now;
+            window.requests = 0;
+            window.tokens = 0;
+        }
+        window.requests = window.requests.saturating_add(1);
+        window.tokens = window.tokens.saturating_add(estimated_tokens);
+    }
+    drop(minute_usage);
+    let mut counts = state.provider_selection_counts.write().await;
+    *counts.entry(provider_id).or_insert(0) += 1;
+    Ok(agent_id)
+}
+
+pub async fn cooldown_provider(state: &AppState, provider_id: &str, seconds: u64) {
+    let until = Utc::now() + ChronoDuration::seconds(seconds.min(i64::MAX as u64) as i64);
+    state.provider_cooldowns.write().await.insert(provider_id.to_owned(), until);
 }
 
 pub fn stable_agent_id(provider_id: &str, model_id: &str) -> Uuid {
