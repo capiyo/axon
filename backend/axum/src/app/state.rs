@@ -391,8 +391,9 @@ impl AppState {
         self
     }
 
-    pub fn with_firebase_verifier(mut self, verifier: FirebaseVerifier) -> Self {
+    pub fn with_firebase_verifier(mut self, verifier: FirebaseVerifier, simulator_enabled: bool) -> Self {
         self.firebase_verifier = Some(verifier);
+        self.simulator_enabled = simulator_enabled;
         self
     }
 
