@@ -170,7 +170,9 @@ impl CacheLayer {
     }
 
     pub async fn invalidate_namespace(&self, namespace: &str) -> Result<(), CacheError> {
-        self.collection.delete_many(doc! { "namespace": namespace }, None).await?;
+        self.collection
+            .delete_many(doc! { "namespace": namespace }, None)
+            .await?;
         self.memory.write().await.remove_namespace(namespace);
         Ok(())
     }
@@ -254,8 +256,14 @@ mod tests {
 
     #[test]
     fn cache_keys_are_scoped_and_hashed() {
-        assert_ne!(CacheLayer::cache_key("workspace-a", "chat-1"), CacheLayer::cache_key("workspace-b", "chat-1"));
-        assert_ne!(CacheLayer::cache_key("workspace-a", "chat-1"), CacheLayer::cache_key("workspace-a", "chat-2"));
+        assert_ne!(
+            CacheLayer::cache_key("workspace-a", "chat-1"),
+            CacheLayer::cache_key("workspace-b", "chat-1")
+        );
+        assert_ne!(
+            CacheLayer::cache_key("workspace-a", "chat-1"),
+            CacheLayer::cache_key("workspace-a", "chat-2")
+        );
         assert!(!CacheLayer::cache_key("workspace-a", "chat-1").contains("chat-1"));
     }
 }
