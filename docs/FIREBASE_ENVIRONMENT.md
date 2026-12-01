@@ -43,7 +43,7 @@ Set these Expo variables after retrieving the iOS registration values:
 - `EXPO_PUBLIC_FIREBASE_IOS_APP_ID`
 - `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
 
-The current app config does not yet reference a checked-in `GoogleService-Info.plist`. Add the matching plist and `ios.googleServicesFile` only after confirming the downloaded file belongs to bundle ID `com.futa.clasha`.
+The checked-in `GoogleService-Info.plist` and `ios.googleServicesFile` use the matching `com.futa.clasha` Firebase registration values listed above. The native Firebase Messaging module now obtains FCM registration tokens on iOS and Android. The Google iOS OAuth client ID is still separate and must be obtained from Google Cloud Console before enabling iOS Google sign-in.
 
 ## Backend
 
@@ -53,7 +53,7 @@ The current app config does not yet reference a checked-in `GoogleService-Info.p
 
 ## Important push-delivery caveat
 
-The web client obtains a Firebase Messaging registration token, and Android obtains its native FCM token through Expo Notifications. The backend now includes an FCM HTTP v1 sender and MongoDB-backed notification persistence/fan-out for Explore interactions when `FIREBASE_SERVICE_ACCOUNT_JSON` is configured. Task/chat/workspace event producers still need notification hooks. On iOS, `getDevicePushTokenAsync()` returns an APNs device token, not an FCM registration token; the sender deliberately skips iOS until Firebase Messaging's native iOS registration-token API is integrated or a separate APNs provider path is implemented. Never send raw APNs tokens through FCM's registration-token field.
+The web client obtains a Firebase Messaging registration token with the VAPID key. Native Android and iOS clients use React Native Firebase Messaging to obtain FCM registration tokens, and token rotations are re-registered with Axon's API. The backend includes an FCM HTTP v1 sender and MongoDB-backed notification persistence/fan-out for Explore, task and chat events when `FIREBASE_SERVICE_ACCOUNT_JSON` is configured. Raw APNs tokens are not accepted as FCM registration tokens; iOS uses the FCM token returned by the native Firebase Messaging SDK.
 
 ## Console checklist
 
