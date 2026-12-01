@@ -299,4 +299,59 @@ mod tests {
         assert!(graph.ready_nodes().is_empty());
         assert_eq!(graph.nodes[&id].state, NodeState::Failed);
     }
+
+    #[test]
+    fn independent_nodes_are_ready_in_parallel() {
+        let first = TaskNode::new("one", "Independent work one");
+        let second = TaskNode::new("two", "Independent work two");
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![first.clone(), second.clone()]).unwrap();
+        let mut ready = graph.ready_nodes();
+        ready.sort();
+        let mut expected = vec![first.id, second.id];
+        expected.sort();
+        assert_eq!(ready, expected);
+    }
+
+    #[test]
+    fn serialized_graph_resumes_with_attempts_and_dependencies_intact() {
+        let first = TaskNode::new("prepare", "Prepare the work");
+        let first_id = first.id;
+        let mut second = TaskNode::new("finish", "Finish after preparation");
+        second.dependencies.insert(first_id);
+        let second_id = second.id;
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![first, second]).unwrap();
+
+        graph.mark_running(first_id).unwrap();
+        graph.mark_failed(first_id, "worker interrupted").unwrap();
+
+        // MongoDB persists the same serde representation. A deserialized
+        // graph models recovery by a fresh API process after a crash.
+        let stored = serde_json::to_vec(&graph).unwrap();
+        let mut resumed: TaskGraph = serde_json::from_slice(&stored).unwrap();
+        assert_eq!(resumed.nodes[&first_id].attempts, 1);
+        assert_eq!(resumed.nodes[&first_id].state, NodeState::Pending);
+        assert!(resumed.ready_nodes().contains(&first_id));
+        assert!(!resumed.ready_nodes().contains(&second_id));
+
+        resumed.mark_running(first_id).unwrap();
+        resumed.mark_succeeded(first_id, vec![Uuid::new_v4()]).unwrap();
+        assert!(resumed.ready_nodes().contains(&second_id));
+    }
+
+    #[test]
+    fn graph_rejects_missing_dependencies_and_empty_objectives() {
+        let mut node = TaskNode::new("orphan", "An orphan task");
+        node.dependencies.insert(Uuid::new_v4());
+        assert_eq!(
+            TaskGraph::new(Uuid::new_v4(), vec![node]).unwrap_err(),
+            TaskGraphError::InvalidDependency
+        );
+
+        let invalid = TaskNode::new("empty", "   ");
+        assert_eq!(
+            TaskGraph::new(Uuid::new_v4(), vec![invalid]).unwrap_err(),
+            TaskGraphError::InvalidNode
+        );
+    }
+
 }
