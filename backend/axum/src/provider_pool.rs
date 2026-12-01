@@ -165,6 +165,14 @@ fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
 /// Select a live configured Agent without inferring policy from task text.
 /// Private is fail-closed: only local or explicitly non-training providers qualify.
 pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<Uuid, String> {
+    select_provider_agent_excluding(state, node, &HashSet::new()).await
+}
+
+pub async fn select_provider_agent_excluding(
+    state: &AppState,
+    node: &TaskNode,
+    excluded_agents: &HashSet<Uuid>,
+) -> Result<Uuid, String> {
     let agents: Vec<Agent> = state.agents.read().await.values()
         .filter(|agent| matches!(&agent.connection_mode, ConnectionMode::Configured))
         .cloned()
@@ -180,6 +188,7 @@ pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<
 
     for agent in agents {
         if agent.status != "active" || !runtime_ids.contains(&agent.id)
+            || excluded_agents.contains(&agent.id)
             || !agent_matches_node(&agent, node)
         {
             continue;
@@ -543,6 +552,7 @@ pub async fn reload_providers(
     let active_runtimes = runtimes.len();
     *state.provider_runtimes.write().await = runtimes;
     *state.provider_reload_warnings.write().await = warnings.clone();
+    *state.provider_cooldown_seconds.write().await = loaded.defaults.cooldown_seconds_on_429;
 
     Ok(ProviderReloadSummary {
         configured_agents,
