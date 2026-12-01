@@ -1,7 +1,14 @@
 //! MongoDB persistence and bounded concurrent dispatch for supervisor task DAGs.
-use crate::{mongo_backend::MongoBackend, task_graph::{TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor}};
+use crate::{
+    mongo_backend::MongoBackend,
+    task_graph::{TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor},
+};
 use futures_util::StreamExt;
-use mongodb::{bson::doc, options::{FindOneAndUpdateOptions, IndexOptions, ReplaceOptions, ReturnDocument}, IndexModel};
+use mongodb::{
+    bson::doc,
+    options::{FindOneAndUpdateOptions, IndexOptions, ReplaceOptions, ReturnDocument},
+    IndexModel,
+};
 use serde::{Deserialize, Serialize};
 use std::{sync::Arc, time::Duration};
 use thiserror::Error;
@@ -37,19 +44,32 @@ struct TaskGraphDocument {
     lease_expires_at: String,
 }
 
-fn expired_lease_timestamp() -> String { "1970-01-01T00:00:00+00:00".into() }
+fn expired_lease_timestamp() -> String {
+    "1970-01-01T00:00:00+00:00".into()
+}
 
 impl TryFrom<TaskGraphDocument> for TaskGraph {
     type Error = TaskGraphStoreError;
+
     fn try_from(document: TaskGraphDocument) -> Result<Self, Self::Error> {
         let graph = Self {
-            id: Uuid::parse_str(&document.graph_id).map_err(|_| TaskGraphStoreError::InvalidDocument)?,
-            run_id: Uuid::parse_str(&document.run_id).map_err(|_| TaskGraphStoreError::InvalidDocument)?,
-            version: u64::try_from(document.version).map_err(|_| TaskGraphStoreError::InvalidDocument)?,
-            max_nodes: usize::try_from(document.max_nodes).map_err(|_| TaskGraphStoreError::InvalidDocument)?,
-            nodes: document.nodes.into_iter().map(|node| (node.id, node)).collect(),
+            id: Uuid::parse_str(&document.graph_id)
+                .map_err(|_| TaskGraphStoreError::InvalidDocument)?,
+            run_id: Uuid::parse_str(&document.run_id)
+                .map_err(|_| TaskGraphStoreError::InvalidDocument)?,
+            version: u64::try_from(document.version)
+                .map_err(|_| TaskGraphStoreError::InvalidDocument)?,
+            max_nodes: usize::try_from(document.max_nodes)
+                .map_err(|_| TaskGraphStoreError::InvalidDocument)?,
+            nodes: document
+                .nodes
+                .into_iter()
+                .map(|node| (node.id, node))
+                .collect(),
         };
-        if graph.nodes.is_empty() || graph.nodes.len() > graph.max_nodes { return Err(TaskGraphStoreError::InvalidDocument); }
+        if graph.nodes.is_empty() || graph.nodes.len() > graph.max_nodes {
+            return Err(TaskGraphStoreError::InvalidDocument);
+        }
         graph.validate()?;
         Ok(graph)
     }
@@ -58,128 +78,407 @@ impl TryFrom<TaskGraphDocument> for TaskGraph {
 impl From<&TaskGraph> for TaskGraphDocument {
     fn from(graph: &TaskGraph) -> Self {
         Self {
-            graph_id: graph.id.to_string(), run_id: graph.run_id.to_string(),
+            graph_id: graph.id.to_string(),
+            run_id: graph.run_id.to_string(),
             version: graph.version.min(i64::MAX as u64) as i64,
             max_nodes: graph.max_nodes.min(i64::MAX as usize) as i64,
-            nodes: graph.nodes.values().cloned().collect(), updated_at: chrono::Utc::now().to_rfc3339(),
-            fencing_token: 0, lease_owner_id: None, lease_expires_at: expired_lease_timestamp(),
+            nodes: graph.nodes.values().cloned().collect(),
+            updated_at: chrono::Utc::now().to_rfc3339(),
+            fencing_token: 0,
+            lease_owner_id: None,
+            lease_expires_at: expired_lease_timestamp(),
         }
     }
 }
 
 #[derive(Clone)]
-pub struct MongoTaskGraphStore { backend: MongoBackend }
+pub struct MongoTaskGraphStore {
+    backend: MongoBackend,
+}
 
 impl MongoTaskGraphStore {
     pub async fn new(backend: MongoBackend) -> Result<Self, TaskGraphStoreError> {
-        let collection = backend.database().collection::<mongodb::bson::Document>(COLLECTION);
-        collection.create_index(IndexModel::builder().keys(doc! { "run_id": 1 }).options(IndexOptions::builder().unique(true).build()).build(), None).await?;
-        collection.create_index(IndexModel::builder().keys(doc! { "updated_at": -1 }).build(), None).await?;
+        let collection = backend
+            .database()
+            .collection::<mongodb::bson::Document>(COLLECTION);
+        collection
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! { "run_id": 1 })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        collection
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! { "updated_at": -1 })
+                    .build(),
+                None,
+            )
+            .await?;
         Ok(Self { backend })
     }
 
     pub async fn save(&self, graph: &TaskGraph) -> Result<(), TaskGraphStoreError> {
         graph.validate()?;
-        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);
-        let existing = collection.find_one(doc! { "run_id": graph.run_id.to_string() }, None).await?;
+        let collection = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION);
+        let existing = collection
+            .find_one(doc! { "run_id": graph.run_id.to_string() }, None)
+            .await?;
         let mut document = TaskGraphDocument::from(graph);
         if let Some(existing) = existing {
             document.fencing_token = existing.fencing_token;
             document.lease_owner_id = existing.lease_owner_id;
             document.lease_expires_at = existing.lease_expires_at;
         }
-        collection.replace_one(doc! { "run_id": graph.run_id.to_string() }, document, ReplaceOptions::builder().upsert(true).build()).await?;
+        collection
+            .replace_one(
+                doc! { "run_id": graph.run_id.to_string() },
+                document,
+                ReplaceOptions::builder().upsert(true).build(),
+            )
+            .await?;
         Ok(())
     }
 
     pub async fn load(&self, run_id: Uuid) -> Result<Option<TaskGraph>, TaskGraphStoreError> {
-        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);
-        collection.find_one(doc! { "run_id": run_id.to_string() }, None).await?.map(TaskGraph::try_from).transpose()
+        let collection = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION);
+        collection
+            .find_one(doc! { "run_id": run_id.to_string() }, None)
+            .await?
+            .map(TaskGraph::try_from)
+            .transpose()
     }
 
     pub async fn load_incomplete(&self, limit: i64) -> Result<Vec<TaskGraph>, TaskGraphStoreError> {
-        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);
-        let mut cursor = collection.find(doc! { "lease_expires_at": { "$lte": chrono::Utc::now().to_rfc3339() } }, None).await?;
+        let collection = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION);
+        let mut cursor = collection
+            .find(
+                doc! { "lease_expires_at": { "$lte": chrono::Utc::now().to_rfc3339() } },
+                None,
+            )
+            .await?;
         let mut graphs = Vec::new();
         while let Some(document) = cursor.next().await {
             let graph = TaskGraph::try_from(document?)?;
-            if !graph.is_complete() && graphs.len() < limit.clamp(1, 10_000) as usize { graphs.push(graph); }
+            if !graph.is_complete() && graphs.len() < limit.clamp(1, 10_000) as usize {
+                graphs.push(graph);
+            }
         }
         Ok(graphs)
     }
 
     pub async fn recover_interrupted(&self) -> Result<usize, TaskGraphStoreError> {
         let now = chrono::Utc::now().to_rfc3339();
-        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);
-        let mut cursor = collection.find(doc! { "lease_expires_at": { "$lte": &now } }, None).await?;
+        let collection = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION);
+        let mut cursor = collection
+            .find(doc! { "lease_expires_at": { "$lte": &now } }, None)
+            .await?;
         let mut total = 0;
         while let Some(raw) = cursor.next().await {
             let document = raw?;
             let mut graph = TaskGraph::try_from(document.clone())?;
             let recovered = graph.recover_interrupted_nodes();
-            if recovered == 0 { continue; }
+            if recovered == 0 {
+                continue;
+            }
             let mut replacement = TaskGraphDocument::from(&graph);
             replacement.fencing_token = document.fencing_token;
             replacement.lease_owner_id = None;
             replacement.lease_expires_at = now.clone();
-            let result = collection.replace_one(
-                doc! { "run_id": graph.run_id.to_string(), "fencing_token": document.fencing_token, "lease_expires_at": { "$lte": &now } },
-                replacement,
-                ReplaceOptions::builder().upsert(false).build(),
-            ).await?;
+            let result = collection
+                .replace_one(
+                    doc! {
+                        "run_id": graph.run_id.to_string(),
+                        "fencing_token": document.fencing_token,
+                        "lease_expires_at": { "$lte": &now }
+                    },
+                    replacement,
+                    ReplaceOptions::builder().upsert(false).build(),
+                )
+                .await?;
             total += recovered * result.modified_count as usize;
         }
         Ok(total)
     }
 
-    /// Claim the run with a monotonically increasing fencing token. The claim is\n    /// atomic with graph storage, so every subsequent graph checkpoint can reject\n    /// stale workers using the same document and token.\n    pub async fn claim_run_lease(&self, run_id: Uuid, owner_id: Uuid, lease_duration: Duration) -> Result<Option<u64>, TaskGraphStoreError> {\n        let now = chrono::Utc::now();\n        let expires = (now + chrono::Duration::from_std(lease_duration).unwrap_or_else(|_| chrono::Duration::seconds(1))).to_rfc3339();\n        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);\n        let options = FindOneAndUpdateOptions::builder().return_document(ReturnDocument::After).build();\n        let claimed = collection.find_one_and_update(\n            doc! { "run_id": run_id.to_string(), "lease_expires_at": { "$lte": now.to_rfc3339() } },\n            doc! { "$inc": { "fencing_token": 1_i64 }, "$set": { "lease_owner_id": owner_id.to_string(), "lease_expires_at": expires } },\n            options,\n        ).await?;\n        Ok(claimed.and_then(|document| u64::try_from(document.fencing_token).ok()))\n    }\n\n    pub async fn renew_run_lease(&self, run_id: Uuid, owner_id: Uuid, fencing_token: u64, lease_duration: Duration) -> Result<bool, TaskGraphStoreError> {\n        let now = chrono::Utc::now();\n        let expires = (now + chrono::Duration::from_std(lease_duration).unwrap_or_else(|_| chrono::Duration::seconds(1))).to_rfc3339();\n        let result = self.backend.database().collection::<TaskGraphDocument>(COLLECTION).update_one(\n            doc! { "run_id": run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64, "lease_expires_at": { "$gt": now.to_rfc3339() } },\n            doc! { "$set": { "lease_expires_at": expires } }, None,\n        ).await?;\n        Ok(result.modified_count == 1)\n    }\n\n    pub async fn release_run_lease(&self, run_id: Uuid, owner_id: Uuid, fencing_token: u64) -> Result<bool, TaskGraphStoreError> {\n        let now = chrono::Utc::now().to_rfc3339();\n        let result = self.backend.database().collection::<TaskGraphDocument>(COLLECTION).update_one(\n            doc! { "run_id": run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64 },\n            doc! { "$set": { "lease_owner_id": mongodb::bson::Bson::Null, "lease_expires_at": now } }, None,\n        ).await?;\n        Ok(result.modified_count == 1)\n    }\n\n    /// A worker checkpoint is accepted only while its owner and fencing token\n    /// still match the unexpired lease. A takeover makes every old write fail.\n    pub async fn save_fenced(&self, graph: &TaskGraph, owner_id: Uuid, fencing_token: u64) -> Result<bool, TaskGraphStoreError> {\n        graph.validate()?;\n        let now = chrono::Utc::now().to_rfc3339();\n        let collection = self.backend.database().collection::<TaskGraphDocument>(COLLECTION);\n        let mut document = collection.find_one(doc! { "run_id": graph.run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64, "lease_expires_at": { "$gt": &now } }, None).await?;\n        let Some(mut document) = document.take() else { return Ok(false); };\n        let lease_owner_id = document.lease_owner_id.take();\n        let lease_expires_at = document.lease_expires_at.clone();\n        let mut replacement = TaskGraphDocument::from(graph);\n        replacement.fencing_token = fencing_token as i64;\n        replacement.lease_owner_id = lease_owner_id;\n        replacement.lease_expires_at = lease_expires_at;\n        let result = collection.replace_one(doc! { "run_id": graph.run_id.to_string(), "lease_owner_id": owner_id.to_string(), "fencing_token": fencing_token as i64, "lease_expires_at": { "$gt": now } }, replacement, ReplaceOptions::builder().upsert(false).build()).await?;\n        Ok(result.modified_count == 1)\n    }\n\n    /// Dispatch dependency-ready batches concurrently, checkpointing before dispatch
+    /// Claim the run with a monotonically increasing fencing token. The claim is
+    /// atomic with graph storage, so every subsequent graph checkpoint can reject
+    /// stale workers using the same document and token.
+    pub async fn claim_run_lease(
+        &self,
+        run_id: Uuid,
+        owner_id: Uuid,
+        lease_duration: Duration,
+    ) -> Result<Option<u64>, TaskGraphStoreError> {
+        let now = chrono::Utc::now();
+        let expires = (now
+            + chrono::Duration::from_std(lease_duration)
+                .unwrap_or_else(|_| chrono::Duration::seconds(1)))
+        .to_rfc3339();
+        let collection = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION);
+        let options = FindOneAndUpdateOptions::builder()
+            .return_document(ReturnDocument::After)
+            .build();
+        let claimed = collection
+            .find_one_and_update(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "lease_expires_at": { "$lte": now.to_rfc3339() }
+                },
+                doc! {
+                    "$inc": { "fencing_token": 1_i64 },
+                    "$set": {
+                        "lease_owner_id": owner_id.to_string(),
+                        "lease_expires_at": expires
+                    }
+                },
+                options,
+            )
+            .await?;
+        Ok(claimed.and_then(|document| u64::try_from(document.fencing_token).ok()))
+    }
+
+    pub async fn renew_run_lease(
+        &self,
+        run_id: Uuid,
+        owner_id: Uuid,
+        fencing_token: u64,
+        lease_duration: Duration,
+    ) -> Result<bool, TaskGraphStoreError> {
+        let now = chrono::Utc::now();
+        let expires = (now
+            + chrono::Duration::from_std(lease_duration)
+                .unwrap_or_else(|_| chrono::Duration::seconds(1)))
+        .to_rfc3339();
+        let result = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION)
+            .update_one(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "lease_owner_id": owner_id.to_string(),
+                    "fencing_token": fencing_token as i64,
+                    "lease_expires_at": { "$gt": now.to_rfc3339() }
+                },
+                doc! { "$set": { "lease_expires_at": expires } },
+                None,
+            )
+            .await?;
+        Ok(result.modified_count == 1)
+    }
+
+    pub async fn release_run_lease(
+        &self,
+        run_id: Uuid,
+        owner_id: Uuid,
+        fencing_token: u64,
+    ) -> Result<bool, TaskGraphStoreError> {
+        let now = chrono::Utc::now().to_rfc3339();
+        let result = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION)
+            .update_one(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "lease_owner_id": owner_id.to_string(),
+                    "fencing_token": fencing_token as i64
+                },
+                doc! {
+                    "$set": {
+                        "lease_owner_id": mongodb::bson::Bson::Null,
+                        "lease_expires_at": now
+                    }
+                },
+                None,
+            )
+            .await?;
+        Ok(result.modified_count == 1)
+    }
+
+    /// A worker checkpoint is accepted only while its owner and fencing token
+    /// still match the unexpired lease. A takeover makes every old write fail.
+    pub async fn save_fenced(
+        &self,
+        graph: &TaskGraph,
+        owner_id: Uuid,
+        fencing_token: u64,
+    ) -> Result<bool, TaskGraphStoreError> {
+        graph.validate()?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let collection = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION);
+        let mut document = collection
+            .find_one(
+                doc! {
+                    "run_id": graph.run_id.to_string(),
+                    "lease_owner_id": owner_id.to_string(),
+                    "fencing_token": fencing_token as i64,
+                    "lease_expires_at": { "$gt": &now }
+                },
+                None,
+            )
+            .await?;
+        let Some(mut document) = document.take() else {
+            return Ok(false);
+        };
+        let lease_owner_id = document.lease_owner_id.take();
+        let lease_expires_at = document.lease_expires_at.clone();
+        let mut replacement = TaskGraphDocument::from(graph);
+        replacement.fencing_token = fencing_token as i64;
+        replacement.lease_owner_id = lease_owner_id;
+        replacement.lease_expires_at = lease_expires_at;
+        let result = collection
+            .replace_one(
+                doc! {
+                    "run_id": graph.run_id.to_string(),
+                    "lease_owner_id": owner_id.to_string(),
+                    "fencing_token": fencing_token as i64,
+                    "lease_expires_at": { "$gt": now }
+                },
+                replacement,
+                ReplaceOptions::builder().upsert(false).build(),
+            )
+            .await?;
+        Ok(result.modified_count == 1)
+    }
+
+    /// Dispatch dependency-ready batches concurrently, checkpointing before dispatch
     /// and after each completion so process restart can resume from durable state.
-    pub async fn execute_ready(&self, run_id: Uuid, owner_id: Uuid, lease_duration: Duration, concurrency_limit: usize, executor: Arc<dyn TaskNodeExecutor>) -> Result<TaskGraph, TaskGraphStoreError> {
+    pub async fn execute_ready(
+        &self,
+        run_id: Uuid,
+        owner_id: Uuid,
+        lease_duration: Duration,
+        concurrency_limit: usize,
+        executor: Arc<dyn TaskNodeExecutor>,
+    ) -> Result<TaskGraph, TaskGraphStoreError> {
         let duration = lease_duration.max(Duration::from_secs(3));
-        let fencing_token = self.claim_run_lease(run_id, owner_id, duration).await?
-            .ok_or_else(|| TaskGraphStoreError::Executor("supervisor run is leased by another worker".into()))?;
+        let fencing_token = self
+            .claim_run_lease(run_id, owner_id, duration)
+            .await?
+            .ok_or_else(|| {
+                TaskGraphStoreError::Executor(
+                    "supervisor run is leased by another worker".into(),
+                )
+            })?;
         let heartbeat_store = self.clone();
         let heartbeat = tokio::spawn(async move {
             loop {
                 tokio::time::sleep((duration / 3).max(Duration::from_secs(1))).await;
-                match heartbeat_store.renew_run_lease(run_id, owner_id, fencing_token, duration).await {
+                match heartbeat_store
+                    .renew_run_lease(run_id, owner_id, fencing_token, duration)
+                    .await
+                {
                     Ok(true) => {}
                     Ok(false) => break,
-                    Err(error) => { tracing::error!(%error, %run_id, "supervisor run lease heartbeat failed"); break; }
+                    Err(error) => {
+                        tracing::error!(%error, %run_id, "supervisor run lease heartbeat failed");
+                        break;
+                    }
                 }
             }
         });
-        let result = self.execute_ready_fenced(run_id, owner_id, fencing_token, concurrency_limit, executor).await;
+        let result = self
+            .execute_ready_fenced(run_id, owner_id, fencing_token, concurrency_limit, executor)
+            .await;
         heartbeat.abort();
-        if let Err(error) = self.release_run_lease(run_id, owner_id, fencing_token).await {
+        if let Err(error) = self
+            .release_run_lease(run_id, owner_id, fencing_token)
+            .await
+        {
             tracing::error!(%error, %run_id, "supervisor run lease release failed");
         }
         result
     }
 
-    async fn execute_ready_fenced(&self, run_id: Uuid, owner_id: Uuid, fencing_token: u64, concurrency_limit: usize, executor: Arc<dyn TaskNodeExecutor>) -> Result<TaskGraph, TaskGraphStoreError> {
-        let mut graph = self.load(run_id).await?.ok_or(TaskGraphStoreError::InvalidDocument)?;
+    async fn execute_ready_fenced(
+        &self,
+        run_id: Uuid,
+        owner_id: Uuid,
+        fencing_token: u64,
+        concurrency_limit: usize,
+        executor: Arc<dyn TaskNodeExecutor>,
+    ) -> Result<TaskGraph, TaskGraphStoreError> {
+        let mut graph = self
+            .load(run_id)
+            .await?
+            .ok_or(TaskGraphStoreError::InvalidDocument)?;
         let limit = concurrency_limit.clamp(1, 64);
         loop {
             let batch = graph.ready_nodes_with_limit(limit);
-            if batch.is_empty() { break; }
+            if batch.is_empty() {
+                break;
+            }
             let mut dispatch = Vec::with_capacity(batch.len());
             for node_id in batch {
-                let agent_id = executor.select_agent(graph.nodes.get(&node_id).ok_or(TaskGraphStoreError::InvalidDocument)?).await.map_err(TaskGraphStoreError::Executor)?;
+                let agent_id = executor
+                    .select_agent(
+                        graph
+                            .nodes
+                            .get(&node_id)
+                            .ok_or(TaskGraphStoreError::InvalidDocument)?,
+                    )
+                    .await
+                    .map_err(TaskGraphStoreError::Executor)?;
                 graph.mark_running(node_id)?;
-                let node = graph.nodes.get_mut(&node_id).ok_or(TaskGraphStoreError::InvalidDocument)?;
+                let node = graph
+                    .nodes
+                    .get_mut(&node_id)
+                    .ok_or(TaskGraphStoreError::InvalidDocument)?;
                 node.assigned_agent_id = Some(agent_id);
                 dispatch.push(node.clone());
             }
-            if !self.save_fenced(&graph, owner_id, fencing_token).await? { return Err(TaskGraphStoreError::Executor("run lease lost before dispatch".into())); }
+            if !self
+                .save_fenced(&graph, owner_id, fencing_token)
+                .await?
+            {
+                return Err(TaskGraphStoreError::Executor(
+                    "run lease lost before dispatch".into(),
+                ));
+            }
             let mut pending = futures_util::stream::FuturesUnordered::new();
             for node in dispatch {
                 let executor = executor.clone();
-                pending.push(async move { let id = node.id; (id, executor.execute(run_id, fencing_token, node).await) });
+                pending.push(async move {
+                    let id = node.id;
+                    (id, executor.execute(run_id, fencing_token, node).await)
+                });
             }
             while let Some((node_id, result)) = pending.next().await {
-                match result { Ok(artifact_id) => graph.mark_succeeded(node_id, vec![artifact_id])?, Err(error) => graph.mark_failed(node_id, error)? }
-                if !self.save_fenced(&graph, owner_id, fencing_token).await? { return Err(TaskGraphStoreError::Executor("stale supervisor worker checkpoint rejected".into())); }
+                match result {
+                    Ok(artifact_id) => graph.mark_succeeded(node_id, vec![artifact_id])?,
+                    Err(error) => graph.mark_failed(node_id, error)?,
+                }
+                if !self
+                    .save_fenced(&graph, owner_id, fencing_token)
+                    .await?
+                {
+                    return Err(TaskGraphStoreError::Executor(
+                        "stale supervisor worker checkpoint rejected".into(),
+                    ));
+                }
             }
         }
         Ok(graph)
