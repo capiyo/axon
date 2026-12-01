@@ -14,6 +14,9 @@ dist/
 !.env.example
 *.pem
 *.key
+*.p8
+*service-account*.json
+*-firebase-adminsdk-*.json
 
 # Editors / OS
 .DS_Store
