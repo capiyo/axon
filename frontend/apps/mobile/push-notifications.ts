@@ -102,3 +102,20 @@ export function onForegroundFcmMessage(callback: () => void): () => void {
     return () => undefined;
   }
 }
+
+/** Bring the notification inbox forward when a background FCM notification is tapped. */
+export function onFcmNotificationOpened(callback: () => void): () => void {
+  if (Platform.OS === "web") return () => undefined;
+  try {
+    const unsubscribe = messaging().onNotificationOpenedApp(() => callback());
+    void messaging()
+      .getInitialNotification()
+      .then(message => {
+        if (message) callback();
+      })
+      .catch(() => undefined);
+    return unsubscribe;
+  } catch {
+    return () => undefined;
+  }
+}
