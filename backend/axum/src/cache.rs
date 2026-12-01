@@ -174,7 +174,7 @@ impl CacheLayer {
                 doc! {
                     "_id": &cache_key,
                     "namespace": namespace,
-                    "expires_at": { "$gt": BsonDateTime::from_chrono(now) },
+                    "expires_at": { "$gt": BsonDateTime::from_millis(now.timestamp_millis()) },
                 },
                 None,
             )
@@ -184,8 +184,10 @@ impl CacheLayer {
         };
         self.memory.write().await.insert(
             cache_key,
+            namespace.to_owned(),
             document.value.clone(),
-            document.expires_at.to_chrono(),
+            DateTime::<Utc>::from_timestamp_millis(document.expires_at.timestamp_millis())
+                .unwrap_or_else(Utc::now),
             self.max_entries,
         );
         Ok(Some(document.value))
@@ -212,7 +214,7 @@ impl CacheLayer {
             id: cache_key.clone(),
             namespace: namespace.to_owned(),
             value: value.clone(),
-            expires_at: BsonDateTime::from_chrono(expires_at),
+            expires_at: BsonDateTime::from_millis(expires_at.timestamp_millis()),
             created_at: BsonDateTime::from_chrono(now),
         };
         self.collection
