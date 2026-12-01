@@ -565,17 +565,15 @@ impl AppState {
         notification_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, String> {
-        self.mongo_entities.as_ref()
+        self.mongo_entities
+            .as_ref()
             .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?
             .mark_notification_read(notification_id, user_id)
             .await
             .map_err(|error| error.to_string())
     }
 
-    pub async fn mark_all_notifications_read(
-        &self,
-        user_id: Uuid,
-    ) -> Result<u64, String> {
+    pub async fn mark_all_notifications_read(&self, user_id: Uuid) -> Result<u64, String> {
         self.mongo_entities.as_ref()
             .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?
             .mark_all_notifications_read(user_id)
