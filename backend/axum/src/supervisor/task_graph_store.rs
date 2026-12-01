@@ -437,15 +437,23 @@ impl MongoTaskGraphStore {
             }
             let mut dispatch = Vec::with_capacity(batch.len());
             for node_id in batch {
-                let agent_id = executor
-                    .select_agent(
-                        graph
-                            .nodes
-                            .get(&node_id)
-                            .ok_or(TaskGraphStoreError::InvalidDocument)?,
-                    )
-                    .await
-                    .map_err(TaskGraphStoreError::Executor)?;
+                let candidate = graph
+                    .nodes
+                    .get(&node_id)
+                    .ok_or(TaskGraphStoreError::InvalidDocument)?;
+                let agent_id = match executor.select_agent(candidate).await {
+                    Ok(agent_id) => agent_id,
+                    Err(reason) if reason.starts_with("blocked_no_eligible_agent") => {
+                        graph.mark_blocked_no_eligible_agent(node_id, reason)?;
+                        if !self.save_fenced(&graph, owner_id, fencing_token).await? {
+                            return Err(TaskGraphStoreError::Executor(
+                                "run lease lost while recording blocked node".into(),
+                            ));
+                        }
+                        continue;
+                    }
+                    Err(reason) => return Err(TaskGraphStoreError::Executor(reason)),
+                };
                 graph.mark_running(node_id)?;
                 let node = graph
                     .nodes
