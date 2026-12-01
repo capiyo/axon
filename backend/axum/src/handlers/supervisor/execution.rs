@@ -57,7 +57,7 @@ async fn execute_assigned_run(
     let mut run = find_run(state, workspace_id, run_id).await?;
 
     if matches!(
-        run.status,
+        &run.status,
         SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
     ) {
         return Ok(run);
@@ -97,11 +97,11 @@ async fn execute_assigned_run(
             if run.checklist_proposals.iter().any(|proposal| proposal.writer_id == writer_id) {
                 continue;
             }
-            let (system, objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
-            let provider = providers.get(&models.get(&decision.chosen_model_id)
-                .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned model is no longer in the registry."))?.provider_id)
+            let model = models.get(&decision.chosen_model_id)
+                .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned model is no longer in the registry."))?;
+            let provider = providers.get(&model.provider_id)
                 .ok_or_else(|| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is no longer in the registry."))?;
-            let model = models.get(&decision.chosen_model_id).unwrap();
+            let (system, objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
             let runtime = AgentRuntime::from_registry(provider, model)
                 .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned provider is not configured on the server."))?;
             let response = runtime.execute(&system, &objective, &format!("axon-supervisor-{}-{}", run.id, decision.id))
@@ -123,7 +123,7 @@ async fn execute_assigned_run(
         }
     }
 
-    if matches!(run.status, SupervisorRunStatus::ReadyForWorkers | SupervisorRunStatus::WorkersRunning) {
+    if matches!(&run.status, SupervisorRunStatus::ReadyForWorkers | SupervisorRunStatus::WorkersRunning) {
         let checklist_text = run.merged_checklist.iter()
             .map(|item| format!("- {}: {} [{}]", item.key, item.summary, item.acceptance_criteria.join("; ")))
             .collect::<Vec<_>>().join("\n");
