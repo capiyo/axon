@@ -279,7 +279,7 @@ mod tests {
     fn multi_head_attention_ranks_matching_keys() {
         let id = Uuid::new_v4();
         let query = AttentionQuery {
-            query: q(vec![1.0, 0.0, 1.0, 0.0]),
+            query: q(vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]),
             heads: 2,
             tags: BTreeSet::new(),
             dependency_ids: BTreeSet::new(),
@@ -287,8 +287,8 @@ mod tests {
         let ranked = qkv_attention(
             &query,
             &[
-                memory(Uuid::new_v4(), vec![0.0, 1.0, 0.0, 1.0], 1.0),
-                memory(id, vec![1.0, 0.0, 1.0, 0.0], 0.8),
+                memory(Uuid::new_v4(), vec![0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0], 1.0),
+                memory(id, vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0], 0.8),
             ],
         )
         .unwrap();
@@ -296,7 +296,7 @@ mod tests {
     }
     #[test]
     fn attention_rejects_vectors_from_different_qoin_model_versions() {
-        let mut historical = memory(Uuid::new_v4(), vec![1.0, 0.0, 1.0, 0.0], 0.8);
+        let mut historical = memory(Uuid::new_v4(), vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0], 0.8);
         historical.key.model_version = "edge-map-v0".into();
         let query = AttentionQuery {
             query: q(vec![1.0, 0.0, 1.0, 0.0]),
