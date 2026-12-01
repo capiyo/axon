@@ -1,0 +1,126 @@
+[CmdletBinding()]
+param(
+    [ValidateSet("apk", "aab", "both")]
+    [string]$Artifact = "aab",
+    [switch]$SkipClean,
+    [switch]$SkipPrebuild
+)
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+$MobileRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$BuildRoot = "D:\AxonBuild"
+$env:GRADLE_USER_HOME = Join-Path $BuildRoot "gradle"
+$env:npm_config_cache = Join-Path $BuildRoot "npm"
+$env:TEMP = Join-Path $BuildRoot "tmp"
+$env:TMP = $env:TEMP
+$env:EXPO_NO_TELEMETRY = "1"
+$SigningRoot = "D:\FunspotData\android-signing"
+$DefaultKeystore = Join-Path $SigningRoot "funspot-upload.jks"
+
+function Ensure-Directory([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+}
+function Remove-GeneratedPath([string]$Path) {
+    if (Test-Path -LiteralPath $Path) {
+        Write-Host "Cleaning generated output: $Path" -ForegroundColor DarkGray
+        Remove-Item -LiteralPath $Path -Recurse -Force
+    }
+}
+foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
+
+$Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
+$Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "funzykey" }
+if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
+    throw "Original Funspot keystore not found at '$Keystore'. Put it at '$DefaultKeystore' or set AXON_ANDROID_KEYSTORE. Do not generate a replacement key."
+}
+if (-not $env:AXON_ANDROID_KEYSTORE_PASSWORD) {
+    $secure = Read-Host "Funspot keystore password" -AsSecureString
+    $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
+}
+if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
+$env:AXON_ANDROID_KEY_ALIAS = $Alias
+$env:AXON_ANDROID_KEYSTORE = $Keystore
+
+Push-Location $MobileRoot
+try {
+    $appConfig = Get-Content -Raw "app.json" | ConvertFrom-Json
+    $applicationId = $appConfig.expo.android.package
+    if ($applicationId -ne "com.tech.Funzy") {
+        throw "Expected Android applicationId com.tech.Funzy for the reused Funspot Firebase registration; app.json currently has '$applicationId'."
+    }
+
+    if (-not $SkipClean) {
+        foreach ($relative in @("android\app\build", "android\build", "android\.gradle", ".expo", ".turbo", "node_modules\.cache", "android\app\.cxx")) {
+            Remove-GeneratedPath (Join-Path $MobileRoot $relative)
+        }
+        Write-Host "Generated outputs cleaned; signing files and D-drive dependency downloads preserved." -ForegroundColor Green
+    }
+
+    if (-not (Test-Path "node_modules\expo\bin\cli")) {
+        Write-Host "Installing mobile dependencies (npm cache is on D:)." -ForegroundColor Cyan
+        npm.cmd install --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw "npm install failed with exit code $LASTEXITCODE" }
+    }
+
+    if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
+        npx.cmd expo prebuild --platform android --no-install
+        if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
+    }
+
+    $gradleFile = Join-Path $MobileRoot "android\app\build.gradle"
+    if (-not (Test-Path $gradleFile)) { throw "Missing generated Gradle file: $gradleFile" }
+    $gradle = Get-Content -Raw $gradleFile
+
+    if ($gradle -notmatch "AXON_FUNSPOT_RELEASE_SIGNING") {
+        $signingBlock = @'
+
+    // AXON_FUNSPOT_RELEASE_SIGNING: credentials are read from process environment only.
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("AXON_ANDROID_KEYSTORE"))
+            storePassword System.getenv("AXON_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("AXON_ANDROID_KEY_ALIAS")
+            keyPassword System.getenv("AXON_ANDROID_KEY_PASSWORD")
+        }
+    }
+'@
+        if ($gradle -notmatch "(?m)^\s*buildTypes\s*\{") { throw "Could not locate Gradle buildTypes block; refusing unsafe edit." }
+        $gradle = [regex]::Replace($gradle, "(?m)^(\s*)buildTypes\s*\{", ($signingBlock + [Environment]::NewLine + '$1buildTypes {'), 1)
+    }
+
+    $releasePattern = "(?s)(buildTypes\s*\{.*?\brelease\s*\{.*?)(signingConfig\s+signingConfigs\.(?:debug|release))"
+    if ([regex]::IsMatch($gradle, $releasePattern)) {
+        $gradle = [regex]::Replace($gradle, $releasePattern, '$1signingConfig signingConfigs.release', 1)
+    } else {
+        $releaseOpen = "(?s)(buildTypes\s*\{.*?\brelease\s*\{)"
+        if (-not [regex]::IsMatch($gradle, $releaseOpen)) { throw "Could not locate release buildType in Gradle file." }
+        $gradle = [regex]::Replace($gradle, $releaseOpen, ('$1' + [Environment]::NewLine + '            signingConfig signingConfigs.release'), 1)
+    }
+    Set-Content -LiteralPath $gradleFile -Value $gradle -NoNewline
+
+    Push-Location (Join-Path $MobileRoot "android")
+    try {
+        if ($Artifact -in @("apk", "both")) {
+            .\gradlew.bat --no-daemon :app:assembleRelease
+            if ($LASTEXITCODE -ne 0) { throw "APK build failed: $LASTEXITCODE" }
+        }
+        if ($Artifact -in @("aab", "both")) {
+            .\gradlew.bat --no-daemon :app:bundleRelease
+            if ($LASTEXITCODE -ne 0) { throw "AAB build failed: $LASTEXITCODE" }
+        }
+        if ($Artifact -in @("apk", "both")) {
+            $apk = Join-Path (Get-Location) "app\build\outputs\apk\release\app-release.apk"
+            if (-not (Test-Path $apk)) { throw "APK output missing: $apk" }
+            Write-Host "Built: $apk" -ForegroundColor Green
+        }
+        if ($Artifact -in @("aab", "both")) {
+            $aab = Join-Path (Get-Location) "app\build\outputs\bundle\release\app-release.aab"
+            if (-not (Test-Path $aab)) { throw "AAB output missing: $aab" }
+            Write-Host "Built: $aab" -ForegroundColor Green
+        }
+    } finally { Pop-Location }
+} finally {
+    Remove-Item Env:AXON_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:AXON_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
+    Pop-Location
+}
