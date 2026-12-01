@@ -206,6 +206,7 @@ pub async fn reload_provider_configuration(
     let summary = crate::provider_pool::reload_providers(&state).await.map_err(|_| {
         error(StatusCode::INTERNAL_SERVER_ERROR, "Provider configuration could not be reloaded.")
     })?;
+    crate::resume_pending_task_graphs(state.clone()).await;
     Ok(Json(summary))
 }
 
