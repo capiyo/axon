@@ -82,6 +82,60 @@ async fn index_chat_history(
     }
 }
 
+async fn index_chat_detail(
+    state: &AppState,
+    owner_id: Uuid,
+    detail: &ChatDetail,
+) {
+    index_chat_history(state, detail.chat.workspace_id, owner_id, &detail.messages).await;
+    let (Some(memory_store), Some(vector_provider)) = (
+        state.memory_store.as_ref(),
+        state.memory_vector_provider.as_ref(),
+    ) else {
+        return;
+    };
+    let approved_memory = detail.memory
+        .iter()
+        .filter(|entry| entry.status == "approved")
+        .take(30)
+        .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let recent_messages = detail.messages
+        .iter()
+        .rev()
+        .take(24)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|message| format!("[{}] {}", message.role, message.content.chars().take(1_200).collect::<String>()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let summary = format!(
+        "Conversation title: {}\nApproved conversation memories:\n{}\nRecent conversation history:\n{}",
+        detail.chat.title,
+        approved_memory,
+        recent_messages,
+    );
+    if let Err(index_error) = memory_store
+        .index_chat_summary(
+            detail.chat.workspace_id,
+            owner_id,
+            detail.chat.id,
+            &summary,
+            detail.chat.updated_at,
+            vector_provider.as_ref(),
+        )
+        .await
+    {
+        tracing::warn!(
+            %index_error,
+            chat_id = %detail.chat.id,
+            "chat summary embedding could not be updated"
+        );
+    }
+}
+
 async fn require_workspace_member(
     state: &AppState,
     user: &AuthenticatedUser,
@@ -143,7 +197,7 @@ pub async fn get_chat(
         match cache.get(&cache_namespace, &cache_key).await {
             Ok(Some(value)) => {
                 if let Ok(detail) = serde_json::from_value::<ChatDetail>(value) {
-                    index_chat_history(&state, workspace_id, user.user_id, &detail.messages).await;
+                    index_chat_detail(&state, user.user_id, &detail).await;
                     return Ok(Json(detail));
                 }
                 let _ = cache.invalidate(&cache_namespace, &cache_key).await;
