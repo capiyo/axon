@@ -93,7 +93,7 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
   const { theme } = useAxonTheme();
   return (
     <Pressable onPress={onPress} disabled={disabled} style={{ borderRadius: 10, backgroundColor: secondary ? theme.color.surfaceRaised : theme.color.primary, paddingVertical: 12, paddingHorizontal: 14, alignItems: "center", marginVertical: 5, opacity: disabled ? 0.45 : 1 }}>
-      <Text style={{ color: secondary ? theme.color.primary : theme.color.primaryText, fontSize: 11, fontWeight: "800" }}>{label}</Text>
+      <Text style={{ color: secondary ? theme.color.link : theme.color.primaryText, fontSize: 11, fontWeight: "800" }}>{label}</Text>
     </Pressable>
   );
 }
