@@ -65,7 +65,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(provider)
         }
         None => {
-            tracing::warn!("semantic embeddings are not configured; using deterministic lexical fallback");
+            tracing::warn!(
+                "semantic embeddings are not configured; using deterministic lexical fallback"
+            );
             Arc::new(LexicalMemoryVectorProvider)
         }
     };
@@ -209,10 +211,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let platform_port = env::var("PORT").ok();
     let host = env::var("AXON_HOST").unwrap_or_else(|_| {
-        if platform_port.is_some() { "0.0.0.0".to_owned() } else { "127.0.0.1".to_owned() }
+        if platform_port.is_some() {
+            "0.0.0.0".to_owned()
+        } else {
+            "127.0.0.1".to_owned()
+        }
     });
-    let port = env::var("AXON_PORT").ok()
-        .or(platform_port).unwrap_or_else(|| "8080".to_owned()).parse::<u16>()?;
+    let port = env::var("AXON_PORT")
+        .ok()
+        .or(platform_port)
+        .unwrap_or_else(|| "8080".to_owned())
+        .parse::<u16>()?;
     let address: SocketAddr = format!("{host}:{port}").parse()?;
 
     backend.ping().await?;
