@@ -11,6 +11,7 @@ pub mod auth_middleware;
 mod auth_middleware_tests;
 #[path = "capabilities/domain.rs"]
 pub mod capability;
+pub mod cache;
 pub mod chat_memory;
 #[path = "config/mod.rs"]
 pub mod config;
