@@ -992,7 +992,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <Pressable style={styles.mobileMenuItem} onPress={() => { setActiveTab("explore"); setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Explore agents</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setSelected(null); setActiveTab("chats"); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>All workspaces</Text></Pressable>
-          <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: axonTheme.color.error }]}>Sign out</Text></Pressable>
+          <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: axonTheme.color.errorText }]}>Sign out</Text></Pressable>
         </View> : null}
         {selected ? <HomeScreen activeTab={activeTab} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveTab(tab); setMobileChatOpen(false); }} /> : null}
 
@@ -1083,7 +1083,7 @@ function createStyles(axonTheme: AxonTheme) { return StyleSheet.create({
   error: { backgroundColor: axonTheme.color.surfaceRaised, borderRadius: 10, padding: 12, marginTop: 14 },
   errorText: { color: axonTheme.color.danger, fontSize: 11 },
   footer: { color: axonTheme.color.textSubtle, fontSize: 9, letterSpacing: 1.1, marginTop: 34, textAlign: "center" },
-  warning: { color: axonTheme.color.warning, fontSize: 10, lineHeight: 15, marginTop: 10, textAlign: "center" },
+  warning: { color: axonTheme.color.warningText, fontSize: 10, lineHeight: 15, marginTop: 10, textAlign: "center" },
 
   mobileRoot: { flex:  1, backgroundColor: axonTheme.color.canvas },
   mobileHeader: { minHeight: 64, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: axonTheme.color.canvas },
