@@ -574,7 +574,8 @@ impl AppState {
     }
 
     pub async fn mark_all_notifications_read(&self, user_id: Uuid) -> Result<u64, String> {
-        self.mongo_entities.as_ref()
+        self.mongo_entities
+            .as_ref()
             .ok_or_else(|| "MongoDB notification storage is unavailable".to_owned())?
             .mark_all_notifications_read(user_id)
             .await
