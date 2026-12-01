@@ -599,3 +599,22 @@ impl AppState {
         mongo_ready && (self.mongo_entities.is_some() || self.storage.is_some())
     }
 }
+
+#[cfg(test)]
+mod supervisor_run_lock_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn supervisor_run_locks_are_shared_per_run_and_isolated_between_runs() {
+        let state = AppState::default();
+        let first_id = Uuid::new_v4();
+        let second_id = Uuid::new_v4();
+
+        let first = state.lock_supervisor_run(first_id).await;
+        let same = state.lock_supervisor_run(first_id).await;
+        let second = state.lock_supervisor_run(second_id).await;
+
+        assert!(Arc::ptr_eq(&first, &same));
+        assert!(!Arc::ptr_eq(&first, &second));
+    }
+}

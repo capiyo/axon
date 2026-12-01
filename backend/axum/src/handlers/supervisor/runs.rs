@@ -15,7 +15,7 @@ pub async fn list_runs(
         })
         .cloned()
         .collect();
-    runs.sort_by_key(|run| std::cmp::Reverse(run.updated_at));
+    runs.sort_by_key(|run| std::cmp::Reverse(run.updated_at.clone()));
     Ok(Json(runs))
 }
 

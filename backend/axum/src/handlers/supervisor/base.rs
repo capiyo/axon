@@ -404,3 +404,39 @@ async fn find_run(
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Supervisor run not found."))
 }
 
+
+#[cfg(test)]
+mod supervisor_access_tests {
+    use super::*;
+
+    fn test_user(user_id: Uuid) -> AuthenticatedUser {
+        AuthenticatedUser {
+            user_id,
+            identity_subject: format!("test:{user_id}"),
+            email: None,
+            personal_workspace_id: Uuid::new_v4(),
+            is_platform_admin: false,
+        }
+    }
+
+    #[test]
+    fn chat_linked_runs_are_private_to_their_creator() {
+        let owner_id = Uuid::new_v4();
+        let other_id = Uuid::new_v4();
+        let mut run = SupervisorRun::new(
+            Uuid::new_v4(),
+            "Private Chat run".into(),
+            "Verify Chat-linked supervisor access.".into(),
+        )
+        .unwrap();
+        run.created_by = owner_id;
+        run.source_chat_id = Some(Uuid::new_v4());
+
+        assert!(require_run_owner(&test_user(owner_id), &run).is_ok());
+        assert!(require_run_owner(&test_user(other_id), &run).is_err());
+
+        // Workspace-level runs without a private Chat origin remain collaborative.
+        run.source_chat_id = None;
+        assert!(require_run_owner(&test_user(other_id), &run).is_ok());
+    }
+}
