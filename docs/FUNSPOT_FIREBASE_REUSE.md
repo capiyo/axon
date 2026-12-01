@@ -48,10 +48,20 @@ Profile photos are uploaded to:
 Workspace files are uploaded to:
 `users/{firebaseUid}/workspaces/{workspaceId}/uploads/{timestamp}-{filename}`.
 
-This path convention is not an authorization boundary. Firebase Storage rules
-must enforce authenticated UID ownership and workspace membership. Axon's
-MongoDB remains authoritative for workspaces, permissions, and application
-data. No MongoDB URI or credentials are placed in Firebase.
+The repository now includes `storage.rules` and `firebase.json`. The rules
+restrict profile and workspace objects to the authenticated Firebase UID,
+validate profile image types, cap profile images at 5 MiB and workspace files
+at 50 MiB, and deny all unlisted paths. Deploy them to the shared project with
+`firebase deploy --only storage --project funzy-d56d7` after reviewing the
+impact on existing Funspot objects.
+
+Firebase Storage rules cannot query Axon's MongoDB membership records. These
+rules therefore provide per-UID isolation, not shared-workspace membership
+authorization. A user can only access objects under their own UID prefix;
+shared workspace file access needs a backend-mediated authorization/download
+flow before it is enabled. Axon's MongoDB remains authoritative for workspaces,
+permissions, and application data. No MongoDB URI or credentials are placed
+in Firebase.
 
 ## Notifications
 
