@@ -68,6 +68,23 @@ These items are not claimed complete merely because implementation files or depl
 
 The detailed capability matrix, safety model and acceptance criteria are in [Autonomous execution capability audit](AUTONOMOUS_EXECUTION.md).
 
+
+## Verification snapshot — 2026-12-01
+
+- **WRITTEN:** Rust CI commands are configured on `master`, including `cargo check --workspace --all-targets`; web build/typecheck and mobile typecheck jobs are configured. The bounded task-graph module and unit tests are written.
+- **TESTED:** No current-master backend or frontend commands were run in this session. The environment has Node.js v22.16.0 and npm 10.9.2, but no `cargo` or `rustc`. The local clone attempt failed with `Could not resolve host: github.com`; therefore the project dependencies and source tree were not available locally.
+- **VALIDATED:** No end-to-end prompt → graph → parallel workers → repair → independent verification → persisted outcome flow has been validated. No production deployment or multi-instance lease test is claimed.
+- **Frontend lint:** `frontend/apps/web/package.json` defines `build` (which runs TypeScript project compilation and Vite); `frontend/apps/mobile/package.json` defines `typecheck`. Neither currently defines a `lint` script.
+- **Branch policy:** repository metadata still reports `main` as the default branch. `master` is the requested working branch. The default-branch setting has not been changed.
+
+The exact failed local baseline attempt was:
+```text
+git clone --branch master --single-branch https://github.com/capiyo/axon.git /tmp/axon
+fatal: unable to access 'https://github.com/capiyo/axon.git/': Could not resolve host: github.com
+```
+
+Do not promote WRITTEN items to TESTED or VALIDATED until the exact commit's commands and acceptance tests have actually completed successfully.
+
 ## Development policy
 
 - `master` is the sole authoritative branch.
