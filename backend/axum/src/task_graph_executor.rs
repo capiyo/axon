@@ -123,7 +123,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         let run = self.state.supervisor_runs.read().await.get(&run_id).cloned()
             .ok_or_else(|| "supervisor run is unavailable".to_owned())?;
         let mut excluded = HashSet::new();
-        let mut next_agent = node.assigned_agent_id.or_else(|| None);
+        let mut next_agent = node.assigned_agent_id;
         if next_agent.is_none() {
             next_agent = Some(crate::provider_pool::select_provider_agent(&self.state, &node).await?);
         }
@@ -177,7 +177,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                     let (kind, should_failover, is_rate_limited) = match &error {
                         ProviderError::RateLimited { retry_after } => {
                             let configured = *self.state.provider_cooldown_seconds.read().await;
-                            let seconds = retry_after.map(|duration| duration.as_secs())
+                            let seconds = (*retry_after).map(|duration| duration.as_secs())
                                 .unwrap_or(if configured == 0 { 30 } else { configured });
                             cooldown_provider(&self.state, &agent.external_provider_id, seconds).await;
                             ("rate_limited", true, true)
