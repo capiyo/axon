@@ -1,5 +1,5 @@
 use axon_api::{
-    cache::CacheLayer,
+    cache::{CacheLayer, CachingMemoryVectorProvider},
     app,
     config::BackendConfig,
     memory::MemoryRepository,
@@ -72,7 +72,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_memory_repository(Some(capability_memory))
         .with_qoin_vector_client(qoin_vectors)
         .with_qoin_memory_scoring_config(config.qoin_memory_scoring)
-        .with_memory_vector_provider(Some(Arc::new(LexicalMemoryVectorProvider)))
+        .with_memory_vector_provider(Some(Arc::new(CachingMemoryVectorProvider::new(
+            Arc::new(LexicalMemoryVectorProvider),
+            cache.clone(),
+        ))))
         .with_google_verifier(verifier, simulator_enabled);
 
     let platform_port = env::var("PORT").ok();
