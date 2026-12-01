@@ -13,6 +13,10 @@ pub(super) fn router() -> Router<AppState> {
             routing::get(handlers::supervisor::get_run),
         )
         .route(
+            "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/execute",
+            routing::post(handlers::supervisor::execute_run),
+        )
+        .route(
             "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/checklists",
             routing::post(handlers::supervisor::submit_checklist),
         )
