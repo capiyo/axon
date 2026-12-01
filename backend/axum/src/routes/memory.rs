@@ -88,32 +88,4 @@ pub(super) fn router() -> Router<AppState> {
             "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-sessions/:session_id/documents",
             routing::get(handlers::memory_documents::get_agent_session_documents),
         )
-        .route(
-            "/api/v1/workspaces/:workspace_id/memory/index",
-            routing::post(handlers::memory::index_memory),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/memory/epoch",
-            routing::get(handlers::memory::latest_epoch),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/memory/qoin-vector",
-            routing::get(handlers::memory::latest_qoin_vector),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-context",
-            routing::post(handlers::memory::prepare_handover),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-sessions/:session_id/retrieve",
-            routing::post(handlers::memory::progressive_retrieval),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-sessions/:session_id/context",
-            routing::post(handlers::memory::retrieve_session_context),
-        )
-        .route(
-            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-sessions/:session_id/feedback",
-            routing::post(handlers::memory::record_session_feedback),
-        )
 }
