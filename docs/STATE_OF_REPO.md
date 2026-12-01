@@ -20,7 +20,7 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 - MongoDB-backed user provisioning and personal workspaces.
 - Workspace-scoped entities, membership and project authorization, agent credentials, audit records, task execution leases and model spend tracking.
 - MongoDB-backed Chats and Sessions, including transcript history, last-message previews, per-user unread counts, likes, archive state and approved project memory.
-- Chat prompts can create owner-scoped, persisted supervisor runs; terminal results are delivered back into the originating Session.
+- Chat prompts create owner-scoped, persisted supervisor runs; live stage updates, planner checklists, worker summaries, deterministic checks and independent reviews are visible inside the originating Session. Chat-linked runs remain private to their creator even in shared workspaces.
 - QKV multi-head attention is blended into the final Qoin memory rank (20% default, configurable and included in the scoring-policy hash); percentile normalization prevents softmax probability dilution as the candidate set grows.
 - Supervisor/task orchestration with persisted checkpoints, automatic bounded repair rounds and startup recovery for assigned runs, alongside manual provider handoff workflows.
 - React web, React Native mobile and Tauri desktop foundations.
