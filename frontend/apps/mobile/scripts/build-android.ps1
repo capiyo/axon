@@ -31,7 +31,7 @@ function Remove-GeneratedPath([string]$Path) {
 foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
 
 $Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
-$Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "FunzyKey" }
+$Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "funzykey" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
     throw "Original Funspot keystore not found at '$Keystore'. Put it in the Axon repository root as 'funspot-upload.jks' or set AXON_ANDROID_KEYSTORE. Do not generate a replacement key."
 }
@@ -58,10 +58,17 @@ try {
         Write-Host "Generated outputs cleaned; signing files and D-drive dependency downloads preserved." -ForegroundColor Green
     }
 
-    if (-not (Test-Path "node_modules\expo\bin\cli")) {
-        Write-Host "Installing mobile dependencies (npm cache is on D:)." -ForegroundColor Cyan
-        npm.cmd install --no-audit --no-fund
+    # Expo being present does not prove every config plugin is installed.
+    # In particular, the Firebase plugin must exist before Expo prebuild resolves app.json.
+    $expoCli = "node_modules\expo\bin\cli"
+    $firebasePlugin = "node_modules\@react-native-firebase\app\app.plugin.js"
+    if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin)) {
+        Write-Host "Installing/verifying mobile dependencies (npm cache is on D:)." -ForegroundColor Cyan
+        npm.cmd install --no-audit --no-fund --cache $env:npm_config_cache
         if ($LASTEXITCODE -ne 0) { throw "npm install failed with exit code $LASTEXITCODE" }
+    }
+    if (-not (Test-Path $firebasePlugin)) {
+        throw "Firebase Expo config plugin is still missing at '$firebasePlugin' after npm install. Check npm output before retrying prebuild."
     }
 
     if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
