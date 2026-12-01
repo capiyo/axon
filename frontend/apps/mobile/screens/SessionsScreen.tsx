@@ -19,10 +19,11 @@ import {
   View
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
 import { axonTheme } from "../../../packages/theme/src";
 import { auth } from "../firebase";
-import { registerForPushNotifications } from "../push-notifications";
+import { getCurrentDevicePushToken, registerForPushNotifications } from "../push-notifications";
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
@@ -236,6 +237,19 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setNotifications(page.items);
     setNotificationUnread(page.unread_count);
   }
+
+  useEffect(() => {
+    const received = Notifications.addNotificationReceivedListener(() => {
+      void refreshNotifications().catch(() => undefined);
+    });
+    const responded = Notifications.addNotificationResponseReceivedListener(() => {
+      void refreshNotifications().catch(() => undefined);
+    });
+    return () => {
+      received.remove();
+      responded.remove();
+    };
+  }, [user.uid]);
 
   function openNotification(item: Notification) {
     void perform(async () => {
@@ -1254,10 +1268,21 @@ function AuthGate() {
     return () => { active = false; };
   }, [response]);
 
-  const signOutGoogle = () => {
+  const signOutGoogle = async () => {
     setUser(null);
     setAuthError("");
-    if (auth) void firebaseSignOut(auth);
+    const registration = await getCurrentDevicePushToken();
+    if (registration && auth?.currentUser) {
+      try {
+        await request("/api/v1/notifications/devices", {
+          method: "DELETE",
+          body: JSON.stringify({ token: registration.token })
+        });
+      } catch {
+        // Sign-out must remain available if device cleanup cannot reach the API.
+      }
+    }
+    if (auth) await firebaseSignOut(auth);
   };
 
   if (!ready) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><ActivityIndicator/><Text style={styles.muted}>Restoring your secure session…</Text></View></SafeAreaView>;
