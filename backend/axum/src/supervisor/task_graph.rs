@@ -243,6 +243,13 @@ impl TaskGraph {
             .collect()
     }
 
+    pub fn blocked_node_ids(&self) -> Vec<Uuid> {
+        self.nodes.values()
+            .filter(|node| node.state == NodeState::BlockedNoEligibleAgent)
+            .map(|node| node.id)
+            .collect()
+    }
+
     /// Return at most `concurrency_limit` ready nodes in deterministic order.
     /// This bounds a scheduler's dispatch batch; durable node claims and
     /// distributed run leases must still be performed by the persistence layer.
