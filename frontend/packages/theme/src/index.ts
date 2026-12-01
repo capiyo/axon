@@ -19,12 +19,13 @@ const semantic = {
 } as const;
 
 export const agentRoleColors = { supervisor: brand.blue, assistant: brand.blue, memory: brand.violet, context: brand.violet, frontend: brand.cyan, design: brand.cyan, backend: brand.indigo, architecture: brand.indigo, qaPassing: semantic.success, qaFailing: semantic.error } as const;
+export const agentRoleTextColors = { supervisor: brand.blue, assistant: brand.blue, memory: "#6D28D9", context: "#6D28D9", frontend: brand.blue, design: brand.blue, backend: brand.indigo, architecture: brand.indigo, qaPassing: "#047857", qaFailing: "#B91C1C" } as const;
 
 export const axonThemes = {
   light: {
     ...brand,
     color: {
-      bg: "#F7FAFF", canvas: "#F7FAFF", canvasGlow: "#EEF3FF", accent: brand.blue, accentText: "#FFFFFF", danger: semantic.error, surface: "#FFFFFF", surfaceRaised: "#EEF3FF", surfaceInput: "#FFFFFF",
+      bg: "#F7FAFF", canvas: "#F7FAFF", canvasGlow: "#EEF3FF", accent: brand.blue, accentText: "#FFFFFF", danger: semantic.error, successText: "#047857", warningText: "#92400E", errorText: "#B91C1C", infoText: brand.blue, memoryText: "#6D28D9", frontendText: brand.blue, surface: "#FFFFFF", surfaceRaised: "#EEF3FF", surfaceInput: "#FFFFFF",
       border: "#DCE5F7", borderStrong: "#B9C9EA", text: "#0B1230", textMuted: "#4A5578",
       textSubtle: "#596687", primary: brand.blue, primaryText: "#FFFFFF", selected: "#E4ECFF",
       floating: "#FFFFFF", assistant: brand.blue, memory: brand.violet, ...semantic,
@@ -33,7 +34,7 @@ export const axonThemes = {
   dark: {
     ...brand,
     color: {
-      bg: "#0A0F1F", canvas: "#0A0F1F", canvasGlow: "#151F40", accent: brand.blue, accentText: "#FFFFFF", danger: semantic.error, surface: "#111833", surfaceRaised: "#1A2347", surfaceInput: "#111833",
+      bg: "#0A0F1F", canvas: "#0A0F1F", canvasGlow: "#151F40", accent: brand.blue, accentText: "#FFFFFF", danger: semantic.error, successText: semantic.success, warningText: semantic.warning, errorText: semantic.error, infoText: brand.sky, memoryText: "#A78BFA", frontendText: brand.cyan, surface: "#111833", surfaceRaised: "#1A2347", surfaceInput: "#111833",
       border: "#27325E", borderStrong: "#3B4B82", text: "#EAF0FF", textMuted: "#9AA7CC",
       textSubtle: "#AAB6D7", primary: brand.blue, primaryText: "#FFFFFF", selected: "#202F60",
       floating: "#151F40", assistant: brand.sky, memory: brand.violet, ...semantic,
