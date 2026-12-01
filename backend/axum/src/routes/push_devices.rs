@@ -15,8 +15,10 @@ struct PushDeviceInput {
 }
 
 pub(super) fn router() -> Router<AppState> {
-    Router::new()
-        .route("/api/v1/notifications/devices", post(register).delete(unregister))
+    Router::new().route(
+        "/api/v1/notifications/devices",
+        post(register).delete(unregister),
+    )
 }
 
 async fn register(
