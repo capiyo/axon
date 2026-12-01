@@ -459,21 +459,25 @@ impl MongoEntityRepository {
         let candidate_id = Uuid::new_v4();
         let now = Utc::now().to_rfc3339();
         let mut profile_update = doc! {};
-        if let Some(email) = email { profile_update.insert("email", email); }
+        if let Some(email) = email {
+            profile_update.insert("email", email);
+        }
         if let Some(display_name) = display_name {
             profile_update.insert("display_name", display_name);
         }
         if let Some(avatar_url) = avatar_url {
             profile_update.insert("avatar_url", avatar_url);
         }
-        let user = users.find_one_and_update(
-            doc! { "provider": "firebase", "subject": &subject },
+        let user = users
+            .find_one_and_update(
+                doc! { "provider": "firebase", "subject": &subject },
             doc! {
                 "$set": profile_update,
                 "$setOnInsert": {
                     "id": candidate_id.to_string(),
                     "provider": "firebase",
                     "subject": &subject,
+                    "email": email.unwrap_or_default(),
                     "created_at": &now,
                     "personal_workspace_id": mongodb::bson::Bson::Null,
                 }
@@ -502,19 +506,23 @@ impl MongoEntityRepository {
                 created_at: candidate.created_at.to_rfc3339(),
                 payload: entity,
             };
-            self.entities.replace_one(
-                doc! { "kind": "workspace", "id": &stored.id },
-                stored,
-                mongodb::options::ReplaceOptions::builder().upsert(true).build(),
-            ).await?;
+            self.entities
+                .replace_one(
+                    doc! { "kind": "workspace", "id": &stored.id },
+                    stored,
+                    mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+                )
+                .await?;
 
-            let linked = users.find_one_and_update(
-                doc! { "id": user_id.to_string(), "personal_workspace_id": mongodb::bson::Bson::Null },
-                doc! { "$set": { "personal_workspace_id": candidate.id.to_string() } },
-                FindOneAndUpdateOptions::builder()
-                    .return_document(ReturnDocument::After)
-                    .build(),
-            ).await?;
+            let linked = users
+                .find_one_and_update(
+                    doc! { "id": user_id.to_string(), "personal_workspace_id": mongodb::bson::Bson::Null },
+                    doc! { "$set": { "personal_workspace_id": candidate.id.to_string() } },
+                    FindOneAndUpdateOptions::builder()
+                        .return_document(ReturnDocument::After)
+                        .build(),
+                )
+                .await?;
             match linked.and_then(|record| record.personal_workspace_id) {
                 Some(id) if id == candidate.id.to_string() => {
                     let mut event = AuditEvent::attributed(
@@ -526,36 +534,48 @@ impl MongoEntityRepository {
                         serde_json::json!({"provisioned_by":"firebase_auth"}),
                     );
                     event.sequence = self.next_audit_sequence(candidate.id).await?;
-                    self.audit_events.insert_one(AuditDocument {
-                        event_id: event.event_id,
-                        workspace_id: event.workspace_id.map(|id| id.to_string()),
-                        occurred_at: event.occurred_at.to_rfc3339(),
-                        event,
-                    }, None).await?;
+                    self.audit_events
+                        .insert_one(
+                            AuditDocument {
+                                event_id: event.event_id,
+                                workspace_id: event.workspace_id.map(|id| id.to_string()),
+                                occurred_at: event.occurred_at.to_rfc3339(),
+                                event,
+                            },
+                            None,
+                        )
+                        .await?;
                     candidate
                 }
                 Some(id) => self.load_workspace(&id).await?,
                 None => {
-                    let canonical = users.find_one(doc! { "id": user_id.to_string() }, None)
+                    let canonical = users
+                        .find_one(doc! { "id": user_id.to_string() }, None)
                         .await?
                         .and_then(|record| record.personal_workspace_id)
-                        .ok_or_else(|| MongoEntityError::InvalidDocument("personal workspace pointer missing"))?;
+                        .ok_or_else(|| {
+                            MongoEntityError::InvalidDocument("personal workspace pointer missing")
+                        })?;
                     self.load_workspace(&canonical).await?
                 }
             }
         };
 
-        let memberships = self.backend.collection::<WorkspaceMembershipDocument>("workspace_memberships");
-        memberships.update_one(
-            doc! { "workspace_id": workspace.id.to_string(), "user_id": user_id.to_string() },
-            doc! { "$setOnInsert": {
-                "workspace_id": workspace.id.to_string(),
-                "user_id": user_id.to_string(),
-                "role": "owner",
-                "created_at": Utc::now().to_rfc3339(),
-            }},
-            mongodb::options::UpdateOptions::builder().upsert(true).build(),
-        ).await?;
+        let memberships = self
+            .backend
+            .collection::<WorkspaceMembershipDocument>("workspace_memberships");
+        memberships
+            .update_one(
+                doc! { "workspace_id": workspace.id.to_string(), "user_id": user_id.to_string() },
+                doc! { "$setOnInsert": {
+                    "workspace_id": workspace.id.to_string(),
+                    "user_id": user_id.to_string(),
+                    "role": "owner",
+                    "created_at": Utc::now().to_rfc3339(),
+                }},
+                mongodb::options::UpdateOptions::builder().upsert(true).build(),
+            )
+            .await?;
         Ok(crate::storage::UserWorkspace { user_id, workspace })
     }
 
@@ -1483,16 +1503,19 @@ impl MongoEntityRepository {
         token: &str,
         platform: &str,
     ) -> Result<(), MongoEntityError> {
-        if token.trim().is_empty() || token.len() > 4096 {
+        if token.trim().is_empty() || token.len() > 1024 {
             return Err(MongoEntityError::InvalidDocument("push token is invalid"));
         }
         if !matches!(platform, "android" | "ios" | "web") {
             return Err(MongoEntityError::InvalidDocument("push platform is invalid"));
         }
-        let devices = self.backend.collection::<mongodb::bson::Document>("push_devices");
+        let devices = self
+            .backend
+            .collection::<mongodb::bson::Document>("push_devices");
         let now = Utc::now().to_rfc3339();
-        devices.update_one(
-            doc! { "_id": token },
+        devices
+            .update_one(
+                doc! { "_id": token },
             doc! {
                 "$set": {
                     "user_id": user_id.to_string(),
