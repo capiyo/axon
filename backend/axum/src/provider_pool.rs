@@ -465,10 +465,10 @@ async fn canary_with_backoff(
     runtime: &crate::agent_runtime::AgentRuntime,
     agent_id: Uuid,
 ) -> Result<(), &'static str> {
+    let mut next_delay = std::time::Duration::from_millis(250);
     for attempt in 0..3u32 {
         if attempt > 0 {
-            let delay = 250u64.saturating_mul(2u64.pow(attempt - 1));
-            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            tokio::time::sleep(next_delay).await;
         }
         match runtime.execute_detailed_with_timeout(
             "You are performing a provider health check. Do not disclose secrets.",
@@ -478,7 +478,13 @@ async fn canary_with_backoff(
         ).await {
             Ok(result) if !result.content.trim().is_empty() => return Ok(()),
             Ok(_) => return Err("canary response was empty"),
-            Err(_) if attempt < 2 => continue,
+            Err(crate::agent_runtime::ProviderError::RateLimited { retry_after }) if attempt < 2 => {
+                next_delay = retry_after.unwrap_or(next_delay.saturating_mul(2))
+                    .min(std::time::Duration::from_secs(30));
+            }
+            Err(_) if attempt < 2 => {
+                next_delay = next_delay.saturating_mul(2);
+            }
             Err(_) => return Err("canary request failed after bounded backoff"),
         }
     }
