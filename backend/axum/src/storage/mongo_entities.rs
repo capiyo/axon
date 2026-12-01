@@ -11,7 +11,7 @@ use chrono::Utc;
 use futures_util::TryStreamExt;
 use mongodb::{
     bson::{doc, to_document},
-    options::{FindOneAndUpdateOptions, FindOptions, ReturnDocument},
+    options::{FindOneAndUpdateOptions, FindOptions, ReturnDocument, UpdateOptions},
     Collection,
 };
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,15 @@ struct DailySpendDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct ProviderDailyUsageDocument {
+    agent_id: String,
+    usage_date: String,
+    requests: i64,
+    tokens: i64,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct AuditSequenceDocument {
     workspace_id: String,
     sequence: i64,
@@ -180,6 +189,109 @@ impl MongoEntityRepository {
 
     pub fn backend(&self) -> &MongoBackend {
         &self.backend
+    }
+
+    pub async fn ensure_provider_usage_indexes(&self) -> Result<(), MongoEntityError> {
+        self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage")
+            .create_index(
+                mongodb::IndexModel::builder()
+                    .keys(doc! { "agent_id": 1, "usage_date": 1 })
+                    .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            ).await?;
+        Ok(())
+    }
+
+    pub async fn provider_daily_usage(
+        &self,
+        agent_id: Uuid,
+        usage_date: &str,
+    ) -> Result<(u64, u64), MongoEntityError> {
+        let collection = self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage");
+        let usage = collection.find_one(
+            doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date },
+            None,
+        ).await?;
+        Ok(usage.map(|item| (
+            u64::try_from(item.requests).unwrap_or(0),
+            u64::try_from(item.tokens).unwrap_or(0),
+        )).unwrap_or((0, 0)))
+    }
+
+    /// Atomically reserve one daily request and its estimated token budget.
+    /// A rejected reservation does not increment either counter.
+    pub async fn reserve_provider_daily_quota(
+        &self,
+        agent_id: Uuid,
+        usage_date: &str,
+        request_limit: Option<u32>,
+        token_limit: Option<u64>,
+        estimated_tokens: u64,
+    ) -> Result<bool, MongoEntityError> {
+        let collection = self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage");
+        let key = doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date };
+        let now = Utc::now().to_rfc3339();
+        collection.update_one(
+            key.clone(),
+            doc! { "$setOnInsert": {
+                "agent_id": agent_id.to_string(),
+                "usage_date": usage_date,
+                "requests": 0_i64,
+                "tokens": 0_i64,
+                "updated_at": &now
+            }},
+            UpdateOptions::builder().upsert(true).build(),
+        ).await?;
+
+        let mut conditions = Vec::new();
+        if let Some(limit) = request_limit {
+            conditions.push(mongodb::bson::Bson::Document(doc! {
+                "$lt": ["$requests", i64::from(limit)]
+            }));
+        }
+        if let Some(limit) = token_limit {
+            conditions.push(mongodb::bson::Bson::Document(doc! {
+                "$lte": [
+                    { "$add": ["$tokens", estimated_tokens.min(i64::MAX as u64) as i64] },
+                    limit.min(i64::MAX as u64) as i64
+                ]
+            }));
+        }
+        let mut filter = key;
+        if !conditions.is_empty() {
+            filter.insert("$expr", doc! { "$and": conditions });
+        }
+        let reserved = collection.find_one_and_update(
+            filter,
+            doc! { "$inc": {
+                "requests": 1_i64,
+                "tokens": estimated_tokens.min(i64::MAX as u64) as i64
+            }, "$set": { "updated_at": now }},
+            FindOneAndUpdateOptions::builder()
+                .return_document(ReturnDocument::After)
+                .build(),
+        ).await?;
+        Ok(reserved.is_some())
+    }
+
+    /// Reconcile the reservation with provider-reported token usage after a call.
+    pub async fn reconcile_provider_daily_tokens(
+        &self,
+        agent_id: Uuid,
+        usage_date: &str,
+        reserved_tokens: u64,
+        actual_tokens: u64,
+    ) -> Result<(), MongoEntityError> {
+        let delta = actual_tokens.min(i64::MAX as u64) as i64
+            - reserved_tokens.min(i64::MAX as u64) as i64;
+        self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage")
+            .update_one(
+                doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date },
+                doc! { "$inc": { "tokens": delta }, "$set": { "updated_at": Utc::now().to_rfc3339() }},
+                None,
+            ).await?;
+        Ok(())
     }
 
     pub async fn ping(&self) -> Result<(), MongoEntityError> {
