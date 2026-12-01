@@ -9,7 +9,8 @@ import SessionCard from "../views/SessionCard";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 import { auth } from "../firebase";
 import { registerForBrowserPush } from "../firebase-messaging";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import { uploadWorkspaceFile } from "../firebase-storage";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 declare global { interface Window { google?: any } }
 
 
@@ -62,7 +63,7 @@ function taskProgress(status: string): number {
   }
 }
 
-function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => void }) {
+function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selected, setSelected] = useState<Workspace | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -112,6 +113,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [qoinSymbol, setQoinSymbol] = useState("BTCUSDT");
   const [qoinVector, setQoinVector] = useState<QoinVectorSnapshot | null>(null);
   const [handoverAgentId, setHandoverAgentId] = useState("");
@@ -129,6 +131,29 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
     setHealth(status);
     setSelected(current => current ?? items[0] ?? null);
     setError("");
+  }
+
+  async function changeProfilePhoto(file: File) {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) return;
+    setAvatarBusy(true);
+    setError("");
+    try {
+      if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
+      if (file.size > 10 * 1024 * 1024) throw new Error("Profile images must be 10 MB or smaller.");
+      const uploaded = await uploadWorkspaceFile(
+        user.uid,
+        selected?.id ?? "personal",
+        file
+      );
+      await updateProfile(currentUser, { photoURL: uploaded.downloadUrl });
+      await currentUser.getIdToken(true);
+      onProfileUpdated({ photoURL: uploaded.downloadUrl });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update the profile photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
   }
 
   async function refreshWorkspace(workspace: Workspace) {
@@ -1054,7 +1079,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
         )}
 
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
-        {profileOpen && <ProfileModal user={user} selected={selected} agents={agents} chats={chats} tasks={tasks} artifacts={artifacts} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} /> }
+        {profileOpen && <ProfileModal user={user} selected={selected} agents={agents} chats={chats} tasks={tasks} artifacts={artifacts} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
         <footer><span>AXON</span><span>Context should travel with the work.</span><span>FOUNDATION BUILD · 0.1</span></footer>
         {health && health.storage !== "mongodb" && (
           <p className="dev-warning">MongoDB persistence is unavailable. Changes may not be retained; check the API connection before continuing.</p>
@@ -1147,7 +1172,7 @@ function AuthGate() {
 
   if (!ready) return <main className="auth-shell"><section className="auth-card"><p>Restoring your secure session…</p></section></main>;
   if (!auth) return <main className="auth-shell"><section className="auth-card"><h1>Firebase configuration required</h1><p>Set the VITE_FIREBASE_* environment variables, then restart Axon.</p></section></main>;
-  if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle} />;
+  if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle} onProfileUpdated={updates => setUser(current => current ? { ...current, ...updates } : current)} />;
   return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><span className="auth-mark">A</span><span>AXON</span></div><p className="eyebrow">YOUR WORK, IN ONE PLACE</p><h1>Welcome to Axon</h1><p className="auth-description">Continue securely with your Google account. Firebase manages your sign-in session.</p><button type="button" onClick={() => void signIn()} disabled={working}>{working ? "Connecting to Google…" : "Continue with Google"}</button>{authError && <p className="auth-error" role="alert">{authError}</p>}<p className="auth-footnote">By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</p></section></main>;
 }
 export default function App() { return <AuthGate />; }
