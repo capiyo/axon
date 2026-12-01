@@ -23,7 +23,7 @@ import * as ImagePicker from "expo-image-picker";
 import { axonTheme } from "../../../packages/theme/src";
 import { auth } from "../firebase";
 import { registerForPushNotifications } from "../push-notifications";
-import { uploadWorkspaceFile } from "../firebase-storage";
+import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 let handleAuthExpired: (() => void) | null = null;
@@ -180,9 +180,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       });
       if (result.canceled || !result.assets[0]) return;
       const asset = result.assets[0];
-      const uploaded = await uploadWorkspaceFile(
+      const uploaded = await uploadProfilePhoto(
         user.uid,
-        selected?.id ?? "personal",
         asset.uri,
         asset.fileName ?? `axon-avatar-${Date.now()}.jpg`,
         asset.mimeType ?? "image/jpeg"
