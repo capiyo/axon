@@ -15,6 +15,17 @@ $env:npm_config_cache = Join-Path $BuildRoot "npm"
 $env:TEMP = Join-Path $BuildRoot "tmp"
 $env:TMP = $env:TEMP
 $env:EXPO_NO_TELEMETRY = "1"
+function Write-Step([string]$Message) {
+    Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message) -ForegroundColor Cyan
+}
+function Ensure-Directory([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
+}
+function Remove-GeneratedPath([string]$Path) {
+    if (Test-Path -LiteralPath $Path) {
+        Remove-Item -LiteralPath $Path -Recurse -Force
+    }
+}
 # Discover an existing Android SDK or install the command-line tools and required
 # platform packages automatically. Keep the SDK and downloads outside the repo.
 function Install-AndroidSdk([string]$SdkRoot) {
@@ -82,6 +93,10 @@ if (-not $AndroidSdkPath) {
     if (-not (Test-Path -LiteralPath $sdkManager -PathType Leaf)) {
         $AndroidSdkPath = Install-AndroidSdk (Join-Path $BuildRoot "android-sdk")
     } else {
+        Write-Step "Accepting Android SDK licenses automatically."
+        $licenseAnswers = 1..30 | ForEach-Object { "y" }
+        $licenseAnswers | & $sdkManager "--sdk_root=$AndroidSdkPath" "--licenses" | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Android SDK license acceptance failed with exit code $LASTEXITCODE." }
         Write-Step "Verifying required Android SDK packages."
         & $sdkManager "--sdk_root=$AndroidSdkPath" "platform-tools" "platforms;android-35" "build-tools;35.0.0" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Android SDK package verification/installation failed with exit code $LASTEXITCODE." }
@@ -91,17 +106,6 @@ $env:ANDROID_HOME = $AndroidSdkPath
 $env:ANDROID_SDK_ROOT = $AndroidSdkPath
 $DefaultKeystore = Join-Path $RepoRoot "funspot-upload.jks"
 
-function Write-Step([string]$Message) {
-    Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message) -ForegroundColor Cyan
-}
-function Ensure-Directory([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -ItemType Directory -Path $Path -Force | Out-Null }
-}
-function Remove-GeneratedPath([string]$Path) {
-    if (Test-Path -LiteralPath $Path) {
-        Remove-Item -LiteralPath $Path -Recurse -Force
-    }
-}
 Write-Step "Preparing D-drive build directories and caches."
 foreach ($path in @($BuildRoot, $env:GRADLE_USER_HOME, $env:npm_config_cache, $env:TEMP)) { Ensure-Directory $path }
 
