@@ -147,7 +147,13 @@ fn supervisor_run_chat_origin_round_trips_and_legacy_documents_remain_readable()
     let object = legacy.as_object_mut().unwrap();
     object.remove("created_by");
     object.remove("source_chat_id");
+    object.remove("repair_feedback");
+    object.remove("previous_worker_results");
+    object.remove("previous_deterministic_checks");
     let restored_legacy: SupervisorRun = serde_json::from_value(legacy).unwrap();
     assert_eq!(restored_legacy.created_by, Uuid::nil());
     assert_eq!(restored_legacy.source_chat_id, None);
+    assert!(restored_legacy.repair_feedback.is_empty());
+    assert!(restored_legacy.previous_worker_results.is_empty());
+    assert!(restored_legacy.previous_deterministic_checks.is_empty());
 }
