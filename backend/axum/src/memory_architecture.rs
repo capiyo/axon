@@ -116,29 +116,21 @@ pub enum AttentionError {
 /// value is a ranked set of source references, not synthesized chat content.
 /// Generalized Qoin Attend transform for arbitrary-dimensional text embeddings.
 fn qoin_attend(values: &[f32]) -> Vec<f64> {
-    const CLIP: f64 = 3.0;
-    const TOP_K: usize = 5;
-    let clipped = values.iter().map(|v| (*v as f64).clamp(-CLIP, CLIP)).collect::<Vec<_>>();
-    let mut attended = vec![0.0; clipped.len()];
-    for row in 0..clipped.len() {
-        let logits = clipped.iter().map(|value| clipped[row] * value).collect::<Vec<_>>();
-        let max_logit = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let exponentials = logits.iter().map(|value| (value - max_logit).exp()).collect::<Vec<_>>();
-        let denominator = exponentials.iter().sum::<f64>();
-        let interaction = exponentials.iter().zip(&clipped)
-            .map(|(weight, value)| (weight / denominator) * value).sum::<f64>();
-        attended[row] = clipped[row] + interaction;
-    }
-    let mut rank = (0..attended.len()).collect::<Vec<_>>();
-    rank.sort_by(|a, b| attended[*b].abs().total_cmp(&attended[*a].abs()).then_with(|| a.cmp(b)));
-    let mut selected = vec![false; attended.len()];
-    for index in rank.into_iter().take(TOP_K) {
-        selected[index] = attended[index].abs() > f64::EPSILON;
-    }
-    for (index, value) in attended.iter_mut().enumerate() {
-        if !selected[index] { *value = 0.0; }
-    }
-    attended
+    // Linear-time generalized Attend for 768/1536+ dimensional embeddings.
+    // A stable global attention distribution couples every coordinate through
+    // a shared context, while residual gating preserves semantic information.
+    let dimensions = values.len().max(1) as f64;
+    let scale = dimensions.sqrt();
+    let clipped = values.iter().map(|v| (*v as f64).clamp(-8.0, 8.0)).collect::<Vec<_>>();
+    let logits = clipped.iter().map(|value| value / scale).collect::<Vec<_>>();
+    let max_logit = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let weights = logits.iter().map(|value| (value - max_logit).exp()).collect::<Vec<_>>();
+    let denominator = weights.iter().sum::<f64>().max(f64::EPSILON);
+    let global_context = weights.iter().zip(&clipped)
+        .map(|(weight, value)| (weight / denominator) * value).sum::<f64>();
+    clipped.iter().zip(&weights)
+        .map(|(value, weight)| value + value * global_context * (weight / denominator))
+        .collect()
 }
 
 /// Vector spacing is computed after the Qoin Attend projection. It combines
@@ -307,6 +299,20 @@ mod tests {
         let (_, same_similarity) = qoin_vector_spacing(&query, &same);
         let (_, opposite_similarity) = qoin_vector_spacing(&query, &opposite);
         assert!(same_similarity > opposite_similarity);
+    }
+
+    #[test]
+    fn attention_supports_full_dimension_text_embeddings() {
+        let query = AttentionQuery {
+            query: q(vec![0.2; 768]),
+            heads: 8,
+            tags: BTreeSet::new(),
+            dependency_ids: BTreeSet::new(),
+        };
+        let exact = memory(Uuid::new_v4(), vec![0.2; 768], 0.8);
+        let distant = memory(Uuid::new_v4(), vec![-0.2; 768], 0.8);
+        let ranked = qkv_attention(&query, &[distant, exact.clone()]).unwrap();
+        assert_eq!(ranked[0].memory_id, exact.memory_id);
     }
 
     #[test]
