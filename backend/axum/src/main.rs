@@ -31,7 +31,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
-    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;\n    let firebase_messaging = axon_api::firebase_messaging::FirebaseMessagingSender::from_environment()?\n        .map(Arc::new);
+    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id)?;
+    let firebase_messaging = axon_api::firebase_messaging::FirebaseMessagingSender::from_environment()?.map(Arc::new);\n    let firebase_messaging = axon_api::firebase_messaging::FirebaseMessagingSender::from_environment()?\n        .map(Arc::new);
 
     let config = BackendConfig::from_env()?;
     let settings = config
@@ -95,6 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             memory_vector_provider,
             cache.clone(),
         ))))
+        .with_firebase_messaging_sender(firebase_messaging.clone())
         .with_firebase_verifier(verifier, simulator_enabled);
 
     // Backfill every existing transcript after deployment. New messages are
@@ -238,6 +240,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         memory_documents = "mongodb",
         agent_memory = "mongodb",
         simulator_enabled,
+        firebase_messaging_enabled = firebase_messaging.is_some(),
         qoin_vectors = env::var("QOIN_API_URL").is_ok(),
         "Axon API listening with MongoDB as the authoritative persistence backend"
     );
