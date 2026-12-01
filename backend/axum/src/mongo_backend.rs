@@ -20,6 +20,8 @@ pub enum MongoBackendError {
     InvalidConfiguration,
     #[error("MongoDB operation failed: {0}")]
     Mongo(#[from] mongodb::error::Error),
+    #[error("MongoDB transactions require a replica set; configure AXON_MONGODB_URI for a replica-set deployment")]
+    ReplicaSetRequired,
 }
 
 #[derive(Clone)]
@@ -53,6 +55,10 @@ impl MongoBackend {
         let client = Client::with_options(options)?;
         let database = client.database(database_name);
         database.run_command(doc! { "ping": 1 }, None).await?;
+        let topology = database.run_command(doc! { "hello": 1 }, None).await?;
+        if !topology.contains_key("setName") {
+            return Err(MongoBackendError::ReplicaSetRequired);
+        }
 
         let backend = Self { client, database };
         backend.ensure_indexes().await?;
@@ -180,6 +186,26 @@ impl MongoBackend {
         // Stable natural keys make retryable writes idempotent across restarts.
         self.ensure_index("entities", doc! { "kind": 1, "id": 1 }, true)
             .await?;
+        // Only supervisor artifacts carry these fields. The partial filter keeps
+        // legacy artifact documents outside the unique idempotency constraint.
+        self.database.collection::<Document>("entities").create_index(
+            IndexModel::builder()
+                .keys(doc! {
+                    "payload.record.run_id": 1,
+                    "payload.record.node_id": 1,
+                    "payload.record.attempt_number": 1,
+                    "payload.record.kind": 1
+                })
+                .options(IndexOptions::builder()
+                    .unique(true)
+                    .partial_filter_expression(doc! {
+                        "kind": "artifact",
+                        "payload.record.run_id": { "$exists": true }
+                    })
+                    .build())
+                .build(),
+            None,
+        ).await?;
         self.ensure_index(
             "entities",
             doc! { "workspace_id": 1, "kind": 1, "created_at": 1 },

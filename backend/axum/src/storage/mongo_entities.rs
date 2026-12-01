@@ -31,6 +31,8 @@ pub enum MongoEntityError {
     Serialization(#[from] mongodb::bson::ser::Error),
     #[error("MongoDB document violates the Axon storage schema: {0}")]
     InvalidDocument(&'static str),
+    #[error("supervisor artifact write rejected because its fencing token is stale")]
+    StaleFencingToken,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,6 +201,82 @@ impl MongoEntityRepository {
         ).await?.ok_or(MongoEntityError::InvalidDocument("audit sequence counter was not returned"))?;
         u64::try_from(counter.sequence)
             .map_err(|_| MongoEntityError::InvalidDocument("audit sequence is negative"))
+    }
+
+    /// Persist a task output/verdict in the same transaction that writes to the
+    /// graph document guarded by the current fencing token. Updating the graph
+    /// document inside the transaction forces lease takeovers to conflict rather
+    /// than allowing a stale snapshot read followed by an artifact insert.
+    pub async fn persist_supervisor_artifact_fenced(
+        &self,
+        artifact: crate::model::Artifact,
+        fencing_token: u64,
+    ) -> Result<Uuid, MongoEntityError> {
+        let run_id = artifact.run_id;
+        let node_id = artifact.node_id;
+        let attempt_number = artifact.attempt_number;
+        let kind = artifact.kind;
+        let token = i64::try_from(fencing_token)
+            .map_err(|_| MongoEntityError::InvalidDocument("fencing token exceeds MongoDB integer range"))?;
+        let now = Utc::now().to_rfc3339();
+        let mut session = self.backend.client().start_session(None).await?;
+        session.start_transaction(None).await?;
+
+        let graphs = self.backend.collection::<mongodb::bson::Document>("supervisor_task_graphs");
+        let fence = graphs.update_one_with_session(
+            doc! {
+                "run_id": run_id.to_string(),
+                "fencing_token": token,
+                "lease_expires_at": { "$gt": &now }
+            },
+            doc! { "$inc": { "artifact_write_sequence": 1_i64 } },
+            None,
+            &mut session,
+        ).await?;
+
+        if fence.matched_count != 1 {
+            let _ = session.abort_transaction().await;
+            return Err(MongoEntityError::StaleFencingToken);
+        }
+
+        let stored = EntityDocument {
+            kind: "artifact".to_owned(),
+            id: artifact.id.to_string(),
+            workspace_id: Some(artifact.workspace_id.to_string()),
+            created_at: artifact.captured_at.to_rfc3339(),
+            payload: StoredEntity::Artifact(artifact.clone()),
+        };
+        match self.entities.insert_one_with_session(stored, None, &mut session).await {
+            Ok(_) => {}
+            Err(error) if error.to_string().contains("E11000") => {
+                let _ = session.abort_transaction().await;
+                let existing = self.entities.find_one(
+                    doc! {
+                        "kind": "artifact",
+                        "payload.record.run_id": run_id.to_string(),
+                        "payload.record.node_id": node_id.to_string(),
+                        "payload.record.attempt_number": i32::from(attempt_number),
+                        "payload.record.kind": match kind {
+                            crate::model::ArtifactKind::Output => "output",
+                            crate::model::ArtifactKind::Verdict => "verdict",
+                        }
+                    },
+                    None,
+                ).await?;
+                return existing
+                    .and_then(|document| Uuid::parse_str(&document.id).ok())
+                    .ok_or(MongoEntityError::InvalidDocument(
+                        "artifact idempotency index matched but the artifact could not be loaded",
+                    ));
+            }
+            Err(error) => {
+                let _ = session.abort_transaction().await;
+                return Err(MongoEntityError::Mongo(error));
+            }
+        }
+
+        session.commit_transaction().await?;
+        Ok(artifact.id)
     }
 
     /// Entity changes and their audit record commit in one MongoDB transaction.

@@ -39,6 +39,8 @@ struct TaskGraphDocument {
     #[serde(default)]
     fencing_token: i64,
     #[serde(default)]
+    artifact_write_sequence: i64,
+    #[serde(default)]
     lease_owner_id: Option<String>,
     #[serde(default = "expired_lease_timestamp")]
     lease_expires_at: String,
@@ -85,6 +87,7 @@ impl From<&TaskGraph> for TaskGraphDocument {
             nodes: graph.nodes.values().cloned().collect(),
             updated_at: chrono::Utc::now().to_rfc3339(),
             fencing_token: 0,
+            artifact_write_sequence: 0,
             lease_owner_id: None,
             lease_expires_at: expired_lease_timestamp(),
         }
@@ -133,6 +136,7 @@ impl MongoTaskGraphStore {
         let mut document = TaskGraphDocument::from(graph);
         if let Some(existing) = existing {
             document.fencing_token = existing.fencing_token;
+            document.artifact_write_sequence = existing.artifact_write_sequence;
             document.lease_owner_id = existing.lease_owner_id;
             document.lease_expires_at = existing.lease_expires_at;
         }
@@ -198,6 +202,7 @@ impl MongoTaskGraphStore {
             }
             let mut replacement = TaskGraphDocument::from(&graph);
             replacement.fencing_token = document.fencing_token;
+            replacement.artifact_write_sequence = document.artifact_write_sequence;
             replacement.lease_owner_id = None;
             replacement.lease_expires_at = now.clone();
             let result = collection
@@ -347,6 +352,7 @@ impl MongoTaskGraphStore {
         let lease_expires_at = document.lease_expires_at.clone();
         let mut replacement = TaskGraphDocument::from(graph);
         replacement.fencing_token = fencing_token as i64;
+        replacement.artifact_write_sequence = document.artifact_write_sequence;
         replacement.lease_owner_id = lease_owner_id;
         replacement.lease_expires_at = lease_expires_at;
         let result = collection

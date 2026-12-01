@@ -413,6 +413,15 @@ async fn execute_assigned_run(
                     content: response.clone(),
                     source_agent_id: None,
                     captured_at: chrono::Utc::now(),
+                    run_id: run.id,
+                    node_id: Uuid::nil(),
+                    provider_id: provider.name.clone(),
+                    model_id: model.model_name.clone(),
+                    attempt_number: run.repair_rounds_used.saturating_add(1),
+                    input_tokens: 0,
+                    output_tokens: 0,
+                    kind: crate::model::ArtifactKind::Output,
+                    verdict_passed: None,
                 };
                 state.persist_entity(
                     StoredEntity::Artifact(artifact.clone()),
