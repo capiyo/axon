@@ -41,6 +41,12 @@ export async function uploadProfilePhoto(
   const response = await fetch(localUri);
   if (!response.ok) throw new Error("Could not read the selected profile image.");
   const blob = await response.blob();
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(contentType)) {
+    throw new Error("Choose a JPEG, PNG, WebP, or GIF profile image.");
+  }
+  if (blob.size > 5 * 1024 * 1024) {
+    throw new Error("Profile images must be 5 MB or smaller.");
+  }
   const path = `users/${uid}/profile/avatar-${Date.now()}-${safeFileName(fileName)}`;
   const target = ref(storage, path);
   await uploadBytes(target, blob, { contentType });

@@ -65,11 +65,14 @@ in Firebase.
 
 ## Notifications
 
-Mobile registration obtains the native FCM device token after OS permission.
-Web registration obtains a Firebase Messaging token using the VAPID public key
-and the background service worker. Token persistence and server-side FCM
-delivery must use authenticated Axon API routes and server-side credentials;
-never place an FCM service-account key in either client.
+Mobile registration obtains the native device token after OS permission and
+re-registers token rotations; web registration obtains a Firebase Messaging
+token using the VAPID public key and background service worker. Axon persists
+device tokens in MongoDB through authenticated registration and unregistration
+routes. The current backend does not yet send FCM messages: a server-side
+Firebase Admin / FCM HTTP v1 sender and event fan-out still need to be wired.
+That sender must use a server-only service account secret; never place the
+service-account JSON or private key in either client.
 
 ## Future separation
 

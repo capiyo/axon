@@ -220,6 +220,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   useEffect(() => {
     let active = true;
+    const tokenRefresh = Notifications.addPushTokenListener(deviceToken => {
+      if (!active) return;
+      void request("/api/v1/notifications/devices", {
+        method: "POST",
+        body: JSON.stringify({
+          token: String(deviceToken.data),
+          platform: Platform.OS === "ios" ? "ios" : "android"
+        })
+      }).catch(() => undefined);
+    });
     void registerForPushNotifications()
       .then(registration => {
         if (!active || !registration) return;
@@ -229,7 +239,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         });
       })
       .catch(() => undefined);
-    return () => { active = false; };
+    return () => {
+      active = false;
+      tokenRefresh.remove();
+    };
   }, [user.uid]);
 
   async function refreshNotifications() {

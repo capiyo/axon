@@ -139,8 +139,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setAvatarBusy(true);
     setError("");
     try {
-      if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
-      if (file.size > 10 * 1024 * 1024) throw new Error("Profile images must be 10 MB or smaller.");
+      if (!/^image\/(jpeg|png|webp|gif)$/.test(file.type)) throw new Error("Choose a JPEG, PNG, WebP, or GIF image.");
+      if (file.size > 5 * 1024 * 1024) throw new Error("Profile images must be 5 MB or smaller.");
       const uploaded = await uploadProfilePhoto(user.uid, file);
       await updateProfile(currentUser, { photoURL: uploaded.downloadUrl });
       await currentUser.getIdToken(true);
