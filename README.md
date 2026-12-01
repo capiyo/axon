@@ -91,7 +91,7 @@ Components are introduced in dependency order. A directory is not a promise that
 
 ## Current status
 
-Axon has an implemented Rust/Axum backend, Google ID-token authentication, MongoDB-backed workspace and chat flows, memory foundations, supervisor orchestration, web/mobile clients, and a Tauri desktop shell. A Render blueprint and Docker image are now present. Live provider execution, full database recovery drills, real-device sign-in verification, security review, and production operations remain separate gates. MongoDB is the only supported persistence backend; see [the deployment guide](docs/RENDER_DEPLOYMENT.md) and [MongoDB architecture](docs/MONGODB_ARCHITECTURE.md).
+Axon has an implemented Rust/Axum backend, Firebase ID-token authentication, MongoDB-backed workspace and chat flows, memory foundations, supervisor orchestration, web/mobile clients, and a Tauri desktop shell. A Render blueprint and Docker image are now present. Live provider execution, full database recovery drills, real-device sign-in verification, security review, and production operations remain separate gates. MongoDB is the only supported persistence backend; see [the deployment guide](docs/RENDER_DEPLOYMENT.md) and [MongoDB architecture](docs/MONGODB_ARCHITECTURE.md).
 
 ## Development status
 
