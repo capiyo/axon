@@ -770,3 +770,6 @@ body {
 .profile-avatar, .topbar-profile, .chat-card-avatar, .explore-comment-avatar,
 .chat-unread-count, .notification-bell span, .axon-home-unread,
 .axon-home-tabs button.active { color: var(--axon-color-primary-text); }
+
+.auth-error { color: var(--axon-color-error-text); background: color-mix(in srgb, var(--axon-color-error) 14%, var(--axon-color-surface)); }
+.topbar-brand .brand-mark { background: var(--axon-gradient); color: var(--axon-color-primary-text); }
