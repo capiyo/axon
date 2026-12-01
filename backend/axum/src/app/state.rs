@@ -211,6 +211,14 @@ impl AppState {
         Ok(state)
     }
 
+    pub fn with_chat_memory_store(
+        mut self,
+        store: Option<ChatMemoryStore>,
+    ) -> Self {
+        self.chat_memory = store;
+        self
+    }
+
     pub fn with_agent_memory_store(
         mut self,
         store: Option<crate::memory_store::MemoryStore>,
