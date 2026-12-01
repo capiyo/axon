@@ -6,6 +6,7 @@ mod chats;
 mod explore;
 mod memory;
 mod projects;
+mod push_devices;
 mod robotics;
 mod supervisor;
 mod system;
@@ -47,6 +48,7 @@ pub fn app(state: AppState) -> Router {
         .merge(memory::router())
         .merge(agents::router())
         .merge(projects::router())
+        .merge(push_devices::router())
         .merge(tasks::router())
         .merge(robotics::router())
         .route_layer(middleware::from_fn_with_state(
