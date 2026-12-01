@@ -125,3 +125,10 @@ Every `TaskNode` now carries typed `role` (`planner`, `coder`, `reviewer`, `test
 Nodes with no eligible provider can be checkpointed as `blocked_no_eligible_agent` without consuming a task attempt. The reason, role and privacy are included in the platform-admin provider status response. Blocked nodes are re-evaluated when their graph is resumed, so a later provider reload can make them runnable. This policy schema and blocked-state handling are **implemented (unbuilt)**.
 
 The current supervisor-run creation flow does not yet construct a `TaskGraph` from a model planner's per-node JSON output. The DAG constructor accepts the typed node records and validates them, but the planner-to-DAG creation integration remains outstanding; the existing checklist planner is a separate workflow.
+
+
+## Persistent provider quota counters (implemented, unbuilt)
+
+MongoDB collection `provider_daily_usage` stores request and token counters keyed by stable Agent UUID and UTC usage date, with a unique compound index. Daily quota reservation atomically checks configured request/token ceilings and increments both counters only when the reservation is eligible. After a provider response, token usage can be reconciled against the estimate. Counters are independent of provider configuration reload, so Agent upserts do not erase daily quota history.
+
+The MongoDB repository and AppState expose read, reserve and reconcile operations. The unique index is created during API startup. Routing has not yet been connected to these operations in this stage; that occurs in the router/executor work. This change is **implemented (unbuilt)**.
