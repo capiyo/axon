@@ -4,10 +4,10 @@
 //! embedding. A neural provider can implement this trait later without
 //! changing the QKV/Qoin ranking pipeline or mixing vector model versions.
 
+use async_trait::async_trait;
 use crate::memory_architecture::QoinVector;
 use serde::Deserialize;
 use std::time::Duration;
-use async_trait::async_trait;
 use thiserror::Error;
 
 pub const LEXICAL_MEMORY_VECTOR_VERSION: &str = "axon-lexical-qkv-v1";
@@ -141,7 +141,13 @@ impl OpenAiCompatibleMemoryVectorProvider {
             .timeout(Duration::from_secs(30))
             .build()
             .map_err(|_| MemoryVectorProviderError::ProviderUnavailable)?;
-        Ok(Some(Self { client, endpoint, api_key, model, model_version }))
+        Ok(Some(Self {
+            client,
+            endpoint,
+            api_key,
+            model,
+            model_version,
+        }))
     }
 }
 
@@ -155,7 +161,8 @@ impl MemoryVectorProvider for OpenAiCompatibleMemoryVectorProvider {
         if text.trim().is_empty() {
             return Err(MemoryVectorProviderError::EmptyQuery);
         }
-        let response = self.client
+        let response = self
+            .client
             .post(&self.endpoint)
             .bearer_auth(&self.api_key)
             .json(&serde_json::json!({
@@ -169,15 +176,24 @@ impl MemoryVectorProvider for OpenAiCompatibleMemoryVectorProvider {
         if !response.status().is_success() {
             return Err(MemoryVectorProviderError::ProviderUnavailable);
         }
-        let payload: EmbeddingResponse = response.json().await
+        let payload: EmbeddingResponse = response
+            .json()
+            .await
             .map_err(|_| MemoryVectorProviderError::InvalidVector)?;
         let mut values = payload.data.into_iter().next()
             .ok_or(MemoryVectorProviderError::InvalidVector)?
             .embedding;
-        if values.is_empty() || values.len() > 4096 || values.iter().any(|v| !v.is_finite()) {
+        if values.is_empty()
+            || values.len() > 4096
+            || values.iter().any(|value| !value.is_finite())
+        {
             return Err(MemoryVectorProviderError::InvalidVector);
         }
-        let norm = values.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>().sqrt();
+        let norm = values
+            .iter()
+            .map(|value| f64::from(*value).powi(2))
+            .sum::<f64>()
+            .sqrt();
         if !norm.is_finite() || norm <= f64::EPSILON {
             return Err(MemoryVectorProviderError::InvalidVector);
         }
