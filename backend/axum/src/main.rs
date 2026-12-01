@@ -11,8 +11,8 @@ use axon_api::{
         LexicalMemoryVectorProvider, MemoryVectorProvider, OpenAiCompatibleMemoryVectorProvider,
     },
     mongo_backend::MongoBackend,
-    task_graph_store::MongoTaskGraphStore,
     qoin_vectors::QoinVectorClient,
+    task_graph_store::MongoTaskGraphStore,
     storage::mongo_entities::MongoEntityRepository,
     AppState,
 };
@@ -231,7 +231,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Resume assigned supervisor runs from their last MongoDB checkpoint.
     // This is independent of whether the originating browser Session remains open.
     let recovered_nodes = task_graph_store.recover_interrupted().await?;
-    tracing::info!(recovered_nodes, "interrupted supervisor DAG nodes recovered from MongoDB");
+    tracing::info!(
+        recovered_nodes,
+        "interrupted supervisor DAG nodes recovered from MongoDB"
+    );
     axon_api::resume_pending_supervisor_runs(state.clone()).await;
 
     let platform_port = env::var("PORT").ok();
