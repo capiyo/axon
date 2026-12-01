@@ -11,6 +11,7 @@ use axon_api::{
         LexicalMemoryVectorProvider, MemoryVectorProvider, OpenAiCompatibleMemoryVectorProvider,
     },
     mongo_backend::MongoBackend,
+    provider_pool::reload_providers,
     qoin_vectors::QoinVectorClient,
     storage::mongo_entities::MongoEntityRepository,
     task_graph_store::MongoTaskGraphStore,
@@ -123,6 +124,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ))))
         .with_firebase_messaging_sender(firebase_messaging.clone())
         .with_firebase_verifier(verifier, simulator_enabled);
+
+    if let Err(error) = reload_providers(&state).await {
+        tracing::error!(%error, "provider configuration reload failed; API remains available without newly loaded provider runtimes");
+    }
 
     // Backfill every existing transcript after deployment. New messages are
     // indexed synchronously on write; this pass covers the historical corpus.
