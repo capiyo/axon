@@ -1,6 +1,5 @@
 # Rust
 /target
-**/axon.db*
 **/*.rs.bk
 
 # Node
