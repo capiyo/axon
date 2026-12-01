@@ -465,11 +465,45 @@ pub async fn create_run(
         tokio::spawn(async move {
             if let Err((status, _)) = execute_assigned_run(
                 &background_state,
-                background_user,
+                background_user.clone(),
                 background_workspace_id,
                 background_run_id,
-            ).await {
-                tracing::warn!(%status, run_id = %background_run_id, "automatic supervisor execution paused; the persisted run can be resumed through its execute endpoint");
+            )
+            .await
+            {
+                tracing::warn!(
+                    %status,
+                    run_id = %background_run_id,
+                    "automatic supervisor execution paused; the persisted run can be resumed through its execute endpoint"
+                );
+                let _guard = background_state.supervisor_run_lock.lock().await;
+                if let Ok(mut paused_run) =
+                    find_run(&background_state, background_workspace_id, background_run_id).await
+                {
+                    let pause_notice = format!(
+                        "Automatic agent execution paused ({status}). Check the assigned provider credentials and retry this run."
+                    );
+                    paused_run.assignment_notice = Some(match paused_run.assignment_notice.take() {
+                        Some(existing) if !existing.trim().is_empty() => {
+                            format!("{existing} | {pause_notice}")
+                        }
+                        _ => pause_notice,
+                    });
+                    if let Err((persist_status, _)) = persist_run(
+                        &background_state,
+                        &background_user,
+                        paused_run,
+                        "supervisor_run.execution_paused",
+                    )
+                    .await
+                    {
+                        tracing::warn!(
+                            %persist_status,
+                            run_id = %background_run_id,
+                            "could not persist supervisor execution pause notice"
+                        );
+                    }
+                }
             }
         });
     }
