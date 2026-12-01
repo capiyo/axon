@@ -11,11 +11,11 @@ VITE_FIREBASE_PROJECT_ID=funzy-d56d7
 VITE_FIREBASE_STORAGE_BUCKET=funzy-d56d7.firebasestorage.app
 VITE_FIREBASE_MESSAGING_SENDER_ID=661929781606
 VITE_FIREBASE_APP_ID=1:661929781606:web:3f306a659ae64ac7f780a7
-VITE_FIREBASE_VAPID_KEY=<obtain the Web Push certificate key from Firebase Console>
+VITE_FIREBASE_VAPID_KEY=BIvcsdfnoQ07A2PAEiXvHfjLPOfyga-fiPB-JLJfdr7NbXxwWJMr6fNT-71RzUVP-WZcL76W_sN137Fs9wMhi90
 VITE_AXON_API_URL=<deployed Axon API URL>
 ```
 
-The web Google sign-in client ID is not part of Firebase app config; obtain the Web OAuth 2.0 client ID from Google Cloud Console and configure the variable used by the web sign-in implementation.
+The web Google sign-in client ID is not part of Firebase app config. The current mobile environment template leaves `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` blank; obtain those OAuth client IDs from Google Cloud Console before enabling Google sign-in on those platforms.
 
 ## Android app (`frontend/apps/mobile/.env`)
 
@@ -35,7 +35,7 @@ The checked-in `google-services.json` is the Android registration for package `c
 
 ## iOS app
 
-The iOS Firebase registration is `com.futa.clasha`, app ID `1:661929781606:ios:f5a7aa65f4440bfcf780a7`. The iOS API key and Google OAuth client ID must be copied from that exact iOS app's `GoogleService-Info.plist` / Firebase project configuration; they are not present in the repository, so do not copy Android or Web values into the iOS slots.
+The iOS Firebase registration is `com.futa.clasha`, app ID `1:661929781606:ios:f5a7aa65f4440bfcf780a7`. The iOS API key and app ID are already present in the mobile `.env.example`; the Google iOS OAuth client ID is still blank and must be obtained from Google Cloud Console. Do not copy the Android or Web OAuth client IDs into the iOS slot.
 
 Set these Expo variables after retrieving the iOS registration values:
 
