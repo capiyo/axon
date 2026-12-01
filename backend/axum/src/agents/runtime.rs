@@ -132,7 +132,9 @@ impl AgentRuntime {
             .flat_map(char::to_uppercase)
             .collect::<String>();
         if slug.is_empty() {
-            return Err(AgentRuntimeError::MissingConfiguration(provider.name.clone()));
+            return Err(AgentRuntimeError::MissingConfiguration(
+                provider.name.clone(),
+            ));
         }
         let key_name = provider
             .api_key_env
@@ -142,7 +144,9 @@ impl AgentRuntime {
         let api_key = env::var(&key_name)
             .map_err(|_| AgentRuntimeError::MissingConfiguration(provider.name.clone()))?;
         if api_key.trim().is_empty() || model.model_name.trim().is_empty() {
-            return Err(AgentRuntimeError::MissingConfiguration(provider.name.clone()));
+            return Err(AgentRuntimeError::MissingConfiguration(
+                provider.name.clone(),
+            ));
         }
 
         let anthropic = provider.name.to_ascii_lowercase().contains("claude")

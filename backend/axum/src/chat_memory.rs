@@ -139,7 +139,9 @@ pub struct ChatMemoryStore {
 }
 
 fn actor_id(actor: &str) -> Option<Uuid> {
-    actor.strip_prefix("human:").and_then(|value| Uuid::parse_str(value).ok())
+    actor
+        .strip_prefix("human:")
+        .and_then(|value| Uuid::parse_str(value).ok())
 }
 
 fn parse_time(value: &str) -> DateTime<Utc> {
@@ -173,7 +175,8 @@ fn message_from_document(document: ChatMessageDocument) -> Option<ChatMessage> {
         content: document.content,
         created_at: parse_time(&document.created_at),
         answered_by: document.answered_by,
-        source_run_id: document.source_run_id
+        source_run_id: document
+            .source_run_id
             .and_then(|id| Uuid::parse_str(&id).ok()),
     })
 }
@@ -185,7 +188,8 @@ fn memory_from_document(document: MemoryEntryDocument) -> Option<MemoryEntry> {
         entry_type: document.entry_type,
         text: document.text,
         reason: document.reason,
-        source_message_id: document.source_message_id
+        source_message_id: document
+            .source_message_id
             .and_then(|id| Uuid::parse_str(&id).ok()),
         status: document.status,
         created_at: parse_time(&document.created_at),
@@ -318,8 +322,7 @@ impl ChatMemoryStore {
                 None,
             )
             .await?;
-        let read_at = read_state
-            .and_then(|state| state.get_str("read_at").ok().map(str::to_owned));
+        let read_at = read_state.and_then(|state| state.get_str("read_at").ok().map(str::to_owned));
         let filter = match read_at {
             Some(read_at) => doc! {
                 "chat_id": chat_id.to_string(),
@@ -405,7 +408,9 @@ impl ChatMemoryStore {
             .await?;
         let mut chats = Vec::new();
         while let Some(document) = cursor.try_next().await? {
-            let Some(mut chat) = chat_from_document(document) else { continue; };
+            let Some(mut chat) = chat_from_document(document) else {
+                continue;
+            };
             // ChatDocument.message_count is atomically incremented on every append.
             // Reuse it rather than counting the full message collection per card.
             chat.last_message = self.last_message_for_chat(chat.id).await?;
@@ -447,17 +452,22 @@ impl ChatMemoryStore {
             last_message: None,
             involved_agents: Vec::new(),
         };
-        self.backend.insert_one("chats", ChatDocument {
-            id: chat.id.to_string(),
-            workspace_id: workspace_id.to_string(),
-            owner_id: owner_id.to_string(),
-            title: chat.title.clone(),
-            created_at: now.to_rfc3339(),
-            updated_at: now.to_rfc3339(),
-            archived: false,
-            message_count: 0,
-            involved_agents: Vec::new(),
-        }).await?;
+        self.backend
+            .insert_one(
+                "chats",
+                ChatDocument {
+                    id: chat.id.to_string(),
+                    workspace_id: workspace_id.to_string(),
+                    owner_id: owner_id.to_string(),
+                    title: chat.title.clone(),
+                    created_at: now.to_rfc3339(),
+                    updated_at: now.to_rfc3339(),
+                    archived: false,
+                    message_count: 0,
+                    involved_agents: Vec::new(),
+                },
+            )
+            .await?;
         Ok(chat)
     }
 
@@ -476,7 +486,8 @@ impl ChatMemoryStore {
         chat.last_message = messages.last().cloned();
         chat.unread_count = self.unread_count_for_chat(chat_id, owner_id).await?;
         chat.is_liked = self.is_liked(chat_id, owner_id).await?;
-        let resume_brief = memory.iter()
+        let resume_brief = memory
+            .iter()
             .filter(|entry| entry.status == "approved")
             .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
             .collect::<Vec<_>>()
@@ -497,8 +508,14 @@ impl ChatMemoryStore {
         actor: &str,
         input: CreateMessage,
     ) -> Result<Option<ChatMessage>, mongodb::error::Error> {
-        let Some(owner_id) = actor_id(actor) else { return Ok(None); };
-        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+        let Some(owner_id) = actor_id(actor) else {
+            return Ok(None);
+        };
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
         let now = Utc::now();
@@ -511,15 +528,20 @@ impl ChatMemoryStore {
             answered_by: input.answered_by,
             source_run_id: None,
         };
-        self.backend.insert_one("chat_messages", ChatMessageDocument {
-            id: message.id.to_string(),
-            chat_id: chat_id.to_string(),
-            role: message.role.clone(),
-            content: message.content.clone(),
-            created_at: now.to_rfc3339(),
-            answered_by: message.answered_by.clone(),
-            source_run_id: None,
-        }).await?;
+        self.backend
+            .insert_one(
+                "chat_messages",
+                ChatMessageDocument {
+                    id: message.id.to_string(),
+                    chat_id: chat_id.to_string(),
+                    role: message.role.clone(),
+                    content: message.content.clone(),
+                    created_at: now.to_rfc3339(),
+                    answered_by: message.answered_by.clone(),
+                    source_run_id: None,
+                },
+            )
+            .await?;
         self.backend.update_one(
             "chats",
             doc! {
@@ -543,7 +565,11 @@ impl ChatMemoryStore {
         run_id: Uuid,
         content: String,
     ) -> Result<Option<ChatMessage>, mongodb::error::Error> {
-        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
         let collection = self
@@ -654,7 +680,11 @@ impl ChatMemoryStore {
         owner_id: Uuid,
         agents: Vec<String>,
     ) -> Result<bool, mongodb::error::Error> {
-        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
             return Ok(false);
         }
         self.backend
@@ -683,19 +713,25 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, mongodb::error::Error> {
-        if self.chat_for_owner(workspace_id, chat_id, user_id).await?.is_none() {
+        if self
+            .chat_for_owner(workspace_id, chat_id, user_id)
+            .await?
+            .is_none()
+        {
             return Ok(false);
         }
-        self.backend.update_one(
-            "chat_read_states",
-            doc! { "chat_id": chat_id.to_string(), "user_id": user_id.to_string() },
-            doc! { "$set": {
-                "chat_id": chat_id.to_string(),
-                "user_id": user_id.to_string(),
-                "read_at": Utc::now().to_rfc3339(),
-            }},
-            true,
-        ).await?;
+        self.backend
+            .update_one(
+                "chat_read_states",
+                doc! { "chat_id": chat_id.to_string(), "user_id": user_id.to_string() },
+                doc! { "$set": {
+                    "chat_id": chat_id.to_string(),
+                    "user_id": user_id.to_string(),
+                    "read_at": Utc::now().to_rfc3339(),
+                }},
+                true,
+            )
+            .await?;
         Ok(true)
     }
 
@@ -706,10 +742,16 @@ impl ChatMemoryStore {
         user_id: Uuid,
         _actor: &str,
     ) -> Result<Option<bool>, mongodb::error::Error> {
-        if self.chat_for_owner(workspace_id, chat_id, user_id).await?.is_none() {
+        if self
+            .chat_for_owner(workspace_id, chat_id, user_id)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
-        let collection = self.backend.collection::<mongodb::bson::Document>("chat_reactions");
+        let collection = self
+            .backend
+            .collection::<mongodb::bson::Document>("chat_reactions");
         let filter = doc! {
             "chat_id": chat_id.to_string(),
             "user_id": user_id.to_string(),
@@ -740,17 +782,22 @@ impl ChatMemoryStore {
         chat_id: Uuid,
         actor: &str,
     ) -> Result<bool, mongodb::error::Error> {
-        let Some(owner_id) = actor_id(actor) else { return Ok(false); };
-        let result = self.backend.update_one(
-            "chats",
-            doc! {
-                "id": chat_id.to_string(),
-                "workspace_id": workspace_id.to_string(),
-                "owner_id": owner_id.to_string(),
-            },
-            doc! { "$set": { "archived": true, "updated_at": Utc::now().to_rfc3339() } },
-            false,
-        ).await?;
+        let Some(owner_id) = actor_id(actor) else {
+            return Ok(false);
+        };
+        let result = self
+            .backend
+            .update_one(
+                "chats",
+                doc! {
+                    "id": chat_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                },
+                doc! { "$set": { "archived": true, "updated_at": Utc::now().to_rfc3339() } },
+                false,
+            )
+            .await?;
         Ok(result.modified_count > 0)
     }
 
@@ -761,16 +808,29 @@ impl ChatMemoryStore {
         actor: &str,
         input: CreateMemoryEntry,
     ) -> Result<Option<MemoryEntry>, mongodb::error::Error> {
-        let Some(owner_id) = actor_id(actor) else { return Ok(None); };
-        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+        let Some(owner_id) = actor_id(actor) else {
+            return Ok(None);
+        };
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
         if let Some(message_id) = input.source_message_id {
-            if self.backend.collection::<ChatMessageDocument>("chat_messages")
-                .find_one(doc! {
-                    "id": message_id.to_string(),
-                    "chat_id": chat_id.to_string(),
-                }, None).await?.is_none()
+            if self
+                .backend
+                .collection::<ChatMessageDocument>("chat_messages")
+                .find_one(
+                    doc! {
+                        "id": message_id.to_string(),
+                        "chat_id": chat_id.to_string(),
+                    },
+                    None,
+                )
+                .await?
+                .is_none()
             {
                 return Ok(None);
             }
@@ -786,7 +846,9 @@ impl ChatMemoryStore {
             created_at: Utc::now(),
             approved_at: None,
         };
-        self.backend.insert_one("chat_memory_entries", memory_document(&entry)).await?;
+        self.backend
+            .insert_one("chat_memory_entries", memory_document(&entry))
+            .await?;
         Ok(Some(entry))
     }
 
@@ -799,11 +861,19 @@ impl ChatMemoryStore {
         action: &str,
         edit: Option<EditMemoryEntry>,
     ) -> Result<Option<MemoryEntry>, mongodb::error::Error> {
-        let Some(owner_id) = actor_id(actor) else { return Ok(None); };
-        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+        let Some(owner_id) = actor_id(actor) else {
+            return Ok(None);
+        };
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
-        let collection = self.backend.collection::<MemoryEntryDocument>("chat_memory_entries");
+        let collection = self
+            .backend
+            .collection::<MemoryEntryDocument>("chat_memory_entries");
         let filter = doc! { "id": entry_id.to_string(), "chat_id": chat_id.to_string() };
         let Some(document) = collection.find_one(filter.clone(), None).await? else {
             return Ok(None);
@@ -821,7 +891,9 @@ impl ChatMemoryStore {
                 entry.approved_at = None;
             }
             "edit" => {
-                let Some(edit) = edit else { return Ok(None); };
+                let Some(edit) = edit else {
+                    return Ok(None);
+                };
                 entry.text = edit.text;
                 entry.reason = edit.reason;
                 entry.status = "proposed".to_owned();

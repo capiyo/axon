@@ -16,10 +16,10 @@ pub mod chat_memory;
 #[path = "config/mod.rs"]
 pub mod config;
 pub mod explore;
-#[path = "auth/google.rs"]
-pub mod google_auth;
 #[path = "auth/firebase.rs"]
 pub mod firebase_auth;
+#[path = "auth/google.rs"]
+pub mod google_auth;
 pub(crate) mod handlers;
 #[path = "auth/identity.rs"]
 pub mod identity;

@@ -103,9 +103,7 @@ impl FirebaseVerifier {
             if !force_refresh && cached.expires_at > now {
                 return Ok(cached.keys.clone());
             }
-            if force_refresh
-                && now.duration_since(cached.refreshed_at) < JWKS_REFRESH_COOLDOWN
-            {
+            if force_refresh && now.duration_since(cached.refreshed_at) < JWKS_REFRESH_COOLDOWN {
                 return Ok(cached.keys.clone());
             }
         }

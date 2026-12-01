@@ -45,11 +45,7 @@ fn actor(user: &AuthenticatedUser) -> String {
     format!("human:{}", user.user_id)
 }
 
-async fn attach_supervisor_runs(
-    state: &AppState,
-    owner_id: Uuid,
-    detail: &mut ChatDetail,
-) {
+async fn attach_supervisor_runs(state: &AppState, owner_id: Uuid, detail: &mut ChatDetail) {
     let mut runs = state
         .supervisor_runs
         .read()

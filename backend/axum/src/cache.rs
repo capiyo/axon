@@ -2,7 +2,12 @@
 //! MongoDB remains authoritative. Callers must include user/workspace/chat scope
 //! and source versions in keys. Cache values never make authorization decisions.
 
-use crate::{memory_architecture::QoinVector, memory_vector_provider::{validate_memory_key, MemoryVectorProvider, MemoryVectorProviderError}};
+use crate::{
+    memory_architecture::QoinVector,
+    memory_vector_provider::{
+        validate_memory_key, MemoryVectorProvider, MemoryVectorProviderError,
+    },
+};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use mongodb::{
@@ -56,11 +61,28 @@ impl MemoryCache {
         Some(entry.value.clone())
     }
 
-    fn insert(&mut self, key: String, namespace: String, value: Value, expires_at: DateTime<Utc>, max: usize) {
+    fn insert(
+        &mut self,
+        key: String,
+        namespace: String,
+        value: Value,
+        expires_at: DateTime<Utc>,
+        max: usize,
+    ) {
         self.clock = self.clock.wrapping_add(1);
-        self.entries.insert(key, MemoryEntry { namespace, value, expires_at, touched_at: self.clock });
+        self.entries.insert(
+            key,
+            MemoryEntry {
+                namespace,
+                value,
+                expires_at,
+                touched_at: self.clock,
+            },
+        );
         if self.entries.len() > max {
-            if let Some(oldest) = self.entries.iter()
+            if let Some(oldest) = self
+                .entries
+                .iter()
                 .min_by_key(|(_, entry)| entry.touched_at)
                 .map(|(key, _)| key.clone())
             {
@@ -69,7 +91,9 @@ impl MemoryCache {
         }
     }
 
-    fn remove(&mut self, key: &str) { self.entries.remove(key); }
+    fn remove(&mut self, key: &str) {
+        self.entries.remove(key);
+    }
 
     fn remove_namespace(&mut self, namespace: &str) {
         self.entries.retain(|_, entry| entry.namespace != namespace);
@@ -103,26 +127,38 @@ pub struct CacheLayer {
 impl CacheLayer {
     pub async fn new(backend: &crate::mongo_backend::MongoBackend) -> Result<Self, CacheError> {
         let collection = backend.collection::<CacheDocument>(COLLECTION);
-        collection.create_index(
-            IndexModel::builder()
-                .keys(doc! { "expires_at": 1 })
-                .options(IndexOptions::builder()
-                    .expire_after(Some(Duration::from_secs(0)))
-                    .name(Some("axon_derived_cache_ttl".to_owned()))
-                    .build())
-                .build(),
-            None,
-        ).await?;
-        collection.create_index(
-            IndexModel::builder()
-                .keys(doc! { "namespace": 1, "expires_at": 1 })
-                .options(IndexOptions::builder()
-                    .name(Some("axon_derived_cache_namespace_expiry".to_owned()))
-                    .build())
-                .build(),
-            None,
-        ).await?;
-        Ok(Self { memory: Arc::new(RwLock::new(MemoryCache::default())), collection, max_entries: DEFAULT_MAX_ENTRIES })
+        collection
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! { "expires_at": 1 })
+                    .options(
+                        IndexOptions::builder()
+                            .expire_after(Some(Duration::from_secs(0)))
+                            .name(Some("axon_derived_cache_ttl".to_owned()))
+                            .build(),
+                    )
+                    .build(),
+                None,
+            )
+            .await?;
+        collection
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! { "namespace": 1, "expires_at": 1 })
+                    .options(
+                        IndexOptions::builder()
+                            .name(Some("axon_derived_cache_namespace_expiry".to_owned()))
+                            .build(),
+                    )
+                    .build(),
+                None,
+            )
+            .await?;
+        Ok(Self {
+            memory: Arc::new(RwLock::new(MemoryCache::default())),
+            collection,
+            max_entries: DEFAULT_MAX_ENTRIES,
+        })
     }
 
     /// Reads memory first, then MongoDB. Keys must be tenant-scoped by caller.
@@ -132,19 +168,43 @@ impl CacheLayer {
         if let Some(value) = self.memory.write().await.get(&cache_key, now) {
             return Ok(Some(value));
         }
-        let Some(document) = self.collection.find_one(doc! {
-            "_id": &cache_key,
-            "namespace": namespace,
-            "expires_at": { "$gt": BsonDateTime::from_chrono(now) },
-        }, None).await? else { return Ok(None); };
-        self.memory.write().await.insert(cache_key, document.value.clone(), document.expires_at.to_chrono(), self.max_entries);
+        let Some(document) = self
+            .collection
+            .find_one(
+                doc! {
+                    "_id": &cache_key,
+                    "namespace": namespace,
+                    "expires_at": { "$gt": BsonDateTime::from_chrono(now) },
+                },
+                None,
+            )
+            .await?
+        else {
+            return Ok(None);
+        };
+        self.memory.write().await.insert(
+            cache_key,
+            document.value.clone(),
+            document.expires_at.to_chrono(),
+            self.max_entries,
+        );
         Ok(Some(document.value))
     }
 
     /// Writes MongoDB first, then publishes into process-local memory.
-    pub async fn set(&self, namespace: &str, key: &str, value: Value, ttl: Duration) -> Result<(), CacheError> {
-        if ttl.is_zero() { return Err(CacheError::InvalidTtl); }
-        if serde_json::to_vec(&value)?.len() > MAX_VALUE_BYTES { return Err(CacheError::ValueTooLarge); }
+    pub async fn set(
+        &self,
+        namespace: &str,
+        key: &str,
+        value: Value,
+        ttl: Duration,
+    ) -> Result<(), CacheError> {
+        if ttl.is_zero() {
+            return Err(CacheError::InvalidTtl);
+        }
+        if serde_json::to_vec(&value)?.len() > MAX_VALUE_BYTES {
+            return Err(CacheError::ValueTooLarge);
+        }
         let now = Utc::now();
         let expires_at = now + ChronoDuration::from_std(ttl).map_err(|_| CacheError::InvalidTtl)?;
         let cache_key = Self::cache_key(namespace, key);
@@ -155,17 +215,31 @@ impl CacheLayer {
             expires_at: BsonDateTime::from_chrono(expires_at),
             created_at: BsonDateTime::from_chrono(now),
         };
-        self.collection.replace_one(doc! { "_id": &cache_key }, document, ReplaceOptions::builder().upsert(true).build()).await?;
+        self.collection
+            .replace_one(
+                doc! { "_id": &cache_key },
+                document,
+                ReplaceOptions::builder().upsert(true).build(),
+            )
+            .await?;
         let mut memory = self.memory.write().await;
         memory.purge_expired(now);
-        memory.insert(cache_key, namespace.to_owned(), value, expires_at, self.max_entries);
+        memory.insert(
+            cache_key,
+            namespace.to_owned(),
+            value,
+            expires_at,
+            self.max_entries,
+        );
         Ok(())
     }
 
     pub async fn invalidate(&self, namespace: &str, key: &str) -> Result<(), CacheError> {
         let cache_key = Self::cache_key(namespace, key);
         self.memory.write().await.remove(&cache_key);
-        self.collection.delete_one(doc! { "_id": cache_key, "namespace": namespace }, None).await?;
+        self.collection
+            .delete_one(doc! { "_id": cache_key, "namespace": namespace }, None)
+            .await?;
         Ok(())
     }
 
@@ -193,7 +267,6 @@ impl CacheLayer {
     }
 }
 
-
 /// Adds shared two-tier caching to any embedding/key provider without changing
 /// its vector contract or mixing model versions.
 #[derive(Clone)]
@@ -205,7 +278,11 @@ pub struct CachingMemoryVectorProvider {
 
 impl CachingMemoryVectorProvider {
     pub fn new(inner: Arc<dyn MemoryVectorProvider>, cache: Arc<CacheLayer>) -> Self {
-        Self { inner, cache, ttl: Duration::from_secs(365 * 24 * 60 * 60) }
+        Self {
+            inner,
+            cache,
+            ttl: Duration::from_secs(365 * 24 * 60 * 60),
+        }
     }
 }
 
@@ -246,9 +323,21 @@ mod tests {
     async fn memory_cache_expires_and_evicts_oldest_entries() {
         let mut cache = MemoryCache::default();
         let now = Utc::now();
-        cache.insert("a".into(), "test".into(), serde_json::json!(1), now + ChronoDuration::seconds(30), 1);
+        cache.insert(
+            "a".into(),
+            "test".into(),
+            serde_json::json!(1),
+            now + ChronoDuration::seconds(30),
+            1,
+        );
         assert_eq!(cache.get("a", now), Some(serde_json::json!(1)));
-        cache.insert("b".into(), "test".into(), serde_json::json!(2), now + ChronoDuration::seconds(30), 1);
+        cache.insert(
+            "b".into(),
+            "test".into(),
+            serde_json::json!(2),
+            now + ChronoDuration::seconds(30),
+            1,
+        );
         assert_eq!(cache.get("a", now), None);
         assert_eq!(cache.get("b", now), Some(serde_json::json!(2)));
         assert_eq!(cache.get("b", now + ChronoDuration::seconds(31)), None);
