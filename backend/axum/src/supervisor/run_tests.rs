@@ -107,8 +107,15 @@ fn repair_rounds_are_bounded_and_terminal_failure_cannot_restart() {
 
         if round < 2 {
             assert_eq!(decision.outcome, SupervisionOutcome::RepairRequired);
+            let previous_workers = run.worker_results.clone();
+            let previous_checks = run.deterministic_checks.clone();
             run.start_repair().unwrap();
             assert_eq!(run.repair_rounds_used, round + 1);
+            assert!(decision.reasons.iter().all(|reason| run.repair_feedback.contains(reason)));
+            assert_eq!(run.previous_worker_results, previous_workers);
+            assert_eq!(run.previous_deterministic_checks, previous_checks);
+            assert!(run.worker_results.is_empty());
+            assert!(run.deterministic_checks.is_empty());
         } else {
             assert_eq!(decision.outcome, SupervisionOutcome::Failed);
             assert_eq!(run.status, SupervisorRunStatus::Failed);

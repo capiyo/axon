@@ -118,6 +118,14 @@ pub struct SupervisorRun {
     pub status: SupervisorRunStatus,
     pub version: u64,
     pub repair_rounds_used: u8,
+    /// Reviewer feedback retained across bounded repair rounds.
+    #[serde(default)]
+    pub repair_feedback: Vec<String>,
+    /// Previous round outputs remain available to the next worker team.
+    #[serde(default)]
+    pub previous_worker_results: Vec<WorkerResult>,
+    #[serde(default)]
+    pub previous_deterministic_checks: Vec<DeterministicCheck>,
     pub checklist_proposals: Vec<ChecklistProposal>,
     pub merged_checklist: Vec<MergedChecklistItem>,
     pub worker_results: Vec<WorkerResult>,
@@ -205,6 +213,9 @@ impl SupervisorRun {
             status: SupervisorRunStatus::CollectingChecklists,
             version: 0,
             repair_rounds_used: 0,
+            repair_feedback: Vec::new(),
+            previous_worker_results: Vec::new(),
+            previous_deterministic_checks: Vec::new(),
             checklist_proposals: Vec::new(),
             merged_checklist: Vec::new(),
             worker_results: Vec::new(),
@@ -425,6 +436,15 @@ impl SupervisorRun {
             return Err(SupervisorError::RepairNotAvailable);
         }
         self.repair_rounds_used += 1;
+        if let Some(decision) = &self.decision {
+            for reason in &decision.reasons {
+                if !self.repair_feedback.contains(reason) {
+                    self.repair_feedback.push(reason.clone());
+                }
+            }
+        }
+        self.previous_worker_results = self.worker_results.clone();
+        self.previous_deterministic_checks = self.deterministic_checks.clone();
         self.worker_results.clear();
         self.deterministic_checks.clear();
         self.reviews.clear();
