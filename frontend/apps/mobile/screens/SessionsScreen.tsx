@@ -1149,7 +1149,6 @@ function AuthGate() {
 
   const signOutGoogle = () => {
     googleIdToken = null;
-    handleAuthExpired = null;
     setUser(null);
     setAuthError("");
     void SecureStore.deleteItemAsync("axon.google.id_token");
