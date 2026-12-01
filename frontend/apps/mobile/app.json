@@ -7,20 +7,30 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.futa.clasha"
+      "bundleIdentifier": "com.futa.clasha",
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
+      }
     },
     "android": {
       "package": "com.tech.Funzy",
       "adaptiveIcon": {
         "backgroundColor": "#eaf1fc"
       },
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "POST_NOTIFICATIONS"
+      ]
     },
     "scheme": [
       "axon",
       "com.tech.Funzy"
     ],
     "plugins": [
+      "@react-native-firebase/app",
       "expo-secure-store",
       "expo-notifications"
     ]
