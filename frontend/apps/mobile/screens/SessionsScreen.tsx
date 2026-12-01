@@ -23,6 +23,7 @@ import { axonTheme } from "../../../packages/theme/src";
 import * as SecureStore from "expo-secure-store";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 let googleIdToken: string | null = null;
+let handleAuthExpired: (() => void) | null = null;
 function parseGoogleUser(token: string): GoogleUser {
   const payload = token.split(".")[1]?.replace(/-/g, "+").replace(/_/g, "/");
   if (!payload) throw new Error("Google returned an invalid identity token.");
@@ -40,6 +41,17 @@ WebBrowser.maybeCompleteAuthSession();
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_AXON_API_URL ?? "http://127.0.0.1:8080";
 
+async function verifyGoogleToken(token: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ error: "Google sign-in could not be verified by Axon." }));
+    throw new Error(body.error ?? "Google sign-in could not be verified by Axon.");
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = googleIdToken;
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -48,6 +60,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      googleIdToken = null;
+      void SecureStore.deleteItemAsync("axon.google.id_token");
+      handleAuthExpired?.();
+    }
     const body = await response.json().catch(() => ({ error: response.statusText }));
     throw new Error(body.error ?? "Request failed");
   }
@@ -1075,35 +1092,64 @@ function AuthGate() {
 
   useEffect(() => {
     let active = true;
-    void SecureStore.getItemAsync("axon.google.id_token").then(saved => {
-      if (!active) return;
-      if (saved) {
-        try { googleIdToken = saved; setUser(parseGoogleUser(saved)); }
-        catch { googleIdToken = null; void SecureStore.deleteItemAsync("axon.google.id_token"); }
+    handleAuthExpired = () => {
+      googleIdToken = null;
+      void SecureStore.deleteItemAsync("axon.google.id_token");
+      setUser(null);
+      setAuthError("Your Axon session expired. Continue with Google again.");
+    };
+    void (async () => {
+      try {
+        const saved = await SecureStore.getItemAsync("axon.google.id_token");
+        if (saved) {
+          const restoredUser = parseGoogleUser(saved);
+          await verifyGoogleToken(saved);
+          if (active) {
+            googleIdToken = saved;
+            setUser(restoredUser);
+          }
+        }
+      } catch {
+        googleIdToken = null;
+        await SecureStore.deleteItemAsync("axon.google.id_token");
+      } finally {
+        if (active) setReady(true);
       }
-      setReady(true);
-    }).catch(() => { if (active) setReady(true); });
-    return () => { active = false; };
+    })();
+    return () => {
+      active = false;
+      handleAuthExpired = null;
+    };
   }, []);
+
 
   useEffect(() => {
     if (response?.type !== "success") return;
     const idToken = response.params.id_token;
     if (!idToken) { setAuthError("Google did not return a valid identity token. Please try again."); return; }
+    let active = true;
     setWorking(true);
     setAuthError("");
-    try {
-      const nextUser = parseGoogleUser(idToken);
-      googleIdToken = idToken;
-      setUser(nextUser);
-      void SecureStore.setItemAsync("axon.google.id_token", idToken);
-    } catch (cause) {
-      setAuthError(cause instanceof Error ? cause.message : "Google sign-in failed.");
-    } finally { setWorking(false); }
+    void (async () => {
+      try {
+        const nextUser = parseGoogleUser(idToken);
+        await verifyGoogleToken(idToken);
+        if (!active) return;
+        googleIdToken = idToken;
+        setUser(nextUser);
+        await SecureStore.setItemAsync("axon.google.id_token", idToken);
+      } catch (cause) {
+        if (active) setAuthError(cause instanceof Error ? cause.message : "Google sign-in failed.");
+      } finally {
+        if (active) setWorking(false);
+      }
+    })();
+    return () => { active = false; };
   }, [response]);
 
   const signOutGoogle = () => {
     googleIdToken = null;
+    handleAuthExpired = null;
     setUser(null);
     setAuthError("");
     void SecureStore.deleteItemAsync("axon.google.id_token");
