@@ -30,6 +30,7 @@ struct CacheDocument {
 
 #[derive(Debug, Clone)]
 struct MemoryEntry {
+    namespace: String,
     value: Value,
     expires_at: DateTime<Utc>,
     touched_at: u64,
@@ -53,9 +54,9 @@ impl MemoryCache {
         Some(entry.value.clone())
     }
 
-    fn insert(&mut self, key: String, value: Value, expires_at: DateTime<Utc>, max: usize) {
+    fn insert(&mut self, key: String, namespace: String, value: Value, expires_at: DateTime<Utc>, max: usize) {
         self.clock = self.clock.wrapping_add(1);
-        self.entries.insert(key, MemoryEntry { value, expires_at, touched_at: self.clock });
+        self.entries.insert(key, MemoryEntry { namespace, value, expires_at, touched_at: self.clock });
         if self.entries.len() > max {
             if let Some(oldest) = self.entries.iter()
                 .min_by_key(|(_, entry)| entry.touched_at)
@@ -67,6 +68,10 @@ impl MemoryCache {
     }
 
     fn remove(&mut self, key: &str) { self.entries.remove(key); }
+
+    fn remove_namespace(&mut self, namespace: &str) {
+        self.entries.retain(|_, entry| entry.namespace != namespace);
+    }
 
     fn purge_expired(&mut self, now: DateTime<Utc>) {
         self.entries.retain(|_, entry| entry.expires_at > now);
@@ -151,7 +156,7 @@ impl CacheLayer {
         self.collection.replace_one(doc! { "_id": &cache_key }, document, ReplaceOptions::builder().upsert(true).build()).await?;
         let mut memory = self.memory.write().await;
         memory.purge_expired(now);
-        memory.insert(cache_key, value, expires_at, self.max_entries);
+        memory.insert(cache_key, namespace.to_owned(), value, expires_at, self.max_entries);
         Ok(())
     }
 
@@ -164,6 +169,7 @@ impl CacheLayer {
 
     pub async fn invalidate_namespace(&self, namespace: &str) -> Result<(), CacheError> {
         self.collection.delete_many(doc! { "namespace": namespace }, None).await?;
+        self.memory.write().await.remove_namespace(namespace);
         Ok(())
     }
 
@@ -191,9 +197,9 @@ mod tests {
     async fn memory_cache_expires_and_evicts_oldest_entries() {
         let mut cache = MemoryCache::default();
         let now = Utc::now();
-        cache.insert("a".into(), serde_json::json!(1), now + ChronoDuration::seconds(30), 1);
+        cache.insert("a".into(), "test".into(), serde_json::json!(1), now + ChronoDuration::seconds(30), 1);
         assert_eq!(cache.get("a", now), Some(serde_json::json!(1)));
-        cache.insert("b".into(), serde_json::json!(2), now + ChronoDuration::seconds(30), 1);
+        cache.insert("b".into(), "test".into(), serde_json::json!(2), now + ChronoDuration::seconds(30), 1);
         assert_eq!(cache.get("a", now), None);
         assert_eq!(cache.get("b", now), Some(serde_json::json!(2)));
         assert_eq!(cache.get("b", now + ChronoDuration::seconds(31)), None);
