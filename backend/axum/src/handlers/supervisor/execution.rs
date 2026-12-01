@@ -189,22 +189,23 @@ async fn execute_assigned_run(
     }
 
     if run.status == SupervisorRunStatus::AwaitingChecks {
-        let checks = run.worker_results.iter().map(|result| {
+        let mut checks = Vec::new();
+        for result in &run.worker_results {
             let artifact_id = result.artifact_ids.first().cloned().unwrap_or_default();
             let artifact = Uuid::parse_str(&artifact_id).ok();
-            let valid = artifact.and_then(|id| futures_util::future::ready(Some(id)).now_or_never().flatten())
-                .and_then(|id| None::<crate::model::Artifact>.map(|_| id));
-            let _ = valid;
-            let exists = artifact.is_some_and(|id| {
-                state.artifacts.try_read().ok().and_then(|items| items.get(&id).cloned())
-                    .is_some_and(|item| item.workspace_id == run.workspace_id && !item.content.trim().is_empty())
-            });
-            DeterministicCheck {
+            let exists = if let Some(id) = artifact {
+                state.artifacts.read().await.get(&id).is_some_and(|item| {
+                    item.workspace_id == run.workspace_id && !item.content.trim().is_empty()
+                })
+            } else {
+                false
+            };
+            checks.push(DeterministicCheck {
                 id: format!("worker-{}-artifact", result.worker_id),
                 passed: exists,
                 evidence_uri: artifact.map(|id| format!("axon://artifact/{id}")),
-            }
-        }).collect::<Vec<_>>();
+            });
+        }
         run.record_checks(checks).map_err(supervisor_error)?;
         let event = if run.status == SupervisorRunStatus::AwaitingReviews {
             "supervisor_run.checks_recorded"
@@ -253,7 +254,7 @@ async fn execute_assigned_run(
     }
 
     if let Some(decision) = run.decision.as_ref() {
-        match decision.outcome {
+        match decision.outcome.clone() {
             crate::supervisor::SupervisionOutcome::Accepted => {
                 update_model_outcomes(state, &user, &run, true).await?;
             }
