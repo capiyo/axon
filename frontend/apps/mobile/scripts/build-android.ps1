@@ -15,8 +15,29 @@ $env:npm_config_cache = Join-Path $BuildRoot "npm"
 $env:TEMP = Join-Path $BuildRoot "tmp"
 $env:TMP = $env:TEMP
 $env:EXPO_NO_TELEMETRY = "1"
-$env:ANDROID_HOME = "D:\\Android\\Sdk"
-$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+# Discover the SDK instead of assuming a machine-specific installation path.
+$sdkCandidates = @(
+    $env:ANDROID_SDK_ROOT,
+    $env:ANDROID_HOME,
+    (Join-Path $env:LOCALAPPDATA "Android\Sdk"),
+    (Join-Path $env:USERPROFILE "AppData\Local\Android\Sdk"),
+    "D:\Android\Sdk",
+    "C:\Android\Sdk"
+) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+$AndroidSdkPath = $null
+foreach ($candidate in $sdkCandidates) {
+    if ((Test-Path -LiteralPath $candidate -PathType Container) -and
+        (Test-Path -LiteralPath (Join-Path $candidate "platform-tools") -PathType Container) -and
+        (Test-Path -LiteralPath (Join-Path $candidate "platforms") -PathType Container)) {
+        $AndroidSdkPath = (Resolve-Path -LiteralPath $candidate).Path
+        break
+    }
+}
+if (-not $AndroidSdkPath) {
+    throw "Android SDK not found. Checked ANDROID_SDK_ROOT, ANDROID_HOME, %LOCALAPPDATA%\Android\Sdk, D:\Android\Sdk and C:\Android\Sdk. Install Android SDK Platform and Platform-Tools in Android Studio SDK Manager."
+}
+$env:ANDROID_HOME = $AndroidSdkPath
+$env:ANDROID_SDK_ROOT = $AndroidSdkPath
 $DefaultKeystore = Join-Path $RepoRoot "funspot-upload.jks"
 
 function Write-Step([string]$Message) {
@@ -106,10 +127,6 @@ try {
     }
     if (-not (Test-Path $firebasePlugin)) {
         throw "Firebase Expo config plugin is missing after dependency installation: '$firebasePlugin'."
-    }
-
-    if (-not (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) {
-        throw "Android SDK was not found at '$env:ANDROID_HOME'. Install the Android SDK at D:\Android\Sdk before building."
     }
 
     if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
