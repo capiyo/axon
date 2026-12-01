@@ -37,11 +37,15 @@ function Install-AndroidSdk([string]$SdkRoot) {
     if (-not (Test-Path -LiteralPath $sdkManager -PathType Leaf)) {
         $downloadRoot = Join-Path $BuildRoot "downloads"
         $extractRoot = Join-Path $downloadRoot "android-command-line-tools"
-        $archive = Join-Path $downloadRoot "commandlinetools-win-13114758_latest.zip"
+        $archive = Join-Path $downloadRoot "commandlinetools-win-15859902_latest.zip"
         Ensure-Directory $downloadRoot
         Remove-GeneratedPath $extractRoot
         Write-Step "Downloading official Android command-line tools."
-        Invoke-WebRequest -Uri "https://dl.google.com/android/repository/commandlinetools-win-13114758_latest.zip" -OutFile $archive -UseBasicParsing
+        Invoke-WebRequest -Uri "https://dl.google.com/android/repository/commandlinetools-win-15859902_latest.zip" -OutFile $archive -UseBasicParsing
+        $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($archiveHash -ne "90ae805d20434428bffcb699c290860f19bb5f66a67e6b330067e3de801fb04a") {
+            throw "Android command-line tools checksum validation failed; refusing to install the downloaded archive."
+        }
         Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
         $downloadedManager = Get-ChildItem -LiteralPath $extractRoot -Filter "sdkmanager.bat" -File -Recurse | Select-Object -First 1
         if (-not $downloadedManager) { throw "Android command-line tools archive did not contain sdkmanager.bat." }
