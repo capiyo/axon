@@ -91,6 +91,7 @@ impl AppState {
         repository: Option<Arc<MongoEntityRepository>>,
     ) -> Result<Self, StorageError> {
         self.mongo_entities = repository;
+        self.explore = self.mongo_entities.as_ref().map(|repository| {\n            Arc::new(ExploreStore::new(repository.clone()))\n        });
         if let Some(repository) = &self.mongo_entities {
             self.workspaces.write().await.clear();
             self.agents.write().await.clear();
