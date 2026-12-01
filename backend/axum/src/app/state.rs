@@ -207,10 +207,7 @@ impl AppState {
         Ok(state)
     }
 
-    pub fn with_chat_memory_store(
-        mut self,
-        store: Option<ChatMemoryStore>,
-    ) -> Self {
+    pub fn with_chat_memory_store(mut self, store: Option<ChatMemoryStore>) -> Self {
         self.chat_memory = store;
         self
     }
