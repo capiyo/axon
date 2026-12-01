@@ -18,6 +18,8 @@ pub mod config;
 pub mod explore;
 #[path = "auth/google.rs"]
 pub mod google_auth;
+#[path = "auth/firebase.rs"]
+pub mod firebase_auth;
 pub(crate) mod handlers;
 #[path = "auth/identity.rs"]
 pub mod identity;
