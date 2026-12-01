@@ -56,6 +56,20 @@ pub struct AttentionScore {
     pub evidence: f64,
     pub tag_overlap: f64,
     pub dependency_overlap: f64,
+    /// RMS distance between the Qoin V1 Attend-projected query and memory key.
+    #[serde(default)]
+    pub vector_spacing: f64,
+    /// Similarity after bounded spacing and signed cosine alignment.
+    #[serde(default)]
+    pub attend_similarity: f64,
+    /// Positive and negative Qoin pressure-blade contributions.
+    #[serde(default)]
+    pub pulse_positive: f64,
+    #[serde(default)]
+    pub pulse_negative: f64,
+    /// Signed net pressure (positive minus negative).
+    #[serde(default)]
+    pub pressure_contribution: f64,
     pub total: f64,
     pub source_event_sequence: i64,
 }
@@ -172,6 +186,8 @@ pub fn qkv_attention(
     let mut logits = vec![vec![0.0_f64; memories.len()]; query.heads];
     let mut spacings = vec![0.0_f64; memories.len()];
     let mut similarities = vec![0.0_f64; memories.len()];
+    let mut pulse_positive_by_memory = vec![0.0_f64; memories.len()];
+    let mut pulse_negative_by_memory = vec![0.0_f64; memories.len()];
 
     for (index, memory) in memories.iter().enumerate() {
         memory.key.validate()?;
@@ -196,6 +212,8 @@ pub fn qkv_attention(
         ).collect::<Vec<_>>();
         let pulse_positive = pressure_blades.iter().map(|v| v.max(0.0)).sum::<f64>();
         let pulse_negative = pressure_blades.iter().map(|v| (-v).max(0.0)).sum::<f64>();
+        pulse_positive_by_memory[index] = pulse_positive;
+        pulse_negative_by_memory[index] = pulse_negative;
         let pulse_pressure = pulse_positive + pulse_negative;
         for head in 0..query.heads {
             let start = head * width;
@@ -230,8 +248,8 @@ pub fn qkv_attention(
         let evidence = memory.evidence_score as f64;
         let total = 0.65 * attention[index] + 0.15 * outcome + 0.10 * evidence
             + 0.05 * tag_overlap + 0.05 * dependency_overlap;
-        let _diagnostic_spacing = spacings[index];
-        let _diagnostic_similarity = similarities[index];
+        let pulse_positive = pulse_positive_by_memory[index];
+        let pulse_negative = pulse_negative_by_memory[index];
         scored.push(AttentionScore {
             memory_id: memory.memory_id,
             attention: attention[index],
@@ -239,6 +257,11 @@ pub fn qkv_attention(
             evidence,
             tag_overlap,
             dependency_overlap,
+            vector_spacing: spacings[index],
+            attend_similarity: similarities[index],
+            pulse_positive,
+            pulse_negative,
+            pressure_contribution: pulse_positive - pulse_negative,
             total,
             source_event_sequence: memory.source_event_sequence,
         });
@@ -339,6 +362,11 @@ mod tests {
                 evidence: 0.0,
                 tag_overlap: 0.0,
                 dependency_overlap: 0.0,
+                vector_spacing: 0.0,
+                attend_similarity: 0.0,
+                pulse_positive: 0.0,
+                pulse_negative: 0.0,
+                pressure_contribution: 0.0,
                 total: if i == 0 { 9.0 } else { 1.0 },
                 source_event_sequence: i,
             })
