@@ -118,6 +118,15 @@ impl MemoryStore {
     ) -> Result<MemoryAllocation, MemoryStoreError> {
         self.repository.allocate(context, query, token_budget).await
     }
+
+    /// Load only the records selected by an allocation, scoped to its workspace.
+    pub async fn selected_records(
+        &self,
+        workspace_id: Uuid,
+        memory_ids: &[Uuid],
+    ) -> Result<Vec<MemoryRecord>, MemoryStoreError> {
+        self.repository.selected_records(workspace_id, memory_ids).await
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -447,6 +456,35 @@ impl MongoMemoryRepository {
         }
         session.commit_transaction().await.map_err(Self::db_error)?;
         Ok(removed)
+    }
+
+    async fn selected_records(
+        &self,
+        workspace_id: Uuid,
+        memory_ids: &[Uuid],
+    ) -> Result<Vec<MemoryRecord>, MemoryStoreError> {
+        if memory_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = memory_ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
+        let mut cursor = self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
+            .find(
+                mongodb::bson::doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "id": { "$in": ids },
+                },
+                None,
+            )
+            .await
+            .map_err(Self::db_error)?;
+        let mut records = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            let record: MemoryRecord = serde_json::from_str(&document.payload_json)?;
+            if record.workspace_id == workspace_id {
+                records.push(record);
+            }
+        }
+        Ok(records)
     }
 
     async fn allocate(&self, context: &RetrievalContext, query: &str, token_budget: usize) -> Result<MemoryAllocation, MemoryStoreError> {
