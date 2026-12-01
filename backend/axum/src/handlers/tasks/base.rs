@@ -1,7 +1,4 @@
 use crate::auth_middleware::AuthenticatedUser;
-use crate::memory_architecture::{
-    HandoverRequest, ParetoPolicy, ProgressiveRetrievalRequest, QoinVector,
-};
 use crate::{
     audit::AuditEvent,
     model::{Artifact, CreateTask, SubmitTask, Task, TaskStatus, TaskTransition, TransitionTask},
