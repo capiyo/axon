@@ -200,7 +200,12 @@ impl MongoBackend {
                     .unique(true)
                     .partial_filter_expression(doc! {
                         "kind": "artifact",
-                        "payload.record.run_id": { "$exists": true }
+                        "payload.record.run_id": {
+                            "$gt": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "payload.record.node_id": {
+                            "$gt": "00000000-0000-0000-0000-000000000000"
+                        }
                     })
                     .build())
                 .build(),
