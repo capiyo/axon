@@ -8,7 +8,7 @@ export default function ProfileModal({ visible, onClose, children }: ProfileModa
   const modeLabel = mode === "system" ? "System" : mode === "dark" ? "Dark" : "Light";
   return (
     <Modal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.52)" }}>
+      <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: theme.effects.overlay }}>
         <SafeAreaView style={{ flex: 1, justifyContent: "flex-end" }}>
           <View style={{ maxHeight: "94%", minHeight: "72%", overflow: "hidden", borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: theme.color.canvas }}>
             <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 14, paddingBottom: 30 }} keyboardShouldPersistTaps="handled">
