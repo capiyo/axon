@@ -22,6 +22,7 @@ mod search_budget_tests {
                 evidence: 0.5,
                 recency: 0.5,
                 tags: 0.0,
+                qkv_attention: 0.0,
                 total: 0.5,
             },
             qoin_reasons: Vec::new(),

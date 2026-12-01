@@ -215,7 +215,7 @@ impl CacheLayer {
             namespace: namespace.to_owned(),
             value: value.clone(),
             expires_at: BsonDateTime::from_millis(expires_at.timestamp_millis()),
-            created_at: BsonDateTime::from_chrono(now),
+            created_at: BsonDateTime::from_millis(now.timestamp_millis()),
         };
         self.collection
             .replace_one(

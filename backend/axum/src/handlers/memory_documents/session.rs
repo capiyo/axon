@@ -29,6 +29,7 @@ pub async fn get_agent_session_documents(
             "MongoDB memory documents are unavailable.",
         )
     })?;
+    let qoin_scoring_version = state.qoin_memory_scoring.effective_version();
     let (epoch_id, task_id, _epoch_qoin_scoring_version, documents) = outbox
         .list_session_authorized_documents(
             repository.as_ref(),
@@ -37,6 +38,7 @@ pub async fn get_agent_session_documents(
             agent_id,
             user.user_id,
             100,
+            &qoin_scoring_version,
         )
         .await
         .map_err(|error| {

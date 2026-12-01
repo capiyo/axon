@@ -350,7 +350,7 @@ mod tests {
     fn independent_nodes_are_ready_in_parallel() {
         let first = TaskNode::new("one", "Independent work one");
         let second = TaskNode::new("two", "Independent work two");
-        let mut graph =
+        let graph =
             TaskGraph::new(Uuid::new_v4(), vec![first.clone(), second.clone()]).unwrap();
         let mut ready = graph.ready_nodes();
         ready.sort();

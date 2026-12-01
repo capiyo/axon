@@ -120,6 +120,28 @@ struct MemoryFeedbackDocument {
     created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionPinnedDocument {
+    memory_id: String,
+    version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionEpochDocument {
+    #[serde(rename = "_id")]
+    id: String,
+    epoch_id: String,
+    workspace_id: String,
+    session_id: String,
+    agent_id: String,
+    owner_user_id: String,
+    task_id: Option<String>,
+    project_id: Option<String>,
+    qoin_scoring_version: String,
+    documents: Vec<SessionPinnedDocument>,
+    created_at: String,
+}
+
 #[derive(Clone)]
 pub struct MemoryOutbox {
     backend: MongoBackend,
@@ -342,6 +364,159 @@ impl MemoryOutbox {
             return Ok(None);
         }
         Ok(Some(document))
+    }
+
+    /// Return the immutable document versions pinned to a chat session for one
+    /// agent. The first authorized read creates the epoch; later reads reuse its
+    /// exact version list and scoring-policy version.
+    pub async fn list_session_authorized_documents(
+        &self,
+        repository: &dyn MemoryDocumentRepository,
+        workspace_id: Uuid,
+        session_id: Uuid,
+        agent_id: Uuid,
+        requester_user_id: Uuid,
+        limit: usize,
+        qoin_scoring_version: &str,
+    ) -> Result<
+        Option<(Uuid, Option<Uuid>, Option<String>, Vec<MemoryDocument>)>,
+        MemoryOutboxError,
+    > {
+        let chat = self
+            .backend
+            .collection::<mongodb::bson::Document>("chats")
+            .find_one(
+                doc! {
+                    "id": session_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": requester_user_id.to_string(),
+                    "archived": { "$ne": true },
+                },
+                None,
+            )
+            .await?;
+        let Some(chat) = chat else {
+            return Ok(None);
+        };
+        let task_id = chat
+            .get_str("task_id")
+            .ok()
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
+        let project_id = chat
+            .get_str("project_id")
+            .ok()
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
+
+        let epoch_key = format!("{workspace_id}:{session_id}:{agent_id}");
+        let epochs = self
+            .backend
+            .collection::<SessionEpochDocument>("memory_session_epochs");
+        let mut epoch = epochs
+            .find_one(doc! { "_id": &epoch_key }, None)
+            .await?;
+
+        if epoch.is_none() {
+            let refs = self
+                .list_authorized_document_refs(
+                    workspace_id,
+                    agent_id,
+                    requester_user_id,
+                    task_id,
+                    project_id,
+                    limit,
+                )
+                .await?;
+            let mut pinned = Vec::with_capacity(refs.len());
+            for (memory_id, version) in refs {
+                let Some(document) = repository.get_version(memory_id, version).await? else {
+                    continue;
+                };
+                if document.workspace_id == workspace_id
+                    && document.status == "ready"
+                    && Self::is_visible(&document, agent_id, task_id, project_id)
+                    && document.validate().is_ok()
+                {
+                    pinned.push(SessionPinnedDocument {
+                        memory_id: memory_id.to_string(),
+                        version: i64::try_from(version)
+                            .map_err(|_| MemoryOutboxError::VersionConflict)?,
+                    });
+                }
+            }
+            let candidate = SessionEpochDocument {
+                id: epoch_key.clone(),
+                epoch_id: Uuid::new_v4().to_string(),
+                workspace_id: workspace_id.to_string(),
+                session_id: session_id.to_string(),
+                agent_id: agent_id.to_string(),
+                owner_user_id: requester_user_id.to_string(),
+                task_id: task_id.map(|id| id.to_string()),
+                project_id: project_id.map(|id| id.to_string()),
+                qoin_scoring_version: qoin_scoring_version.to_owned(),
+                documents: pinned,
+                created_at: Utc::now().to_rfc3339(),
+            };
+            match epochs.insert_one(candidate.clone(), None).await {
+                Ok(_) => epoch = Some(candidate),
+                Err(insert_error) => {
+                    epoch = epochs.find_one(doc! { "_id": &epoch_key }, None).await?;
+                    if epoch.is_none() {
+                        return Err(MemoryOutboxError::Mongo(insert_error));
+                    }
+                }
+            }
+        }
+
+        let epoch = epoch.ok_or(MemoryOutboxError::VersionConflict)?;
+        if epoch.workspace_id != workspace_id.to_string()
+            || epoch.session_id != session_id.to_string()
+            || epoch.agent_id != agent_id.to_string()
+            || epoch.owner_user_id != requester_user_id.to_string()
+        {
+            return Ok(None);
+        }
+        let epoch_id = Uuid::parse_str(&epoch.epoch_id)
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
+        let pinned_task_id = epoch
+            .task_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
+        let pinned_project_id = epoch
+            .project_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
+        let mut documents = Vec::with_capacity(epoch.documents.len().min(limit));
+        for pin in epoch.documents.iter().take(limit.clamp(1, 100)) {
+            let memory_id = Uuid::parse_str(&pin.memory_id)
+                .map_err(|_| MemoryOutboxError::VersionConflict)?;
+            let version = u64::try_from(pin.version)
+                .map_err(|_| MemoryOutboxError::VersionConflict)?;
+            let Some(document) = repository.get_version(memory_id, version).await? else {
+                return Err(MemoryOutboxError::VersionConflict);
+            };
+            if document.workspace_id != workspace_id
+                || document.status != "ready"
+                || !Self::is_visible(&document, agent_id, pinned_task_id, pinned_project_id)
+                || document.validate().is_err()
+            {
+                return Err(MemoryOutboxError::VersionConflict);
+            }
+            documents.push(document);
+        }
+        Ok(Some((
+            epoch_id,
+            pinned_task_id,
+            Some(epoch.qoin_scoring_version),
+            documents,
+        )))
     }
 
     pub async fn list_authorized_document_versions(

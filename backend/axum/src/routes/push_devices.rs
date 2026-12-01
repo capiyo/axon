@@ -2,7 +2,7 @@ use crate::{auth_middleware::AuthenticatedUser, AppState};
 use axum::{
     extract::{Extension, State},
     http::StatusCode,
-    routing::{delete, post},
+    routing::post,
     Json, Router,
 };
 use serde::Deserialize;
