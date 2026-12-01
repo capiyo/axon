@@ -294,7 +294,9 @@ async fn execute_task_claimed(
                             hit.attention,
                             hit.source_kind,
                             hit.chat_id,
-                            hit.message_id.map(|id| id.to_string()).unwrap_or_else(|| "chat-summary".to_owned()),
+                            hit.message_id
+                                .map(|id| id.to_string())
+                                .unwrap_or_else(|| "chat-summary".to_owned()),
                             hit.created_at.to_rfc3339(),
                             hit.role,
                             hit.content.chars().take(1_500).collect::<String>(),
@@ -330,7 +332,10 @@ async fn execute_task_claimed(
             granted_memory_ids: BTreeSet::new(),
             now: Utc::now(),
         };
-        let query = request.memory_query.clone().unwrap_or_else(|| format!("{} {}", task.title, task.objective));
+        let query = request
+            .memory_query
+            .clone()
+            .unwrap_or_else(|| format!("{} {}", task.title, task.objective));
         let allocation = if let Some(vector_provider) = state.memory_vector_provider.as_ref() {
             memory_store
                 .allocate_attended(&retrieval, &query, 6_000, vector_provider.as_ref(), 2)
