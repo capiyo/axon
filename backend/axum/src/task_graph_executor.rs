@@ -10,7 +10,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use chrono::Utc;
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 use uuid::Uuid;
 
 fn preferred_verifier_exclusions(
@@ -31,6 +31,18 @@ pub struct ProviderTaskNodeExecutor {
 impl ProviderTaskNodeExecutor {
     pub fn new(state: AppState) -> Self {
         Self { state }
+    }
+
+    async fn acquire_provider_slot(
+        &self,
+        provider_id: &str,
+    ) -> Result<tokio::sync::OwnedSemaphorePermit, String> {
+        let semaphore = self.state.provider_parallel_limits.read().await
+            .get(provider_id)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(tokio::sync::Semaphore::new(1)));
+        semaphore.acquire_owned().await
+            .map_err(|_| "provider concurrency gate is closed".to_owned())
     }
 
     async fn runtime_for(&self, agent_id: Uuid) -> Option<(crate::model::Agent, AgentRuntime)> {
@@ -203,11 +215,14 @@ impl ProviderTaskNodeExecutor {
                 continue;
             }
 
-            match runtime.execute_detailed(
+            let provider_slot = self.acquire_provider_slot(&verifier.external_provider_id).await?;
+            let execution = runtime.execute_detailed(
                 system,
                 &objective,
                 &format!("axon-verify-{run_id}-{}-{}", node.id, node.attempts),
-            ).await {
+            ).await;
+            drop(provider_slot);
+            match execution {
                 Ok(result) => {
                     self.state.reconcile_provider_daily_tokens(
                         verifier.id,
@@ -454,11 +469,14 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                 continue;
             }
 
-            match runtime.execute_detailed(
+            let provider_slot = self.acquire_provider_slot(&agent.external_provider_id).await?;
+            let execution = runtime.execute_detailed(
                 &system_context,
                 &node.objective,
                 &idempotency_key,
-            ).await {
+            ).await;
+            drop(provider_slot);
+            match execution {
                 Ok(result) => {
                     self.state.reconcile_provider_daily_tokens(
                         agent.id,
