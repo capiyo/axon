@@ -1,29 +1,67 @@
+/* Generated from @axon/theme tokens. System preference is the default; data-theme overrides it. */
 :root {
-  --axon-color-canvas: #0E1612;
-  --axon-color-canvas-glow: #14231B;
-  --axon-color-surface: #14231B;
-  --axon-color-surface-raised: #17271D;
-  --axon-color-surface-input: #101D15;
-  --axon-color-border: #294034;
-  --axon-color-border-strong: #386E4B;
-  --axon-color-text: #E7F6EB;
-  --axon-color-text-muted: #9AAFA1;
-  --axon-color-text-subtle: #82998A;
-  --axon-color-accent: #9DE4B0;
-  --axon-color-accent-text: #0E1612;
-  --axon-color-success: #9DE4B0;
-  --axon-color-warning: #E9C779;
-  --axon-color-danger: #F29A9A;
-  --axon-color-floating: #1C3024;
-  --axon-color-selected: #244B33;
-  --axon-color-primary: #28583D;
-  --axon-radius-small: 8px;
-  --axon-radius-medium: 12px;
-  --axon-radius-large: 17px;
-  --axon-radius-card: 18px;
-  --axon-spacing-xs: 4px;
-  --axon-spacing-sm: 8px;
-  --axon-spacing-md: 12px;
-  --axon-spacing-lg: 16px;
-  --axon-spacing-xl: 24px;
+  color-scheme: light;
+  --axon-brand-cyan: #22D3EE; --axon-brand-sky: #38A8F8; --axon-brand-blue: #2F6BFF;
+  --axon-brand-indigo: #4338CA; --axon-brand-violet: #8B5CF6; --axon-brand-purple: #A855F7;
+  --axon-brand-gradient: linear-gradient(135deg, #22D3EE, #2F6BFF 40%, #4338CA 70%, #8B5CF6);
+  --axon-color-success: #10B981; --axon-color-warning: #F59E0B; --axon-color-error: #EF4444; --axon-color-info: var(--axon-brand-sky);
+  --axon-color-bg: #F7FAFF; --axon-color-canvas: var(--axon-color-bg); --axon-color-canvas-glow: #EEF3FF;
+  --axon-color-surface: #FFFFFF; --axon-color-surface-raised: #EEF3FF; --axon-color-surface-input: #FFFFFF;
+  --axon-color-border: #DCE5F7; --axon-color-border-strong: #B9C9EA;
+  --axon-color-text: #0B1230; --axon-color-text-muted: #4A5578; --axon-color-text-subtle: #596687;
+  --axon-color-primary: var(--axon-brand-blue); --axon-color-primary-text: #FFFFFF;
+  --axon-color-accent: var(--axon-brand-blue); --axon-color-accent-text: #FFFFFF;
+  --axon-color-selected: #E4ECFF; --axon-color-floating: #FFFFFF;
+  --axon-color-assistant: var(--axon-brand-blue); --axon-color-memory: var(--axon-brand-violet);
+  --axon-focus-ring: 0 0 0 3px rgba(47,107,255,.35);
+  --axon-shadow-soft: rgba(47,107,255,.10);
+  --axon-radius-small: 8px; --axon-radius-medium: 12px; --axon-radius-large: 17px; --axon-radius-card: 18px;
+  --axon-spacing-xs: 4px; --axon-spacing-sm: 8px; --axon-spacing-md: 12px; --axon-spacing-lg: 16px; --axon-spacing-xl: 24px;
+  --axon-gradient: var(--axon-brand-gradient);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
+    --axon-color-bg: #0A0F1F; --axon-color-canvas: var(--axon-color-bg); --axon-color-canvas-glow: #151F40;
+    --axon-color-surface: #111833; --axon-color-surface-raised: #1A2347; --axon-color-surface-input: #111833;
+    --axon-color-border: #27325E; --axon-color-border-strong: #3B4B82;
+    --axon-color-text: #EAF0FF; --axon-color-text-muted: #9AA7CC; --axon-color-text-subtle: #AAB6D7;
+    --axon-color-primary: var(--axon-brand-blue); --axon-color-primary-text: #FFFFFF;
+    --axon-color-accent: var(--axon-brand-blue); --axon-color-accent-text: #FFFFFF;
+    --axon-color-selected: #202F60; --axon-color-floating: #151F40;
+    --axon-color-assistant: var(--axon-brand-sky); --axon-color-memory: var(--axon-brand-violet);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --axon-color-bg: #0A0F1F; --axon-color-canvas: var(--axon-color-bg); --axon-color-canvas-glow: #151F40;
+  --axon-color-surface: #111833; --axon-color-surface-raised: #1A2347; --axon-color-surface-input: #111833;
+  --axon-color-border: #27325E; --axon-color-border-strong: #3B4B82;
+  --axon-color-text: #EAF0FF; --axon-color-text-muted: #9AA7CC; --axon-color-text-subtle: #AAB6D7;
+  --axon-color-primary: var(--axon-brand-blue); --axon-color-primary-text: #FFFFFF;
+  --axon-color-accent: var(--axon-brand-blue); --axon-color-accent-text: #FFFFFF;
+  --axon-color-selected: #202F60; --axon-color-floating: #151F40;
+  --axon-color-assistant: var(--axon-brand-sky); --axon-color-memory: var(--axon-brand-violet);
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Legacy selector aliases: values resolve only to the current semantic palette. */
+:root {
+  --axon-color-danger: var(--axon-color-error);
+  --axon-color-surface-input: var(--axon-color-surface);
+  --axon-color-primary-text: #FFFFFF;
+  --axon-legacy-text: var(--axon-color-text);
+  --axon-legacy-muted: var(--axon-color-text-muted);
+  --axon-legacy-subtle: var(--axon-color-text-subtle);
+  --axon-legacy-border: var(--axon-color-border);
+  --axon-legacy-border-strong: var(--axon-color-border-strong);
+  --axon-legacy-primary: var(--axon-color-primary);
+  --axon-legacy-primary-soft: var(--axon-color-selected);
+  --axon-legacy-success: var(--axon-color-success);
+  --axon-legacy-warning: var(--axon-color-warning);
+  --axon-legacy-error: var(--axon-color-error);
+  --axon-legacy-white: var(--axon-color-surface);
+  --axon-legacy-black: var(--axon-color-text);
+  --axon-legacy-shadow: rgba(0,0,0,.18);
+  --axon-legacy-focus: rgba(47,107,255,.35);
 }
