@@ -9,9 +9,9 @@ pub mod auth_middleware;
 #[cfg(test)]
 #[path = "auth/middleware_tests.rs"]
 mod auth_middleware_tests;
+pub mod cache;
 #[path = "capabilities/domain.rs"]
 pub mod capability;
-pub mod cache;
 pub mod chat_memory;
 #[path = "config/mod.rs"]
 pub mod config;
