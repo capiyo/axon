@@ -81,6 +81,14 @@ impl ProviderTaskNodeExecutor {
     ) -> Result<bool, String> {
         let output = self.state.artifacts.read().await.get(&output_artifact_id).cloned()
             .ok_or_else(|| "persisted task output could not be loaded for verification".to_owned())?;
+        if let Some(existing_verdict) = self.state.artifacts.read().await.values().find(|artifact| {
+            artifact.run_id == run_id
+                && artifact.node_id == node.id
+                && artifact.attempt_number == node.attempts
+                && artifact.kind == ArtifactKind::Verdict
+        }) {
+            return Ok(existing_verdict.verdict_passed.unwrap_or(false));
+        }
         let mut verifier_node = node.clone();
         verifier_node.role = TaskRole::Reviewer;
 
@@ -277,6 +285,24 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
     ) -> Result<Uuid, String> {
         let run = self.state.supervisor_runs.read().await.get(&run_id).cloned()
             .ok_or_else(|| "supervisor run is unavailable".to_owned())?;
+        let existing_output = self.state.artifacts.read().await.values()
+            .find(|artifact| artifact.run_id == run_id
+                && artifact.node_id == node.id
+                && artifact.attempt_number == node.attempts
+                && artifact.kind == ArtifactKind::Output)
+            .cloned();
+        if let Some(output) = existing_output {
+            let producer_id = output.source_agent_id
+                .ok_or_else(|| "saved output has no producing Agent identity".to_owned())?;
+            let producer = self.state.agents.read().await.get(&producer_id).cloned()
+                .ok_or_else(|| "saved output producer is no longer registered".to_owned())?;
+            return match self.verify_output(
+                run_id, fencing_token, &node, &run, &producer, output.id
+            ).await? {
+                true => Ok(output.id),
+                false => Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into()),
+            };
+        }
         let mut excluded = HashSet::new();
         let mut next_agent = node.assigned_agent_id;
         if next_agent.is_none() {
