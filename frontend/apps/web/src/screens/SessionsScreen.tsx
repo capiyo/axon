@@ -1072,15 +1072,16 @@ function AuthGate() {
   const [working, setWorking] = useState(false);
 
   useEffect(() => {
-    if (!auth) { setReady(true); return; }
+    const firebaseAuth = auth;
+    if (!firebaseAuth) { setReady(true); return; }
     let active = true;
     const expireSession = () => {
       setUser(null);
       setAuthError("Your Axon session expired. Sign in again.");
-      void firebaseSignOut(auth);
+      void firebaseSignOut(firebaseAuth);
     };
     window.addEventListener("axon:auth-expired", expireSession);
-    const unsubscribe = onAuthStateChanged(auth, async current => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, async current => {
       if (!active) return;
       if (!current) {
         setUser(null);
@@ -1100,7 +1101,7 @@ function AuthGate() {
         setAuthError("");
       } catch (cause) {
         if (active) {
-          await firebaseSignOut(auth);
+          await firebaseSignOut(firebaseAuth);
           setAuthError(cause instanceof Error ? cause.message : "Firebase session verification failed.");
         }
       } finally {
@@ -1115,13 +1116,14 @@ function AuthGate() {
   }, []);
 
   async function signIn() {
-    if (!auth) return;
+    const firebaseAuth = auth;
+    if (!firebaseAuth) return;
     setWorking(true);
     setAuthError("");
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(firebaseAuth, provider);
       const token = await result.user.getIdToken(true);
       await verifyFirebaseToken(token);
       setUser({
@@ -1140,7 +1142,7 @@ function AuthGate() {
   const signOutGoogle = () => {
     setUser(null);
     setAuthError("");
-    if (auth) void firebaseSignOut(auth);
+    if (auth) void firebaseSignOut(firebaseAuth);
   };
 
   if (!ready) return <main className="auth-shell"><section className="auth-card"><p>Restoring your secure session…</p></section></main>;
