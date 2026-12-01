@@ -39,7 +39,14 @@ pub struct Agent {
     pub average_latency_ms: u64,
     #[serde(default)]
     pub status: String,
+    /// Provider is safe for private task data only when local or explicitly non-training.
+    #[serde(default)]
+    pub local: bool,
+    #[serde(default = "training_allowed_by_default")]
+    pub data_may_be_trained_on: bool,
 }
+
+fn training_allowed_by_default() -> bool { true }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
