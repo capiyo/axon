@@ -24,6 +24,7 @@ export async function uploadWorkspaceFile(
   const response = await fetch(localUri);
   if (!response.ok) throw new Error("Could not read the selected local file.");
   const blob = await response.blob();
+  if (blob.size > 50 * 1024 * 1024) throw new Error("Workspace files must be 50 MB or smaller.");
   const path = `users/${uid}/workspaces/${workspaceId}/uploads/${Date.now()}-${safeFileName(fileName)}`;
   const target = ref(storage, path);
   await uploadBytes(target, blob, { contentType });
