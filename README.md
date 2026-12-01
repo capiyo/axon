@@ -30,8 +30,7 @@ The first proving ground is collaboration between assistants (for example, Claud
 - **Rust / Axum:** orchestration API, identity and authorization boundaries, workspace and task lifecycle, agent registry, context exchange, decision records, audit events.
 - **C++ / Drogon:** high-throughput edge and integration services where profiling demonstrates a need. It must not duplicate orchestration policy.
 - **Zig:** small, isolated performance-critical components only when a measured requirement justifies them.
-- **Production runtime as currently wired:** MongoDB-backed repositories for workspaces, identity, audit, chats, agent memory, and immutable memory documents.
-- **SQLite:** an implemented storage adapter and test path, but it is not initialized by the current production `main.rs` entry point. The intended SQLite-authoritative / MongoDB-memory split still needs reconciliation before the architecture can be considered finalized.
+- **MongoDB:** the sole persistence backend for identity, workspaces, authorization, lifecycle, audit, tasks, chats, agent memory and immutable versioned memory documents. There is no SQLite adapter or fallback.
 - **React (web) and React Native (mobile):** workspace, agent activity, handoffs, context review, permissions, and audit visibility.
 - **Shared TypeScript packages:** UI primitives and API contracts where sharing is practical. Backend protocol definitions remain language-neutral and versioned.
 
@@ -92,7 +91,7 @@ Components are introduced in dependency order. A directory is not a promise that
 
 ## Current status
 
-Axon has an implemented Rust/Axum backend, Google ID-token authentication, MongoDB-backed workspace and chat flows, memory foundations, supervisor orchestration, web/mobile clients, and a Tauri desktop shell. A Render blueprint and Docker image are now present. Live provider execution, full database recovery drills, real-device sign-in verification, security review, and production operations remain separate gates. Note that the current MongoDB production wiring differs from the intended SQLite-authoritative architecture; see [the deployment guide](docs/RENDER_DEPLOYMENT.md).
+Axon has an implemented Rust/Axum backend, Google ID-token authentication, MongoDB-backed workspace and chat flows, memory foundations, supervisor orchestration, web/mobile clients, and a Tauri desktop shell. A Render blueprint and Docker image are now present. Live provider execution, full database recovery drills, real-device sign-in verification, security review, and production operations remain separate gates. MongoDB is the only supported persistence backend; see [the deployment guide](docs/RENDER_DEPLOYMENT.md) and [MongoDB architecture](docs/MONGODB_ARCHITECTURE.md).
 
 ## Development status
 
