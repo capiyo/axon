@@ -324,8 +324,8 @@ mod tests {
         graph.mark_running(first_id).unwrap();
         graph.mark_failed(first_id, "worker interrupted").unwrap();
 
-        // MongoDB persists the same serde representation. A deserialized
-        // graph models recovery by a fresh API process after a crash.
+        // A future MongoDB graph repository will persist this serde representation.
+        // The round trip models recovery by a fresh API process after a crash.
         let stored = serde_json::to_vec(&graph).unwrap();
         let mut resumed: TaskGraph = serde_json::from_slice(&stored).unwrap();
         assert_eq!(resumed.nodes[&first_id].attempts, 1);
