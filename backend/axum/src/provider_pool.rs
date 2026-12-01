@@ -233,7 +233,7 @@ pub async fn select_provider_agent_excluding(
             agent.success_rate.clamp(0.0, 1.0) * 1000.0
         };
         let latency_penalty = agent.average_latency_ms as f64 / 100.0;
-        let spread_penalty = provider_counts.get(&agent.external_provider_id).copied().unwrap_or(0).min(10) as f64 * 100.0;
+        let spread_penalty = provider_counts.get(&agent.external_provider_id).copied().unwrap_or(0).min(5) as f64 * 50.0;
         let context_bonus = (agent.context_length.saturating_sub(estimated_tokens).min(1_000_000) as f64) / 100_000.0;
         let score = reliability + context_bonus - latency_penalty - spread_penalty;
         candidates.push((score, agent.id, agent.external_provider_id));
