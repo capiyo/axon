@@ -14,6 +14,7 @@ use std::{
     collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -570,6 +571,14 @@ pub async fn reload_providers(
     *state.provider_runtimes.write().await = runtimes;
     *state.provider_reload_warnings.write().await = warnings.clone();
     *state.provider_cooldown_seconds.write().await = loaded.defaults.cooldown_seconds_on_429;
+    let parallel_limit = loaded.defaults.max_parallel_per_provider.clamp(1, 64);
+    let parallel_limits = loaded.providers.iter()
+        .map(|provider| (
+            provider.config.id.clone(),
+            Arc::new(tokio::sync::Semaphore::new(parallel_limit)),
+        ))
+        .collect();
+    *state.provider_parallel_limits.write().await = parallel_limits;
 
     Ok(ProviderReloadSummary {
         configured_agents,
