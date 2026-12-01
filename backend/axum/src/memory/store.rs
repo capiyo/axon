@@ -122,10 +122,10 @@ impl MemoryStore {
     /// Load only the records selected by an allocation, scoped to its workspace.
     pub async fn selected_records(
         &self,
-        workspace_id: Uuid,
+        context: &RetrievalContext,
         memory_ids: &[Uuid],
     ) -> Result<Vec<MemoryRecord>, MemoryStoreError> {
-        self.repository.selected_records(workspace_id, memory_ids).await
+        self.repository.selected_records(context, memory_ids).await
     }
 }
 
@@ -421,7 +421,7 @@ impl MongoMemoryRepository {
                 .delete_one_with_session(
                     mongodb::bson::doc! {
                         "id": &id,
-                        "workspace_id": workspace_id.to_string(),
+                        "workspace_id": context.workspace_id.to_string(),
                         "expires_at": { "$ne": mongodb::bson::Bson::Null, "$lte": &cutoff },
                     },
                     None,
@@ -460,7 +460,7 @@ impl MongoMemoryRepository {
 
     async fn selected_records(
         &self,
-        workspace_id: Uuid,
+        context: &RetrievalContext,
         memory_ids: &[Uuid],
     ) -> Result<Vec<MemoryRecord>, MemoryStoreError> {
         if memory_ids.is_empty() {
@@ -480,7 +480,9 @@ impl MongoMemoryRepository {
         let mut records = Vec::new();
         while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
             let record: MemoryRecord = serde_json::from_str(&document.payload_json)?;
-            if record.workspace_id == workspace_id {
+            if record.workspace_id == context.workspace_id
+                && crate::memory_system::can_read(&record, context)
+            {
                 records.push(record);
             }
         }
