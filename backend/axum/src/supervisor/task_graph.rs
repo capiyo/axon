@@ -33,6 +33,31 @@ pub enum NodeState {
     Succeeded,
     Failed,
     Cancelled,
+    BlockedNoEligibleAgent,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskRole {
+    Planner,
+    Coder,
+    Reviewer,
+    Tester,
+    Researcher,
+    General,
+}
+impl Default for TaskRole {
+    fn default() -> Self { Self::General }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskPrivacy {
+    Private,
+    Public,
+}
+impl Default for TaskPrivacy {
+    fn default() -> Self { Self::Private }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -40,6 +65,19 @@ pub struct TaskNode {
     pub id: Uuid,
     pub key: String,
     pub objective: String,
+    /// Planner-assigned execution role; never inferred from objective text.
+    #[serde(default)]
+    pub role: TaskRole,
+    /// Explicit planner capabilities required for this node.
+    #[serde(default)]
+    pub required_skills: Vec<String>,
+    #[serde(default)]
+    pub min_context_tokens: Option<u32>,
+    /// Old persisted nodes deserialize as Private by default.
+    #[serde(default)]
+    pub privacy: TaskPrivacy,
+    #[serde(default)]
+    pub blocked_reason: Option<String>,
     pub dependencies: BTreeSet<Uuid>,
     pub state: NodeState,
     pub attempts: u8,
@@ -55,6 +93,11 @@ impl TaskNode {
             id: Uuid::new_v4(),
             key: key.into(),
             objective: objective.into(),
+            role: TaskRole::General,
+            required_skills: Vec::new(),
+            min_context_tokens: None,
+            privacy: TaskPrivacy::Private,
+            blocked_reason: None,
             dependencies: BTreeSet::new(),
             state: NodeState::Pending,
             attempts: 0,
@@ -113,6 +156,7 @@ impl TaskGraph {
                 || node.objective.len() > 20_000
                 || node.max_attempts == 0
                 || node.max_attempts > DEFAULT_MAX_ATTEMPTS
+                || node.required_skills.iter().any(|skill| skill.trim().is_empty() || skill.len() > 100)
             {
                 return Err(TaskGraphError::InvalidNode);
             }
@@ -223,6 +267,34 @@ impl TaskGraph {
         node.attempts = node.attempts.saturating_add(1);
         node.state = NodeState::Running;
         node.last_error = None;
+        node.blocked_reason = None;
+        self.version = self.version.saturating_add(1);
+        Ok(())
+    }
+
+    pub fn mark_blocked_no_eligible_agent(
+        &mut self,
+        node_id: Uuid,
+        reason: impl Into<String>,
+    ) -> Result<(), TaskGraphError> {
+        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotReady)?;
+        if node.state != NodeState::Pending {
+            return Err(TaskGraphError::NotReady);
+        }
+        node.state = NodeState::BlockedNoEligibleAgent;
+        node.blocked_reason = Some(reason.into().chars().take(500).collect());
+        self.version = self.version.saturating_add(1);
+        Ok(())
+    }
+
+    /// Requeue a blocked node after a provider reload or policy change.
+    pub fn unblock_agent_eligible_node(&mut self, node_id: Uuid) -> Result<(), TaskGraphError> {
+        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotReady)?;
+        if node.state != NodeState::BlockedNoEligibleAgent {
+            return Err(TaskGraphError::NotReady);
+        }
+        node.state = NodeState::Pending;
+        node.blocked_reason = None;
         self.version = self.version.saturating_add(1);
         Ok(())
     }
@@ -400,6 +472,59 @@ mod tests {
             TaskGraph::new(Uuid::new_v4(), vec![invalid]).unwrap_err(),
             TaskGraphError::InvalidNode
         );
+    }
+
+    #[test]
+    fn legacy_nodes_default_to_private_general_and_empty_requirements() {
+        let node = TaskNode::new("legacy", "Continue a stored task");
+        let mut value = serde_json::to_value(node).unwrap();
+        let object = value.as_object_mut().unwrap();
+        object.remove("role");
+        object.remove("required_skills");
+        object.remove("min_context_tokens");
+        object.remove("privacy");
+        object.remove("blocked_reason");
+        let decoded: TaskNode = serde_json::from_value(value).unwrap();
+        assert_eq!(decoded.role, TaskRole::General);
+        assert!(decoded.required_skills.is_empty());
+        assert_eq!(decoded.min_context_tokens, None);
+        assert_eq!(decoded.privacy, TaskPrivacy::Private);
+    }
+
+    #[test]
+    fn planner_policy_fields_round_trip_without_text_inference() {
+        let mut node = TaskNode::new("review", "Review the implementation");
+        node.role = TaskRole::Reviewer;
+        node.required_skills = vec!["rust".into(), "security-review".into()];
+        node.min_context_tokens = Some(32_000);
+        node.privacy = TaskPrivacy::Public;
+        let graph = TaskGraph::new(Uuid::new_v4(), vec![node.clone()]).unwrap();
+        let serialized = serde_json::to_vec(&graph).unwrap();
+        let decoded: TaskGraph = serde_json::from_slice(&serialized).unwrap();
+        let restored = decoded.nodes.values().next().unwrap();
+        assert_eq!(restored.role, TaskRole::Reviewer);
+        assert_eq!(restored.required_skills, vec!["rust", "security-review"]);
+        assert_eq!(restored.min_context_tokens, Some(32_000));
+        assert_eq!(restored.privacy, TaskPrivacy::Public);
+    }
+
+    #[test]
+    fn planner_rejects_unknown_role_and_empty_objective() {
+        let invalid_role = serde_json::json!({
+            "id": Uuid::new_v4(),
+            "key": "bad-role",
+            "objective": "Do work",
+            "role": "administrator",
+            "dependencies": [],
+            "state": "pending",
+            "attempts": 0,
+            "max_attempts": 3,
+            "assigned_agent_id": null,
+            "output_artifact_ids": [],
+            "last_error": null
+        });
+        assert!(serde_json::from_value::<TaskNode>(invalid_role).is_err());
+        assert!(TaskGraph::new(Uuid::new_v4(), vec![TaskNode::new("empty", " ")]).is_err());
     }
 
     #[test]
