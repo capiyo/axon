@@ -214,9 +214,7 @@ impl MemoryVectorProvider for CachingMemoryVectorProvider {
     }
 
     async fn key_for_text(&self, text: &str) -> Result<QoinVector, MemoryVectorProviderError> {
-        let mut digest = Sha256::new();
-        digest.update(text.as_bytes());
-        let key = format!("{:x}", digest.finalize());
+        let key = text; // CacheLayer hashes the full scoped key before persistence.
         let namespace = format!("memory-embedding:{}", self.inner.model_version());
         if let Ok(Some(value)) = self.cache.get(&namespace, &key).await {
             if let Ok(vector) = serde_json::from_value::<QoinVector>(value) {
