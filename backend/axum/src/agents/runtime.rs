@@ -64,6 +64,16 @@ pub struct AgentExecutionResult {
     pub rate_limit: Option<RateLimitHeaders>,
 }
 
+fn parse_retry_after(headers: &header::HeaderMap) -> Option<Duration> {
+    let value = headers.get(header::RETRY_AFTER)?.to_str().ok()?;
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let retry_at = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+    let remaining = retry_at.signed_duration_since(chrono::Utc::now());
+    remaining.to_std().ok()
+}
+
 fn provider_error_for_status(
     status: reqwest::StatusCode,
     headers: &header::HeaderMap,
@@ -73,10 +83,7 @@ fn provider_error_for_status(
         408 => ProviderError::Timeout,
         413 => ProviderError::ContextTooLong,
         429 => ProviderError::RateLimited {
-            retry_after: headers.get(header::RETRY_AFTER)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.parse::<u64>().ok())
-                .map(Duration::from_secs),
+            retry_after: parse_retry_after(headers),
         },
         500..=599 => ProviderError::ServerError,
         code => ProviderError::Other(format!("http_status_{code}")),
@@ -393,10 +400,13 @@ impl AgentRuntime {
         let headers = response.headers().clone();
         let rate_limit = RateLimitHeaders {
             limit: response_header(&headers, "x-ratelimit-limit")
+                .or_else(|| response_header(&headers, "x-ratelimit-limit-requests"))
                 .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-limit")),
             remaining: response_header(&headers, "x-ratelimit-remaining")
+                .or_else(|| response_header(&headers, "x-ratelimit-remaining-requests"))
                 .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-remaining")),
             reset: response_header(&headers, "x-ratelimit-reset")
+                .or_else(|| response_header(&headers, "x-ratelimit-reset-requests"))
                 .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-reset")),
             retry_after: response_header(&headers, "retry-after"),
         };
