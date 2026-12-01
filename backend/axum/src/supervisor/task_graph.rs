@@ -186,6 +186,19 @@ impl TaskGraph {
             .collect()
     }
 
+    /// Return at most `concurrency_limit` ready nodes in deterministic order.
+    /// This bounds a scheduler's dispatch batch; durable node claims and
+    /// distributed run leases must still be performed by the persistence layer.
+    pub fn ready_nodes_with_limit(&self, concurrency_limit: usize) -> Vec<Uuid> {
+        if concurrency_limit == 0 {
+            return Vec::new();
+        }
+        self.ready_nodes()
+            .into_iter()
+            .take(concurrency_limit)
+            .collect()
+    }
+
     pub fn mark_running(&mut self, node_id: Uuid) -> Result<(), TaskGraphError> {
         if !self.ready_nodes().contains(&node_id) {
             return Err(TaskGraphError::NotReady);
@@ -352,6 +365,20 @@ mod tests {
             TaskGraph::new(Uuid::new_v4(), vec![invalid]).unwrap_err(),
             TaskGraphError::InvalidNode
         );
+    }
+
+
+    #[test]
+    fn ready_node_batch_respects_concurrency_limit() {
+        let nodes = vec![
+            TaskNode::new("one", "Independent one"),
+            TaskNode::new("two", "Independent two"),
+            TaskNode::new("three", "Independent three"),
+        ];
+        let graph = TaskGraph::new(Uuid::new_v4(), nodes).unwrap();
+        assert_eq!(graph.ready_nodes_with_limit(0).len(), 0);
+        assert_eq!(graph.ready_nodes_with_limit(2).len(), 2);
+        assert_eq!(graph.ready_nodes_with_limit(10).len(), 3);
     }
 
 }
