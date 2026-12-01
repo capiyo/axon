@@ -161,3 +161,6 @@ Every provider-produced Output artifact is passed to a separate Reviewer Agent b
 A failed verdict is retained with the output and fed into the next bounded node attempt as repair context. A missing eligible verifier or exhausted verifier quota/rate limit blocks the node without consuming a retry. Existing Output/Verdict artifacts are reused on resume, avoiding duplicate work after a blocked verification stage.
 
 Producer success rate, verified-run count and average latency are updated only after an independent verdict is recorded. The durable provider-attempt record stores the verified outcome, and the Agent statistics are updated from that verified result; unverified model claims do not affect capability scores. These changes are **implemented (unbuilt)**.
+
+
+The admin status response also includes a redacted per-model Agent inventory (provider/model IDs, role and skill capabilities, context limit, privacy flags, quotas, runtime availability and verified capability metrics). API keys and request content are not included. This is **implemented (unbuilt)**.
