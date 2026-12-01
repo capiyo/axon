@@ -2178,22 +2178,26 @@ impl MongoEntityRepository {
         if recipient_id.is_nil() || recipient_id == actor_id {
             return Ok(false);
         }
-        let notifications = self.backend.collection::<NotificationDocument>("notifications");
-        notifications.insert_one(
-            NotificationDocument {
-                id: Uuid::new_v4().to_string(),
-                recipient_id: recipient_id.to_string(),
-                workspace_id: workspace_id.map(|id| id.to_string()),
-                event_type: event_type.to_owned(),
-                entity_type: entity_type.to_owned(),
-                entity_id: entity_id.to_string(),
-                title: title.chars().take(160).collect(),
-                body: body.chars().take(220).collect(),
-                created_at: Utc::now().to_rfc3339(),
-                read_at: None,
-            },
-            None,
-        ).await?;
+        let notifications = self
+            .backend
+            .collection::<NotificationDocument>("notifications");
+        notifications
+            .insert_one(
+                NotificationDocument {
+                    id: Uuid::new_v4().to_string(),
+                    recipient_id: recipient_id.to_string(),
+                    workspace_id: workspace_id.map(|id| id.to_string()),
+                    event_type: event_type.to_owned(),
+                    entity_type: entity_type.to_owned(),
+                    entity_id: entity_id.to_string(),
+                    title: title.chars().take(160).collect(),
+                    body: body.chars().take(220).collect(),
+                    created_at: Utc::now().to_rfc3339(),
+                    read_at: None,
+                },
+                None,
+            )
+            .await?;
         Ok(true)
     }
 
@@ -2203,10 +2207,15 @@ impl MongoEntityRepository {
         requested_limit: i64,
         requested_offset: i64,
     ) -> Result<MongoNotificationPage, MongoEntityError> {
-        let notifications = self.backend.collection::<NotificationDocument>("notifications");
+        let notifications = self
+            .backend
+            .collection::<NotificationDocument>("notifications");
         let filter = doc! { "recipient_id": user_id.to_string() };
         let unread_count = notifications
-            .count_documents(doc! { "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null }, None)
+            .count_documents(
+                doc! { "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
+                None,
+            )
             .await? as i64;
         let options = FindOptions::builder()
             .sort(doc! { "created_at": -1, "id": -1 })
@@ -2218,25 +2227,42 @@ impl MongoEntityRepository {
         while let Some(record) = cursor.try_next().await? {
             let created_at = chrono::DateTime::parse_from_rfc3339(&record.created_at)
                 .map(|value| value.with_timezone(&Utc))
-                .map_err(|_| MongoEntityError::InvalidDocument("notification created_at is invalid"))?;
-            let read_at = record.read_at.as_deref()
-                .map(|value| chrono::DateTime::parse_from_rfc3339(value)
-                    .map(|time| time.with_timezone(&Utc))
-                    .map_err(|_| MongoEntityError::InvalidDocument("notification read_at is invalid")))
+                .map_err(|_| {
+                    MongoEntityError::InvalidDocument("notification created_at is invalid")
+                })?;
+            let read_at = record
+                .read_at
+                .as_deref()
+                .map(|value| {
+                    chrono::DateTime::parse_from_rfc3339(value)
+                        .map(|time| time.with_timezone(&Utc))
+                        .map_err(|_| {
+                            MongoEntityError::InvalidDocument("notification read_at is invalid")
+                        })
+                })
                 .transpose()?;
             items.push(MongoNotification {
-                id: Uuid::parse_str(&record.id).map_err(|_| MongoEntityError::InvalidDocument("notification id is invalid"))?,
-                workspace_id: record.workspace_id.as_deref().and_then(|value| Uuid::parse_str(value).ok()),
+                id: Uuid::parse_str(&record.id)
+                    .map_err(|_| MongoEntityError::InvalidDocument("notification id is invalid"))?,
+                workspace_id: record
+                    .workspace_id
+                    .as_deref()
+                    .and_then(|value| Uuid::parse_str(value).ok()),
                 event_type: record.event_type,
                 entity_type: record.entity_type,
-                entity_id: Uuid::parse_str(&record.entity_id).map_err(|_| MongoEntityError::InvalidDocument("notification entity_id is invalid"))?,
+                entity_id: Uuid::parse_str(&record.entity_id).map_err(|_| {
+                    MongoEntityError::InvalidDocument("notification entity_id is invalid")
+                })?,
                 title: record.title,
                 body: record.body,
                 created_at,
                 read_at,
             });
         }
-        Ok(MongoNotificationPage { items, unread_count })
+        Ok(MongoNotificationPage {
+            items,
+            unread_count,
+        })
     }
 
     pub async fn mark_notification_read(
@@ -2244,7 +2270,9 @@ impl MongoEntityRepository {
         notification_id: Uuid,
         user_id: Uuid,
     ) -> Result<bool, MongoEntityError> {
-        let notifications = self.backend.collection::<NotificationDocument>("notifications");
+        let notifications = self
+            .backend
+            .collection::<NotificationDocument>("notifications");
         let result = notifications.update_one(
             doc! { "id": notification_id.to_string(), "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
             doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
@@ -2253,16 +2281,17 @@ impl MongoEntityRepository {
         Ok(result.modified_count == 1)
     }
 
-    pub async fn mark_all_notifications_read(
-        &self,
-        user_id: Uuid,
-    ) -> Result<u64, MongoEntityError> {
-        let notifications = self.backend.collection::<NotificationDocument>("notifications");
-        let result = notifications.update_many(
-            doc! { "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
-            doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
-            None,
-        ).await?;
+    pub async fn mark_all_notifications_read(&self, user_id: Uuid) -> Result<u64, MongoEntityError> {
+        let notifications = self
+            .backend
+            .collection::<NotificationDocument>("notifications");
+        let result = notifications
+            .update_many(
+                doc! { "recipient_id": user_id.to_string(), "read_at": mongodb::bson::Bson::Null },
+                doc! { "$set": { "read_at": Utc::now().to_rfc3339() } },
+                None,
+            )
+            .await?;
         Ok(result.modified_count)
     }
 
