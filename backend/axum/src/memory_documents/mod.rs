@@ -1,8 +1,8 @@
 //! Versioned MongoDB repository for long-form Axon memory documents.
 //!
-//! SQLite remains authoritative for identity, authorization, lifecycle, and
-//! synchronization state. This module stores immutable document versions only;
-//! it deliberately does not make authorization decisions.
+//! MongoDB is authoritative for immutable document versions and lifecycle metadata.
+//! This repository stores versioned content only; authorization remains in the
+//! authenticated application layer and the MongoDB memory lifecycle repository.
 
 use crate::{
     memory_architecture::QoinVector,
