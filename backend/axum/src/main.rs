@@ -1,12 +1,14 @@
 use axon_api::{
+    app,
     cache::{CacheLayer, CachingMemoryVectorProvider},
     chat_memory::ChatMemoryStore,
-    app,
     config::BackendConfig,
     memory::MemoryRepository,
     memory_documents::{MemoryDocumentRepository, MongoMemoryDocumentRepository},
     memory_store::MemoryStore,
-    memory_vector_provider::{LexicalMemoryVectorProvider, MemoryVectorProvider, OpenAiCompatibleMemoryVectorProvider},
+    memory_vector_provider::{
+        LexicalMemoryVectorProvider, MemoryVectorProvider, OpenAiCompatibleMemoryVectorProvider,
+    },
     mongo_backend::MongoBackend,
     qoin_vectors::QoinVectorClient,
     storage::mongo_entities::MongoEntityRepository,
