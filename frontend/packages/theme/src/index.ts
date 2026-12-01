@@ -1,27 +1,45 @@
-/** Axon's Forest & Mint design system, shared by web and native clients. */
-export const axonTheme = {
-  color: {
-    canvas: "#0E1612",
-    canvasGlow: "#14231B",
-    surface: "#14231B",
-    surfaceRaised: "#17271D",
-    surfaceInput: "#101D15",
-    border: "#294034",
-    borderStrong: "#386E4B",
-    text: "#E7F6EB",
-    textMuted: "#9AAFA1",
-    textSubtle: "#82998A",
-    accent: "#9DE4B0",
-    accentText: "#0E1612",
-    success: "#9DE4B0",
-    warning: "#E9C779",
-    danger: "#F29A9A",
-    floating: "#1C3024",
-    selected: "#244B33",
-    primary: "#28583D",
-  },
-  radius: { small: "8px", medium: "12px", large: "17px", panel: "14px", card: "18px" },
-  spacing: { xs: "4px", sm: "8px", md: "12px", lg: "16px", xl: "24px" },
+/** Axon brand tokens. Keep platform color values centralized in this package. */
+export type ThemeMode = "light" | "dark" | "system";
+
+const brand = {
+  cyan: "#22D3EE",
+  sky: "#38A8F8",
+  blue: "#2F6BFF",
+  indigo: "#4338CA",
+  violet: "#8B5CF6",
+  purple: "#A855F7",
+  gradient: "linear-gradient(135deg, #22D3EE, #2F6BFF 40%, #4338CA 70%, #8B5CF6)",
 } as const;
 
-export type AxonTheme = typeof axonTheme;
+const semantic = {
+  success: "#10B981",
+  warning: "#F59E0B",
+  error: "#EF4444",
+  info: brand.sky,
+} as const;
+
+export const axonThemes = {
+  light: {
+    ...brand,
+    color: {
+      bg: "#F7FAFF", surface: "#FFFFFF", surfaceRaised: "#EEF3FF", surfaceInput: "#FFFFFF",
+      border: "#DCE5F7", borderStrong: "#B9C9EA", text: "#0B1230", textMuted: "#4A5578",
+      textSubtle: "#596687", primary: brand.blue, primaryText: "#FFFFFF", selected: "#E4ECFF",
+      floating: "#FFFFFF", assistant: brand.blue, memory: brand.violet, ...semantic,
+    },
+  },
+  dark: {
+    ...brand,
+    color: {
+      bg: "#0A0F1F", surface: "#111833", surfaceRaised: "#1A2347", surfaceInput: "#111833",
+      border: "#27325E", borderStrong: "#3B4B82", text: "#EAF0FF", textMuted: "#9AA7CC",
+      textSubtle: "#AAB6D7", primary: brand.blue, primaryText: "#FFFFFF", selected: "#202F60",
+      floating: "#151F40", assistant: brand.sky, memory: brand.violet, ...semantic,
+    },
+  },
+} as const;
+
+export type AxonTheme = typeof axonThemes.dark;
+export type AxonPalette = AxonTheme["color"];
+export const axonTheme = axonThemes.dark;
+export const getAxonTheme = (mode: Exclude<ThemeMode, "system">): AxonTheme => axonThemes[mode];
