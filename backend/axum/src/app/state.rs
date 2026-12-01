@@ -50,7 +50,7 @@ pub struct AppState {
     pub tasks: Arc<RwLock<HashMap<Uuid, Task>>>,
     pub supervisor_runs: Arc<RwLock<HashMap<Uuid, SupervisorRun>>>,
     /// MongoDB-backed executable DAG checkpoints, separate from run snapshots.
-    pub task_graph_store: Option<Arc<MongoTaskGraphStore>>, 
+    pub task_graph_store: Option<Arc<MongoTaskGraphStore>>,
     /// Per-run process-local locks allow independent projects to execute concurrently.
     pub supervisor_run_locks: Arc<tokio::sync::Mutex<HashMap<Uuid, Weak<tokio::sync::Mutex<()>>>>>,
     execution_claims: Arc<tokio::sync::Mutex<HashMap<Uuid, Uuid>>>,
@@ -78,7 +78,10 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn with_task_graph_store(mut self, store: Arc<MongoTaskGraphStore>) -> Self { self.task_graph_store = Some(store); self }
+    pub fn with_task_graph_store(mut self, store: Arc<MongoTaskGraphStore>) -> Self {
+        self.task_graph_store = Some(store);
+        self
+    }
 
     pub async fn lock_supervisor_run(&self, run_id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
         let mut locks = self.supervisor_run_locks.lock().await;

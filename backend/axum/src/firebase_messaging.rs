@@ -225,8 +225,7 @@ fn is_unregistered_token_response(body: &str) -> bool {
         .and_then(serde_json::Value::as_array)
         .is_some_and(|details| {
             details.iter().any(|detail| {
-                detail.get("errorCode").and_then(serde_json::Value::as_str)
-                    == Some("UNREGISTERED")
+                detail.get("errorCode").and_then(serde_json::Value::as_str) == Some("UNREGISTERED")
             })
         })
 }

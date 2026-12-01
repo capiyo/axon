@@ -379,9 +379,7 @@ impl MongoTaskGraphStore {
             .claim_run_lease(run_id, owner_id, duration)
             .await?
             .ok_or_else(|| {
-                TaskGraphStoreError::Executor(
-                    "supervisor run is leased by another worker".into(),
-                )
+                TaskGraphStoreError::Executor("supervisor run is leased by another worker".into())
             })?;
         let heartbeat_store = self.clone();
         let heartbeat = tokio::spawn(async move {
@@ -450,10 +448,7 @@ impl MongoTaskGraphStore {
                 node.assigned_agent_id = Some(agent_id);
                 dispatch.push(node.clone());
             }
-            if !self
-                .save_fenced(&graph, owner_id, fencing_token)
-                .await?
-            {
+            if !self.save_fenced(&graph, owner_id, fencing_token).await? {
                 return Err(TaskGraphStoreError::Executor(
                     "run lease lost before dispatch".into(),
                 ));
@@ -471,10 +466,7 @@ impl MongoTaskGraphStore {
                     Ok(artifact_id) => graph.mark_succeeded(node_id, vec![artifact_id])?,
                     Err(error) => graph.mark_failed(node_id, error)?,
                 }
-                if !self
-                    .save_fenced(&graph, owner_id, fencing_token)
-                    .await?
-                {
+                if !self.save_fenced(&graph, owner_id, fencing_token).await? {
                     return Err(TaskGraphStoreError::Executor(
                         "stale supervisor worker checkpoint rejected".into(),
                     ));

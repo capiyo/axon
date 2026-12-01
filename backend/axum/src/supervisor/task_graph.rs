@@ -14,7 +14,12 @@ use uuid::Uuid;
 pub trait TaskNodeExecutor: Send + Sync {
     async fn select_agent(&self, node: &TaskNode) -> Result<Uuid, String>;
     /// Must persist the returned artifact before returning its identifier.
-    async fn execute(&self, run_id: Uuid, fencing_token: u64, node: TaskNode) -> Result<Uuid, String>;
+    async fn execute(
+        &self,
+        run_id: Uuid,
+        fencing_token: u64,
+        node: TaskNode,
+    ) -> Result<Uuid, String>;
 }
 
 pub const DEFAULT_MAX_NODES: usize = 64;
@@ -270,12 +275,18 @@ impl TaskGraph {
         let mut recovered = 0;
         for node in self.nodes.values_mut() {
             if node.state == NodeState::Running {
-                node.state = if node.attempts >= node.max_attempts { NodeState::Failed } else { NodeState::Pending };
+                node.state = if node.attempts >= node.max_attempts {
+                    NodeState::Failed
+                } else {
+                    NodeState::Pending
+                };
                 node.last_error = Some("worker interrupted by process restart".into());
                 recovered += 1;
             }
         }
-        if recovered > 0 { self.version = self.version.saturating_add(1); }
+        if recovered > 0 {
+            self.version = self.version.saturating_add(1);
+        }
         recovered
     }
 
@@ -404,5 +415,4 @@ mod tests {
         assert_eq!(graph.ready_nodes_with_limit(2).len(), 2);
         assert_eq!(graph.ready_nodes_with_limit(10).len(), 3);
     }
-
 }
