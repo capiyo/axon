@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: axon-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    envVars:
+      - key: AXON_ENV
+        value: production
+      - key: AXON_HOST
+        value: 0.0.0.0
+      - key: AXON_ENABLE_SIMULATOR
+        value: "false"
+      - key: AXON_MONGODB_DATABASE
+        value: axon
+      - key: AXON_MONGODB_COLLECTION
+        value: memory_documents
+      - key: AXON_MONGODB_URI
+        sync: false
+      - key: GOOGLE_OAUTH_CLIENT_IDS
+        sync: false
+      - key: AXON_ALLOWED_ORIGINS
+        value: https://axon.onrender.com
+
+  - type: web
+    name: axon
+    runtime: static
+    plan: starter
+    rootDir: frontend/apps/web
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_AXON_API_URL
+        value: https://axon-api.onrender.com
+      - key: VITE_GOOGLE_CLIENT_ID
+        sync: false
