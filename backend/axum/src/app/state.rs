@@ -1,4 +1,5 @@
 use crate::{
+    agent_runtime::AgentRuntime,
     audit::{AuditEvent, AuditStore},
     cache::CacheLayer,
     chat_memory::ChatMemoryStore,
@@ -53,6 +54,10 @@ pub struct AppState {
     pub task_graph_store: Option<Arc<MongoTaskGraphStore>>,
     /// Reason autonomous execution is unavailable; ordinary chat features remain enabled.
     pub execution_disabled_reason: Option<String>,
+    /// Live provider/model adapters; credentials remain encapsulated inside these runtimes.
+    pub provider_runtimes: Arc<RwLock<HashMap<Uuid, AgentRuntime>>>,
+    /// Sanitized configuration warnings exposed only through platform-admin endpoints.
+    pub provider_reload_warnings: Arc<RwLock<Vec<String>>>,
     /// Per-run process-local locks allow independent projects to execute concurrently.
     pub supervisor_run_locks: Arc<tokio::sync::Mutex<HashMap<Uuid, Weak<tokio::sync::Mutex<()>>>>>,
     execution_claims: Arc<tokio::sync::Mutex<HashMap<Uuid, Uuid>>>,
