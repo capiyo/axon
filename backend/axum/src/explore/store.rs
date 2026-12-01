@@ -230,9 +230,6 @@ impl ExploreStore {
                 }
             };
             for (token, platform) in devices {
-                if platform == "ios" {
-                    continue;
-                }
                 let mut data = std::collections::HashMap::new();
                 data.insert("event_type".to_owned(), notification.event_type.to_owned());
                 data.insert("entity_type".to_owned(), notification.entity_type.to_owned());
