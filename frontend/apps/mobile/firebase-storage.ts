@@ -30,6 +30,23 @@ export async function uploadWorkspaceFile(
   return { path, downloadUrl: await getDownloadURL(target), contentType, size: blob.size };
 }
 
+export async function uploadProfilePhoto(
+  uid: string,
+  localUri: string,
+  fileName: string,
+  contentType = "image/jpeg"
+): Promise<UploadedWorkspaceFile> {
+  if (!storage) throw new Error("Firebase Storage is not configured.");
+  if (!uid.trim()) throw new Error("A signed-in user is required.");
+  const response = await fetch(localUri);
+  if (!response.ok) throw new Error("Could not read the selected profile image.");
+  const blob = await response.blob();
+  const path = `users/${uid}/profile/avatar-${Date.now()}-${safeFileName(fileName)}`;
+  const target = ref(storage, path);
+  await uploadBytes(target, blob, { contentType });
+  return { path, downloadUrl: await getDownloadURL(target), contentType, size: blob.size };
+}
+
 export async function deleteWorkspaceFile(path: string): Promise<void> {
   if (!storage) throw new Error("Firebase Storage is not configured.");
   const target: StorageReference = ref(storage, path);
