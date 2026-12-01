@@ -217,7 +217,7 @@ pub async fn select_provider_agent_excluding(
             tokens: 0,
         });
         if now.signed_duration_since(window.window_started_at.clone()) >= ChronoDuration::seconds(60) {
-            window.window_started_at = now;
+            window.window_started_at = now.clone();
             window.requests = 0;
             window.tokens = 0;
         }
@@ -254,7 +254,7 @@ pub async fn select_provider_agent_excluding(
         tokens: 0,
     });
     if now.signed_duration_since(window.window_started_at.clone()) >= ChronoDuration::seconds(60) {
-        window.window_started_at = now;
+        window.window_started_at = now.clone();
         window.requests = 0;
         window.tokens = 0;
     }
