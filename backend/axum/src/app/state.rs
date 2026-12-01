@@ -360,15 +360,6 @@ impl AppState {
         self
     }
 
-    pub fn with_qoin_memory_scoring_config(mut self, config: QoinScoringConfig) -> Self {
-        if let Some(coordinator) = self.memory_epochs.take() {
-            self.memory_epochs =
-                Some(coordinator.with_qoin_scoring_version(config.effective_version()));
-        }
-        self.qoin_memory_scoring = config;
-        self
-    }
-
     pub fn with_memory_vector_provider(
         mut self,
         provider: Option<Arc<dyn MemoryVectorProvider>>,
