@@ -1514,6 +1514,27 @@ impl MongoEntityRepository {
         Ok(())
     }
 
+    /// Remove a push token only when it belongs to the authenticated user.
+    pub async fn unregister_push_device(
+        &self,
+        user_id: Uuid,
+        token: &str,
+    ) -> Result<(), MongoEntityError> {
+        if token.trim().is_empty() || token.len() > 1024 {
+            return Err(MongoEntityError::InvalidDocument("push token is invalid"));
+        }
+        let devices = self
+            .backend
+            .collection::<mongodb::bson::Document>("push_devices");
+        devices
+            .delete_one(
+                doc! { "_id": token, "user_id": user_id.to_string() },
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
     pub fn entity_document(
         entity: &StoredEntity,
     ) -> Result<mongodb::bson::Document, MongoEntityError> {
