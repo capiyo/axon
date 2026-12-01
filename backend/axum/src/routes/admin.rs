@@ -10,6 +10,10 @@ pub(super) fn router() -> Router<AppState> {
                 .post(handlers::model_registry::create_provider),
         )
         .route(
+            "/api/v1/admin/providers/reload",
+            routing::post(handlers::model_registry::reload_provider_configuration),
+        )
+        .route(
             "/api/v1/admin/providers/:provider_id/terms-review",
             routing::post(handlers::model_registry::review_provider_terms),
         )
