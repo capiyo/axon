@@ -721,7 +721,7 @@ body {
 /* Axon interaction and semantic treatment */
 :where(button,a,input,textarea,select,[tabindex]):focus-visible { outline: none; box-shadow: var(--axon-focus-ring); }
 .axon-theme-toggle { position: fixed; z-index: 1000; right: 16px; top: 14px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--axon-color-border); border-radius: 999px; padding: 7px 11px; color: var(--axon-color-text-muted); background: var(--axon-color-surface); font-size: 10px; cursor: pointer; box-shadow: 0 2px 12px var(--axon-shadow-soft); }
-.brand-mark, .orbit-core { background: var(--axon-gradient); color: #fff; box-shadow: 0 0 22px rgba(47,107,255,.22); }
+.brand-mark, .orbit-core { background: var(--axon-gradient); color: var(--axon-color-primary-text); box-shadow: 0 0 22px rgba(47,107,255,.22); }
 .create-card button, .stack-form button, .task-form > button { background: var(--axon-color-primary); color: var(--axon-color-primary-text); }
 .rail-dot, .pulse.online { background: var(--axon-color-success); box-shadow: 0 0 0 4px color-mix(in srgb, var(--axon-color-success) 18%, transparent); }
 .status-completed, .status-accepted { background: color-mix(in srgb, var(--axon-color-success) 14%, var(--axon-color-surface)); color: var(--axon-color-success); }
