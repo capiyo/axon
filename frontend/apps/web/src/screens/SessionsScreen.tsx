@@ -26,6 +26,17 @@ import type {
 
 const API_BASE_URL = (import.meta.env.VITE_AXON_API_URL ?? "").replace(/\/$/, "");
 
+async function verifyGoogleToken(token: string): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ error: "Google sign-in could not be verified by Axon." }));
+    throw new Error(body.error ?? "Google sign-in could not be verified by Axon.");
+  }
+}
+
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   const token = googleIdToken;
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -34,6 +45,7 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   });
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
+    if (response.status === 401 && token) window.dispatchEvent(new Event("axon:auth-expired"));
     const body = await response.json().catch(() => ({ error: response.statusText }));
     throw new Error(body.error ?? "Request failed");
   }
@@ -1008,46 +1020,88 @@ function AuthGate() {
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
   useEffect(() => {
-    const saved = sessionStorage.getItem("axon.google.id_token");
-    if (saved) {
-      try { googleIdToken = saved; setUser(parseGoogleUser(saved)); }
-      catch { googleIdToken = null; sessionStorage.removeItem("axon.google.id_token"); }
-    }
-    setReady(true);
-    if (!clientId) return;
+    let active = true;
+    const expireSession = () => {
+      googleIdToken = null;
+      sessionStorage.removeItem("axon.google.id_token");
+      setUser(null);
+      setAuthError("Your Axon session expired. Continue with Google again.");
+    };
+    window.addEventListener("axon:auth-expired", expireSession);
+    void (async () => {
+      const saved = sessionStorage.getItem("axon.google.id_token");
+      if (saved) {
+        try {
+          const restoredUser = parseGoogleUser(saved);
+          await verifyGoogleToken(saved);
+          if (active) {
+            googleIdToken = saved;
+            setUser(restoredUser);
+          }
+        } catch {
+          googleIdToken = null;
+          sessionStorage.removeItem("axon.google.id_token");
+        }
+      }
+      if (active) setReady(true);
+    })();
+    return () => {
+      active = false;
+      window.removeEventListener("axon:auth-expired", expireSession);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready || user || !clientId) return;
+    let active = true;
     const init = () => {
-      if (!window.google || !document.getElementById("google-signin-button")) return;
+      if (!active || !window.google || !document.getElementById("google-signin-button")) return;
       window.google.accounts.id.initialize({
         client_id: clientId,
         auto_select: false,
-        callback: ({ credential }: { credential?: string }) => {
+        callback: async ({ credential }: { credential?: string }) => {
           if (!credential) { setAuthError("Google did not return an identity token."); return; }
           try {
             const nextUser = parseGoogleUser(credential);
+            await verifyGoogleToken(credential);
+            if (!active) return;
             googleIdToken = credential;
             sessionStorage.setItem("axon.google.id_token", credential);
             setUser(nextUser);
             setAuthError("");
-          } catch (cause) { setAuthError(cause instanceof Error ? cause.message : "Google sign-in failed."); }
+          } catch (cause) {
+            if (active) setAuthError(cause instanceof Error ? cause.message : "Google sign-in failed.");
+          }
         }
       });
       const target = document.getElementById("google-signin-button");
       if (target) window.google.accounts.id.renderButton(target, { theme: "filled_black", size: "large", shape: "pill", text: "continue_with", width: 320 });
       setClientReady(true);
     };
-    if (window.google) { init(); return; }
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    script.onload = init;
-    script.onerror = () => setAuthError("Google sign-in could not load. Check your connection and try again.");
-    document.head.appendChild(script);
-  }, [clientId]);
+    if (window.google) {
+      init();
+    } else {
+      const existing = document.querySelector<HTMLScriptElement>('script[src="https://accounts.google.com/gsi/client"]');
+      if (existing) {
+        existing.addEventListener("load", init, { once: true });
+      } else {
+        const script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.onload = init;
+        script.onerror = () => setAuthError("Google sign-in could not load. Check your connection and try again.");
+        document.head.appendChild(script);
+      }
+    }
+    return () => { active = false; };
+  }, [clientId, ready, user]);
+
 
   const signOutGoogle = () => {
     googleIdToken = null;
     sessionStorage.removeItem("axon.google.id_token");
+    window.google?.accounts?.id?.disableAutoSelect?.();
     setUser(null);
     setAuthError("");
   };
