@@ -143,6 +143,49 @@ impl MemoryStore {
             .await
     }
 
+    /// Index one original chat message. Workspace and owner are both part
+    /// of the key so private conversations are never shared across members.
+    pub async fn index_chat_message(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        chat_id: Uuid,
+        message_id: Uuid,
+        role: &str,
+        content: &str,
+        created_at: chrono::DateTime<Utc>,
+        provider: &dyn MemoryVectorProvider,
+    ) -> Result<(), MemoryStoreError> {
+        let vector = provider.key_for_text(content).await?;
+        self.repository
+            .persist_chat_vector(
+                workspace_id,
+                owner_id,
+                chat_id,
+                message_id,
+                role,
+                content,
+                created_at,
+                vector,
+            )
+            .await
+    }
+
+    /// Retrieve the most relevant historical messages belonging to this user.
+    pub async fn retrieve_chat_history(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        query: &str,
+        token_budget: usize,
+        provider: &dyn MemoryVectorProvider,
+        heads: usize,
+    ) -> Result<Vec<ChatHistoryHit>, MemoryStoreError> {
+        self.repository
+            .retrieve_chat_history(workspace_id, owner_id, query, token_budget, provider, heads)
+            .await
+    }
+
     /// Create and persist a versioned numerical key for a durable memory record.
     pub async fn index_record(
         &self,
@@ -187,6 +230,30 @@ struct MongoAgentMemoryDocument {
     token_cost: i64,
     updated_at: String,
     payload_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoChatMessageVectorDocument {
+    workspace_id: String,
+    owner_id: String,
+    chat_id: String,
+    message_id: String,
+    role: String,
+    content: String,
+    model_version: String,
+    values: Vec<f32>,
+    created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatHistoryHit {
+    pub workspace_id: Uuid,
+    pub chat_id: Uuid,
+    pub message_id: Uuid,
+    pub role: String,
+    pub content: String,
+    pub created_at: chrono::DateTime<Utc>,
+    pub attention: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -504,6 +571,148 @@ impl MongoMemoryRepository {
         }
         session.commit_transaction().await.map_err(Self::db_error)?;
         Ok(removed)
+    }
+
+    async fn persist_chat_vector(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        chat_id: Uuid,
+        message_id: Uuid,
+        role: &str,
+        content: &str,
+        created_at: chrono::DateTime<Utc>,
+        vector: crate::memory_architecture::QoinVector,
+    ) -> Result<(), MemoryStoreError> {
+        vector.validate()?;
+        let document = MongoChatMessageVectorDocument {
+            workspace_id: workspace_id.to_string(),
+            owner_id: owner_id.to_string(),
+            chat_id: chat_id.to_string(),
+            message_id: message_id.to_string(),
+            role: role.to_owned(),
+            content: content.to_owned(),
+            model_version: vector.model_version,
+            values: vector.values,
+            created_at: created_at.to_rfc3339(),
+        };
+        self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors")
+            .replace_one(
+                mongodb::bson::doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                    "message_id": message_id.to_string(),
+                },
+                document,
+                mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+            )
+            .await
+            .map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    async fn retrieve_chat_history(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        query: &str,
+        token_budget: usize,
+        provider: &dyn MemoryVectorProvider,
+        heads: usize,
+    ) -> Result<Vec<ChatHistoryHit>, MemoryStoreError> {
+        if token_budget == 0 {
+            return Ok(Vec::new());
+        }
+        let query_key = provider.key_for_text(query).await?;
+        let mut cursor = self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors")
+            .find(
+                mongodb::bson::doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                    "model_version": provider.model_version(),
+                },
+                mongodb::options::FindOptions::builder()
+                    .sort(mongodb::bson::doc! { "created_at": -1 })
+                    .limit(Some(5_000))
+                    .build(),
+            )
+            .await
+            .map_err(Self::db_error)?;
+        let mut documents = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            documents.push(document);
+        }
+        if documents.is_empty() {
+            return Ok(Vec::new());
+        }
+        let memories = documents.iter().filter_map(|document| {
+            let message_id = Uuid::parse_str(&document.message_id).ok()?;
+            let chat_id = Uuid::parse_str(&document.chat_id).ok()?;
+            let created_at = chrono::DateTime::parse_from_rfc3339(&document.created_at)
+                .ok()?.with_timezone(&Utc);
+            let key = crate::memory_architecture::QoinVector {
+                values: document.values.clone(),
+                model_version: document.model_version.clone(),
+            };
+            Some((
+                AttentionMemory {
+                    memory_id: message_id,
+                    source_kind: "chat_message".to_owned(),
+                    key,
+                    value: document.message_id.clone(),
+                    outcome_score: 0.5,
+                    evidence_score: 1.0,
+                    source_event_sequence: created_at.timestamp_millis(),
+                    tags: std::collections::BTreeSet::from([
+                        "chat_message".to_owned(),
+                        document.role.clone(),
+                    ]),
+                    dependency_ids: std::collections::BTreeSet::from([chat_id]),
+                },
+                document,
+                chat_id,
+                message_id,
+                created_at,
+            ))
+        }).collect::<Vec<_>>();
+        let head_count = if heads == 0 { 2 } else { heads.min(8) };
+        let head_count = if query_key.values.len() % head_count == 0 { head_count } else { 1 };
+        let query = AttentionQuery {
+            query: query_key,
+            heads: head_count,
+            tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
+            dependency_ids: std::collections::BTreeSet::new(),
+        };
+        let attention_inputs = memories.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
+        let scores = qkv_attention(&query, &attention_inputs)?;
+        let by_id = memories.into_iter().map(|item| (item.4.timestamp_millis(), item))
+            .collect::<Vec<_>>();
+        let mut hits = Vec::new();
+        let mut allocated = 0usize;
+        for score in scores {
+            let Some((_, (_, document, chat_id, message_id, created_at))) = by_id
+                .iter()
+                .find(|(_, item)| item.3 == score.memory_id)
+            else { continue; };
+            let token_cost = document.content.len().saturating_add(3) / 4;
+            if allocated.saturating_add(token_cost) > token_budget {
+                continue;
+            }
+            allocated += token_cost;
+            hits.push(ChatHistoryHit {
+                workspace_id,
+                chat_id: *chat_id,
+                message_id: *message_id,
+                role: document.role.clone(),
+                content: document.content.clone(),
+                created_at: *created_at,
+                attention: score.total,
+            });
+            if hits.len() >= 20 {
+                break;
+            }
+        }
+        Ok(hits)
     }
 
     async fn persist_vector(
