@@ -6,6 +6,7 @@ pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/health", routing::get(handlers::system::health))
         .route("/ready", routing::get(handlers::system::readiness))
+        .route("/api/v1/auth/session", routing::get(handlers::system::auth_session))
         .route(
             "/api/v1/workspaces/:workspace_id/audit",
             routing::get(handlers::system::list_audit_events),
