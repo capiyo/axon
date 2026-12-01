@@ -1082,7 +1082,7 @@ function createStyles(axonTheme: AxonTheme) { return StyleSheet.create({
   chevron: { color: axonTheme.color.textSubtle, fontSize: 24 },
   back: { color: axonTheme.color.accent, fontSize: 12, marginBottom: 20 },
   error: { backgroundColor: axonTheme.color.surfaceRaised, borderRadius: 10, padding: 12, marginTop: 14 },
-  errorText: { color: axonTheme.color.danger, fontSize: 11 },
+  errorText: { color: axonTheme.color.errorText, fontSize: 11 },
   footer: { color: axonTheme.color.textSubtle, fontSize: 9, letterSpacing: 1.1, marginTop: 34, textAlign: "center" },
   warning: { color: axonTheme.color.warningText, fontSize: 10, lineHeight: 15, marginTop: 10, textAlign: "center" },
 
