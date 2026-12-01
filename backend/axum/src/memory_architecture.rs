@@ -302,7 +302,7 @@ mod tests {
         let mut historical = memory(Uuid::new_v4(), vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0], 0.8);
         historical.key.model_version = "edge-map-v0".into();
         let query = AttentionQuery {
-            query: q(vec![1.0, 0.0, 1.0, 0.0]),
+            query: q(vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0]),
             heads: 2,
             tags: BTreeSet::new(),
             dependency_ids: BTreeSet::new(),
