@@ -15,7 +15,47 @@ $env:npm_config_cache = Join-Path $BuildRoot "npm"
 $env:TEMP = Join-Path $BuildRoot "tmp"
 $env:TMP = $env:TEMP
 $env:EXPO_NO_TELEMETRY = "1"
-# Discover the SDK instead of assuming a machine-specific installation path.
+# Discover an existing Android SDK or install the command-line tools and required
+# platform packages automatically. Keep the SDK and downloads outside the repo.
+function Install-AndroidSdk([string]$SdkRoot) {
+    Write-Step "Android SDK not found; installing Android command-line tools to $SdkRoot."
+    Ensure-Directory $SdkRoot
+    $toolsParent = Join-Path $SdkRoot "cmdline-tools"
+    $latestTools = Join-Path $toolsParent "latest"
+    $sdkManager = Join-Path $latestTools "bin\sdkmanager.bat"
+    if (-not (Test-Path -LiteralPath $sdkManager -PathType Leaf)) {
+        $downloadRoot = Join-Path $BuildRoot "downloads"
+        $extractRoot = Join-Path $downloadRoot "android-command-line-tools"
+        $archive = Join-Path $downloadRoot "commandlinetools-win-13114758_latest.zip"
+        Ensure-Directory $downloadRoot
+        Remove-GeneratedPath $extractRoot
+        Write-Step "Downloading official Android command-line tools."
+        Invoke-WebRequest -Uri "https://dl.google.com/android/repository/commandlinetools-win-13114758_latest.zip" -OutFile $archive -UseBasicParsing
+        Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
+        $downloadedManager = Get-ChildItem -LiteralPath $extractRoot -Filter "sdkmanager.bat" -File -Recurse | Select-Object -First 1
+        if (-not $downloadedManager) { throw "Android command-line tools archive did not contain sdkmanager.bat." }
+        $downloadedTools = Split-Path (Split-Path $downloadedManager.FullName -Parent) -Parent
+        Ensure-Directory $latestTools
+        Copy-Item -Path (Join-Path $downloadedTools "*") -Destination $latestTools -Recurse -Force
+    }
+    if (-not (Test-Path -LiteralPath $sdkManager -PathType Leaf)) { throw "Android SDK Manager installation failed: $sdkManager" }
+    $env:ANDROID_HOME = $SdkRoot
+    $env:ANDROID_SDK_ROOT = $SdkRoot
+    Write-Step "Accepting Android SDK licenses automatically."
+    $licenseAnswers = 1..30 | ForEach-Object { "y" }
+    $licenseAnswers | & $sdkManager "--sdk_root=$SdkRoot" "--licenses" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Android SDK license acceptance failed with exit code $LASTEXITCODE." }
+    Write-Step "Installing Android platform-tools, Android 35 platform, and build-tools 35.0.0."
+    & $sdkManager "--sdk_root=$SdkRoot" "platform-tools" "platforms;android-35" "build-tools;35.0.0" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Android SDK package installation failed with exit code $LASTEXITCODE." }
+    if (-not (Test-Path (Join-Path $SdkRoot "platform-tools") -PathType Container) -or
+        -not (Test-Path (Join-Path $SdkRoot "platforms\android-35") -PathType Container) -or
+        -not (Test-Path (Join-Path $SdkRoot "build-tools\35.0.0") -PathType Container)) {
+        throw "Android SDK installation finished without all required platform packages."
+    }
+    return (Resolve-Path -LiteralPath $SdkRoot).Path
+}
+
 $sdkCandidates = @(
     $env:ANDROID_SDK_ROOT,
     $env:ANDROID_HOME,
@@ -34,7 +74,18 @@ foreach ($candidate in $sdkCandidates) {
     }
 }
 if (-not $AndroidSdkPath) {
-    throw "Android SDK not found. Checked ANDROID_SDK_ROOT, ANDROID_HOME, %LOCALAPPDATA%\Android\Sdk, D:\Android\Sdk and C:\Android\Sdk. Install Android SDK Platform and Platform-Tools in Android Studio SDK Manager."
+    $AndroidSdkPath = Install-AndroidSdk (Join-Path $BuildRoot "android-sdk")
+} else {
+    $env:ANDROID_HOME = $AndroidSdkPath
+    $env:ANDROID_SDK_ROOT = $AndroidSdkPath
+    $sdkManager = Join-Path $AndroidSdkPath "cmdline-tools\latest\bin\sdkmanager.bat"
+    if (-not (Test-Path -LiteralPath $sdkManager -PathType Leaf)) {
+        $AndroidSdkPath = Install-AndroidSdk (Join-Path $BuildRoot "android-sdk")
+    } else {
+        Write-Step "Verifying required Android SDK packages."
+        & $sdkManager "--sdk_root=$AndroidSdkPath" "platform-tools" "platforms;android-35" "build-tools;35.0.0" | Out-Host
+        if ($LASTEXITCODE -ne 0) { throw "Android SDK package verification/installation failed with exit code $LASTEXITCODE." }
+    }
 }
 $env:ANDROID_HOME = $AndroidSdkPath
 $env:ANDROID_SDK_ROOT = $AndroidSdkPath
