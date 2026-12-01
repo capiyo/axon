@@ -93,6 +93,18 @@ pub async fn submit_task(
         .await
         .insert(artifact.id, artifact.clone());
     tasks.insert(task.id, task.clone());
+    if let Err(notification_error) = state.create_notification(
+        task.created_by,
+        Some(task.workspace_id),
+        "task.submitted",
+        "task",
+        task.id,
+        "An agent submitted a task response",
+        &task.title,
+        user.user_id,
+    ).await {
+        tracing::warn!(%notification_error, task_id = %task.id, "task submission notification could not be delivered");
+    }
 
     Ok(Json(TaskSubmission { task, artifact }))
 }
