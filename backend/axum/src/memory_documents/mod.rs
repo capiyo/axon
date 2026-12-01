@@ -44,7 +44,7 @@ pub struct MemoryDocument {
     pub value_payload: Value,
     pub qkv_version: String,
     pub qoin_vector_version: Option<String>,
-    /// proposed, ready, archived. Authorization/lifecycle authority remains SQLite.
+    /// proposed, ready, archived or deleted; lifecycle changes create immutable versions.
     pub status: String,
     pub retention_policy: Option<String>,
 }
