@@ -273,7 +273,7 @@ pub async fn create_artifact(
         title: title.to_owned(),
         content: input.content,
         source_agent_id: input.source_agent_id,
-        captured_at: Utc::now(),,
+        captured_at: Utc::now(),
         run_id: Uuid::nil(),
         node_id: Uuid::nil(),
         provider_id: String::new(),

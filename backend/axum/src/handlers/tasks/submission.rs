@@ -55,7 +55,7 @@ pub async fn submit_task(
         title: title.to_owned(),
         content: content.to_owned(),
         source_agent_id: Some(task.assignee_agent_id),
-        captured_at: now,,
+        captured_at: now,
         run_id: Uuid::nil(),
         node_id: Uuid::nil(),
         provider_id: String::new(),

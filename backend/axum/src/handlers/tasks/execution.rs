@@ -404,7 +404,7 @@ async fn execute_task_claimed(
         title: format!("{} — agent response", task.title),
         content,
         source_agent_id: Some(agent.id),
-        captured_at: Utc::now(),,
+        captured_at: Utc::now(),
         run_id: Uuid::nil(),
         node_id: Uuid::nil(),
         provider_id: String::new(),
