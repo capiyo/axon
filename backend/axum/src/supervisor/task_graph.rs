@@ -104,7 +104,10 @@ impl TaskGraph {
                 return Err(TaskGraphError::InvalidNode);
             }
             if graph.nodes.contains_key(&node.id)
-                || graph.nodes.values().any(|existing| existing.key == node.key)
+                || graph
+                    .nodes
+                    .values()
+                    .any(|existing| existing.key == node.key)
             {
                 return Err(TaskGraphError::DuplicateNode);
             }
@@ -122,12 +125,16 @@ impl TaskGraph {
             if node.key.trim().is_empty()
                 || node.objective.trim().is_empty()
                 || node.dependencies.contains(&node.id)
-                || node.dependencies.iter().any(|id| !self.nodes.contains_key(id))
+                || node
+                    .dependencies
+                    .iter()
+                    .any(|id| !self.nodes.contains_key(id))
             {
                 return Err(TaskGraphError::InvalidDependency);
             }
         }
-        let mut indegree: BTreeMap<Uuid, usize> = self.nodes
+        let mut indegree: BTreeMap<Uuid, usize> = self
+            .nodes
             .iter()
             .map(|(id, node)| (*id, node.dependencies.len()))
             .collect();
@@ -183,7 +190,10 @@ impl TaskGraph {
         if !self.ready_nodes().contains(&node_id) {
             return Err(TaskGraphError::NotReady);
         }
-        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotReady)?;
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or(TaskGraphError::NotReady)?;
         node.attempts = node.attempts.saturating_add(1);
         node.state = NodeState::Running;
         node.last_error = None;
@@ -199,7 +209,10 @@ impl TaskGraph {
         if artifact_ids.is_empty() {
             return Err(TaskGraphError::MissingOutput);
         }
-        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotRunning)?;
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or(TaskGraphError::NotRunning)?;
         if node.state != NodeState::Running {
             return Err(TaskGraphError::NotRunning);
         }
@@ -229,9 +242,9 @@ impl TaskGraph {
     }
 
     pub fn is_complete(&self) -> bool {
-        self.nodes.values().all(|node| {
-            matches!(node.state, NodeState::Succeeded | NodeState::Cancelled)
-        })
+        self.nodes
+            .values()
+            .all(|node| matches!(node.state, NodeState::Succeeded | NodeState::Cancelled))
     }
 }
 
@@ -250,7 +263,9 @@ mod tests {
 
         assert_eq!(graph.ready_nodes(), vec![first_id]);
         graph.mark_running(first_id).unwrap();
-        graph.mark_succeeded(first_id, vec![Uuid::new_v4()]).unwrap();
+        graph
+            .mark_succeeded(first_id, vec![Uuid::new_v4()])
+            .unwrap();
         assert_eq!(graph.ready_nodes(), vec![second_id]);
     }
 
