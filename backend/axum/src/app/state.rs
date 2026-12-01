@@ -291,6 +291,45 @@ impl AppState {
             .unwrap_or_else(|| Arc::new(DeterministicModelAssigner))
     }
 
+    pub async fn provider_daily_usage(
+        &self,
+        agent_id: Uuid,
+        usage_date: &str,
+    ) -> Result<(u64, u64), StorageError> {
+        let repository = self.mongo_entities.as_ref()
+            .ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.provider_daily_usage(agent_id, usage_date).await.map_err(StorageError::from)
+    }
+
+    pub async fn reserve_provider_daily_quota(
+        &self,
+        agent_id: Uuid,
+        usage_date: &str,
+        request_limit: Option<u32>,
+        token_limit: Option<u64>,
+        estimated_tokens: u64,
+    ) -> Result<bool, StorageError> {
+        let repository = self.mongo_entities.as_ref()
+            .ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.reserve_provider_daily_quota(
+            agent_id, usage_date, request_limit, token_limit, estimated_tokens
+        ).await.map_err(StorageError::from)
+    }
+
+    pub async fn reconcile_provider_daily_tokens(
+        &self,
+        agent_id: Uuid,
+        usage_date: &str,
+        reserved_tokens: u64,
+        actual_tokens: u64,
+    ) -> Result<(), StorageError> {
+        let repository = self.mongo_entities.as_ref()
+            .ok_or(StorageError::IdentityStorageUnavailable)?;
+        repository.reconcile_provider_daily_tokens(
+            agent_id, usage_date, reserved_tokens, actual_tokens
+        ).await.map_err(StorageError::from)
+    }
+
     pub async fn daily_model_spend(
         &self,
         user_id: Uuid,
