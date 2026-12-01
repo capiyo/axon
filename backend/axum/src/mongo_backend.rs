@@ -273,6 +273,18 @@ impl MongoBackend {
         .await?;
         self.ensure_index("chat_messages", doc! { "id": 1 }, true)
             .await?;
+        self.ensure_index(
+            "chat_message_vectors",
+            doc! { "workspace_id": 1, "owner_id": 1, "message_id": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "chat_message_vectors",
+            doc! { "workspace_id": 1, "owner_id": 1, "model_version": 1, "created_at": -1 },
+            false,
+        )
+        .await?;
         self.ensure_index("memory_events", doc! { "event_id": 1 }, true)
             .await?;
         self.ensure_index("memory_events", doc! { "chat_id": 1, "sequence": 1 }, true)
