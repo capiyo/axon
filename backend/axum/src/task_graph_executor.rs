@@ -380,12 +380,21 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                 .ok_or_else(|| "saved output has no producing Agent identity".to_owned())?;
             let producer = self.state.agents.read().await.get(&producer_id).cloned()
                 .ok_or_else(|| "saved output producer is no longer registered".to_owned())?;
-            return match self.verify_output(
+            let passed = self.verify_output(
                 run_id, fencing_token, &node, &run, &producer, output.id
-            ).await? {
-                true => Ok(output.id),
-                false => Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into()),
-            };
+            ).await?;
+            if let Some(latency_ms) = self.state.mark_latest_provider_attempt_verified(
+                run_id, node.id, producer.id, output.attempt_number, passed
+            ).await.map_err(|_| "provider verification outcome could not be recovered".to_owned())? {
+                if let Err(error) = self.update_verified_agent_stats(&producer, passed, latency_ms).await {
+                    tracing::warn!(%error, agent_id = %producer.id, run_id = %run_id, "verified Agent capability statistics could not be updated after recovery");
+                }
+            }
+            if passed {
+                Ok(output.id)
+            } else {
+                Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into())
+            }
         }
         let mut excluded = HashSet::new();
         let mut next_agent = node.assigned_agent_id;
