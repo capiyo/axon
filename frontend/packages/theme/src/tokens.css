@@ -1,7 +1,7 @@
 /* Generated from @axon/theme tokens. System preference is the default; data-theme overrides it. */
 :root {
   color-scheme: light;
-  --axon-brand-cyan: #22D3EE; --axon-brand-sky: #38A8F8; --axon-brand-blue: #2F6BFF;
+  --axon-brand-cyan: #22D3EE; --axon-brand-sky: #38A8F8; --axon-brand-blue: #2E69F5;
   --axon-brand-indigo: #4338CA; --axon-brand-violet: #8B5CF6; --axon-brand-purple: #A855F7;
   --axon-brand-gradient: linear-gradient(135deg, #22D3EE, #2F6BFF 40%, #4338CA 70%, #8B5CF6);
   --axon-color-success: #10B981; --axon-color-warning: #F59E0B; --axon-color-error: #EF4444; --axon-color-info: var(--axon-brand-sky);
