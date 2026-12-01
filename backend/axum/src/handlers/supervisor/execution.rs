@@ -154,7 +154,7 @@ async fn execute_assigned_run(
                     .iter()
                     .map(|item| item.memory_id)
                     .collect::<Vec<_>>();
-                match memory_store.selected_records(run.workspace_id, &ids).await {
+                match memory_store.selected_records(&retrieval, &ids).await {
                     Ok(records) => records
                         .iter()
                         .take(3)
