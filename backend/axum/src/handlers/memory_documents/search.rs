@@ -380,18 +380,27 @@ pub async fn search_agent_memory_documents(
     )
     .map_err(|_| api_error(StatusCode::BAD_REQUEST, "QKV query could not be evaluated."))?;
     let attention_count = attention.len();
-    let attention_scores: BTreeMap<Uuid, f64> = attention
-        .iter()
-        .enumerate()
-        .map(|(rank, score)| {
-            let normalized_rank = if attention_count <= 1 {
-                1.0
-            } else {
-                1.0 - rank as f64 / (attention_count - 1) as f64
-            };
-            (score.memory_id, normalized_rank)
-        })
-        .collect();
+    let mut attention_scores = BTreeMap::new();
+    let mut group_start = 0usize;
+    while group_start < attention_count {
+        let group_score = attention[group_start].total;
+        let mut group_end = group_start + 1;
+        while group_end < attention_count && attention[group_end].total == group_score {
+            group_end += 1;
+        }
+        // Equal QKV scores receive the same mid-rank; stable tie-break order
+        // must not create artificial relevance differences.
+        let normalized_rank = if attention_count <= 1 {
+            1.0
+        } else {
+            let average_rank = (group_start + group_end - 1) as f64 / 2.0;
+            1.0 - average_rank / (attention_count - 1) as f64
+        };
+        for score in &attention[group_start..group_end] {
+            attention_scores.insert(score.memory_id, normalized_rank);
+        }
+        group_start = group_end;
+    }
 
     let mut qoin = retrieve_memories_with_config(
         &MemoryQuery {
