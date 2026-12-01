@@ -28,25 +28,33 @@ Set these values through Render's environment configuration; never commit creden
 | `AXON_MONGODB_URI` | Atlas SRV connection URI (secret) |
 | `AXON_MONGODB_DATABASE` | `axon` |
 | `AXON_MONGODB_COLLECTION` | `memory_documents` |
-| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated Web/mobile Google OAuth client IDs |
+| `FIREBASE_PROJECT_ID` | Firebase project ID used to verify Firebase ID tokens (`funzy-d56d7` temporarily) |
 | `AXON_ALLOWED_ORIGINS` | `https://axon.onrender.com` |
-| `VITE_GOOGLE_CLIENT_ID` | Google Web OAuth client ID (public build-time value) |
+| `VITE_FIREBASE_*` | Public Firebase web app configuration from the Funspot registration |
+| `VITE_FIREBASE_VAPID_KEY` | Public Web Push certificate key from Firebase Console (optional until web push is enabled) |
 | `VITE_AXON_API_URL` | `https://axon-api.onrender.com` |
 
-The blueprint declares the secret values as unsupplied so Render prompts for them. Configure the Google OAuth consent screen and authorize `https://axon.onrender.com` as a JavaScript origin.
+The blueprint declares MongoDB and the Web Push VAPID key as unsupplied values. Enable Google as a sign-in provider in Firebase Authentication and add the deployed Axon domain to Firebase Authentication's authorized domains. Firebase client keys/app IDs are public configuration; never add service-account JSON or signing keys to client environment variables.
 
 ## Deployment sequence
 
 1. Connect `capiyo/axon` to Render.
 2. Select the authoritative `master` branch. Do not deploy the stale repository default branch `main`.
-3. Apply the root Render blueprint and provide the required MongoDB and Google OAuth variables.
+3. Apply the root Render blueprint and provide the required MongoDB URI and Web Push VAPID key if browser notifications are enabled.
 4. Confirm the API deploy becomes healthy at `/ready`.
 5. Confirm the static site is published and the browser can reach the API.
-6. Test Google sign-in, workspace provisioning, reload after API restart, chat create/read, memory operations and cross-workspace isolation.
+6. Test Firebase/Google sign-in, Firebase UID workspace provisioning, reload after API restart, chat create/read, memory operations and cross-workspace isolation.
 7. Verify Atlas backups and restore procedure.
 
 ## Verification boundary
 
-A blueprint and Dockerfile do not prove production readiness. Run Rust/web/mobile builds and tests, validate the live Render deploy, perform real Google sign-in, MongoDB failure/restart and backup/restore drills, review security and tenant isolation, and measure performance before inviting real users.
+A blueprint and Dockerfile do not prove production readiness. Run Rust/web/mobile builds and tests, validate the live Render deploy, perform real Firebase/Google sign-in, MongoDB failure/restart and backup/restore drills, review security and tenant isolation, and measure performance before inviting real users.
 
 Provider labels and manual agent registration do not imply live provider execution. Provider API credentials and execution require separate explicit configuration and authorization.
+
+
+Firebase is currently shared from Funspot as a temporary application-services
+dependency. Axon's MongoDB URI, database, workspace data, and API remain
+independent. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md) for the
+current Android/web app registrations, mobile environment values, push-token
+registration, and remaining FCM/APNs delivery requirements.
