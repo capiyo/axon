@@ -31,7 +31,7 @@ EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=<obtain the Web OAuth 2.0 client ID from Google
 EXPO_PUBLIC_AXON_API_URL=<deployed Axon API URL>
 ```
 
-The checked-in `google-services.json` is the Android registration for package `com.tech.Funzy`. Keep that package ID unchanged while using this Firebase registration.
+The checked-in `google-services.json` is the Android registration for package `com.tech.Funzy`. Its registered Google OAuth signing-certificate SHA-1 is `EA:90:28:17:BC:3F:CE:13:9E:35:8F:08:DD:01:EA:3F:FB:53:AE:10`. Keep that package ID unchanged while using this Firebase registration, and verify the EAS release keystore reports the same SHA-1 before producing a release build; do not assume a local debug key matches.
 
 ## iOS app
 
