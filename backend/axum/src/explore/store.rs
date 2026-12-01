@@ -194,7 +194,7 @@ impl ExploreStore {
     }
 
     async fn notify_user(&self, notification: NotificationInput<'_>) -> Result<(), MongoEntityError> {
-        let created = self.repository.create_notification(
+        let created = match self.repository.create_notification(
             notification.recipient_id,
             notification.workspace_id,
             notification.event_type,
@@ -203,17 +203,56 @@ impl ExploreStore {
             notification.title,
             notification.body,
             notification.actor_id,
-        ).await?;
-        if !created { return Ok(()); }
+        ).await {
+            Ok(created) => created,
+            Err(error) => {
+                tracing::warn!(
+                    recipient_id = %notification.recipient_id,
+                    error = %error,
+                    "Explore notification persistence failed"
+                );
+                return Ok(());
+            }
+        };
+        if !created {
+            return Ok(());
+        }
         if let Some(sender) = &self.sender {
-            for (token, platform) in self.repository.list_push_devices(notification.recipient_id).await? {
-                if platform == "ios" { continue; }
+            let devices = match self.repository.list_push_devices(notification.recipient_id).await {
+                Ok(devices) => devices,
+                Err(error) => {
+                    tracing::warn!(
+                        recipient_id = %notification.recipient_id,
+                        error = %error,
+                        "Explore push device lookup failed"
+                    );
+                    return Ok(());
+                }
+            };
+            for (token, platform) in devices {
+                if platform == "ios" {
+                    continue;
+                }
                 let mut data = std::collections::HashMap::new();
                 data.insert("event_type".to_owned(), notification.event_type.to_owned());
                 data.insert("entity_type".to_owned(), notification.entity_type.to_owned());
                 data.insert("entity_id".to_owned(), notification.entity_id.to_string());
-                if let Err(error) = sender.send_to_fcm_token(&token, &platform, notification.title, notification.body, &data).await {
-                    tracing::warn!(recipient_id = %notification.recipient_id, platform = %platform, error = %error, "Explore push delivery failed");
+                if let Err(error) = sender
+                    .send_to_fcm_token(
+                        &token,
+                        &platform,
+                        notification.title,
+                        notification.body,
+                        &data,
+                    )
+                    .await
+                {
+                    tracing::warn!(
+                        recipient_id = %notification.recipient_id,
+                        platform = %platform,
+                        error = %error,
+                        "Explore push delivery failed"
+                    );
                 }
             }
         }
