@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Appearance, type ColorSchemeName } from "react-native";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { getAxonTheme, type AxonTheme, type ThemeMode } from "../../../packages/theme/src";
+import { getAxonTheme, type AxonTheme, type ThemeMode } from "../../packages/theme/src";
 type ThemeContextValue = { mode: ThemeMode; resolvedMode: "light" | "dark"; theme: AxonTheme; setMode: (mode: ThemeMode) => void };
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const STORAGE_KEY = "axon-theme-mode";
