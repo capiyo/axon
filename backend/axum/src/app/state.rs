@@ -61,6 +61,7 @@ pub struct AppState {
     /// Provider-wide cooldown deadlines set after rate limiting.
     pub provider_cooldowns: Arc<RwLock<HashMap<String, chrono::DateTime<chrono::Utc>>>>,
     pub provider_cooldown_seconds: Arc<RwLock<u64>>,
+    pub provider_parallel_limits: Arc<RwLock<HashMap<String, Arc<tokio::sync::Semaphore>>>>,
     /// Process-local minute windows; daily counters remain durable in MongoDB.
     pub provider_minute_usage: Arc<tokio::sync::Mutex<HashMap<Uuid, crate::provider_pool::ProviderMinuteUsage>>>,
     /// Selection counts used to spread concurrent work across providers.
