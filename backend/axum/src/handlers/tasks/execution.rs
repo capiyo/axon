@@ -469,7 +469,7 @@ async fn execute_task_claimed(
             created_at: artifact.captured_at,
             expires_at: None,
             version: 1,
-            token_cost: memory_content.len().saturating_add(3).saturating_div(4).max(1),
+            token_cost: memory_content.len().saturating_add(3) / 4,
         };
         if let Err(error) = memory_store.put(record, &format!("agent:{}", agent.id)).await {
             tracing::warn!(%error, %task_id, "task deliverable was saved but its agent memory record could not be created");
