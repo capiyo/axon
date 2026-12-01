@@ -311,7 +311,11 @@ async fn execute_assigned_run(
                 "{} — {} — repair {} — worker {}",
                 run.title, run.id, run.repair_rounds_used, decision.id
             );
-            let existing_artifact = state.artifacts.read().await.values()
+            let existing_artifact = state
+                .artifacts
+                .read()
+                .await
+                .values()
                 .find(|artifact| {
                     artifact.workspace_id == run.workspace_id && artifact.title == title
                 })
@@ -347,7 +351,11 @@ async fn execute_assigned_run(
                         "Worker artifact could not be persisted.",
                     )
                 })?;
-                state.artifacts.write().await.insert(artifact.id, artifact.clone());
+                state
+                    .artifacts
+                    .write()
+                    .await
+                    .insert(artifact.id, artifact.clone());
                 artifact
             };
             if is_new_artifact {
