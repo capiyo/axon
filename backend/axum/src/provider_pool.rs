@@ -272,16 +272,109 @@ pub struct ProviderReloadSummary {
     pub warnings: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct DiscoveredModelList {
+    data: Option<Vec<DiscoveredModel>>,
+    models: Option<Vec<DiscoveredModel>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DiscoveredModel {
+    id: Option<String>,
+    name: Option<String>,
+}
+
+async fn discover_openai_compatible_models(
+    provider: &LoadedProvider,
+) -> Result<Vec<String>, &'static str> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|_| "discovery client unavailable")?;
+    let url = format!("{}/models", provider.config.base_url.trim_end_matches('/'));
+    let mut request = client.get(url);
+    if provider.config.kind.to_ascii_lowercase().contains("anthropic") {
+        request = request.header("anthropic-version", "2023-06-01");
+        if let Some(key) = &provider.api_key {
+            request = request.header("x-api-key", key);
+        }
+    } else if let Some(key) = &provider.api_key {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await.map_err(|_| "discovery request failed")?;
+    if !response.status().is_success() {
+        return Err("discovery endpoint returned a non-success status");
+    }
+    let list: DiscoveredModelList = response.json().await.map_err(|_| "discovery response was invalid")?;
+    let entries = list.data.or(list.models).unwrap_or_default();
+    let mut ids = entries.into_iter().filter_map(|model| {
+        model.id.or(model.name).map(|name| {
+            name.strip_prefix("models/").unwrap_or(&name).to_owned()
+        })
+    }).filter(|id| !id.trim().is_empty()).collect::<Vec<_>>();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
+async fn canary_with_backoff(
+    runtime: &crate::agent_runtime::AgentRuntime,
+    agent_id: Uuid,
+) -> Result<(), &'static str> {
+    for attempt in 0..3u32 {
+        if attempt > 0 {
+            let delay = 250u64.saturating_mul(2u64.pow(attempt - 1));
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
+        match runtime.execute(
+            "You are performing a provider health check. Do not disclose secrets.",
+            "Reply with exactly: OK",
+            &format!("axon-provider-canary-{agent_id}"),
+        ).await {
+            Ok(content) if !content.trim().is_empty() => return Ok(()),
+            Ok(_) => return Err("canary response was empty"),
+            Err(_) if attempt < 2 => continue,
+            Err(_) => return Err("canary request failed after bounded backoff"),
+        }
+    }
+    Err("canary request failed after bounded backoff")
+}
+
 /// Atomically replace the process-local runtime map after durable Agent upserts.
 /// Provider secrets are held only by AgentRuntime instances and never returned.
 pub async fn reload_providers(
     state: &AppState,
 ) -> Result<ProviderReloadSummary, String> {
-    let loaded = ProviderFile::load().map_err(|error| error.to_string())?;
+    let mut loaded = ProviderFile::load().map_err(|error| error.to_string())?;
+    let mut warnings = loaded.warnings.clone();
+    for provider in &mut loaded.providers {
+        if provider.config.discover_models {
+            match discover_openai_compatible_models(provider).await {
+                Ok(discovered) => {
+                    let mut known: HashSet<String> = provider.config.models.iter().map(|model| model.id.clone()).collect();
+                    for model_id in discovered {
+                        if known.insert(model_id.clone()) {
+                            provider.config.models.push(ProviderModelConfig {
+                                id: model_id,
+                                roles: vec!["general".into()],
+                                skills: Vec::new(),
+                                context: 0,
+                                rpm: None,
+                                rpd: None,
+                                tpm: None,
+                                tpd: None,
+                                free: false,
+                            });
+                        }
+                    }
+                }
+                Err(reason) => warnings.push(format!("provider '{}' model discovery unavailable: {}", provider.config.id, reason)),
+            }
+        }
+    }
     upsert_provider_agents(state, &loaded).await?;
 
     let mut runtimes = std::collections::HashMap::new();
-    let mut warnings = loaded.warnings.clone();
     let configured_agents = loaded.providers.iter().map(|provider| provider.config.models.len()).sum();
 
     for provider in &loaded.providers {
@@ -295,7 +388,10 @@ pub async fn reload_providers(
                 &model.id,
             ) {
                 Ok(runtime) => {
-                    runtimes.insert(agent_id, runtime);
+                    match canary_with_backoff(&runtime, agent_id).await {
+                        Ok(()) => { runtimes.insert(agent_id, runtime); }
+                        Err(reason) => warnings.push(format!("provider '{}' model '{}' failed canary: {}", provider.config.id, model.id, reason)),
+                    }
                 }
                 Err(error) => warnings.push(format!(
                     "provider '{}' model '{}' runtime unavailable: {}",
