@@ -227,12 +227,11 @@ pub async fn create_memory_document(
         content_hash: document.content_hash.clone(),
         source_event_sequence: document.source_event_sequence,
         lifecycle_status: "proposed",
-        sync_status: "pending",
+        sync_status: "stored",
     };
 
-    // A successful enqueue is a durable SQLite commit. MongoDB delivery is
-    // asynchronous and must not be represented as complete in this response.
-    Ok((StatusCode::ACCEPTED, Json(response)))
+    // The immutable MongoDB version and its lifecycle event are committed synchronously.
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 #[derive(Debug, Deserialize)]
