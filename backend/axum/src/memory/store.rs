@@ -629,7 +629,6 @@ impl MongoMemoryRepository {
                 mongodb::bson::doc! {
                     "workspace_id": workspace_id.to_string(),
                     "owner_id": owner_id.to_string(),
-                    "model_version": provider.model_version(),
                 },
                 mongodb::options::FindOptions::builder()
                     .sort(mongodb::bson::doc! { "created_at": -1 })
@@ -650,9 +649,25 @@ impl MongoMemoryRepository {
             let chat_id = Uuid::parse_str(&document.chat_id).ok()?;
             let created_at = chrono::DateTime::parse_from_rfc3339(&document.created_at)
                 .ok()?.with_timezone(&Utc);
-            let key = crate::memory_architecture::QoinVector {
-                values: document.values.clone(),
-                model_version: document.model_version.clone(),
+            let key = if document.model_version == provider.model_version() {
+                crate::memory_architecture::QoinVector {
+                    values: document.values.clone(),
+                    model_version: document.model_version.clone(),
+                }
+            } else {
+                let refreshed = provider.key_for_text(&document.content).await?;
+                self.persist_chat_vector(
+                    workspace_id,
+                    owner_id,
+                    chat_id,
+                    message_id,
+                    &document.role,
+                    &document.content,
+                    created_at,
+                    refreshed.clone(),
+                )
+                .await?;
+                refreshed
             };
             Some((
                 AttentionMemory {
