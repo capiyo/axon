@@ -91,11 +91,11 @@ Components are introduced in dependency order. A directory is not a promise that
 
 ## Current status
 
-Axon has an implemented Rust/Axum backend, Firebase ID-token authentication, MongoDB-backed workspace and chat flows, memory foundations, supervisor orchestration, web/mobile clients, and a Tauri desktop shell. A Render blueprint and Docker image are now present. Live provider execution, full database recovery drills, real-device sign-in verification, security review, and production operations remain separate gates. MongoDB is the only supported persistence backend; see [the deployment guide](docs/RENDER_DEPLOYMENT.md) and [MongoDB architecture](docs/MONGODB_ARCHITECTURE.md).
+Axon has a Rust/Axum backend using Firebase ID-token authentication, MongoDB-backed workspace and chat flows, memory retrieval, persisted supervisor stages, configured-provider model discovery, server-side inference adapters, web/mobile clients, and a Tauri desktop shell. The supervisor still uses a process-local run mutex; general persisted DAG scheduling, distributed fencing, unified provider dispatch, governed external-agent enrollment, sandboxed repository execution, and full production verification remain unfinished. MongoDB is the only supported persistence backend; see [the deployment guide](docs/RENDER_DEPLOYMENT.md), [MongoDB architecture](docs/MONGODB_ARCHITECTURE.md), and [the autonomous execution audit](docs/AUTONOMOUS_EXECUTION.md).
 
 ## Development status
 
-No production deployment, provider integration, autonomous browser access, or external agent connection is implied by this initial repository foundation. Those capabilities require explicit implementation, testing, and user authorization.
+**Execution status (current master; 2026-12-01):** WRITTEN — provider runtime, configured model discovery, supervisor checkpoints/recovery, and bounded task-graph primitives are present in source. TESTED — only capabilities with an explicitly recorded successful test run on the exact commit qualify; current local verification is blocked because this environment cannot clone the repository or run Rust/Node toolchains. VALIDATED — no full prompt-to-parallel-execution-to-repair-to-independent-verification workflow or production deployment is claimed validated. See `docs/STATE_OF_REPO.md` for the live gate list. External agents and tools remain allowlisted, permissioned integrations; manifests are untrusted data, not executable instructions.
 
 
 ## Development branch policy
