@@ -48,7 +48,7 @@ The current app config does not yet reference a checked-in `GoogleService-Info.p
 ## Backend
 
 - `FIREBASE_PROJECT_ID=funzy-d56d7` is required for Firebase ID-token verification.
-- FCM HTTP v1 delivery additionally requires a server-only service-account credential. Store it as a deployment secret, never in either frontend environment or the repository.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` optionally enables the server-side FCM HTTP v1 sender. Set its value to the complete service-account JSON in the backend deployment secret store. Grant the service account Firebase Cloud Messaging API send permission. Never add it to frontend environment files or the repository.
 - MongoDB connection settings remain separate and continue to be Axon's authoritative application persistence.
 
 ## Important push-delivery caveat
