@@ -125,6 +125,7 @@ impl ProviderTaskNodeExecutor {
         let mut last_error = "independent verifier could not complete".to_owned();
 
         for verifier_attempt in 1..=max_attempts {
+            let attempt_record = node.attempts.saturating_mul(8).saturating_add(verifier_attempt);
             excluded.insert(current_verifier);
             let Some((verifier, runtime)) = self.runtime_for(current_verifier).await else {
                 current_verifier = match select_provider_agent_excluding(&self.state, &verifier_node, &excluded).await {
@@ -141,7 +142,7 @@ impl ProviderTaskNodeExecutor {
                 estimated_tokens,
             ).await.map_err(|_| "verifier daily quota could not be reserved".to_owned())?;
             if !reserved {
-                self.persist_attempt(run_id, node, &verifier, verifier_attempt, "quota_exhausted", Some("daily_quota")).await?;
+                self.persist_attempt(run_id, node, &verifier, attempt_record, "quota_exhausted", Some("daily_quota")).await?;
                 current_verifier = match select_provider_agent_excluding(&self.state, &verifier_node, &excluded).await {
                     Ok(id) => id,
                     Err(_) => break,
@@ -167,7 +168,7 @@ impl ProviderTaskNodeExecutor {
                         run_id,
                         node,
                         &verifier,
-                        verifier_attempt,
+                        attempt_record,
                         if passed { "verdict_passed" } else { "verdict_failed" },
                         None,
                     ).await?;
@@ -218,7 +219,7 @@ impl ProviderTaskNodeExecutor {
                         ProviderError::Other(_) => ("other", false),
                     };
                     self.persist_attempt(
-                        run_id, node, &verifier, verifier_attempt, "failed", Some(kind)
+                        run_id, node, &verifier, attempt_record, "failed", Some(kind)
                     ).await?;
                     last_error = error.to_string();
                     if !retryable {
@@ -348,6 +349,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         let mut last_retryable_error = "provider execution failed".to_owned();
 
         for provider_attempt in 1..=max_provider_attempts {
+            let attempt_record = node.attempts.saturating_mul(8).saturating_add(provider_attempt);
             let Some(agent_id) = next_agent.take() else { break };
             excluded.insert(agent_id);
             let Some((agent, runtime)) = self.runtime_for(agent_id).await else {
@@ -365,7 +367,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             ).await.map_err(|_| "provider daily quota could not be reserved".to_owned())?;
             if !reserved {
                 saw_rate_limit_or_quota = true;
-                self.persist_attempt(run_id, &node, &agent, provider_attempt, "quota_exhausted", Some("daily_quota")).await?;
+                self.persist_attempt(run_id, &node, &agent, attempt_record, "quota_exhausted", Some("daily_quota")).await?;
                 next_agent = select_provider_agent_excluding(&self.state, &node, &excluded).await.ok();
                 continue;
             }
@@ -382,7 +384,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         estimated_tokens,
                         result.input_tokens.saturating_add(result.output_tokens),
                     ).await.map_err(|_| "provider token usage could not be reconciled".to_owned())?;
-                    self.persist_attempt(run_id, &node, &agent, provider_attempt, "succeeded", None).await?;
+                    self.persist_attempt(run_id, &node, &agent, attempt_record, "succeeded", None).await?;
                     let output_id = self.save_output(run_id, fencing_token, &node, &agent, result).await?;
                     match self.verify_output(run_id, fencing_token, &node, &run, &agent, output_id).await? {
                         true => return Ok(output_id),
@@ -409,7 +411,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         run_id,
                         &node,
                         &agent,
-                        provider_attempt,
+                        attempt_record,
                         "failed",
                         Some(kind),
                     ).await?;
