@@ -238,6 +238,7 @@ pub async fn search_agent_memory_documents(
                 agent_id,
                 user.user_id,
                 input.task_id,
+                input.project_id,
             )
             .await
             .map_err(|error| {
