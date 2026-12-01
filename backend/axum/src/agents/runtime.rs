@@ -118,6 +118,63 @@ impl AgentRuntime {
         })
     }
 
+    /// Build a runtime from an approved registry assignment. The selected
+    /// ModelRecord is authoritative for the model name; provider credentials
+    /// remain server-side and are resolved from the configured environment.
+    pub fn from_registry(
+        provider: &crate::model_registry::ModelProvider,
+        model: &crate::model_registry::ModelRecord,
+    ) -> Result<Self, AgentRuntimeError> {
+        let slug = provider
+            .name
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .flat_map(char::to_uppercase)
+            .collect::<String>();
+        if slug.is_empty() {
+            return Err(AgentRuntimeError::MissingConfiguration(provider.name.clone()));
+        }
+        let key_name = provider
+            .api_key_env
+            .as_deref()
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("AXON_AGENT_{slug}_API_KEY"));
+        let api_key = env::var(&key_name)
+            .map_err(|_| AgentRuntimeError::MissingConfiguration(provider.name.clone()))?;
+        if api_key.trim().is_empty() || model.model_name.trim().is_empty() {
+            return Err(AgentRuntimeError::MissingConfiguration(provider.name.clone()));
+        }
+
+        let anthropic = provider.name.to_ascii_lowercase().contains("claude")
+            || provider.name.to_ascii_lowercase().contains("anthropic");
+        let mut endpoint = Url::parse(&provider.base_url)
+            .map_err(|error| AgentRuntimeError::InvalidEndpoint(error.to_string()))?;
+        if !matches!(endpoint.scheme(), "https" | "http") || endpoint.host_str().is_none() {
+            return Err(AgentRuntimeError::InvalidEndpoint(
+                "only absolute HTTP(S) endpoints are supported".into(),
+            ));
+        }
+        let path = endpoint.path().trim_end_matches('/');
+        endpoint.set_path(&format!(
+            "{path}/{}",
+            if anthropic { "messages" } else { "chat/completions" }
+        ));
+        endpoint.set_query(None);
+        endpoint.set_fragment(None);
+
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(120))
+            .build()?;
+        Ok(Self {
+            client,
+            endpoint,
+            api_key,
+            model: model.model_name.clone(),
+            provider: provider.name.clone(),
+            anthropic,
+        })
+    }
+
     pub fn provider(&self) -> &str {
         &self.provider
     }
