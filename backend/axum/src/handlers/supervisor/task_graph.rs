@@ -61,11 +61,20 @@ async fn generate_planner_nodes(
             continue;
         }
 
-        match runtime.execute_detailed(
+        let semaphore = state.provider_parallel_limits.read().await
+            .get(&agent.external_provider_id)
+            .cloned()
+            .unwrap_or_else(|| Arc::new(tokio::sync::Semaphore::new(1)));
+        let provider_slot = semaphore.acquire_owned().await.map_err(|_| {
+            api_error(StatusCode::SERVICE_UNAVAILABLE, "Planner provider concurrency gate is closed.")
+        })?;
+        let execution = runtime.execute_detailed(
             system,
             &prompt,
             &format!("axon-task-graph-plan-{}-{attempt}", run.id),
-        ).await {
+        ).await;
+        drop(provider_slot);
+        match execution {
             Ok(result) => {
                 state.reconcile_provider_daily_tokens(
                     agent_id,
