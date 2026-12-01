@@ -42,7 +42,7 @@ export const axonThemes = {
   },
 } as const;
 
-export type AxonTheme = typeof axonThemes.dark;
+export type AxonTheme = typeof axonThemes.light | typeof axonThemes.dark;
 export type AxonPalette = AxonTheme["color"];
 export const axonTheme = axonThemes.dark;
 export const getAxonTheme = (mode: Exclude<ThemeMode, "system">): AxonTheme => axonThemes[mode];
