@@ -406,10 +406,9 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                 }
             }
             if passed {
-                Ok(output.id)
-            } else {
-                Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into())
+                return Ok(output.id);
             }
+            return Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into());
         }
         let mut excluded = HashSet::new();
         let mut next_agent = node.assigned_agent_id;
