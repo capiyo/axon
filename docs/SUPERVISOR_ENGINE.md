@@ -141,3 +141,14 @@ The provider router evaluates configured live Agent records against explicit Tas
 The router also filters provider cooldowns, process-local per-minute request/token windows and persisted daily request/token counters. Eligible candidates are scored using verified success history, latency, context headroom and provider-spreading pressure, with stable UUID tie-breaking. Minute admission is reserved under a shared lock. When no candidate qualifies, it returns the explicit `blocked_no_eligible_agent` reason consumed by the DAG scheduler.
 
 Unit tests as code cover private-data exclusion, role and required-skill filtering, and minimum-context filtering. The router policy is **implemented (unbuilt)**; its invocation by the concrete TaskNodeExecutor is part of the next execution stage.
+
+
+## Structured provider execution and fenced DAG executor (implemented, unbuilt)
+
+The existing `AgentRuntime` now exposes `execute_detailed`, returning content, input/output token counts, whether token counts were estimated, latency and available rate-limit headers. The existing public `execute` method remains source-compatible and delegates to the detailed method. Structured `ProviderError` variants classify rate limits (including numeric Retry-After), timeouts, unauthorized responses, context overflow, server failures, malformed responses and sanitized other failures. No error variant contains credentials or request bodies. Missing usage fields fall back to a character-based token estimate.
+
+`ProviderTaskNodeExecutor` implements the existing `TaskNodeExecutor` interface. It uses the policy router, reserves persisted daily quota, records each provider attempt without prompt or credential data, fails over across eligible agents on rate limits/timeouts/server failures, applies provider-wide cooldowns, reconciles token usage and writes the final Output artifact through the existing fenced MongoDB transaction. A provider rate limit that exhausts the eligible pool returns the blocked state and restores the node attempt counter, so throttling does not consume the bounded task retry budget.
+
+Authenticated workspace endpoints now accept structured planner node output at `POST /api/v1/workspaces/{workspace_id}/supervisor-runs/{run_id}/task-graph` and execute the persisted graph at `POST .../{run_id}/task-graph/execute`. Startup recovery resumes incomplete graphs with the concrete executor. The planner node JSON contract includes role, required skills, minimum context and privacy; no policy is derived from task prose.
+
+Unit tests as code cover HTTP status mapping, Retry-After extraction and rate-limit blocking without consuming a task retry. These changes are **implemented (unbuilt)**.
