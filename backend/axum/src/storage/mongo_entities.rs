@@ -1474,4 +1474,37 @@ impl MongoEntityRepository {
     ) -> Result<mongodb::bson::Document, MongoEntityError> {
         Ok(to_document(entity)?)
     }
+    /// Register or refresh one FCM/APNs device token for an authenticated user.
+    /// The token is keyed by its own value so re-registration updates ownership
+    /// instead of creating duplicate device records.
+    pub async fn register_push_device(
+        &self,
+        user_id: Uuid,
+        token: &str,
+        platform: &str,
+    ) -> Result<(), MongoEntityError> {
+        if token.trim().is_empty() || token.len() > 4096 {
+            return Err(MongoEntityError::InvalidDocument("push token is invalid"));
+        }
+        if !matches!(platform, "android" | "ios" | "web") {
+            return Err(MongoEntityError::InvalidDocument("push platform is invalid"));
+        }
+        let devices = self.backend.collection::<mongodb::bson::Document>("push_devices");
+        let now = Utc::now().to_rfc3339();
+        devices.update_one(
+            doc! { "_id": token },
+            doc! {
+                "$set": {
+                    "user_id": user_id.to_string(),
+                    "token": token,
+                    "platform": platform,
+                    "updated_at": &now,
+                },
+                "$setOnInsert": { "created_at": &now }
+            },
+            mongodb::options::UpdateOptions::builder().upsert(true).build(),
+        ).await?;
+        Ok(())
+    }
+
 }
