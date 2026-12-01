@@ -72,13 +72,10 @@ in Firebase.
 ## Notifications
 
 Web registration obtains a Firebase Messaging registration token using the
-VAPID public key and background service worker. Android currently obtains its
-native device token through Expo Notifications and persists it in MongoDB via
-the authenticated registration route. The iOS implementation currently obtains
-an APNs device token, not an FCM registration token. Therefore, iOS delivery
-must not be attempted through the FCM HTTP v1 `message.token` field until the
-native Firebase Messaging registration-token API is integrated, or a separate
-APNs provider sender is implemented.
+VAPID public key and background service worker. Android and iOS obtain native FCM registration tokens through React Native
+Firebase Messaging and persist them in MongoDB via the authenticated
+registration route. Token rotation is observed and re-registered. Raw APNs
+tokens must never be registered as FCM tokens.
 
 The backend now includes an FCM HTTP v1 sender in
 `backend/axum/src/firebase_messaging.rs`, loads it from the server-only
