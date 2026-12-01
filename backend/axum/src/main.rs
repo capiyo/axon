@@ -41,6 +41,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     }
+    if firebase_messaging.is_none() {
+        tracing::warn!(
+            "Firebase push delivery is disabled; configure FIREBASE_SERVICE_ACCOUNT_JSON"
+        );
+    }
 
     let config = BackendConfig::from_env()?;
     let settings = config
