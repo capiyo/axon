@@ -466,6 +466,21 @@ impl MongoTaskGraphStore {
             .load(run_id)
             .await?
             .ok_or(TaskGraphStoreError::InvalidDocument)?;
+        let blocked_ids = graph.blocked_node_ids();
+        let mut unblocked = false;
+        for node_id in blocked_ids {
+            let node = graph.nodes.get(&node_id)
+                .ok_or(TaskGraphStoreError::InvalidDocument)?;
+            if executor.select_agent(node).await.is_ok() {
+                graph.unblock_agent_eligible_node(node_id)?;
+                unblocked = true;
+            }
+        }
+        if unblocked && !self.save_fenced(&graph, owner_id, fencing_token).await? {
+            return Err(TaskGraphStoreError::Executor(
+                "run lease lost while unblocking an eligible node".into(),
+            ));
+        }
         let limit = concurrency_limit.clamp(1, 64);
         loop {
             let batch = graph.ready_nodes_with_limit(limit);
