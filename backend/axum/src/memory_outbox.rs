@@ -13,7 +13,10 @@ use mongodb::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -122,15 +125,16 @@ pub struct MemoryOutbox {
 }
 
 impl MemoryOutbox {
-    pub fn new(
-        backend: MongoBackend,
-        repository: Arc<dyn MemoryDocumentRepository>,
-    ) -> Self {
-        Self { backend, repository }
+    pub fn new(backend: MongoBackend, repository: Arc<dyn MemoryDocumentRepository>) -> Self {
+        Self {
+            backend,
+            repository,
+        }
     }
 
     async fn next_sequence(&self, workspace_id: Uuid) -> Result<u64, MemoryOutboxError> {
-        let counter = self.backend
+        let counter = self
+            .backend
             .collection::<MemoryEventSequence>("memory_event_sequences")
             .find_one_and_update(
                 doc! { "workspace_id": workspace_id.to_string() },
@@ -156,21 +160,23 @@ impl MemoryOutbox {
     ) -> Result<(), MemoryOutboxError> {
         let sequence = i64::try_from(document.source_event_sequence)
             .map_err(|_| MemoryOutboxError::VersionConflict)?;
-        self.backend.insert_one(
-            "memory_events",
-            MemoryEventDocument {
-                event_id: Uuid::new_v4().to_string(),
-                workspace_id: document.workspace_id.to_string(),
-                chat_id: document.workspace_id.to_string(),
-                sequence,
-                memory_id: document.memory_id.to_string(),
-                version: i64::try_from(document.version)
-                    .map_err(|_| MemoryOutboxError::VersionConflict)?,
-                actor_user_id: actor_user_id.to_string(),
-                event_type: event_type.to_owned(),
-                occurred_at: Utc::now().to_rfc3339(),
-            },
-        ).await?;
+        self.backend
+            .insert_one(
+                "memory_events",
+                MemoryEventDocument {
+                    event_id: Uuid::new_v4().to_string(),
+                    workspace_id: document.workspace_id.to_string(),
+                    chat_id: document.workspace_id.to_string(),
+                    sequence,
+                    memory_id: document.memory_id.to_string(),
+                    version: i64::try_from(document.version)
+                        .map_err(|_| MemoryOutboxError::VersionConflict)?,
+                    actor_user_id: actor_user_id.to_string(),
+                    event_type: event_type.to_owned(),
+                    occurred_at: Utc::now().to_rfc3339(),
+                },
+            )
+            .await?;
         Ok(())
     }
 
@@ -180,14 +186,19 @@ impl MemoryOutbox {
         document: &mut MemoryDocument,
         actor_user_id: Uuid,
     ) -> Result<(), MemoryOutboxError> {
-        document.validate().map_err(|_| MemoryOutboxError::VersionConflict)?;
+        document
+            .validate()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
         if document.status != "proposed" {
             return Err(MemoryOutboxError::VersionConflict);
         }
         document.source_event_sequence = self.next_sequence(document.workspace_id).await?;
-        document.validate().map_err(|_| MemoryOutboxError::VersionConflict)?;
+        document
+            .validate()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
         self.repository.put_version(document.clone()).await?;
-        self.record_event(document, actor_user_id, "proposed").await?;
+        self.record_event(document, actor_user_id, "proposed")
+            .await?;
         Ok(())
     }
 
@@ -204,13 +215,18 @@ impl MemoryOutbox {
         if document.workspace_id != workspace_id || document.status != "proposed" {
             return Ok(false);
         }
-        document.version = version.checked_add(1).ok_or(MemoryOutboxError::VersionConflict)?;
+        document.version = version
+            .checked_add(1)
+            .ok_or(MemoryOutboxError::VersionConflict)?;
         document.status = "ready".to_owned();
         document.updated_at = Utc::now();
         document.source_event_sequence = self.next_sequence(workspace_id).await?;
-        document.validate().map_err(|_| MemoryOutboxError::VersionConflict)?;
+        document
+            .validate()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
         self.repository.put_version(document.clone()).await?;
-        self.record_event(&document, actor_user_id, "approved").await?;
+        self.record_event(&document, actor_user_id, "approved")
+            .await?;
         Ok(true)
     }
 
@@ -235,13 +251,18 @@ impl MemoryOutbox {
             MemoryLifecycleAction::Delete if document.status != "deleted" => "deleted",
             _ => return Ok(false),
         };
-        document.version = version.checked_add(1).ok_or(MemoryOutboxError::VersionConflict)?;
+        document.version = version
+            .checked_add(1)
+            .ok_or(MemoryOutboxError::VersionConflict)?;
         document.status = next_status.to_owned();
         document.updated_at = Utc::now();
         document.source_event_sequence = self.next_sequence(workspace_id).await?;
-        document.validate().map_err(|_| MemoryOutboxError::VersionConflict)?;
+        document
+            .validate()
+            .map_err(|_| MemoryOutboxError::VersionConflict)?;
         repository.put_version(document.clone()).await?;
-        self.record_event(&document, actor_user_id, next_status).await?;
+        self.record_event(&document, actor_user_id, next_status)
+            .await?;
         Ok(true)
     }
 
@@ -269,7 +290,8 @@ impl MemoryOutbox {
         project_id: Option<Uuid>,
         limit: usize,
     ) -> Result<Vec<(Uuid, u64)>, MemoryOutboxError> {
-        let documents = self.repository
+        let documents = self
+            .repository
             .list_workspace_documents(workspace_id, 5_000)
             .await?;
         let mut latest = HashMap::<Uuid, MemoryDocument>::new();
@@ -280,7 +302,8 @@ impl MemoryOutbox {
             {
                 continue;
             }
-            let replace = latest.get(&document.memory_id)
+            let replace = latest
+                .get(&document.memory_id)
                 .is_none_or(|existing| existing.version < document.version);
             if replace {
                 latest.insert(document.memory_id, document);
@@ -364,8 +387,12 @@ impl MemoryOutbox {
         if versions.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = versions.iter().map(|(id, _)| id.to_string()).collect::<Vec<_>>();
-        let mut cursor = self.backend
+        let ids = versions
+            .iter()
+            .map(|(id, _)| id.to_string())
+            .collect::<Vec<_>>();
+        let mut cursor = self
+            .backend
             .collection::<MemoryFeedbackDocument>("memory_retrieval_feedback")
             .find(
                 doc! {
@@ -378,8 +405,12 @@ impl MemoryOutbox {
         let wanted = versions.iter().copied().collect::<HashSet<_>>();
         let mut counts = HashMap::<(Uuid, u64), (u64, u64)>::new();
         while let Some(feedback) = cursor.try_next().await? {
-            let Ok(memory_id) = Uuid::parse_str(&feedback.memory_id) else { continue; };
-            let Ok(version) = u64::try_from(feedback.document_version) else { continue; };
+            let Ok(memory_id) = Uuid::parse_str(&feedback.memory_id) else {
+                continue;
+            };
+            let Ok(version) = u64::try_from(feedback.document_version) else {
+                continue;
+            };
             if !wanted.contains(&(memory_id, version)) {
                 continue;
             }
@@ -390,16 +421,19 @@ impl MemoryOutbox {
                 _ => {}
             }
         }
-        Ok(counts.into_iter().map(|(key, (positive, negative))| {
-            let total = (positive + negative) as f32;
-            (
-                key,
+        Ok(counts
+            .into_iter()
+            .map(|(key, (positive, negative))| {
+                let total = (positive + negative) as f32;
                 (
-                    (positive as f32 + 1.0) / (total + 2.0),
-                    (negative as f32 + 1.0) / (total + 2.0),
-                ),
-            )
-        }).collect())
+                    key,
+                    (
+                        (positive as f32 + 1.0) / (total + 2.0),
+                        (negative as f32 + 1.0) / (total + 2.0),
+                    ),
+                )
+            })
+            .collect())
     }
 
     pub async fn record_retrieval_feedback(
@@ -414,24 +448,38 @@ impl MemoryOutbox {
         evidence: &Value,
     ) -> Result<Option<RecordedMemoryFeedback>, MemoryOutboxError> {
         const ALLOWED: &[&str] = &[
-            "retrieved", "selected", "ignored", "reused",
-            "helpful", "irrelevant", "contradicted", "incorrect",
+            "retrieved",
+            "selected",
+            "ignored",
+            "reused",
+            "helpful",
+            "irrelevant",
+            "contradicted",
+            "incorrect",
         ];
         if !ALLOWED.contains(&event_type) || serde_json::to_vec(evidence)?.len() > 4_096 {
             return Err(MemoryOutboxError::VersionConflict);
         }
-        let membership = self.backend
+        let membership = self
+            .backend
             .collection::<mongodb::bson::Document>("workspace_memberships")
-            .find_one(doc! {
-                "workspace_id": workspace_id.to_string(),
-                "user_id": actor_user_id.to_string(),
-                "revoked_at": mongodb::bson::Bson::Null,
-            }, None)
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "user_id": actor_user_id.to_string(),
+                    "revoked_at": mongodb::bson::Bson::Null,
+                },
+                None,
+            )
             .await?;
         if membership.is_none() {
             return Ok(None);
         }
-        let Some(document) = self.repository.get_version(memory_id, document_version).await? else {
+        let Some(document) = self
+            .repository
+            .get_version(memory_id, document_version)
+            .await?
+        else {
             return Ok(None);
         };
         if document.workspace_id != workspace_id || document.status != "ready" {
@@ -457,7 +505,9 @@ impl MemoryOutbox {
             evidence_json: serde_json::to_string(evidence)?,
             created_at: feedback.created_at.to_rfc3339(),
         };
-        self.backend.insert_one("memory_retrieval_feedback", row).await?;
+        self.backend
+            .insert_one("memory_retrieval_feedback", row)
+            .await?;
         Ok(Some(feedback))
     }
 
@@ -468,7 +518,9 @@ impl MemoryOutbox {
         requested_limit: usize,
     ) -> Result<MemoryReconciliationReport, MemoryOutboxError> {
         let limit = requested_limit.clamp(1, 5_000);
-        let documents = repository.list_workspace_documents(workspace_id, limit).await?;
+        let documents = repository
+            .list_workspace_documents(workspace_id, limit)
+            .await?;
         let mut issues = Vec::new();
         let mut seen = HashSet::new();
         for document in &documents {
