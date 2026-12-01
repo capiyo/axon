@@ -43,7 +43,9 @@ keystores, or OAuth client secrets.
 
 ## Storage
 
-Client upload adapters write to:
+Profile photos are uploaded to:
+`users/{firebaseUid}/profile/avatar-{timestamp}-{filename}`.
+Workspace files are uploaded to:
 `users/{firebaseUid}/workspaces/{workspaceId}/uploads/{timestamp}-{filename}`.
 
 This path convention is not an authorization boundary. Firebase Storage rules
