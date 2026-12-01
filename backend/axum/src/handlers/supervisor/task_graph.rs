@@ -56,7 +56,7 @@ async fn generate_planner_nodes(
         if !reserved {
             state.record_provider_attempt(
                 run.id, planner_node.id, agent_id, &agent.external_provider_id,
-                &agent.model_id, attempt, "quota_exhausted", Some("daily_quota")
+                &agent.model_id, attempt, "quota_exhausted", Some("daily_quota"), None
             ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
             continue;
         }
@@ -78,7 +78,7 @@ async fn generate_planner_nodes(
                 ))?;
                 state.record_provider_attempt(
                     run.id, planner_node.id, agent_id, &agent.external_provider_id,
-                    &agent.model_id, attempt, "planner_succeeded", None
+                    &agent.model_id, attempt, "planner_succeeded", None, Some(result.latency_ms)
                 ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
 
                 let parsed = serde_json::from_str::<PlannerGraphEnvelope>(&result.content)
@@ -108,7 +108,7 @@ async fn generate_planner_nodes(
                 };
                 state.record_provider_attempt(
                     run.id, planner_node.id, agent_id, &agent.external_provider_id,
-                    &agent.model_id, attempt, "failed", Some(kind)
+                    &agent.model_id, attempt, "failed", Some(kind), None
                 ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
                 if !retryable {
                     return Err(api_error(StatusCode::BAD_GATEWAY, "Planner provider rejected or malformed the request."));
