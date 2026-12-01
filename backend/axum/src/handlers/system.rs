@@ -50,19 +50,17 @@ pub async fn list_audit_events(
 #[derive(Debug, Serialize)]
 pub struct Readiness {
     pub ready: bool,
-    pub sqlite_ready: bool,
-    pub mongodb_configured: bool,
     pub mongodb_ready: bool,
+    pub memory_documents_ready: bool,
 }
 
 pub async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<Readiness>) {
-    let sqlite_ready = state.storage_is_ready().await;
-    let mongodb_configured = state.memory_documents.is_some();
-    let mongodb_ready = match state.memory_documents.as_ref() {
+    let mongodb_ready = state.storage_is_ready().await;
+    let memory_documents_ready = match state.memory_documents.as_ref() {
         Some(repository) => repository.ping().await.is_ok(),
         None => false,
     };
-    let ready = sqlite_ready && (!mongodb_configured || mongodb_ready);
+    let ready = mongodb_ready && memory_documents_ready;
     let status = if ready {
         StatusCode::OK
     } else {
@@ -72,9 +70,8 @@ pub async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<Readi
         status,
         Json(Readiness {
             ready,
-            sqlite_ready,
-            mongodb_configured,
             mongodb_ready,
+            memory_documents_ready,
         }),
     )
 }
@@ -84,9 +81,9 @@ pub async fn health(State(state): State<AppState>) -> Json<Health> {
         status: "ok",
         service: "axon-api",
         storage: if state.storage_is_durable() {
-            "persistent"
+            "mongodb"
         } else {
-            "development_memory_only"
+            "unavailable"
         },
         authentication: if state.google_verifier.is_some() {
             "google_id_token"
@@ -338,7 +335,6 @@ pub async fn list_artifacts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::SqliteStorage;
     use axum::{
         body::{to_bytes, Body},
         http::Request,
@@ -346,7 +342,7 @@ mod tests {
     use tower::ServiceExt;
 
     #[tokio::test]
-    async fn health_reports_development_constraints() {
+    async fn health_reports_mongodb_unavailable_without_a_repository() {
         let response = crate::app(AppState::default())
             .oneshot(
                 Request::builder()
@@ -360,76 +356,27 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(value["storage"], "development_memory_only");
+        assert_eq!(value["storage"], "unavailable");
         assert_eq!(value["authentication"], "not_configured");
     }
 
     #[tokio::test]
-    async fn workspace_and_audit_survive_runtime_reconstruction() {
-        let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
-        let state = AppState::with_storage(storage.clone()).await.unwrap();
-        let account = state.ensure_test_user("axon-test", "user-1").await.unwrap();
-        let user = Arc::new(AuthenticatedUser {
-            user_id: account.user_id,
-            identity_subject: "test:axon-test:user-1".into(),
-            email: Some("user-1@example.invalid".into()),
-            personal_workspace_id: account.workspace.id,
-            is_platform_admin: false,
-        });
-        state
-            .workspaces
-            .write()
+    async fn readiness_fails_closed_without_mongodb_and_memory_documents() {
+        let response = crate::app(AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/ready")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
-            .insert(account.workspace.id, account.workspace);
-        let created = create_workspace(
-            State(state),
-            Extension(user),
-            Json(CreateWorkspace {
-                name: "Persistent project".into(),
-            }),
-        )
-        .await
-        .unwrap();
-        let workspace_id = created.1.id;
+            .unwrap();
 
-        let restored = AppState::with_storage(storage).await.unwrap();
-        assert!(restored.workspaces.read().await.contains_key(&workspace_id));
-        let events = restored.audit.read().await.list_workspace(workspace_id);
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].event_type, "workspace.created");
-    }
-
-    #[tokio::test]
-    async fn workspace_creation_validates_and_persists_in_process() {
-        let storage = SqliteStorage::connect_in_memory().await.unwrap().shared();
-        let state = AppState::with_storage(storage.clone()).await.unwrap();
-        let account = state.ensure_test_user("axon-test", "user-2").await.unwrap();
-        let user = Arc::new(AuthenticatedUser {
-            user_id: account.user_id,
-            identity_subject: "test:axon-test:user-2".into(),
-            email: Some("user-2@example.invalid".into()),
-            personal_workspace_id: account.workspace.id,
-            is_platform_admin: false,
-        });
-        state
-            .workspaces
-            .write()
-            .await
-            .insert(account.workspace.id, account.workspace);
-        let response = create_workspace(
-            State(state.clone()),
-            Extension(user),
-            Json(CreateWorkspace {
-                name: "Funspot engineering".into(),
-            }),
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(response.0, StatusCode::CREATED);
-        assert_eq!(state.workspaces.read().await.len(), 2);
-        let audit = storage.list_audit_events(response.1.id).await.unwrap();
-        assert_eq!(audit.len(), 1);
-        assert_eq!(audit[0].event_type, "workspace.created");
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["ready"], false);
+        assert_eq!(value["mongodb_ready"], false);
+        assert_eq!(value["memory_documents_ready"], false);
     }
 }
