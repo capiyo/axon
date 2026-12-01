@@ -17,6 +17,14 @@ pub(super) fn router() -> Router<AppState> {
             routing::post(handlers::supervisor::execute_run),
         )
         .route(
+            "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/task-graph",
+            routing::post(handlers::supervisor::create_task_graph),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/task-graph/execute",
+            routing::post(handlers::supervisor::execute_task_graph),
+        )
+        .route(
             "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/checklists",
             routing::post(handlers::supervisor::submit_checklist),
         )
