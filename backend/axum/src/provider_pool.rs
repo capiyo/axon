@@ -470,12 +470,13 @@ async fn canary_with_backoff(
             let delay = 250u64.saturating_mul(2u64.pow(attempt - 1));
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         }
-        match runtime.execute(
+        match runtime.execute_detailed_with_timeout(
             "You are performing a provider health check. Do not disclose secrets.",
             "Reply with exactly: OK",
             &format!("axon-provider-canary-{agent_id}"),
+            std::time::Duration::from_secs(10),
         ).await {
-            Ok(content) if !content.trim().is_empty() => return Ok(()),
+            Ok(result) if !result.content.trim().is_empty() => return Ok(()),
             Ok(_) => return Err("canary response was empty"),
             Err(_) if attempt < 2 => continue,
             Err(_) => return Err("canary request failed after bounded backoff"),
