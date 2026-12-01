@@ -103,11 +103,21 @@ try {
         throw "Firebase Expo config plugin is missing after dependency installation: '$firebasePlugin'."
     }
 
-    if (-not $SkipPrebuild -or -not (Test-Path "android\\gradlew.bat")) {
+    if (-not (Test-Path -LiteralPath $env:ANDROID_HOME -PathType Container)) {
+        throw "Android SDK was not found at '$env:ANDROID_HOME'. Install the Android SDK at D:\Android\Sdk before building."
+    }
+
+    if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
         Write-Step "Generating the native Android project with Expo."
         npx.cmd expo prebuild --platform android --no-install
         if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
     }
+
+    # Gradle does not reliably inherit Android Studio SDK discovery on Windows.
+    # Persist the SDK path in the generated project for every Gradle invocation.
+    $sdkPathForGradle = $env:ANDROID_HOME.Replace("\", "/")
+    Set-Content -LiteralPath (Join-Path $MobileRoot "android\local.properties") -Value "sdk.dir=$sdkPathForGradle" -Encoding ASCII
+    Write-Step "Configured Android SDK at $env:ANDROID_HOME."
 
     if (-not $UseDebugSigning) {
     Write-Step "Configuring release signing for the Android build."
