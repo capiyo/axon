@@ -19,10 +19,12 @@ import {
   View
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import * as ImagePicker from "expo-image-picker";
 import { axonTheme } from "../../../packages/theme/src";
 import { auth } from "../firebase";
 import { registerForPushNotifications } from "../push-notifications";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut } from "firebase/auth";
+import { uploadWorkspaceFile } from "../firebase-storage";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 let handleAuthExpired: (() => void) | null = null;
 
@@ -93,7 +95,7 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
   );
 }
 
-function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => void }) {
+function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
   const [health, setHealth] = useState<Health | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selected, setSelected] = useState<Workspace | null>(null);
@@ -144,6 +146,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
   const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [qoinSymbol, setQoinSymbol] = useState("BTCUSDT");
   const [qoinVector, setQoinVector] = useState<QoinVectorSnapshot | null>(null);
   const [handoverAgentId, setHandoverAgentId] = useState("");
@@ -159,6 +162,39 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
     setHealth(status);
     setWorkspaces(items);
     setSelected(current => current ?? items[0] ?? null);
+  }
+
+  async function changeProfilePhoto() {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) return;
+    setAvatarBusy(true);
+    setError("");
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) throw new Error("Allow photo-library access to choose a profile image.");
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      const uploaded = await uploadWorkspaceFile(
+        user.uid,
+        selected?.id ?? "personal",
+        asset.uri,
+        asset.fileName ?? `axon-avatar-${Date.now()}.jpg`,
+        asset.mimeType ?? "image/jpeg"
+      );
+      await updateProfile(currentUser, { photoURL: uploaded.downloadUrl });
+      await currentUser.getIdToken(true);
+      onProfileUpdated({ photoURL: uploaded.downloadUrl });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update the profile photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
   }
 
   async function refreshWorkspace(workspace: Workspace) {
@@ -753,6 +789,7 @@ function WorkspaceApp({ user, onSignOut }: { user: GoogleUser; onSignOut: () => 
                   {user.photoURL ? <Image source={{uri:user.photoURL}} style={styles.profileAvatarMobile}/> : <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{(user.displayName || user.email || "A").slice(0,1).toUpperCase()}</Text></View>}
                   <View style={{flex:1}}><Text style={styles.rowTitle}>{user.displayName || user.email || "Axon user"}</Text><Text style={styles.rowMeta}>{selected?.name ?? "Personal workspace"}</Text></View>
                 </View>
+                <ActionButton label={avatarBusy ? "Uploading photo…" : "Change profile photo"} onPress={changeProfilePhoto} disabled={avatarBusy || busy}/>
                 <View style={styles.mobileStatsGrid}>
                   <View style={styles.mobileStat}><Text style={styles.mobileStatValue}>{agents.length}</Text><Text style={styles.mobileStatLabel}>Agents</Text></View>
                   <View style={styles.mobileStat}><Text style={styles.mobileStatValue}>{chats.length}</Text><Text style={styles.mobileStatLabel}>Chats</Text></View>
@@ -1226,7 +1263,7 @@ function AuthGate() {
 
   if (!ready) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><ActivityIndicator/><Text style={styles.muted}>Restoring your secure session…</Text></View></SafeAreaView>;
   if (!auth) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Firebase configuration required</Text><Text style={styles.description}>Set the EXPO_PUBLIC_FIREBASE_* environment variables and restart Axon.</Text></View></SafeAreaView>;
-  if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle}/>;
+  if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle} onProfileUpdated={updates => setUser(current => current ? { ...current, ...updates } : current)}/>;
   if (!googleAuthConfigured) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Google Sign-In needs setup</Text><Text style={styles.description}>Add the Google OAuth client ID for this platform to the mobile app environment, then restart Axon.</Text></View></SafeAreaView>;
   return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.authPage} keyboardShouldPersistTaps="handled"><View style={styles.authBrand}><View style={styles.logo}><Text style={styles.logoText}>A</Text></View><Text style={styles.brand}>AXON</Text></View><Text style={styles.authEyebrow}>YOUR WORK, IN ONE PLACE</Text><Text style={styles.authTitle}>Welcome to Axon</Text><Text style={styles.description}>Continue securely with your Google account. Firebase manages your sign-in session.</Text><ActionButton label={working ? "Connecting to Google…" : "Continue with Google"} onPress={()=>{setAuthError("");setWorking(true);void promptAsync().finally(()=>setWorking(false));}} disabled={working || !request}/>{authError ? <Text style={styles.errorText}>{authError}</Text> : null}<Text style={styles.authFootnote}>By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</Text></ScrollView></SafeAreaView>;
 }
