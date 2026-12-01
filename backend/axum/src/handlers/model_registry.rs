@@ -148,8 +148,30 @@ async fn persist(
 }
 
 #[derive(Debug, Serialize)]
+pub struct ProviderAgentStatus {
+    pub id: Uuid,
+    pub provider_id: String,
+    pub model_id: String,
+    pub roles: Vec<String>,
+    pub skills: Vec<String>,
+    pub context_length: u64,
+    pub status: String,
+    pub local: bool,
+    pub data_may_be_trained_on: bool,
+    pub rate_limit_per_minute: Option<u32>,
+    pub rate_limit_per_day: Option<u32>,
+    pub token_limit_per_minute: Option<u64>,
+    pub token_limit_per_day: Option<u64>,
+    pub verified_runs: u64,
+    pub success_rate: f64,
+    pub average_latency_ms: u64,
+    pub runtime_available: bool,
+}
+
+#[derive(Debug, Serialize)]
 pub struct ProviderAdminStatus {
     pub providers: Vec<ModelProvider>,
+    pub agents: Vec<ProviderAgentStatus>,
     pub execution_enabled: bool,
     pub reason: Option<String>,
     pub configured_agents: usize,
@@ -178,7 +200,31 @@ pub async fn list_providers(
         })?,
         None => Vec::new(),
     };
+    let runtime_ids: std::collections::HashSet<Uuid> = state.provider_runtimes.read().await.keys().copied().collect();
+    let agents = state.agents.read().await.values()
+        .filter(|agent| matches!(&agent.connection_mode, crate::model::ConnectionMode::Configured))
+        .map(|agent| ProviderAgentStatus {
+            id: agent.id,
+            provider_id: agent.external_provider_id.clone(),
+            model_id: agent.model_id.clone(),
+            roles: agent.roles.clone(),
+            skills: agent.skills.clone(),
+            context_length: agent.context_length,
+            status: agent.status.clone(),
+            local: agent.local,
+            data_may_be_trained_on: agent.data_may_be_trained_on,
+            rate_limit_per_minute: agent.rate_limit_per_minute,
+            rate_limit_per_day: agent.rate_limit_per_day,
+            token_limit_per_minute: agent.token_limit_per_minute,
+            token_limit_per_day: agent.token_limit_per_day,
+            verified_runs: agent.verified_runs,
+            success_rate: agent.success_rate,
+            average_latency_ms: agent.average_latency_ms,
+            runtime_available: runtime_ids.contains(&agent.id),
+        })
+        .collect();
     Ok(Json(ProviderAdminStatus {
+        agents,
         providers: entities
             .into_iter()
             .filter_map(|entity| {
