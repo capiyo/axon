@@ -29,20 +29,23 @@ fn finish_discussion(run: &mut SupervisorRun) {
     });
     let node_id = node.id;
     run.set_planned_nodes(vec![node]).unwrap();
-    run.submit_discussion_proposal(DiscussionProposal {
-        round: 1,
-        node_id,
-        specialist_role: SpecialistRole::Generic,
-        model_id: Uuid::new_v4(),
-        interfaces_exposed: vec!["GET /health".into()],
-        interfaces_needed: Vec::new(),
-        endpoints: Vec::new(),
-        data_schema: Vec::new(),
-        auth_model: Some("bearer".into()),
-        naming_conventions: vec!["snake_case".into()],
-        assumptions: vec!["The API is versioned".into()],
-        conflicts: Vec::new(),
-    }).unwrap();
+    let model_id = Uuid::new_v4();
+    for round in 1..=2 {
+        run.submit_discussion_proposal(DiscussionProposal {
+            round,
+            node_id,
+            specialist_role: SpecialistRole::Generic,
+            model_id,
+            interfaces_exposed: vec!["GET /health".into()],
+            interfaces_needed: Vec::new(),
+            endpoints: Vec::new(),
+            data_schema: Vec::new(),
+            auth_model: Some("bearer".into()),
+            naming_conventions: vec!["snake_case".into()],
+            assumptions: vec!["The API is versioned".into()],
+            conflicts: Vec::new(),
+        }).unwrap();
+    }
     assert!(run.contract.is_some());
 }
 
