@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+name = "axon-api"
+path = "src/main.rs"
+
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
