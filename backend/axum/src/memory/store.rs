@@ -156,6 +156,11 @@ fn rank_similar_chat_vectors(
     ranked
 }
 
+fn next_token_allocation(current: usize, token_cost: usize, budget: usize) -> Option<usize> {
+    let next = current.saturating_add(token_cost);
+    (next <= budget).then_some(next)
+}
+
 fn one_hop_link_candidates(
     links: &[MemoryLink],
     direct_ids: &std::collections::BTreeSet<Uuid>,
@@ -1220,10 +1225,10 @@ impl MongoMemoryRepository {
         let mut allocated = 0usize;
         for (_, hit) in ranked {
             let token_cost = hit.content.len().saturating_add(3) / 4;
-            if allocated.saturating_add(token_cost) > token_budget {
+            let Some(next_allocated) = next_token_allocation(allocated, token_cost, token_budget) else {
                 continue;
-            }
-            allocated += token_cost;
+            };
+            allocated = next_allocated;
             if let Some(id) = hit.message_id { selected_ids.insert(id); }
             hits.push(hit);
             if hits.len() >= 20 { break; }
@@ -1240,8 +1245,8 @@ impl MongoMemoryRepository {
             if hits.len() >= 20 { break; }
             let Some((_, document, chat_id, message_id, created_at)) = by_id.get(&neighbor_id) else { continue; };
             let token_cost = document.content.len().saturating_add(3) / 4;
-            if allocated.saturating_add(token_cost) > token_budget { continue; }
-            allocated += token_cost;
+            let Some(next_allocated) = next_token_allocation(allocated, token_cost, token_budget) else { continue; };
+            allocated = next_allocated;
             selected_ids.insert(neighbor_id);
             hits.push(ChatHistoryHit {
                 workspace_id,
@@ -1811,6 +1816,14 @@ mod memory_link_tests {
         }.await;
         backend.database().drop(None).await.unwrap();
         result;
+    }
+
+
+    #[test]
+    fn chat_history_link_expansion_never_exceeds_token_budget() {
+        assert_eq!(next_token_allocation(0, 10, 10), Some(10));
+        assert_eq!(next_token_allocation(9, 2, 10), None);
+        assert_eq!(next_token_allocation(usize::MAX - 1, 4, usize::MAX), None);
     }
 
 }
