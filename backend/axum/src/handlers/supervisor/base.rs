@@ -206,6 +206,9 @@ async fn persist_created_run(
         SupervisorRunStatus::CollectingChecklists => {
             "Axon is preparing the acceptance checklist with independent planning agents."
         }
+        SupervisorRunStatus::Discussing => {
+            "Specialists are aligning interfaces, schemas and assumptions before work begins."
+        }
         SupervisorRunStatus::ReadyForWorkers => {
             "Planning is complete. The assigned worker agents are ready to execute."
         }
