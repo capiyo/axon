@@ -607,14 +607,15 @@ impl MongoBackend {
         let mut existing_indexes = documents.list_indexes(None).await?;
 
         while let Some(index) = existing_indexes.try_next().await? {
-            let Some(existing_keys) = index.get_document("key").ok() else {
-                continue;
-            };
-            if existing_keys != &keys {
+            if index.keys != keys {
                 continue;
             }
 
-            let existing_unique = index.get_bool("unique").unwrap_or(false);
+            let existing_unique = index
+                .options
+                .as_ref()
+                .and_then(|options| options.unique)
+                .unwrap_or(false);
             if !unique || existing_unique {
                 // An existing unique index is stricter than a requested
                 // non-unique index, so never downgrade it.
@@ -622,9 +623,10 @@ impl MongoBackend {
             }
 
             let index_name = index
-                .get_str("name")
-                .unwrap_or("unnamed_index")
-                .to_owned();
+                .options
+                .as_ref()
+                .and_then(|options| options.name.clone())
+                .unwrap_or_else(|| "unnamed_index".to_owned());
 
             // Check the data before replacing a non-unique index. This avoids
             // dropping a working index when legacy rows would violate the
