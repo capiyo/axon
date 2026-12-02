@@ -368,7 +368,7 @@ async fn persist_contract_memory(
         version: contract.version,
         title: format!("Shared contract for {}", run.title),
         content,
-        content_format: "application/json".into(),
+        content_format: if document_type == "supervisor_accepted_deliverable" { "text/plain".into() } else { "application/json".into() },
         tags: vec!["supervisor".into(), "contract".into()],
         source: run.id.to_string(),
         source_kind: "supervisor_contract".into(),
@@ -522,7 +522,10 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
     let artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|_| {
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Accepted deliverables could not be loaded for memory persistence.")
     })?.into_iter().filter_map(|entity| match entity {
-        StoredEntity::Artifact(artifact) if artifact.workspace_id == run.workspace_id && artifact.run_id == run.id => Some(artifact),
+        StoredEntity::Artifact(artifact)
+            if artifact.workspace_id == run.workspace_id
+                && artifact.run_id == run.id
+                && run.worker_results.iter().any(|result| result.artifact_ids.iter().any(|id| id == &artifact.id.to_string())) => Some(artifact),
         _ => None,
     }).collect::<Vec<_>>();
     for artifact in artifacts {
@@ -537,7 +540,7 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
         persist_run_memory_document(
             repository.as_ref(), provider.as_ref(), run, artifact.id,
             "task_shared", None, "supervisor_accepted_deliverable",
-            artifact.title.clone(), serde_json::to_string(&payload).unwrap_or_default(),
+            artifact.title.clone(), artifact.content.clone(),
             payload, vec!["supervisor".into(), "accepted_deliverable".into()],
             std::iter::once(run.id).chain(contract_id).collect(),
         ).await?;
