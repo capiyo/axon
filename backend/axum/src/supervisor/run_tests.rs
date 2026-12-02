@@ -19,32 +19,38 @@ fn proposal(writer_id: &str) -> ChecklistProposal {
 }
 
 fn finish_discussion(run: &mut SupervisorRun) {
-    let mut node = PlannerTaskNode::new("build", "Build the application");
-    node.specialist_role = SpecialistRole::Generic;
-    node.deliverable = Some(Deliverable {
-        key: "application".into(),
-        summary: "Working application deliverable".into(),
-        acceptance_criteria: vec!["The application builds and starts".into()],
-        owner_role: SpecialistRole::Generic,
-    });
-    let node_id = node.id;
-    run.set_planned_nodes(vec![node]).unwrap();
-    let model_id = Uuid::new_v4();
+    let mut nodes = Vec::new();
+    for key in ["build-a", "build-b"] {
+        let mut node = PlannerTaskNode::new(key, format!("Build {key}"));
+        node.specialist_role = SpecialistRole::Generic;
+        node.deliverable = Some(Deliverable {
+            key: key.into(),
+            summary: format!("Working {key} deliverable"),
+            acceptance_criteria: vec![format!("{key} builds and starts")],
+            owner_role: SpecialistRole::Generic,
+        });
+        nodes.push(node);
+    }
+    let node_ids = nodes.iter().map(|node| node.id).collect::<Vec<_>>();
+    run.set_planned_nodes(nodes).unwrap();
+    let model_ids = [Uuid::new_v4(), Uuid::new_v4()];
     for round in 1..=2 {
-        run.submit_discussion_proposal(DiscussionProposal {
-            round,
-            node_id,
-            specialist_role: SpecialistRole::Generic,
-            model_id,
-            interfaces_exposed: vec!["GET /health".into()],
-            interfaces_needed: Vec::new(),
-            endpoints: Vec::new(),
-            data_schema: Vec::new(),
-            auth_model: Some("bearer".into()),
-            naming_conventions: vec!["snake_case".into()],
-            assumptions: vec!["The API is versioned".into()],
-            conflicts: Vec::new(),
-        }).unwrap();
+        for (index, node_id) in node_ids.iter().enumerate() {
+            run.submit_discussion_proposal(DiscussionProposal {
+                round,
+                node_id: *node_id,
+                specialist_role: SpecialistRole::Generic,
+                model_id: model_ids[index],
+                interfaces_exposed: vec![format!("interface-{index}")],
+                interfaces_needed: Vec::new(),
+                endpoints: Vec::new(),
+                data_schema: Vec::new(),
+                auth_model: Some("bearer".into()),
+                naming_conventions: vec!["snake_case".into()],
+                assumptions: vec!["The API is versioned".into()],
+                conflicts: Vec::new(),
+            }).unwrap();
+        }
     }
     assert!(run.contract.is_some());
 }
