@@ -17,7 +17,7 @@ use crate::{
     AppState,
 };
 use axum::{
-    extract::{Extension, Path, Query, State},
+    extract::{Extension, Path, State},
     http::StatusCode,
     Json,
 };

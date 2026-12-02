@@ -100,7 +100,7 @@ pub struct AgentSessionMemoryContext {
     pub documents_truncated: bool,
 }
 
-/// Retrieves progressive SQLite memories and ranks the exact MongoDB document
+/// Retrieves progressive MongoDB memory snapshots and ranks the exact MongoDB document
 /// versions pinned to the same session epoch through QKV and Qoin.
 #[derive(Debug, Deserialize)]
 pub struct AgentSessionFeedbackRequest {
@@ -281,7 +281,7 @@ pub async fn retrieve_session_context(
         }
     }
 
-    let fallback_provider = LexicalMemoryVectorProvider;
+    let fallback_provider = LexicalMemoryVectorProvider::default();
     let vector_provider: &dyn MemoryVectorProvider = state
         .memory_vector_provider
         .as_deref()
@@ -326,7 +326,7 @@ pub async fn retrieve_session_context(
     } else {
         return Err(error(
             StatusCode::BAD_REQUEST,
-            "query_text is required when the progressive SQLite vector uses a different model version from MongoDB memory keys.",
+            "query_text is required when the progressive QKV vector uses a different model version from MongoDB memory keys.",
         ));
     };
 

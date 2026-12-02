@@ -1,6 +1,6 @@
 # Axon Rust/Axum API
 
-The Axum service is Axon's authoritative backend. MongoDB is the only persistence backend; SQLite is not used by the current runtime.
+The Axum service is Future's authoritative backend. MongoDB is the sole persistence backend.
 
 ## Configuration
 
@@ -51,6 +51,21 @@ Model discovery is deliberately restricted to explicitly registered, active prov
 MongoDB stores users, workspaces, memberships, agents, artifacts, tasks, projects, credentials, audit events, model usage, task leases, chat state, agent memory, capability memory and immutable memory documents. MongoDB is authoritative. In-memory collections are caches only and are never a durable fallback.
 
 Supervisor runs persist stage checkpoints and can resume after API process restart. Their current per-run mutex is process-local; it is not a distributed lock. Do not run multiple API instances for supervisor execution until a MongoDB-backed supervisor-run lease with expiry, renewal, fencing/ownership checks and crash-recovery tests is in place. Existing task execution lease support must not be mistaken for supervisor-run distributed coordination.
+
+## MongoDB memory architecture
+
+Memory indexing, lifecycle, snapshots and retrieval are MongoDB-native:
+
+- `chat_memory_entries` and `chat_messages` retain the original source records.
+- `memory_vector_index` stores versioned QKV/Qoin index records, source provenance, visibility scope, tags, dependencies and evidence/outcome scores.
+- `memory_event_sequences` allocates monotonic per-workspace source sequences.
+- `memory_epoch_sequences` allocates per-workspace epoch numbers; `memory_epochs` stores immutable snapshots of the indexed records.
+- `agent_memory_sessions` pins the selected epoch and records initial, deferred and progressively retrieved memory IDs.
+- `memory_session_epochs` pins exact immutable long-form document versions for the document retrieval path; `memory_events` and `memory_feedback` retain lifecycle and retrieval feedback history.
+
+The API starts a supervised minute-polling publisher that publishes at most one new epoch per workspace per hour when approved indexed records exist. Agent handover applies QKV attention and the configured Pareto budget to a pinned snapshot; progressive retrieval can only read deferred records from that same snapshot. Long-form memory documents are stored as immutable versions in the configured MongoDB memory collection.
+
+Indexing and retrieval enforce workspace membership, chat ownership, agent ownership, task assignment and project membership. Session owner and scope bindings are revalidated for progressive retrieval. MongoDB is the only durable source for these operations; process memory is not used as a fallback.
 
 ## Health
 
