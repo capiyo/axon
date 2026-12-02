@@ -36,7 +36,7 @@ export default function SessionCard({
   const lastMessage = session.last_message;
   const lastActivity = lastMessage?.created_at ?? session.updated_at;
   const messageAuthor = lastMessage?.role === "assistant"
-    ? (lastMessage.answered_by || "Axon")
+    ? (lastMessage.answered_by || "Future")
     : lastMessage?.role === "user" ? "You" : "No messages yet";
   const preview = lastMessage?.content || "This conversation is ready. Open it to send the first prompt and bring agents into the work.";
 

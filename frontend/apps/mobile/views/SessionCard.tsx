@@ -34,7 +34,7 @@ interface SessionCardProps {
 
 export default function SessionCard({ session, linkedTaskCount, progress, involvedAgents, styles, onOpen, onLike, onArchive }: SessionCardProps) {
   const last = session.last_message;
-  const replyLabel = last?.role === "assistant" ? "Axon responded" : last?.role === "user" ? "Your prompt" : "New chat";
+  const replyLabel = last?.role === "assistant" ? "Future responded" : last?.role === "user" ? "Your prompt" : "New chat";
   const agentSummary = involvedAgents.length
     ? `${involvedAgents.length} ${involvedAgents.length === 1 ? "agent" : "agents"} · ${involvedAgents.slice(0, 3).join(" · ")}`
     : "No agents involved yet";

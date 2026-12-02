@@ -11,7 +11,7 @@ Notifications.setNotificationHandler({
   })
 });
 
-export type AxonDevicePushToken = {
+export type FutureDevicePushToken = {
   token: string;
   platform: "android" | "ios";
 };
@@ -25,7 +25,7 @@ async function requestNativePermission(): Promise<boolean> {
     if (!permission.granted) return false;
 
     await Notifications.setNotificationChannelAsync("default", {
-      name: "Axon notifications",
+      name: "Future notifications",
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: "#9DE4B0"
@@ -39,7 +39,7 @@ async function requestNativePermission(): Promise<boolean> {
 }
 
 /** Obtain a Firebase registration token on both Android and iOS. */
-export async function registerForPushNotifications(): Promise<AxonDevicePushToken | null> {
+export async function registerForPushNotifications(): Promise<FutureDevicePushToken | null> {
   if (!Device.isDevice || Platform.OS === "web") return null;
   try {
     if (!(await requestNativePermission())) return null;
@@ -57,7 +57,7 @@ export async function registerForPushNotifications(): Promise<AxonDevicePushToke
 }
 
 /** Resolve the current FCM token for authenticated sign-out cleanup. */
-export async function getCurrentDevicePushToken(): Promise<AxonDevicePushToken | null> {
+export async function getCurrentDevicePushToken(): Promise<FutureDevicePushToken | null> {
   if (!Device.isDevice || Platform.OS === "web") return null;
   try {
     const token = await messaging().getToken();
@@ -86,7 +86,7 @@ export function onForegroundFcmMessage(callback: () => void): () => void {
   if (Platform.OS === "web") return () => undefined;
   try {
     return messaging().onMessage(async remoteMessage => {
-      const title = remoteMessage.notification?.title ?? "Axon notification";
+      const title = remoteMessage.notification?.title ?? "Future notification";
       const body = remoteMessage.notification?.body ?? "";
       await Notifications.scheduleNotificationAsync({
         content: {
