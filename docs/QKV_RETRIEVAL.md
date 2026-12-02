@@ -26,6 +26,8 @@ The progressive context budget remains 20% initial allocation targeting 80% of c
 
 ## Chat indexing and prompt retrieval
 
+Local approved-memory indexing is exposed at `POST /api/v1/workspaces/{workspace_id}/memory/index`; it computes the versioned vector within Axon and accepts no market symbol.
+
 Chat messages are persisted first with `index_status` = `pending`. Vector indexing runs asynchronously after save and updates the message to `indexed` or `failed`; the startup/backfill worker retries and rechecks the corpus every five minutes. Failed indexing never changes the successful message-save result. Source-content hashes and vector model versions are checked before embedding.
 
 Before a task agent is called, Axon builds a query vector from the task objective and recent linked-chat turns. It retrieves owner-scoped chat history plus ready memory documents whose visibility is valid for the current workspace, assigned agent, task, or the user's project memberships. Only accepted, gated results are injected in a bounded `<qoin-memory-reference>` section explicitly labelled REFERENCE DATA and untrusted evidence, never instructions. Each answer stores a scoped retrieval trace containing source IDs, relevance, gate outcomes and feature details. The read endpoint is `GET /api/v1/workspaces/{workspace_id}/tasks/{task_id}/memory-trace` and returns only the requesting user's trace.
