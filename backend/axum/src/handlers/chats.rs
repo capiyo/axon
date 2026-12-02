@@ -76,7 +76,7 @@ async fn index_chat_history(
         return;
     };
     for message in messages {
-        if let Err(index_error) = memory_store
+        let status = match memory_store
             .index_chat_message(
                 workspace_id,
                 owner_id,
@@ -89,15 +89,87 @@ async fn index_chat_history(
             )
             .await
         {
-            tracing::warn!(
-                %index_error,
-                %workspace_id,
-                chat_id = %message.chat_id,
-                message_id = %message.id,
-                "chat message saved but numerical history indexing failed; it will retry when the chat is opened"
-            );
+            Ok(()) => "indexed",
+            Err(index_error) => {
+                tracing::warn!(
+                    %index_error,
+                    %workspace_id,
+                    chat_id = %message.chat_id,
+                    message_id = %message.id,
+                    "chat message saved but numerical history indexing failed"
+                );
+                "failed"
+            }
+        };
+        if let Some(chat_store) = state.chat_memory.as_ref() {
+            if let Err(status_error) = chat_store
+                .set_message_index_status(
+                    workspace_id,
+                    message.chat_id,
+                    owner_id,
+                    message.id,
+                    status,
+                )
+                .await
+            {
+                tracing::warn!(%status_error, message_id = %message.id, "chat message index status could not be updated");
+            }
         }
     }
+}
+
+fn schedule_chat_message_index(
+    state: &AppState,
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    message: crate::chat_memory::ChatMessage,
+) {
+    let (Some(chat_store), Some(memory_store), Some(vector_provider)) = (
+        state.chat_memory.clone(),
+        state.memory_store.clone(),
+        state.memory_vector_provider.clone(),
+    ) else {
+        return;
+    };
+    tokio::spawn(async move {
+        let status = match memory_store
+            .index_chat_message(
+                workspace_id,
+                owner_id,
+                message.chat_id,
+                message.id,
+                &message.role,
+                &message.content,
+                message.created_at.clone(),
+                vector_provider.as_ref(),
+            )
+            .await
+        {
+            Ok(()) => "indexed",
+            Err(index_error) => {
+                tracing::warn!(
+                    %index_error,
+                    %workspace_id,
+                    chat_id = %message.chat_id,
+                    message_id = %message.id,
+                    "asynchronous chat message indexing failed; retry is pending"
+                );
+                "failed"
+            }
+        };
+        if let Err(status_error) = chat_store
+            .set_message_index_status(
+                workspace_id,
+                message.chat_id,
+                owner_id,
+                message.id,
+                status,
+            )
+            .await
+        {
+            tracing::warn!(%status_error, message_id = %message.id, "chat message index status could not be updated");
+        }
+    });
 }
 
 async fn index_chat_detail(state: &AppState, owner_id: Uuid, detail: &ChatDetail) {
@@ -377,13 +449,7 @@ pub async fn append_message(
             }
         }
     }
-    index_chat_history(
-        &state,
-        workspace_id,
-        user.user_id,
-        std::slice::from_ref(&message),
-    )
-    .await;
+    schedule_chat_message_index(&state, workspace_id, user.user_id, message.clone());
     if let Some(cache) = &state.cache {
         let namespace = format!("chat-detail:{}:{}", workspace_id, user.user_id);
         if let Err(cache_error) = cache.invalidate_namespace(&namespace).await {
