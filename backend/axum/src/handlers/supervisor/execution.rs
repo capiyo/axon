@@ -418,10 +418,12 @@ async fn execute_discussion_stage(
             let assignment = run.specialist_assignments.iter()
                 .find(|assignment| assignment.node_id == node.id)
                 .ok_or_else(|| api_error(StatusCode::CONFLICT, "A planned specialist has no model assignment."))?;
-            let model = models.get(&assignment.model_id).ok_or_else(|| {
+            let assigned_model_id = assignment.model_id;
+            let assigned_provider_id = assignment.provider_id;
+            let model = models.get(&assigned_model_id).ok_or_else(|| {
                 api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned specialist model is unavailable.")
             })?;
-            let provider = providers.get(&assignment.provider_id).ok_or_else(|| {
+            let provider = providers.get(&assigned_provider_id).ok_or_else(|| {
                 api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned specialist provider is unavailable.")
             })?;
             if model.status != crate::model_registry::RegistryStatus::Approved
@@ -495,7 +497,7 @@ async fn execute_discussion_stage(
                     record_invalid_structured_output(
                         &mut run,
                         crate::supervisor::ProviderCallStage::Discussion,
-                        assignment.model_id,
+                        assigned_model_id,
                         Some(node.id),
                     );
                     run = persist_run(state, user, run, "supervisor_run.discussion_invalid_output").await?;
@@ -506,7 +508,7 @@ async fn execute_discussion_stage(
                 round,
                 node_id: node.id,
                 specialist_role: node.specialist_role,
-                model_id: assignment.model_id,
+                model_id: assigned_model_id,
                 interfaces_exposed: payload.interfaces_exposed,
                 interfaces_needed: payload.interfaces_needed,
                 endpoints: payload.endpoints,
