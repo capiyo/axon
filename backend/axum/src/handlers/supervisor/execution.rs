@@ -1061,6 +1061,7 @@ async fn execute_assigned_run(
             )
             .await?;
         }
+        let use_legacy_worker_assignments = run.planned_nodes.is_empty();
         let checklist_text = run.merged_checklist.iter()
             .map(|item| {
                 format!(
@@ -1072,7 +1073,7 @@ async fn execute_assigned_run(
             })
             .collect::<Vec<_>>().join("\n");
         for decision in decisions.iter().filter(|item| {
-            item.role == AssignmentRole::Worker && run.planned_nodes.is_empty()
+            item.role == AssignmentRole::Worker && use_legacy_worker_assignments
         }) {
             let worker_id = decision.id.to_string();
             if run.worker_results.iter().any(|result| result.worker_id == worker_id) {
