@@ -441,7 +441,8 @@ pub async fn create_run(
         Ok(plan) => {
             run.assignment_level = Some(plan.level);
             if plan.level == TaskLevel::Quick {
-                run.status = SupervisorRunStatus::ReadyForWorkers;
+                run.status = SupervisorRunStatus::Discussing;
+                run.discussion_round = 1;
             }
             let mut notices = plan.notices;
             if policy_escalated {
