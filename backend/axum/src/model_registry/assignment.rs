@@ -46,7 +46,7 @@ impl ModelAssigner for DeterministicModelAssigner {
 
 fn level_counts(level: &TaskLevel) -> (usize, usize, usize) {
     match level {
-        TaskLevel::Quick => (0, 1, 0),
+        TaskLevel::Quick => (1, 1, 1),
         TaskLevel::Normal => (1, 1, 1),
         TaskLevel::Important => (2, 2, 2),
     }
