@@ -20,12 +20,14 @@
       "package": "com.tech.Funzy",
       "minSdkVersion": 24,
       "adaptiveIcon": {
-        "backgroundColor": "#eaf1fc"
+        "backgroundColor": "#eaf1fc",
+        "foregroundImage": "./assets/forum-icon.png"
       },
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "POST_NOTIFICATIONS"
-      ]
+      ],
+      "label": "Forum"
     },
     "scheme": [
       "forum",
