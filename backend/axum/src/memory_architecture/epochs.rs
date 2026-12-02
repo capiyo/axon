@@ -8,7 +8,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::{
-    bson::doc,
+    bson::{doc, Document},
     options::{FindOneAndUpdateOptions, ReturnDocument},
 };
 use serde::{Deserialize, Serialize};
@@ -341,7 +341,7 @@ impl MemoryEpochCoordinator {
         request.query.validate()?;
         let epoch_doc = self.backend.collection::<EpochDocument>("memory_epochs")
             .find_one(doc! { "epoch.workspace_id": request.workspace_id.to_string() },
-                mongodb::options::FindOneOptions::builder().sort(doc! { "epoch.epoch_number": -1 }).build())
+                Some(mongodb::options::FindOneOptions::builder().sort(doc! { "epoch.epoch_number": -1 }).build()))
             .await?.ok_or(MemoryArchitectureError::NotFound)?;
         let mut candidates = Vec::new();
         let agent_id_text = request.agent_id.to_string();
