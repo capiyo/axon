@@ -176,7 +176,6 @@ async fn persist_created_run(
         .cloned()
         .map(StoredEntity::AssignmentDecision)
         .collect();
-    persist_contract_memory(state, &mut run).await?;
     state
         .persist_entity(
             StoredEntity::SupervisorRun(run.clone()),
