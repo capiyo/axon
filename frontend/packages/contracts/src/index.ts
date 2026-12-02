@@ -434,6 +434,27 @@ export type SupervisorPlannedNode = {
   dependencies: string[];
 };
 
+export type SupervisorDeliverableStatus = {
+  node_id: string;
+  key: string;
+  summary: string;
+  acceptance_criteria: string[];
+  owner_role: SpecialistRole;
+  artifact_id: string | null;
+  status: "pending" | "passed" | "repair_required" | "unverifiable";
+  criteria: SupervisorCriterionVerdict[];
+};
+export type MemoryLink = {
+  workspace_id: string;
+  owner_id: string | null;
+  from_id: string;
+  to_id: string;
+  kind: "similar" | "derived_from" | "contract_of" | "deliverable_of" | "repair_of";
+  score: number;
+  model_version: string;
+  created_at: string;
+};
+
 export type SupervisorRun = {
   id: string;
   workspace_id: string;
