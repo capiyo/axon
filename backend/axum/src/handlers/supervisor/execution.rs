@@ -115,6 +115,46 @@ fn role_prompt(run: &SupervisorRun, role: AssignmentRole, checklist: &str) -> (S
 }
 
 #[derive(Debug, Deserialize)]
+struct PlannerNodePayload {
+    id: Uuid,
+    key: String,
+    objective: String,
+    role: crate::task_graph::TaskRole,
+    specialist_role: crate::task_graph::SpecialistRole,
+    deliverable: crate::task_graph::Deliverable,
+    #[serde(default)]
+    required_skills: Vec<String>,
+    #[serde(default)]
+    min_context_tokens: Option<u32>,
+    #[serde(default)]
+    privacy: crate::task_graph::TaskPrivacy,
+    #[serde(default)]
+    dependencies: std::collections::BTreeSet<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlannerPayloadEnvelope {
+    nodes: Vec<PlannerNodePayload>,
+}
+
+impl From<PlannerNodePayload> for crate::task_graph::PlannerTaskNode {
+    fn from(node: PlannerNodePayload) -> Self {
+        Self {
+            id: node.id,
+            key: node.key,
+            objective: node.objective,
+            role: node.role,
+            specialist_role: node.specialist_role,
+            deliverable: Some(node.deliverable),
+            required_skills: node.required_skills,
+            min_context_tokens: node.min_context_tokens,
+            privacy: node.privacy,
+            dependencies: node.dependencies,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
 struct SpecialistDiscussionPayload {
     #[serde(default)]
     interfaces_exposed: Vec<String>,
@@ -332,12 +372,12 @@ async fn execute_discussion_stage(
             }
         };
         let content = planner_execution.content;
-        let planned_nodes = match serde_json::from_str::<PlannerGraphEnvelope>(&content)
+        let planned_nodes = match serde_json::from_str::<PlannerPayloadEnvelope>(&content)
             .map(|envelope| envelope.nodes)
-            .or_else(|_| serde_json::from_str::<Vec<crate::task_graph::PlannerTaskNode>>(&content))
+            .or_else(|_| serde_json::from_str::<Vec<PlannerNodePayload>>(&content))
         {
-            Ok(nodes) if nodes.iter().all(|node| node.deliverable.is_some()) => nodes,
-            _ => {
+            Ok(nodes) => nodes.into_iter().map(crate::task_graph::PlannerTaskNode::from).collect::<Vec<_>>(),
+            Err(_) => {
                 record_invalid_structured_output(
                     &mut run,
                     crate::supervisor::ProviderCallStage::Planner,
