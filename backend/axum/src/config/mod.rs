@@ -4,7 +4,7 @@
 use std::{env, fmt, time::Duration};
 use thiserror::Error;
 
-use crate::memory_intelligence::QoinScoringConfig;
+use crate::{memory_intelligence::QoinScoringConfig, qoin_algorithm::QoinMemoryScoringConfig};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ConfigError {
@@ -50,6 +50,7 @@ impl fmt::Debug for MongoSettings {
 pub struct BackendConfig {
     pub mongo: Option<MongoSettings>,
     pub qoin_memory_scoring: QoinScoringConfig,
+    pub qoin_algorithm_scoring: QoinMemoryScoringConfig,
 }
 
 impl BackendConfig {
@@ -92,14 +93,16 @@ impl BackendConfig {
             None => None,
         };
 
-        let qoin_memory_scoring = match env::var("AXON_QOIN_MEMORY_SCORING_CONFIG") {
-            Ok(serialized) => parse_qoin_scoring_config(&serialized)?,
-            Err(_) => QoinScoringConfig::default(),
-        };
+        let (qoin_memory_scoring, qoin_algorithm_scoring) =
+            match env::var("AXON_QOIN_MEMORY_SCORING_CONFIG") {
+                Ok(serialized) => parse_qoin_memory_configs(&serialized)?,
+                Err(_) => (QoinScoringConfig::default(), QoinMemoryScoringConfig::default()),
+            };
 
         Ok(Self {
             mongo,
             qoin_memory_scoring,
+            qoin_algorithm_scoring,
         })
     }
 }
@@ -165,13 +168,26 @@ fn parse_duration_ms(name: &'static str, value: &str) -> Result<Duration, Config
     Ok(Duration::from_millis(millis))
 }
 
-fn parse_qoin_scoring_config(serialized: &str) -> Result<QoinScoringConfig, ConfigError> {
-    let policy: QoinScoringConfig =
+fn parse_qoin_memory_configs(
+    serialized: &str,
+) -> Result<(QoinScoringConfig, QoinMemoryScoringConfig), ConfigError> {
+    let value: serde_json::Value =
         serde_json::from_str(serialized).map_err(|_| ConfigError::InvalidQoinScoringConfig)?;
-    policy
-        .validate()
-        .map_err(|_| ConfigError::InvalidQoinScoringConfig)?;
-    Ok(policy)
+    if value.get("feature_version").is_some() {
+        let algorithm: QoinMemoryScoringConfig =
+            serde_json::from_value(value).map_err(|_| ConfigError::InvalidQoinScoringConfig)?;
+        algorithm
+            .validate()
+            .map_err(|_| ConfigError::InvalidQoinScoringConfig)?;
+        Ok((QoinScoringConfig::default(), algorithm))
+    } else {
+        let legacy: QoinScoringConfig =
+            serde_json::from_value(value).map_err(|_| ConfigError::InvalidQoinScoringConfig)?;
+        legacy
+            .validate()
+            .map_err(|_| ConfigError::InvalidQoinScoringConfig)?;
+        Ok((legacy, QoinMemoryScoringConfig::default()))
+    }
 }
 
 #[cfg(test)]
@@ -211,10 +227,18 @@ mod tests {
 
     #[test]
     fn custom_qoin_policy_is_validated_before_startup() {
-        let policy = QoinScoringConfig::default();
-        let serialized = serde_json::to_string(&policy).unwrap();
-        assert_eq!(parse_qoin_scoring_config(&serialized).unwrap(), policy);
-        assert!(parse_qoin_scoring_config("{").is_err());
+        let legacy = QoinScoringConfig::default();
+        let serialized = serde_json::to_string(&legacy).unwrap();
+        let (parsed_legacy, default_algorithm) = parse_qoin_memory_configs(&serialized).unwrap();
+        assert_eq!(parsed_legacy, legacy);
+        assert_eq!(default_algorithm, QoinMemoryScoringConfig::default());
+
+        let algorithm = QoinMemoryScoringConfig::default();
+        let serialized = serde_json::to_string(&algorithm).unwrap();
+        let (default_legacy, parsed_algorithm) = parse_qoin_memory_configs(&serialized).unwrap();
+        assert_eq!(default_legacy, QoinScoringConfig::default());
+        assert_eq!(parsed_algorithm, algorithm);
+        assert!(parse_qoin_memory_configs("{").is_err());
     }
 
     #[test]
