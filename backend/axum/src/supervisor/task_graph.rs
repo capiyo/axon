@@ -130,6 +130,12 @@ pub struct TaskNode {
     pub attempts: u8,
     pub max_attempts: u8,
     pub assigned_agent_id: Option<Uuid>,
+    #[serde(default)]
+    pub assigned_model_id: Option<Uuid>,
+    #[serde(default)]
+    pub implemented_contract_items: Vec<String>,
+    #[serde(default)]
+    pub completed_summary: Option<String>,
     pub output_artifact_ids: Vec<Uuid>,
     pub last_error: Option<String>,
 }
@@ -152,6 +158,9 @@ impl TaskNode {
             attempts: 0,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
             assigned_agent_id: None,
+            assigned_model_id: None,
+            implemented_contract_items: Vec::new(),
+            completed_summary: None,
             output_artifact_ids: Vec::new(),
             last_error: None,
         }
@@ -251,6 +260,9 @@ impl TaskGraph {
             attempts: 0,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
             assigned_agent_id: None,
+            assigned_model_id: None,
+            implemented_contract_items: Vec::new(),
+            completed_summary: None,
             output_artifact_ids: Vec::new(),
             last_error: None,
         }).collect();
@@ -273,6 +285,8 @@ impl TaskGraph {
                 || node.max_attempts == 0
                 || node.max_attempts > DEFAULT_MAX_ATTEMPTS
                 || node.required_skills.iter().any(|skill| skill.trim().is_empty() || skill.len() > 100)
+                || node.implemented_contract_items.iter().any(|item| item.trim().is_empty() || item.len() > 200)
+                || node.completed_summary.as_ref().is_some_and(|summary| summary.trim().is_empty() || summary.len() > 2_000)
                 || node.deliverable.as_ref().is_some_and(|deliverable| {
                     deliverable.key.trim().is_empty()
                         || deliverable.key.len() > 100
@@ -480,6 +494,7 @@ impl TaskGraph {
         }
         node.last_error = Some(error.into().chars().take(2_000).collect());
         node.assigned_agent_id = None;
+        node.assigned_model_id = None;
         node.state = if node.attempts < node.max_attempts {
             NodeState::Pending
         } else {
@@ -634,6 +649,9 @@ mod tests {
         object.remove("min_context_tokens");
         object.remove("privacy");
         object.remove("blocked_reason");
+        object.remove("assigned_model_id");
+        object.remove("implemented_contract_items");
+        object.remove("completed_summary");
         let decoded: TaskNode = serde_json::from_value(value).unwrap();
         assert_eq!(decoded.role, TaskRole::General);
         assert_eq!(decoded.specialist_role, SpecialistRole::Generic);
@@ -641,6 +659,9 @@ mod tests {
         assert!(decoded.required_skills.is_empty());
         assert_eq!(decoded.min_context_tokens, None);
         assert_eq!(decoded.privacy, TaskPrivacy::Private);
+        assert_eq!(decoded.assigned_model_id, None);
+        assert!(decoded.implemented_contract_items.is_empty());
+        assert_eq!(decoded.completed_summary, None);
     }
 
     #[test]

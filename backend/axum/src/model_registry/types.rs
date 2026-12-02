@@ -70,14 +70,14 @@ pub enum TaskLevel {
     Important,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PrivacyRequirement {
     pub forbid_training: bool,
     pub forbid_retention: bool,
     pub allowed_regions: BTreeSet<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AssignmentProfile {
     pub run_id: Uuid,
     pub category: String,

@@ -1,4 +1,7 @@
-use crate::model_registry::AssignmentDecision;
+use crate::{
+    model_registry::{AssignmentDecision, AssignmentProfile},
+    task_graph::{PlannerTaskNode, SpecialistRole, TaskGraph},
+};
 pub use crate::model_registry::TaskLevel;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -9,6 +12,8 @@ use uuid::Uuid;
 pub const REQUIRED_WORKER_COUNT: usize = 2;
 pub const REQUIRED_SUPERVISOR_COUNT: usize = 2;
 pub const MAX_REPAIR_ROUNDS: u8 = 2;
+pub const MAX_DISCUSSION_ROUNDS: u8 = 2;
+pub const MAX_DISCUSSION_CHARS_PER_ROUND: usize = 16_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChecklistItem {
@@ -38,6 +43,129 @@ pub struct MergedChecklistItem {
     pub acceptance_criteria: Vec<String>,
     pub priority: ChecklistPriority,
     pub proposed_by: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractEndpoint {
+    pub key: String,
+    pub method: String,
+    pub path: String,
+    pub request_schema: serde_json::Value,
+    pub response_schema: serde_json::Value,
+    pub owner_role: SpecialistRole,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractDataField {
+    pub name: String,
+    pub field_type: String,
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractDataSchema {
+    pub name: String,
+    pub fields: Vec<ContractDataField>,
+    pub owner_role: SpecialistRole,
+}
+
+/// One bounded, structured contribution from one assigned specialist in one
+/// discussion round. Model output is data and is validated before merging.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiscussionProposal {
+    pub round: u8,
+    pub node_id: Uuid,
+    pub specialist_role: SpecialistRole,
+    pub model_id: Uuid,
+    pub interfaces_exposed: Vec<String>,
+    pub interfaces_needed: Vec<String>,
+    pub endpoints: Vec<ContractEndpoint>,
+    pub data_schema: Vec<ContractDataSchema>,
+    pub auth_model: Option<String>,
+    pub naming_conventions: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractDraft {
+    pub endpoints: Vec<ContractEndpoint>,
+    pub data_schema: Vec<ContractDataSchema>,
+    pub interfaces_exposed: Vec<String>,
+    pub interfaces_needed: Vec<String>,
+    pub auth_model: Option<String>,
+    pub naming_conventions: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub open_conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractResolution {
+    pub conflict_key: String,
+    pub resolution: String,
+    pub decided_by_model_id: Uuid,
+    pub rationale: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderCallStage {
+    Planner,
+    Discussion,
+    Arbiter,
+    Worker,
+    Checker,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderFailureKind {
+    Timeout,
+    RateLimited,
+    ServerError,
+    Authentication,
+    InvalidRequest,
+    ProviderError,
+    InvalidStructuredOutput,
+    RuntimeUnavailable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProviderCallFailure {
+    pub stage: ProviderCallStage,
+    pub model_id: Uuid,
+    pub node_id: Option<Uuid>,
+    pub attempts: u8,
+    pub failure_kind: ProviderFailureKind,
+    pub retryable: bool,
+    pub failed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpecialistAssignment {
+    pub node_id: Uuid,
+    pub specialist_role: SpecialistRole,
+    pub model_id: Uuid,
+    pub provider_id: Uuid,
+}
+
+/// Versioned contract snapshot. Once installed on a run it is never mutated;
+/// later changes require a new run/version rather than rewriting worker context.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Contract {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub version: u64,
+    pub endpoints: Vec<ContractEndpoint>,
+    pub data_schema: Vec<ContractDataSchema>,
+    pub interfaces_exposed: Vec<String>,
+    pub interfaces_needed: Vec<String>,
+    pub auth_model: Option<String>,
+    pub naming_conventions: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub open_conflicts: Vec<String>,
+    pub resolutions: Vec<ContractResolution>,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -94,6 +222,7 @@ pub struct SupervisionDecision {
 #[serde(rename_all = "snake_case")]
 pub enum SupervisorRunStatus {
     CollectingChecklists,
+    Discussing,
     ReadyForWorkers,
     WorkersRunning,
     AwaitingChecks,
@@ -128,6 +257,28 @@ pub struct SupervisorRun {
     pub previous_deterministic_checks: Vec<DeterministicCheck>,
     pub checklist_proposals: Vec<ChecklistProposal>,
     pub merged_checklist: Vec<MergedChecklistItem>,
+    #[serde(default)]
+    pub planned_nodes: Vec<PlannerTaskNode>,
+    #[serde(default)]
+    pub discussion_round: u8,
+    #[serde(default = "default_discussion_round_limit")]
+    pub max_discussion_rounds: u8,
+    #[serde(default)]
+    pub discussion_proposals: Vec<DiscussionProposal>,
+    #[serde(default)]
+    pub contract_draft: Option<ContractDraft>,
+    #[serde(default)]
+    pub contract: Option<Contract>,
+    #[serde(default)]
+    pub contract_memory_id: Option<Uuid>,
+    #[serde(default)]
+    pub assignment_profile: Option<AssignmentProfile>,
+    #[serde(default)]
+    pub planner_model_id: Option<Uuid>,
+    #[serde(default)]
+    pub specialist_assignments: Vec<SpecialistAssignment>,
+    #[serde(default)]
+    pub provider_failures: Vec<ProviderCallFailure>,
     pub worker_results: Vec<WorkerResult>,
     pub deterministic_checks: Vec<DeterministicCheck>,
     pub reviews: Vec<SupervisorReview>,
@@ -181,11 +332,33 @@ pub enum SupervisorError {
     DuplicateSubmission,
     #[error("a repair is not available after the configured repair limit")]
     RepairNotAvailable,
+    #[error("specialist discussion requires a valid non-empty planner graph and deliverables")]
+    InvalidDiscussionPlan,
+    #[error("discussion proposal is invalid or does not match its assigned specialist")]
+    InvalidDiscussionProposal,
+    #[error("a specialist has already submitted in this discussion round")]
+    DuplicateDiscussionProposal,
+    #[error("the discussion round exceeds its configured character budget")]
+    DiscussionBudgetExceeded,
+    #[error("the configured discussion round limit has been reached")]
+    DiscussionRoundLimit,
+    #[error("workers cannot start before a shared contract is installed")]
+    MissingContract,
+    #[error("the shared contract is immutable once installed or worker execution begins")]
+    ContractImmutable,
+    #[error("contract conflict resolution requires a different model from all discussion participants")]
+    ArbiterMustBeIndependent,
+    #[error("the arbiter must resolve every open contract conflict with a rationale")]
+    IncompleteConflictResolution,
+}
+
+fn default_discussion_round_limit() -> u8 {
+    MAX_DISCUSSION_ROUNDS
 }
 
 fn required_role_counts(level: Option<&TaskLevel>) -> (usize, usize, usize) {
     match level {
-        Some(TaskLevel::Quick) => (0, 1, 0),
+        Some(TaskLevel::Quick) => (1, 1, 1),
         Some(TaskLevel::Normal) => (1, 1, 1),
         Some(TaskLevel::Important) | None => (2, 2, 2),
     }
@@ -218,6 +391,17 @@ impl SupervisorRun {
             previous_deterministic_checks: Vec::new(),
             checklist_proposals: Vec::new(),
             merged_checklist: Vec::new(),
+            planned_nodes: Vec::new(),
+            discussion_round: 0,
+            max_discussion_rounds: MAX_DISCUSSION_ROUNDS,
+            discussion_proposals: Vec::new(),
+            contract_draft: None,
+            contract: None,
+            contract_memory_id: None,
+            assignment_profile: None,
+            planner_model_id: None,
+            specialist_assignments: Vec::new(),
+            provider_failures: Vec::new(),
             worker_results: Vec::new(),
             deterministic_checks: Vec::new(),
             reviews: Vec::new(),
@@ -281,9 +465,201 @@ impl SupervisorRun {
         self.checklist_proposals = proposals;
         if let Some(merged) = merged {
             self.merged_checklist = merged;
-            self.status = SupervisorRunStatus::ReadyForWorkers;
+            self.discussion_round = 1;
+            self.status = SupervisorRunStatus::Discussing;
         }
         self.touch();
+        Ok(())
+    }
+
+    pub fn record_provider_failure(&mut self, failure: ProviderCallFailure) {
+        self.provider_failures.push(failure);
+        if self.provider_failures.len() > 256 {
+            self.provider_failures.remove(0);
+        }
+        self.touch();
+    }
+
+    /// Attach the planner's explicit specialist graph before discussion starts.
+    /// Every new-flow node must carry a deliverable owned by the same role.
+    pub fn set_planned_nodes(
+        &mut self,
+        nodes: Vec<PlannerTaskNode>,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.contract.is_some()
+            || !self.worker_results.is_empty()
+            || nodes.is_empty()
+            || nodes.len() > crate::task_graph::DEFAULT_MAX_NODES
+            || self.max_discussion_rounds == 0
+            || self.max_discussion_rounds > MAX_DISCUSSION_ROUNDS
+            || nodes.iter().any(|node| node.deliverable.is_none())
+        {
+            return Err(SupervisorError::InvalidDiscussionPlan);
+        }
+        TaskGraph::from_planner(self.id, nodes.clone())
+            .map_err(|_| SupervisorError::InvalidDiscussionPlan)?;
+        self.planned_nodes = nodes;
+        self.discussion_round = 1;
+        self.discussion_proposals.clear();
+        self.contract_draft = None;
+        self.touch();
+        Ok(())
+    }
+
+    /// Record one specialist proposal. The proposal is accepted only for the
+    /// assigned node/role and current bounded round. A completed round is
+    /// merged deterministically into a shared contract draft.
+    pub fn submit_discussion_proposal(
+        &mut self,
+        proposal: DiscussionProposal,
+    ) -> Result<Option<ContractDraft>, SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.planned_nodes.is_empty()
+            || self.contract.is_some()
+            || proposal.round != self.discussion_round
+            || proposal.round == 0
+            || proposal.round > self.max_discussion_rounds
+            || proposal.model_id.is_nil()
+        {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+
+        let Some(node) = self.planned_nodes.iter().find(|node| node.id == proposal.node_id) else {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        };
+        if node.specialist_role != proposal.specialist_role {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+        if self.discussion_proposals.iter().any(|existing| {
+            existing.round == proposal.round && existing.node_id == proposal.node_id
+        }) {
+            return Err(SupervisorError::DuplicateDiscussionProposal);
+        }
+        validate_discussion_proposal(&proposal)?;
+
+        let encoded = serde_json::to_string(&proposal)
+            .map_err(|_| SupervisorError::InvalidDiscussionProposal)?;
+        let current_round_chars = self
+            .discussion_proposals
+            .iter()
+            .filter(|existing| existing.round == proposal.round)
+            .filter_map(|existing| serde_json::to_string(existing).ok())
+            .map(|value| value.chars().count())
+            .sum::<usize>();
+        if current_round_chars.saturating_add(encoded.chars().count())
+            > MAX_DISCUSSION_CHARS_PER_ROUND
+        {
+            return Err(SupervisorError::DiscussionBudgetExceeded);
+        }
+
+        self.discussion_proposals.push(proposal);
+        let current_round_count = self
+            .discussion_proposals
+            .iter()
+            .filter(|item| item.round == self.discussion_round)
+            .count();
+        if current_round_count == self.planned_nodes.len() {
+            let draft = merge_discussion_round(&self.discussion_proposals, self.discussion_round);
+            self.contract_draft = Some(draft.clone());
+            if self.discussion_round < self.max_discussion_rounds {
+                // Round one collects independent proposals. The next round
+                // receives the complete prior-round transcript for reconciliation.
+                self.discussion_round += 1;
+            } else if draft.open_conflicts.is_empty() {
+                self.install_contract(Vec::new())?;
+            }
+            // At the cap, discussion stops. The only valid next operation when
+            // conflicts remain is independent arbiter resolution; round three is rejected.
+        }
+        self.touch();
+        Ok(self.contract_draft.clone())
+    }
+
+    /// Resolve every remaining conflict after the discussion cap. The arbiter
+    /// must be a different model from every specialist who participated.
+    pub fn resolve_contract_conflicts(
+        &mut self,
+        arbiter_model_id: Uuid,
+        resolutions: Vec<ContractResolution>,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.contract.is_some()
+            || self.discussion_round != self.max_discussion_rounds
+            || arbiter_model_id.is_nil()
+        {
+            return Err(SupervisorError::InvalidRunState);
+        }
+        let draft = self
+            .contract_draft
+            .clone()
+            .ok_or(SupervisorError::InvalidDiscussionProposal)?;
+        if draft.open_conflicts.is_empty() {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+        if self
+            .discussion_proposals
+            .iter()
+            .any(|proposal| proposal.model_id == arbiter_model_id)
+        {
+            return Err(SupervisorError::ArbiterMustBeIndependent);
+        }
+
+        let expected = draft.open_conflicts.iter().cloned().collect::<BTreeSet<_>>();
+        let mut actual = BTreeSet::new();
+        if resolutions.iter().any(|resolution| {
+            resolution.decided_by_model_id != arbiter_model_id
+                || resolution.conflict_key.trim().is_empty()
+                || resolution.resolution.trim().is_empty()
+                || resolution.rationale.trim().is_empty()
+                || !actual.insert(resolution.conflict_key.clone())
+        }) || actual != expected
+        {
+            return Err(SupervisorError::IncompleteConflictResolution);
+        }
+        self.install_contract(resolutions)?;
+        self.touch();
+        Ok(())
+    }
+
+    fn install_contract(
+        &mut self,
+        resolutions: Vec<ContractResolution>,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.contract.is_some()
+            || !self.worker_results.is_empty()
+        {
+            return Err(SupervisorError::ContractImmutable);
+        }
+        let draft = self
+            .contract_draft
+            .clone()
+            .ok_or(SupervisorError::InvalidDiscussionProposal)?;
+        if !draft.open_conflicts.is_empty()
+            && (resolutions.len() != draft.open_conflicts.len()
+                || resolutions.iter().any(|item| {
+                    item.resolution.trim().is_empty() || item.rationale.trim().is_empty()
+                }))
+        {
+            return Err(SupervisorError::IncompleteConflictResolution);
+        }
+        self.contract = Some(Contract {
+            id: Uuid::new_v4(),
+            run_id: self.id,
+            version: 1,
+            endpoints: draft.endpoints,
+            data_schema: draft.data_schema,
+            interfaces_exposed: draft.interfaces_exposed,
+            interfaces_needed: draft.interfaces_needed,
+            auth_model: draft.auth_model,
+            naming_conventions: draft.naming_conventions,
+            assumptions: draft.assumptions,
+            open_conflicts: Vec::new(),
+            resolutions,
+            created_at: Utc::now(),
+        });
+        self.status = SupervisorRunStatus::ReadyForWorkers;
         Ok(())
     }
 
@@ -294,6 +670,9 @@ impl SupervisorRun {
         ) {
             return Err(SupervisorError::InvalidRunState);
         }
+        if self.contract.is_none() && !self.planned_nodes.is_empty() {
+            return Err(SupervisorError::MissingContract);
+        }
         if result.worker_id.trim().is_empty()
             || self
                 .worker_results
@@ -302,7 +681,11 @@ impl SupervisorRun {
         {
             return Err(SupervisorError::DuplicateSubmission);
         }
-        let required_workers = required_role_counts(self.assignment_level.as_ref()).1;
+        let required_workers = if self.planned_nodes.is_empty() {
+            required_role_counts(self.assignment_level.as_ref()).1
+        } else {
+            self.planned_nodes.len()
+        };
         let mut results = self.worker_results.clone();
         results.push(result);
         if results.len() > required_workers {
@@ -457,6 +840,146 @@ impl SupervisorRun {
     fn touch(&mut self) {
         self.version += 1;
         self.updated_at = Utc::now();
+    }
+}
+
+fn bounded_text(value: &str, maximum: usize) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= maximum
+}
+
+fn validate_discussion_proposal(
+    proposal: &DiscussionProposal,
+) -> Result<(), SupervisorError> {
+    let valid_list = |values: &[String]| {
+        values.len() <= 64 && values.iter().all(|value| bounded_text(value, 512))
+    };
+    if !valid_list(&proposal.interfaces_exposed)
+        || !valid_list(&proposal.interfaces_needed)
+        || !valid_list(&proposal.naming_conventions)
+        || !valid_list(&proposal.assumptions)
+        || !valid_list(&proposal.conflicts)
+        || proposal.endpoints.len() > 32
+        || proposal.data_schema.len() > 32
+        || proposal
+            .auth_model
+            .as_ref()
+            .is_some_and(|value| !bounded_text(value, 512))
+    {
+        return Err(SupervisorError::InvalidDiscussionProposal);
+    }
+
+    for endpoint in &proposal.endpoints {
+        let request_size = serde_json::to_string(&endpoint.request_schema)
+            .map(|value| value.chars().count())
+            .unwrap_or(usize::MAX);
+        let response_size = serde_json::to_string(&endpoint.response_schema)
+            .map(|value| value.chars().count())
+            .unwrap_or(usize::MAX);
+        if !bounded_text(&endpoint.key, 100)
+            || !bounded_text(&endpoint.method, 12)
+            || !endpoint.method.bytes().all(|byte| byte.is_ascii_alphabetic())
+            || !endpoint.path.starts_with('/')
+            || endpoint.path.len() > 200
+            || endpoint.owner_role != proposal.specialist_role
+            || request_size > 8_000
+            || response_size > 8_000
+        {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+    }
+
+    for schema in &proposal.data_schema {
+        if !bounded_text(&schema.name, 100)
+            || schema.owner_role != proposal.specialist_role
+            || schema.fields.is_empty()
+            || schema.fields.len() > 128
+            || schema.fields.iter().any(|field| {
+                !bounded_text(&field.name, 100) || !bounded_text(&field.field_type, 80)
+            })
+        {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+    }
+    Ok(())
+}
+
+/// Merge one complete round in stable node/key order. Conflicts are explicit
+/// identifiers so a later independent arbiter can resolve every one.
+fn merge_discussion_round(
+    proposals: &[DiscussionProposal],
+    round: u8,
+) -> ContractDraft {
+    let mut round_proposals = proposals
+        .iter()
+        .filter(|proposal| proposal.round == round)
+        .cloned()
+        .collect::<Vec<_>>();
+    round_proposals.sort_by_key(|proposal| proposal.node_id);
+
+    let mut endpoints = BTreeMap::<(String, String), ContractEndpoint>::new();
+    let mut schemas = BTreeMap::<String, ContractDataSchema>::new();
+    let mut exposed = BTreeSet::new();
+    let mut needed = BTreeSet::new();
+    let mut auth_models = BTreeSet::new();
+    let mut naming = BTreeSet::new();
+    let mut assumptions = BTreeSet::new();
+    let mut conflicts = BTreeSet::new();
+
+    for proposal in round_proposals {
+        exposed.extend(proposal.interfaces_exposed);
+        needed.extend(proposal.interfaces_needed);
+        naming.extend(proposal.naming_conventions);
+        assumptions.extend(proposal.assumptions);
+        conflicts.extend(
+            proposal
+                .conflicts
+                .into_iter()
+                .map(|conflict| format!("proposal:{conflict}")),
+        );
+        if let Some(auth_model) = proposal.auth_model {
+            auth_models.insert(auth_model);
+        }
+
+        for mut endpoint in proposal.endpoints {
+            endpoint.method = endpoint.method.to_ascii_uppercase();
+            let key = (endpoint.method.clone(), endpoint.path.clone());
+            if let Some(existing) = endpoints.get(&key) {
+                if existing != &endpoint {
+                    conflicts.insert(format!("endpoint:{}:{}", key.0, key.1));
+                }
+            } else {
+                endpoints.insert(key, endpoint);
+            }
+        }
+
+        for mut schema in proposal.data_schema {
+            schema.fields.sort_by(|left, right| left.name.cmp(&right.name));
+            if let Some(existing) = schemas.get(&schema.name) {
+                if existing != &schema {
+                    conflicts.insert(format!("schema:{}", schema.name));
+                }
+            } else {
+                schemas.insert(schema.name.clone(), schema);
+            }
+        }
+    }
+
+    if auth_models.len() > 1 {
+        conflicts.insert("auth_model".into());
+    }
+    if naming.len() > 1 {
+        conflicts.insert("naming_conventions".into());
+    }
+
+    ContractDraft {
+        endpoints: endpoints.into_values().collect(),
+        data_schema: schemas.into_values().collect(),
+        interfaces_exposed: exposed.into_iter().collect(),
+        interfaces_needed: needed.into_iter().collect(),
+        auth_model: auth_models.into_iter().next(),
+        naming_conventions: naming.into_iter().collect(),
+        assumptions: assumptions.into_iter().collect(),
+        open_conflicts: conflicts.into_iter().collect(),
     }
 }
 
