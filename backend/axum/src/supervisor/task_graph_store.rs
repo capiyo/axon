@@ -1,7 +1,7 @@
 //! MongoDB persistence and bounded concurrent dispatch for supervisor task DAGs.
 use crate::{
     mongo_backend::MongoBackend,
-    task_graph::{Deliverable, PlannerTaskNode, SpecialistRole, TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor, NodeState, TaskPrivacy, TaskRole},
+    task_graph::{NodeState, TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor, TaskPrivacy, TaskRole},
 };
 use futures_util::StreamExt;
 use mongodb::{
