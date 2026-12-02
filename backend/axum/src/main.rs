@@ -295,8 +295,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "127.0.0.1".to_owned()
         }
     });
-    let port = env::var("FORUM_PORT")
-        .ok()
+    let port = env_value("FUTURE_PORT", "FORUM_PORT")
         .or(platform_port)
         .unwrap_or_else(|| "8080".to_owned())
         .parse::<u16>()?;
