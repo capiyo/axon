@@ -923,15 +923,15 @@ impl ChatMemoryStore {
             trace_id: Uuid::parse_str(&document.trace_id)
                 .map_err(|_| ChatMemoryError::InvalidTrace)?,
             workspace_id: Uuid::parse_str(&document.workspace_id)
-                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+                .map_err(|_| ChatMemoryError::InvalidTrace)?,
             requester_user_id: Uuid::parse_str(&document.requester_user_id)
-                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+                .map_err(|_| ChatMemoryError::InvalidTrace)?,
             task_id: Uuid::parse_str(&document.task_id)
-                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+                .map_err(|_| ChatMemoryError::InvalidTrace)?,
             source_chat_id: document.source_chat_id
                 .map(|id| Uuid::parse_str(&id))
                 .transpose()
-                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+                .map_err(|_| ChatMemoryError::InvalidTrace)?,
             prompt_fingerprint: document.prompt_fingerprint,
             created_at: parse_time(&document.created_at),
             memories: serde_json::from_str(&document.memories_json)?,
