@@ -322,7 +322,7 @@ fn default_discussion_round_limit() -> u8 {
 
 fn required_role_counts(level: Option<&TaskLevel>) -> (usize, usize, usize) {
     match level {
-        Some(TaskLevel::Quick) => (0, 1, 0),
+        Some(TaskLevel::Quick) => (1, 1, 1),
         Some(TaskLevel::Normal) => (1, 1, 1),
         Some(TaskLevel::Important) | None => (2, 2, 2),
     }
