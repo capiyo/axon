@@ -1,4 +1,7 @@
-use crate::model_registry::AssignmentDecision;
+use crate::{
+    model_registry::AssignmentDecision,
+    task_graph::{PlannerTaskNode, SpecialistRole, TaskGraph},
+};
 pub use crate::model_registry::TaskLevel;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -9,6 +12,8 @@ use uuid::Uuid;
 pub const REQUIRED_WORKER_COUNT: usize = 2;
 pub const REQUIRED_SUPERVISOR_COUNT: usize = 2;
 pub const MAX_REPAIR_ROUNDS: u8 = 2;
+pub const MAX_DISCUSSION_ROUNDS: u8 = 2;
+pub const MAX_DISCUSSION_CHARS_PER_ROUND: usize = 16_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ChecklistItem {
@@ -38,6 +43,87 @@ pub struct MergedChecklistItem {
     pub acceptance_criteria: Vec<String>,
     pub priority: ChecklistPriority,
     pub proposed_by: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractEndpoint {
+    pub key: String,
+    pub method: String,
+    pub path: String,
+    pub request_schema: serde_json::Value,
+    pub response_schema: serde_json::Value,
+    pub owner_role: SpecialistRole,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractDataField {
+    pub name: String,
+    pub field_type: String,
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractDataSchema {
+    pub name: String,
+    pub fields: Vec<ContractDataField>,
+    pub owner_role: SpecialistRole,
+}
+
+/// One bounded, structured contribution from one assigned specialist in one
+/// discussion round. Model output is data and is validated before merging.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DiscussionProposal {
+    pub round: u8,
+    pub node_id: Uuid,
+    pub specialist_role: SpecialistRole,
+    pub model_id: Uuid,
+    pub interfaces_exposed: Vec<String>,
+    pub interfaces_needed: Vec<String>,
+    pub endpoints: Vec<ContractEndpoint>,
+    pub data_schema: Vec<ContractDataSchema>,
+    pub auth_model: Option<String>,
+    pub naming_conventions: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractDraft {
+    pub endpoints: Vec<ContractEndpoint>,
+    pub data_schema: Vec<ContractDataSchema>,
+    pub interfaces_exposed: Vec<String>,
+    pub interfaces_needed: Vec<String>,
+    pub auth_model: Option<String>,
+    pub naming_conventions: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub open_conflicts: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContractResolution {
+    pub conflict_key: String,
+    pub resolution: String,
+    pub decided_by_model_id: Uuid,
+    pub rationale: String,
+}
+
+/// Versioned contract snapshot. Once installed on a run it is never mutated;
+/// later changes require a new run/version rather than rewriting worker context.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Contract {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub version: u64,
+    pub endpoints: Vec<ContractEndpoint>,
+    pub data_schema: Vec<ContractDataSchema>,
+    pub interfaces_exposed: Vec<String>,
+    pub interfaces_needed: Vec<String>,
+    pub auth_model: Option<String>,
+    pub naming_conventions: Vec<String>,
+    pub assumptions: Vec<String>,
+    pub open_conflicts: Vec<String>,
+    pub resolutions: Vec<ContractResolution>,
+    pub created_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -94,6 +180,7 @@ pub struct SupervisionDecision {
 #[serde(rename_all = "snake_case")]
 pub enum SupervisorRunStatus {
     CollectingChecklists,
+    Discussing,
     ReadyForWorkers,
     WorkersRunning,
     AwaitingChecks,
@@ -128,6 +215,20 @@ pub struct SupervisorRun {
     pub previous_deterministic_checks: Vec<DeterministicCheck>,
     pub checklist_proposals: Vec<ChecklistProposal>,
     pub merged_checklist: Vec<MergedChecklistItem>,
+    #[serde(default)]
+    pub planned_nodes: Vec<PlannerTaskNode>,
+    #[serde(default)]
+    pub discussion_round: u8,
+    #[serde(default = "default_discussion_round_limit")]
+    pub max_discussion_rounds: u8,
+    #[serde(default)]
+    pub discussion_proposals: Vec<DiscussionProposal>,
+    #[serde(default)]
+    pub contract_draft: Option<ContractDraft>,
+    #[serde(default)]
+    pub contract: Option<Contract>,
+    #[serde(default)]
+    pub contract_memory_id: Option<Uuid>,
     pub worker_results: Vec<WorkerResult>,
     pub deterministic_checks: Vec<DeterministicCheck>,
     pub reviews: Vec<SupervisorReview>,
@@ -181,6 +282,28 @@ pub enum SupervisorError {
     DuplicateSubmission,
     #[error("a repair is not available after the configured repair limit")]
     RepairNotAvailable,
+    #[error("specialist discussion requires a valid non-empty planner graph and deliverables")]
+    InvalidDiscussionPlan,
+    #[error("discussion proposal is invalid or does not match its assigned specialist")]
+    InvalidDiscussionProposal,
+    #[error("a specialist has already submitted in this discussion round")]
+    DuplicateDiscussionProposal,
+    #[error("the discussion round exceeds its configured character budget")]
+    DiscussionBudgetExceeded,
+    #[error("the configured discussion round limit has been reached")]
+    DiscussionRoundLimit,
+    #[error("workers cannot start before a shared contract is installed")]
+    MissingContract,
+    #[error("the shared contract is immutable once installed or worker execution begins")]
+    ContractImmutable,
+    #[error("contract conflict resolution requires a different model from all discussion participants")]
+    ArbiterMustBeIndependent,
+    #[error("the arbiter must resolve every open contract conflict with a rationale")]
+    IncompleteConflictResolution,
+}
+
+fn default_discussion_round_limit() -> u8 {
+    MAX_DISCUSSION_ROUNDS
 }
 
 fn required_role_counts(level: Option<&TaskLevel>) -> (usize, usize, usize) {
@@ -218,6 +341,13 @@ impl SupervisorRun {
             previous_deterministic_checks: Vec::new(),
             checklist_proposals: Vec::new(),
             merged_checklist: Vec::new(),
+            planned_nodes: Vec::new(),
+            discussion_round: 0,
+            max_discussion_rounds: MAX_DISCUSSION_ROUNDS,
+            discussion_proposals: Vec::new(),
+            contract_draft: None,
+            contract: None,
+            contract_memory_id: None,
             worker_results: Vec::new(),
             deterministic_checks: Vec::new(),
             reviews: Vec::new(),
@@ -281,7 +411,8 @@ impl SupervisorRun {
         self.checklist_proposals = proposals;
         if let Some(merged) = merged {
             self.merged_checklist = merged;
-            self.status = SupervisorRunStatus::ReadyForWorkers;
+            self.discussion_round = 1;
+            self.status = SupervisorRunStatus::Discussing;
         }
         self.touch();
         Ok(())
@@ -293,6 +424,9 @@ impl SupervisorRun {
             SupervisorRunStatus::ReadyForWorkers | SupervisorRunStatus::WorkersRunning
         ) {
             return Err(SupervisorError::InvalidRunState);
+        }
+        if self.contract.is_none() {
+            return Err(SupervisorError::MissingContract);
         }
         if result.worker_id.trim().is_empty()
             || self
