@@ -350,9 +350,29 @@ async fn execute_discussion_stage(
                 ));
             }
         };
-        run.set_planned_nodes(planned_nodes.clone()).map_err(supervisor_error)?;
-        let graph = crate::task_graph::TaskGraph::from_planner(run.id, planned_nodes)
-            .map_err(|_| api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."))?;
+        if run.set_planned_nodes(planned_nodes.clone()).is_err() {
+            record_invalid_structured_output(
+                &mut run,
+                crate::supervisor::ProviderCallStage::Planner,
+                planner_model_id,
+                None,
+            );
+            run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
+            return Err(api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."));
+        }
+        let graph = match crate::task_graph::TaskGraph::from_planner(run.id, planned_nodes) {
+            Ok(graph) => graph,
+            Err(_) => {
+                record_invalid_structured_output(
+                    &mut run,
+                    crate::supervisor::ProviderCallStage::Planner,
+                    planner_model_id,
+                    None,
+                );
+                run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
+                return Err(api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."));
+            }
+        };
         let store = state.task_graph_store.as_ref().ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
         })?;
