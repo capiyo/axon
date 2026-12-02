@@ -11,7 +11,6 @@ use std::time::Duration;
 use thiserror::Error;
 
 pub const LEXICAL_MEMORY_VECTOR_VERSION: &str = "qoin-algorithm-memory-v1";
-const DIMENSION: usize = 64;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum MemoryVectorProviderError {
@@ -56,8 +55,25 @@ pub fn validate_memory_key(
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct LexicalMemoryVectorProvider;
+#[derive(Debug, Clone, Copy)]
+pub struct LexicalMemoryVectorProvider {
+    dimension: usize,
+}
+
+impl Default for LexicalMemoryVectorProvider {
+    fn default() -> Self {
+        Self { dimension: crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION }
+    }
+}
+
+impl LexicalMemoryVectorProvider {
+    pub fn with_dimension(dimension: usize) -> Result<Self, MemoryVectorProviderError> {
+        if dimension == 0 || dimension > 4096 {
+            return Err(MemoryVectorProviderError::InvalidVector);
+        }
+        Ok(Self { dimension })
+    }
+}
 
 #[async_trait]
 impl MemoryVectorProvider for LexicalMemoryVectorProvider {
@@ -66,7 +82,7 @@ impl MemoryVectorProvider for LexicalMemoryVectorProvider {
     }
 
     async fn key_for_text(&self, text: &str) -> Result<QoinVector, MemoryVectorProviderError> {
-        let mut values = vec![0.0_f32; DIMENSION];
+        let mut values = vec![0.0_f32; self.dimension];
         for token in text
             .split(|character: char| !character.is_alphanumeric())
             .filter(|token| !token.is_empty())
@@ -77,7 +93,7 @@ impl MemoryVectorProvider for LexicalMemoryVectorProvider {
                 hash ^= u64::from(byte);
                 hash = hash.wrapping_mul(0x100000001b3);
             }
-            let index = (hash as usize) % DIMENSION;
+            let index = (hash as usize) % self.dimension;
             let sign = if (hash >> 8) & 1 == 0 { 1.0 } else { -1.0 };
             values[index] += sign;
         }
@@ -219,7 +235,7 @@ mod tests {
 
     #[tokio::test]
     async fn lexical_keys_are_stable_and_normalized() {
-        let provider = LexicalMemoryVectorProvider;
+        let provider = LexicalMemoryVectorProvider::default();
         let first = provider
             .key_for_text("Axon memory QKV retrieval")
             .await
@@ -229,7 +245,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first.values, second.values);
-        assert_eq!(first.values.len(), DIMENSION);
+        assert_eq!(first.values.len(), crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION);
         assert_eq!(first.model_version, LEXICAL_MEMORY_VECTOR_VERSION);
         let norm = first
             .values
@@ -238,6 +254,15 @@ mod tests {
             .sum::<f64>()
             .sqrt();
         assert!((norm - 1.0).abs() < 1e-5);
+    }
+
+    #[tokio::test]
+    async fn lexical_dimension_is_configurable_for_a_model_version() {
+        let provider = LexicalMemoryVectorProvider::with_dimension(128).unwrap();
+        let vector = provider.key_for_text("configurable memory vector").await.unwrap();
+        assert_eq!(vector.values.len(), 128);
+        assert_eq!(vector.model_version, LEXICAL_MEMORY_VECTOR_VERSION);
+        assert!(LexicalMemoryVectorProvider::with_dimension(0).is_err());
     }
 
     #[tokio::test]
