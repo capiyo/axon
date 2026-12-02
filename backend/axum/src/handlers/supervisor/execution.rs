@@ -712,7 +712,7 @@ async fn execute_specialist_workers(
             planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str()),
             truncate(&payload.summary, 180)
         );
-        let artifact = Artifact {
+        let artifact = crate::model::Artifact {
             id: Uuid::new_v4(),
             workspace_id: run.workspace_id,
             title: artifact_title,
