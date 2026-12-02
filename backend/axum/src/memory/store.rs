@@ -33,6 +33,51 @@ pub enum MemoryStoreError {
     NotFound,
 }
 
+
+/// Relationship kinds stored in the workspace-scoped memory graph.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryLinkKind {
+    Similar,
+    DerivedFrom,
+    ContractOf,
+    DeliverableOf,
+    RepairOf,
+}
+
+impl MemoryLinkKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Similar => "similar",
+            Self::DerivedFrom => "derived_from",
+            Self::ContractOf => "contract_of",
+            Self::DeliverableOf => "deliverable_of",
+            Self::RepairOf => "repair_of",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MemoryLink {
+    pub workspace_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub from_id: Uuid,
+    pub to_id: Uuid,
+    pub kind: MemoryLinkKind,
+    pub score: f64,
+    pub model_version: String,
+    pub created_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MemoryLinkTrace {
+    pub from_id: Uuid,
+    pub to_id: Uuid,
+    pub kind: MemoryLinkKind,
+    pub score: f64,
+    pub model_version: String,
+}
+
 #[derive(Clone)]
 pub struct MemoryStore {
     repository: Arc<MongoMemoryRepository>,
@@ -75,6 +120,26 @@ fn verification_label(value: crate::memory_system::Verification) -> &'static str
         crate::memory_system::Verification::Verified => "verified",
         crate::memory_system::Verification::Rejected => "rejected",
     }
+}
+
+fn parse_link_kind(value: &str) -> Option<MemoryLinkKind> {
+    match value {
+        "similar" => Some(MemoryLinkKind::Similar),
+        "derived_from" => Some(MemoryLinkKind::DerivedFrom),
+        "contract_of" => Some(MemoryLinkKind::ContractOf),
+        "deliverable_of" => Some(MemoryLinkKind::DeliverableOf),
+        "repair_of" => Some(MemoryLinkKind::RepairOf),
+        _ => None,
+    }
+}
+
+fn cosine_similarity(left: &[f32], right: &[f32]) -> f64 {
+    if left.is_empty() || left.len() != right.len() { return -1.0; }
+    let dot = left.iter().zip(right).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>();
+    let left_norm = left.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+    let right_norm = right.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+    if left_norm <= f64::EPSILON || right_norm <= f64::EPSILON { return -1.0; }
+    (dot / (left_norm * right_norm)).clamp(-1.0, 1.0)
 }
 
 impl MemoryStore {
@@ -194,6 +259,9 @@ impl MemoryStore {
                 created_at,
                 vector,
             )
+            .await?;
+        self.repository
+            .link_similar_chat_messages(workspace_id, owner_id, message_id, provider.model_version(), 5)
             .await
     }
 
@@ -242,6 +310,34 @@ impl MemoryStore {
                 vector,
             )
             .await
+    }
+
+    /// Add a supervisor-owned structural edge. UUID endpoints and workspace
+    /// ownership are checked by the caller; the unique index makes retries safe.
+    pub async fn upsert_structural_link(
+        &self,
+        workspace_id: Uuid,
+        from_id: Uuid,
+        to_id: Uuid,
+        kind: MemoryLinkKind,
+        owner_id: Option<Uuid>,
+    ) -> Result<(), MemoryStoreError> {
+        if kind == MemoryLinkKind::Similar || from_id == to_id {
+            return Err(MemoryStoreError::NotFound);
+        }
+        self.repository.upsert_link(MemoryLink {
+            workspace_id, owner_id, from_id, to_id, kind,
+            score: 1.0, model_version: "structural-v1".into(), created_at: Utc::now(),
+        }).await
+    }
+
+    pub async fn links_for_entity(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        memory_id: Uuid,
+    ) -> Result<Vec<MemoryLink>, MemoryStoreError> {
+        self.repository.links_for_entity(workspace_id, Some(owner_id), memory_id).await
     }
 
     /// Retrieve the most relevant historical messages and chat summaries belonging to this user.
@@ -337,6 +433,18 @@ pub struct ChatHistoryHit {
     pub content: String,
     pub created_at: chrono::DateTime<Utc>,
     pub attention: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoMemoryLinkDocument {
+    workspace_id: String,
+    owner_id: Option<String>,
+    from_id: String,
+    to_id: String,
+    kind: String,
+    score: f64,
+    model_version: String,
+    created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -654,6 +762,123 @@ impl MongoMemoryRepository {
         }
         session.commit_transaction().await.map_err(Self::db_error)?;
         Ok(removed)
+    }
+
+    async fn upsert_link(&self, link: MemoryLink) -> Result<(), MemoryStoreError> {
+        let collection = self.backend.collection::<MongoMemoryLinkDocument>("memory_links");
+        let filter = mongodb::bson::doc! {
+            "from_id": link.from_id.to_string(),
+            "to_id": link.to_id.to_string(),
+            "kind": link.kind.as_str(),
+        };
+        collection.update_one(
+            filter,
+            mongodb::bson::doc! { "$set": {
+                "workspace_id": link.workspace_id.to_string(),
+                "owner_id": link.owner_id.map(|id| id.to_string()),
+                "from_id": link.from_id.to_string(),
+                "to_id": link.to_id.to_string(),
+                "kind": link.kind.as_str(),
+                "score": link.score,
+                "model_version": &link.model_version,
+            }, "$setOnInsert": { "created_at": link.created_at.to_rfc3339() } },
+            mongodb::options::UpdateOptions::builder().upsert(true).build(),
+        ).await.map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    async fn links_for_entity(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Option<Uuid>,
+        memory_id: Uuid,
+    ) -> Result<Vec<MemoryLink>, MemoryStoreError> {
+        let owner_filter = match owner_id {
+            Some(owner) => mongodb::bson::doc! { "$or": [
+                { "owner_id": owner.to_string() },
+                { "owner_id": mongodb::bson::Bson::Null },
+            ]},
+            None => mongodb::bson::doc! { "owner_id": mongodb::bson::Bson::Null },
+        };
+        let mut filter = mongodb::bson::doc! {
+            "workspace_id": workspace_id.to_string(),
+            "$or": [
+                { "from_id": memory_id.to_string() },
+                { "to_id": memory_id.to_string() },
+            ],
+        };
+        filter.extend(owner_filter);
+        let mut cursor = self.backend.collection::<MongoMemoryLinkDocument>("memory_links")
+            .find(filter, mongodb::options::FindOptions::builder().limit(Some(100)).build())
+            .await.map_err(Self::db_error)?;
+        let mut links = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            let (Ok(from_id), Ok(to_id)) = (Uuid::parse_str(&document.from_id), Uuid::parse_str(&document.to_id)) else {
+                continue;
+            };
+            let Some(kind) = parse_link_kind(&document.kind) else { continue; };
+            links.push(MemoryLink {
+                workspace_id,
+                owner_id: document.owner_id.as_deref().and_then(|value| Uuid::parse_str(value).ok()),
+                from_id, to_id, kind, score: document.score,
+                model_version: document.model_version,
+                created_at: chrono::DateTime::parse_from_rfc3339(&document.created_at)
+                    .map(|value| value.with_timezone(&Utc)).unwrap_or_else(|_| Utc::now()),
+            });
+        }
+        Ok(links)
+    }
+
+    async fn link_similar_chat_messages(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        message_id: Uuid,
+        model_version: &str,
+        top_k: usize,
+    ) -> Result<(), MemoryStoreError> {
+        let collection = self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors");
+        let scope = chat_vector_scope_filter(workspace_id, owner_id, model_version);
+        let mut source_filter = scope.clone();
+        source_filter.insert("message_id", message_id.to_string());
+        let Some(source) = collection.find_one(source_filter, None).await.map_err(Self::db_error)? else {
+            return Err(MemoryStoreError::NotFound);
+        };
+        let source_key = crate::memory_architecture::QoinVector {
+            values: source.values.clone(),
+            model_version: source.model_version.clone(),
+        };
+        source_key.validate()?;
+        let mut cursor = collection.find(
+            scope,
+            mongodb::options::FindOptions::builder().sort(mongodb::bson::doc! { "created_at": -1 }).limit(Some(5_000)).build(),
+        ).await.map_err(Self::db_error)?;
+        let threshold = crate::memory_intelligence::QoinScoringConfig::default().strong_semantic_similarity_threshold;
+        let mut candidates = Vec::new();
+        while let Some(candidate) = cursor.try_next().await.map_err(Self::db_error)? {
+            if candidate.message_id == message_id.to_string() { continue; }
+            let key = crate::memory_architecture::QoinVector {
+                values: candidate.values.clone(),
+                model_version: candidate.model_version.clone(),
+            };
+            if key.model_version != source_key.model_version || key.values.len() != source_key.values.len() {
+                continue;
+            }
+            let score = cosine_similarity(&source_key.values, &key.values);
+            if score >= threshold {
+                candidates.push((score, candidate));
+            }
+        }
+        candidates.sort_by(|left, right| right.0.total_cmp(&left.0).then_with(|| left.1.message_id.cmp(&right.1.message_id)));
+        for (score, candidate) in candidates.into_iter().take(top_k.clamp(1, 20)) {
+            let to_id = Uuid::parse_str(&candidate.message_id).map_err(|_| MemoryStoreError::NotFound)?;
+            self.upsert_link(MemoryLink {
+                workspace_id, owner_id: Some(owner_id), from_id: message_id, to_id,
+                kind: MemoryLinkKind::Similar, score,
+                model_version: model_version.to_owned(), created_at: Utc::now(),
+            }).await?;
+        }
+        Ok(())
     }
 
     async fn chat_vector_is_current(
