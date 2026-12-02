@@ -202,6 +202,23 @@ struct SessionDocument {
     created_at: DateTime<Utc>,
 }
 
+
+/// Latest complete Qoin prompt-to-prompt map for one private chat session.
+/// Each successful message index rebuilds this document from all indexed
+/// messages for the same workspace, owner, chat, and embedding model.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionQoinDocument {
+    #[serde(rename = "_id")]
+    id: String,
+    workspace_id: String,
+    owner_user_id: String,
+    session_id: String,
+    model_version: String,
+    revision: i64,
+    updated_at: DateTime<Utc>,
+    representation: crate::qoin_algorithm::SessionQoinRepresentation,
+}
+
 #[derive(Clone)]
 pub struct MemoryEpochCoordinator {
     backend: MongoBackend,
@@ -359,6 +376,54 @@ impl MemoryEpochCoordinator {
             event_type: "chat_message_indexed".into(),
             occurred_at: Utc::now(),
         }).await?;
+
+        // Rebuild the complete session relationship map from every indexed
+        // prompt in this chat. The owner and model version are part of the
+        // query/key so no other user's vectors can enter this representation.
+        let mut cursor = self.backend.collection::<IndexedMemory>("memory_vector_index")
+            .find(doc! {
+                "workspace_id": input.workspace_id.to_string(),
+                "chat_id": input.chat_id.to_string(),
+                "owner_user_id": owner,
+                "source_kind": "chat_message",
+                "status": "approved",
+                "vector.model_version": &input.vector.model_version,
+            }, Some(mongodb::options::FindOptions::builder()
+                .sort(doc! { "source_event_sequence": 1 })
+                .build()))
+            .await?;
+        let mut prompts = Vec::new();
+        while let Some(item) = cursor.try_next().await? {
+            prompts.push(crate::qoin_algorithm::SessionPromptVector {
+                prompt_id: item.memory_id,
+                sequence: item.source_event_sequence.max(0) as u64,
+                vector: item.vector.values,
+            });
+        }
+        if !prompts.is_empty() {
+            let representation = crate::qoin_algorithm::map_session(
+                &input.chat_id.to_string(),
+                &prompts,
+                crate::qoin_algorithm::SessionQoinConfig::default(),
+            ).map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
+            let map_id = format!(
+                "{}:{}:{}:{}",
+                input.workspace_id, owner, input.chat_id, input.vector.model_version
+            );
+            let collection = self.backend.collection::<SessionQoinDocument>("qoin_session_maps");
+            let current = collection.find_one(doc! { "_id": &map_id }, None).await?;
+            let revision = current.map(|document| document.revision + 1).unwrap_or(1);
+            self.backend.replace_one("qoin_session_maps", doc! { "_id": &map_id }, SessionQoinDocument {
+                id: map_id,
+                workspace_id: input.workspace_id.to_string(),
+                owner_user_id: owner,
+                session_id: input.chat_id.to_string(),
+                model_version: input.vector.model_version.clone(),
+                revision,
+                updated_at: Utc::now(),
+                representation,
+            }).await?;
+        }
         Ok(())
     }
 
