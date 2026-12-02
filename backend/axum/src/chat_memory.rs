@@ -195,6 +195,18 @@ fn default_index_status() -> String {
     "pending".to_owned()
 }
 
+fn task_trace_scope_filter(
+    workspace_id: Uuid,
+    task_id: Uuid,
+    requester_user_id: Uuid,
+) -> mongodb::bson::Document {
+    doc! {
+        "workspace_id": workspace_id.to_string(),
+        "task_id": task_id.to_string(),
+        "requester_user_id": requester_user_id.to_string(),
+    }
+}
+
 fn actor_id(actor: &str) -> Option<Uuid> {
     actor
         .strip_prefix("human:")
@@ -897,11 +909,7 @@ impl ChatMemoryStore {
             .backend
             .collection::<TaskMemoryRetrievalTraceDocument>("task_memory_retrieval_traces")
             .find(
-                doc! {
-                    "workspace_id": workspace_id.to_string(),
-                    "task_id": task_id.to_string(),
-                    "requester_user_id": requester_user_id.to_string(),
-                },
+                task_trace_scope_filter(workspace_id, task_id, requester_user_id),
                 mongodb::options::FindOptions::builder()
                     .sort(doc! { "created_at": -1 })
                     .limit(Some(1))
@@ -1063,5 +1071,24 @@ impl ChatMemoryStore {
             .replace_one(filter, memory_document(&entry), None)
             .await?;
         Ok(Some(entry))
+    }
+}
+
+
+#[cfg(test)]
+mod retrieval_trace_scope_tests {
+    use super::*;
+
+    #[test]
+    fn retrieval_trace_filter_isolated_by_workspace_task_and_requester() {
+        let workspace = Uuid::new_v4();
+        let task = Uuid::new_v4();
+        let requester = Uuid::new_v4();
+        let expected = task_trace_scope_filter(workspace, task, requester);
+        assert_eq!(expected.get_str("workspace_id").unwrap(), workspace.to_string());
+        assert_eq!(expected.get_str("task_id").unwrap(), task.to_string());
+        assert_eq!(expected.get_str("requester_user_id").unwrap(), requester.to_string());
+        assert_ne!(expected, task_trace_scope_filter(Uuid::new_v4(), task, requester));
+        assert_ne!(expected, task_trace_scope_filter(workspace, task, Uuid::new_v4()));
     }
 }
