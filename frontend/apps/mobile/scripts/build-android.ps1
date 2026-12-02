@@ -9,7 +9,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $MobileRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $RepoRoot = (Resolve-Path (Join-Path $MobileRoot "..\\..\\..")).Path
-$BuildRoot = "D:\\AxonBuild"
+$BuildRoot = "D:\\FutureBuild"
 $env:GRADLE_USER_HOME = Join-Path $BuildRoot "gradle"
 $env:npm_config_cache = Join-Path $BuildRoot "npm"
 $env:TEMP = Join-Path $BuildRoot "tmp"
@@ -122,20 +122,20 @@ $CredentialFile = Join-Path $CredentialDirectory "funspot-keystore-password.dpap
 Ensure-Directory $CredentialDirectory
 
 Write-Step "Checking Android signing identity."
-$Keystore = if ($env:AXON_ANDROID_KEYSTORE) { $env:AXON_ANDROID_KEYSTORE } else { $DefaultKeystore }
-$Alias = if ($env:AXON_ANDROID_KEY_ALIAS) { $env:AXON_ANDROID_KEY_ALIAS } else { "funzykey" }
+$Keystore = if ($env:FUTURE_ANDROID_KEYSTORE) { $env:FUTURE_ANDROID_KEYSTORE } else { $DefaultKeystore }
+$Alias = if ($env:FUTURE_ANDROID_KEY_ALIAS) { $env:FUTURE_ANDROID_KEY_ALIAS } else { "funzykey" }
 if (-not (Test-Path -LiteralPath $Keystore -PathType Leaf)) {
-    throw "Original signing keystore not found at '$Keystore'. Keep 'funspot-upload.jks' in the Axon repository root. Do not generate a replacement key."
+    throw "Original signing keystore not found at '$Keystore'. Keep 'funspot-upload.jks' in the Future repository root. Do not generate a replacement key."
 }
 Write-Step "Selecting APK signing mode."
 $UseDebugSigning = $false
-if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
+if ([string]::IsNullOrWhiteSpace($env:FUTURE_ANDROID_KEYSTORE_PASSWORD)) {
     if (Test-Path -LiteralPath $CredentialFile -PathType Leaf) {
         try {
             $encryptedPassword = (Get-Content -LiteralPath $CredentialFile -Raw).Trim()
             if ([string]::IsNullOrWhiteSpace($encryptedPassword)) { throw "Credential cache is empty." }
             $securePassword = ConvertTo-SecureString -String $encryptedPassword -ErrorAction Stop
-            $env:AXON_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
+            $env:FUTURE_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
         } catch {
             Write-Step "Upload-key cache unavailable; building with standard Android debug signing."
             $UseDebugSigning = $true
@@ -150,10 +150,10 @@ if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) {
     Write-Step "Using the supplied upload-signing credential for this build."
 }
 if (-not $UseDebugSigning) {
-    if ([string]::IsNullOrWhiteSpace($env:AXON_ANDROID_KEYSTORE_PASSWORD)) { throw "Android upload signing credential resolved to an empty value." }
-    if (-not $env:AXON_ANDROID_KEY_PASSWORD) { $env:AXON_ANDROID_KEY_PASSWORD = $env:AXON_ANDROID_KEYSTORE_PASSWORD }
-    $env:AXON_ANDROID_KEY_ALIAS = $Alias
-    $env:AXON_ANDROID_KEYSTORE = $Keystore
+    if ([string]::IsNullOrWhiteSpace($env:FUTURE_ANDROID_KEYSTORE_PASSWORD)) { throw "Android upload signing credential resolved to an empty value." }
+    if (-not $env:FUTURE_ANDROID_KEY_PASSWORD) { $env:FUTURE_ANDROID_KEY_PASSWORD = $env:FUTURE_ANDROID_KEYSTORE_PASSWORD }
+    $env:FUTURE_ANDROID_KEY_ALIAS = $Alias
+    $env:FUTURE_ANDROID_KEYSTORE = $Keystore
 }
 
 Push-Location $MobileRoot
@@ -307,16 +307,16 @@ try {
     if (-not (Test-Path $gradleFile)) { throw "Missing generated Gradle file: $gradleFile" }
     $gradle = Get-Content -Raw $gradleFile
 
-    if ($gradle -notmatch "AXON_FUNSPOT_RELEASE_SIGNING") {
+    if ($gradle -notmatch "FUTURE_FUNSPOT_RELEASE_SIGNING") {
         $signingBlock = @'
 
-    // AXON_FUNSPOT_RELEASE_SIGNING: credentials are read from process environment only.
+    // FUTURE_FUNSPOT_RELEASE_SIGNING: credentials are read from process environment only.
     signingConfigs {
         release {
-            storeFile file(System.getenv("AXON_ANDROID_KEYSTORE"))
-            storePassword System.getenv("AXON_ANDROID_KEYSTORE_PASSWORD")
-            keyAlias System.getenv("AXON_ANDROID_KEY_ALIAS")
-            keyPassword System.getenv("AXON_ANDROID_KEY_PASSWORD")
+            storeFile file(System.getenv("FUTURE_ANDROID_KEYSTORE"))
+            storePassword System.getenv("FUTURE_ANDROID_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("FUTURE_ANDROID_KEY_ALIAS")
+            keyPassword System.getenv("FUTURE_ANDROID_KEY_PASSWORD")
         }
     }
 '@
@@ -373,7 +373,7 @@ try {
     } finally { Pop-Location }
 } finally {
     Write-Step "Clearing signing secrets from the process environment."
-    Remove-Item Env:AXON_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
-    Remove-Item Env:AXON_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item Env:FUTURE_ANDROID_KEY_PASSWORD -ErrorAction SilentlyContinue
     Pop-Location
 }

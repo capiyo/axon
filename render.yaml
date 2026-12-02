@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: forum-api
+    name: future-api
     runtime: docker
     plan: starter
     dockerfilePath: ./Dockerfile
@@ -22,17 +22,17 @@ services:
       - key: FIREBASE_PROJECT_ID
         value: funzy-d56d7
       - key: FORUM_ALLOWED_ORIGINS
-        value: https://forum.onrender.com
+        value: https://future.onrender.com
 
   - type: web
-    name: forum
+    name: future
     runtime: static
     rootDir: frontend/apps/web
     buildCommand: npm install && npm run build
     staticPublishPath: dist
     envVars:
       - key: VITE_FORUM_API_URL
-        value: https://forum-api.onrender.com
+        value: https://future-api.onrender.com
       - key: VITE_FIREBASE_API_KEY
         value: AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY
       - key: VITE_FIREBASE_AUTH_DOMAIN
