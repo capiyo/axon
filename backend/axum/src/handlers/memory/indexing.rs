@@ -22,7 +22,7 @@ pub async fn index_memory(
         if task.workspace_id != workspace_id {
             return Err(error(StatusCode::BAD_REQUEST, "Task scope does not belong to this workspace."));
         }
-        if input.visibility == "task_shared" && task.assignee_agent_id != input.owner_agent_id {
+        if input.visibility == "task_shared" && !input.owner_agent_id.is_some_and(|owner| owner == task.assignee_agent_id) {
             return Err(error(StatusCode::FORBIDDEN, "Task-shared memory must be indexed for the assigned agent."));
         }
     }
