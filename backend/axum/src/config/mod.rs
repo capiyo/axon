@@ -72,10 +72,10 @@ impl BackendConfig {
                 let collection = env_value("FUTURE_MONGODB_COLLECTION", "FORUM_MONGODB_COLLECTION")
                     .unwrap_or_else(|| "memory_documents".to_owned());
                 if database.trim().is_empty() {
-                    return Err(ConfigError::EmptyValue("FORUM_MONGODB_DATABASE"));
+                    return Err(ConfigError::EmptyValue("FUTURE_MONGODB_DATABASE"));
                 }
                 if collection.trim().is_empty() {
-                    return Err(ConfigError::EmptyValue("FORUM_MONGODB_COLLECTION"));
+                    return Err(ConfigError::EmptyValue("FUTURE_MONGODB_COLLECTION"));
                 }
                 Some(MongoSettings {
                     uri,
