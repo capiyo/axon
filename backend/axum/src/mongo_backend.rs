@@ -20,6 +20,8 @@ pub enum MongoBackendError {
     InvalidConfiguration,
     #[error("MongoDB operation failed: {0}")]
     Mongo(#[from] mongodb::error::Error),
+    #[error("Cannot migrate index {index} on collection {collection} to unique: duplicate key values already exist")]
+    UniqueIndexMigrationBlocked { collection: String, index: String },
 }
 
 #[derive(Clone)]
@@ -27,6 +29,22 @@ pub struct MongoBackend {
     client: Client,
     database: Database,
     transactions_supported: bool,
+}
+
+
+/// Build a bounded aggregation that detects whether a compound key contains
+/// duplicate values before replacing a non-unique index with a unique one.
+fn duplicate_key_pipeline(keys: &Document) -> Vec<Document> {
+    let mut grouped_fields = Document::new();
+    for (field, _) in keys {
+        grouped_fields.insert(field, format!("${field}"));
+    }
+
+    vec![
+        doc! { "$group": { "_id": grouped_fields, "count": { "$sum": 1 } } },
+        doc! { "$match": { "count": { "$gt": 1 } } },
+        doc! { "$limit": 1 },
+    ]
 }
 
 impl MongoBackend {
@@ -598,9 +616,54 @@ impl MongoBackend {
         keys: Document,
         unique: bool,
     ) -> Result<(), MongoBackendError> {
+        let documents = self.database.collection::<Document>(collection);
+        let mut indexes = documents.list_indexes(None).await?;
+
+        // MongoDB treats an index's uniqueness as part of its specification.
+        // Calling create_index with the same key/name but a changed unique flag
+        // fails with IndexKeySpecsConflict. Reconcile an existing same-key index
+        // explicitly so deploys remain safe across schema upgrades.
+        while let Some(existing) = indexes.try_next().await? {
+            if existing.keys != keys {
+                continue;
+            }
+
+            let existing_unique = existing
+                .options
+                .as_ref()
+                .and_then(|options| options.unique)
+                .unwrap_or(false);
+
+            if existing_unique || !unique {
+                // An existing unique index also satisfies a non-unique lookup
+                // requirement; never weaken an already-enforced constraint.
+                return Ok(());
+            }
+
+            if unique {
+                let pipeline = duplicate_key_pipeline(&keys);
+                let mut duplicates = documents.aggregate(pipeline, None).await?;
+                if duplicates.try_next().await?.is_some() {
+                    let index_name = existing
+                        .options
+                        .as_ref()
+                        .and_then(|options| options.name.clone())
+                        .unwrap_or_else(|| "unnamed".to_owned());
+                    return Err(MongoBackendError::UniqueIndexMigrationBlocked {
+                        collection: collection.to_owned(),
+                        index: index_name,
+                    });
+                }
+            }
+
+            if let Some(name) = existing.options.and_then(|options| options.name) {
+                documents.drop_index(name.as_str(), None).await?;
+            }
+            break;
+        }
+
         let options = IndexOptions::builder().unique(unique).build();
-        self.database
-            .collection::<Document>(collection)
+        documents
             .create_index(
                 IndexModel::builder().keys(keys).options(options).build(),
                 None,
@@ -612,5 +675,32 @@ impl MongoBackend {
     #[allow(dead_code)]
     pub(crate) fn client(&self) -> &Client {
         &self.client
+    }
+}
+
+#[cfg(test)]
+mod index_migration_tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_key_pipeline_groups_every_compound_index_field() {
+        let pipeline = duplicate_key_pipeline(&doc! {
+            "workspace_id": 1,
+            "sequence": 1
+        });
+
+        assert_eq!(
+            pipeline[0].get_document("$group").unwrap()
+                .get_document("_id").unwrap(),
+            &doc! {
+                "workspace_id": "$workspace_id",
+                "sequence": "$sequence"
+            }
+        );
+        assert_eq!(
+            pipeline[1],
+            doc! { "$match": { "count": { "$gt": 1 } } }
+        );
+        assert_eq!(pipeline[2], doc! { "$limit": 1 });
     }
 }
