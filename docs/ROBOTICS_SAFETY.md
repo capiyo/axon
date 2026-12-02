@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Axon coordinates people, software agents, simulators, and physical devices. Robotics is a first-class domain, but this implementation is a protocol and validation foundation only. It does not connect to hardware and cannot dispatch actuator commands.
+Future coordinates people, software agents, simulators, and physical devices. Robotics is a first-class domain, but this implementation is a protocol and validation foundation only. It does not connect to hardware and cannot dispatch actuator commands.
 
 ## Trust boundary
 
@@ -10,8 +10,8 @@ Axon coordinates people, software agents, simulators, and physical devices. Robo
 2. Every proposal must be attributed to an authenticated requester and checked against workspace/device grants.
 3. Models can create proposals, not approvals. Deterministic policy code makes authorization decisions outside the model.
 4. Proposals are time-bounded, sequence-ordered, and idempotent records. Gateways must reject replay, stale sequence numbers, expired proposals, and mismatched device identities.
-5. Device-local safety controllers and hardware interlocks remain authoritative. Axon cannot override them.
-6. Emergency stop is local and independent of Axon, network connectivity, cloud services, and model availability. A remote stop request may supplement but never replace the physical stop path.
+5. Device-local safety controllers and hardware interlocks remain authoritative. Future cannot override them.
+6. Emergency stop is local and independent of Future, network connectivity, cloud services, and model availability. A remote stop request may supplement but never replace the physical stop path.
 7. A validated proposal is still not dispatch authorization. A future gateway must perform a second device-local check immediately before actuation.
 
 ## Initial AXP records

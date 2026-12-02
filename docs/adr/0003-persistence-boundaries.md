@@ -1,13 +1,13 @@
-# ADR 0003: Persistence boundaries for desktop and hosted Axon
+# ADR 0003: Persistence boundaries for desktop and hosted Future
 
 - Status: Accepted for implementation planning
 - Date: 2026-11-08
 
 ## Context
 
-Axon's current Axum application stores workspaces, agents, artifacts, tasks, audit events, and simulator telemetry in process-local memory. The Tauri desktop host starts that API inside the desktop process. This is useful for development, but every record is lost when the application exits. The desktop client therefore cannot yet serve as a dependable personal workspace.
+Future's current Axum application stores workspaces, agents, artifacts, tasks, audit events, and simulator telemetry in process-local memory. The Tauri desktop host starts that API inside the desktop process. This is useful for development, but every record is lost when the application exits. The desktop client therefore cannot yet serve as a dependable personal workspace.
 
-Axon also needs a shared service for collaboration across devices and independently running agents. A single embedded database is not a substitute for that shared service.
+Future also needs a shared service for collaboration across devices and independently running agents. A single embedded database is not a substitute for that shared service.
 
 ## Decision
 

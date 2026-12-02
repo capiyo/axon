@@ -1,21 +1,21 @@
-# Axon Supervisor Engine
+# Future Supervisor Engine
 
 **Current change status:** Persistent DAG checkpointing and restart recovery are implemented (unbuilt). No build or tests have been run for this change.
 
 ## Purpose
 
-Axon treats completion as a claim that must be independently checked, not as a statement made by the worker that performed the task. The supervisor engine is deterministic policy code in the Rust/Axum authority. Model providers may propose checklists and reviews, but they cannot change the merge, retry limit, evidence requirements, or final state rules.
+Future treats completion as a claim that must be independently checked, not as a statement made by the worker that performed the task. The supervisor engine is deterministic policy code in the Rust/Axum authority. Model providers may propose checklists and reviews, but they cannot change the merge, retry limit, evidence requirements, or final state rules.
 
 ## Execution contract
 
 A supervisor run is designed around this sequence:
 
 1. Two independent checklist writers produce separate acceptance checklists.
-2. Axon merges the proposals deterministically. An item is `REQUIRED` only when both writers independently include the same normalized key and mark it required. Every other proposed item is `OPTIONAL`.
+2. Future merges the proposals deterministically. An item is `REQUIRED` only when both writers independently include the same normalized key and mark it required. Every other proposed item is `OPTIONAL`.
 3. Two workers receive the merged checklist and bounded task context. They execute independently and return artifacts/evidence.
-4. Axon runs deterministic checks against the resulting artifacts (tests, builds, formatting, schema and policy checks). Model assertions are not deterministic checks.
+4. Future runs deterministic checks against the resulting artifacts (tests, builds, formatting, schema and policy checks). Model assertions are not deterministic checks.
 5. Two independent supervisors review the worker outputs and check evidence.
-6. Axon accepts only when both supervisors approve with evidence and every deterministic check passes.
+6. Future accepts only when both supervisors approve with evidence and every deterministic check passes.
 7. A failed check or a request for changes causes a repair round. At most two repair rounds are allowed. A run that still fails after the second repair is marked failed; there is no unbounded retry loop.
 
 The Rust implementation in `backend/axum/src/supervisor/domain.rs` provides the deterministic checklist merge, two-worker evidence validation, final review decision functions, and a guarded run state machine. Workspace-scoped Axum routes persist run snapshots through the MongoDB entity store and write corresponding audit events. The core is intentionally provider-neutral and has no direct model API dependency.
@@ -50,9 +50,9 @@ A review cannot turn a failed deterministic check into a pass. An empty review s
 ## Security boundaries
 
 - Checklist proposals, worker outputs and supervisor reviews are untrusted model/provider input.
-- Axon owns run identity, workspace authorization, state transitions, retry count and final decision.
+- Future owns run identity, workspace authorization, state transitions, retry count and final decision.
 - Provider credentials are never placed in task context or returned to the browser.
-- Evidence records must point to artifacts or deterministic check results that Axon can resolve; a free-form model assertion is not proof.
+- Evidence records must point to artifacts or deterministic check results that Future can resolve; a free-form model assertion is not proof.
 - Worker and supervisor roles must use independent provider calls or independently configured agents. Reusing one response under two labels does not satisfy independence.
 - No worker or supervisor receives broad workspace access by default. Context is scoped to the task and explicitly selected artifacts.
 
@@ -95,7 +95,7 @@ The task-graph document owns the run lease. Atomic `find_one_and_update` claims 
 
 The provider loader reads `config/providers.json`, overridden by `AXON_PROVIDERS_FILE`. A missing file is an empty cloud-provider pool with a warning. API keys may be supplied in the local file or through the documented provider-specific environment variables; placeholder keys are skipped. Local loopback providers may omit keys. The loader never serializes or logs credentials.
 
-Each configured provider/model pair receives a deterministic UUIDv5 agent identity derived from `<provider-id>:<model-id>` under the fixed Axon provider-agent namespace. The external provider id remains a string and is distinct from the agent UUID. `free_only` filters explicit models to those marked `free: true`.
+Each configured provider/model pair receives a deterministic UUIDv5 agent identity derived from `<provider-id>:<model-id>` under the fixed Future provider-agent namespace. The external provider id remains a string and is distinct from the agent UUID. `free_only` filters explicit models to those marked `free: true`.
 
 A non-replica-set MongoDB deployment disables task-graph autonomous execution and fenced artifact writes while leaving the ordinary API online. `GET /api/v1/admin/providers` reports `execution_enabled` and the reason. The current implementation uses transactions for fenced artifacts only when replica-set support is present.
 
@@ -104,7 +104,7 @@ A non-replica-set MongoDB deployment disables task-graph autonomous execution an
 
 ## Provider/model Agent synchronization and runtime reload (implemented, unbuilt)
 
-At startup and through platform-admin `POST /api/v1/admin/providers/reload`, Axon reads the configured provider file, upserts each provider/model pair as an Agent using its stable UUIDv5 identity, and constructs an in-memory `AgentRuntime` for each usable model. Existing Agent success statistics, creation metadata and status are preserved on reload. Provider/model pairs that disappear from the configuration are retained and marked disabled. Provider credentials remain encapsulated by process-local runtime objects and are not written to Agent documents or audit metadata.
+At startup and through platform-admin `POST /api/v1/admin/providers/reload`, Future reads the configured provider file, upserts each provider/model pair as an Agent using its stable UUIDv5 identity, and constructs an in-memory `AgentRuntime` for each usable model. Existing Agent success statistics, creation metadata and status are preserved on reload. Provider/model pairs that disappear from the configuration are retained and marked disabled. Provider credentials remain encapsulated by process-local runtime objects and are not written to Agent documents or audit metadata.
 
 `GET /api/v1/admin/providers` includes configured Agent count, active runtime count and sanitized configuration warnings in addition to the existing provider registry and execution status. The reload endpoint and status endpoint require platform-admin authorization. The configured provider `kind` selects the runtime wire protocol, including explicit Anthropic-compatible configuration.
 
@@ -124,7 +124,7 @@ Every `TaskNode` now carries typed `role` (`planner`, `coder`, `reviewer`, `test
 
 Nodes with no eligible provider can be checkpointed as `blocked_no_eligible_agent` without consuming a task attempt. The reason, role and privacy are included in the platform-admin provider status response. Blocked nodes are re-evaluated when their graph is resumed; the admin provider reload endpoint also schedules incomplete graphs so a newly eligible provider can make them runnable. This policy schema and blocked-state handling are **implemented (unbuilt)**.
 
-The authenticated task-graph creation endpoint accepts planner-produced node JSON directly, or invokes a private-safe Planner Agent when the request omits `nodes` (an empty JSON object is sufficient to request model planning). A successfully persisted graph starts automatically under its fenced lease. The model is prompted to emit a structured node array with explicit policy fields and UUID dependencies; Axon validates the response through `TaskGraph::from_planner` before persistence. The older checklist planner remains a separate workflow for the legacy supervisor pipeline.
+The authenticated task-graph creation endpoint accepts planner-produced node JSON directly, or invokes a private-safe Planner Agent when the request omits `nodes` (an empty JSON object is sufficient to request model planning). A successfully persisted graph starts automatically under its fenced lease. The model is prompted to emit a structured node array with explicit policy fields and UUID dependencies; Future validates the response through `TaskGraph::from_planner` before persistence. The older checklist planner remains a separate workflow for the legacy supervisor pipeline.
 
 
 ## Persistent provider quota counters (implemented, unbuilt)
@@ -156,7 +156,7 @@ Unit tests as code cover HTTP status mapping, Retry-After extraction and rate-li
 
 ## Independent verification and verified-only capability statistics (implemented, unbuilt)
 
-Every provider-produced Output artifact is passed to a separate Reviewer Agent before the DAG node can succeed. The verifier is a different Agent and Axon first excludes every Agent belonging to the producer's provider; only when no eligible cross-provider reviewer exists does it permit a distinct Agent on the same provider. The verifier receives the node objective and persisted output, returns a structured first-line PASS/FAIL verdict, and writes a fenced `ArtifactKind::Verdict` artifact with `verdict_passed`.
+Every provider-produced Output artifact is passed to a separate Reviewer Agent before the DAG node can succeed. The verifier is a different Agent and Future first excludes every Agent belonging to the producer's provider; only when no eligible cross-provider reviewer exists does it permit a distinct Agent on the same provider. The verifier receives the node objective and persisted output, returns a structured first-line PASS/FAIL verdict, and writes a fenced `ArtifactKind::Verdict` artifact with `verdict_passed`.
 
 A failed verdict is retained with the output and fed into the next bounded node attempt as repair context. A missing eligible verifier or exhausted verifier quota/rate limit blocks the node without consuming a retry. Existing Output/Verdict artifacts are reused on resume, avoiding duplicate work after a blocked verification stage.
 
