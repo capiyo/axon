@@ -1,38 +1,38 @@
 services:
   - type: web
-    name: axon-api
+    name: forum-api
     runtime: docker
     plan: starter
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /ready
     envVars:
-      - key: AXON_ENV
+      - key: FORUM_ENV
         value: production
-      - key: AXON_HOST
+      - key: FORUM_HOST
         value: 0.0.0.0
-      - key: AXON_ENABLE_SIMULATOR
+      - key: FORUM_ENABLE_SIMULATOR
         value: "false"
-      - key: AXON_MONGODB_DATABASE
+      - key: FORUM_MONGODB_DATABASE
         value: axon
-      - key: AXON_MONGODB_COLLECTION
+      - key: FORUM_MONGODB_COLLECTION
         value: memory_documents
-      - key: AXON_MONGODB_URI
+      - key: FORUM_MONGODB_URI
         sync: false
       - key: FIREBASE_PROJECT_ID
         value: funzy-d56d7
-      - key: AXON_ALLOWED_ORIGINS
-        value: https://axon.onrender.com
+      - key: FORUM_ALLOWED_ORIGINS
+        value: https://forum.onrender.com
 
   - type: web
-    name: axon
+    name: forum
     runtime: static
     rootDir: frontend/apps/web
     buildCommand: npm install && npm run build
     staticPublishPath: dist
     envVars:
-      - key: VITE_AXON_API_URL
-        value: https://axon-api.onrender.com
+      - key: VITE_FORUM_API_URL
+        value: https://forum-api.onrender.com
       - key: VITE_FIREBASE_API_KEY
         value: AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY
       - key: VITE_FIREBASE_AUTH_DOMAIN
