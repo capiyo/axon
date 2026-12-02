@@ -7,21 +7,21 @@ services:
     dockerContext: .
     healthCheckPath: /ready
     envVars:
-      - key: FORUM_ENV
+      - key: FUTURE_ENV
         value: production
-      - key: FORUM_HOST
+      - key: FUTURE_HOST
         value: 0.0.0.0
-      - key: FORUM_ENABLE_SIMULATOR
+      - key: FUTURE_ENABLE_SIMULATOR
         value: "false"
-      - key: FORUM_MONGODB_DATABASE
-        value: axon
-      - key: FORUM_MONGODB_COLLECTION
+      - key: FUTURE_MONGODB_DATABASE
+        value: future
+      - key: FUTURE_MONGODB_COLLECTION
         value: memory_documents
-      - key: FORUM_MONGODB_URI
+      - key: FUTURE_MONGODB_URI
         sync: false
       - key: FIREBASE_PROJECT_ID
         value: funzy-d56d7
-      - key: FORUM_ALLOWED_ORIGINS
+      - key: FUTURE_ALLOWED_ORIGINS
         value: https://future.onrender.com
 
   - type: web
