@@ -41,10 +41,12 @@ pub struct MemoryStore {
 fn chat_vector_scope_filter(
     workspace_id: Uuid,
     owner_id: Uuid,
+    model_version: &str,
 ) -> mongodb::bson::Document {
     mongodb::bson::doc! {
         "workspace_id": workspace_id.to_string(),
         "owner_id": owner_id.to_string(),
+        "model_version": model_version,
     }
 }
 
@@ -707,10 +709,14 @@ impl MongoMemoryRepository {
         };
         self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors")
             .replace_one(
-                mongodb::bson::doc! {
-                    "workspace_id": workspace_id.to_string(),
-                    "owner_id": owner_id.to_string(),
-                    "message_id": message_id.to_string(),
+                {
+                    let mut filter = chat_vector_scope_filter(
+                        workspace_id,
+                        owner_id,
+                        &document.model_version,
+                    );
+                    filter.insert("message_id", message_id.to_string());
+                    filter
                 },
                 document,
                 mongodb::options::ReplaceOptions::builder().upsert(true).build(),
@@ -736,7 +742,7 @@ impl MongoMemoryRepository {
         let query_key = provider.key_for_text(query).await?;
         let mut cursor = self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors")
             .find(
-                chat_vector_scope_filter(workspace_id, owner_id),
+                chat_vector_scope_filter(workspace_id, owner_id, provider.model_version()),
                 mongodb::options::FindOptions::builder()
                     .sort(mongodb::bson::doc! { "created_at": -1 })
                     .limit(Some(5_000))
@@ -1235,10 +1241,11 @@ mod chat_vector_scope_tests {
     fn chat_vector_filter_isolated_by_workspace_and_owner() {
         let workspace = Uuid::new_v4();
         let owner = Uuid::new_v4();
-        let filter = chat_vector_scope_filter(workspace, owner);
+        let filter = chat_vector_scope_filter(workspace, owner, "qoin-algorithm-memory-v1");
         assert_eq!(filter.get_str("workspace_id").unwrap(), workspace.to_string());
         assert_eq!(filter.get_str("owner_id").unwrap(), owner.to_string());
-        assert_ne!(filter, chat_vector_scope_filter(Uuid::new_v4(), owner));
-        assert_ne!(filter, chat_vector_scope_filter(workspace, Uuid::new_v4()));
+        assert_ne!(filter, chat_vector_scope_filter(Uuid::new_v4(), owner, "qoin-algorithm-memory-v1"));
+        assert_ne!(filter, chat_vector_scope_filter(workspace, Uuid::new_v4(), "qoin-algorithm-memory-v1"));
+        assert_ne!(filter, chat_vector_scope_filter(workspace, owner, "legacy-market-vector-v0"));
     }
 }
