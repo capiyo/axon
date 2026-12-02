@@ -110,7 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.with_execution_disabled_reason("mongodb_not_replica_set")
     };
     let state = state
-        .with_cache(cache)
+        .with_cache(cache.clone())
         .with_mongo_entity_repository(Some(entity_repository))
         .await?
         .with_chat_memory_store(Some(ChatMemoryStore::new(backend.clone())))
