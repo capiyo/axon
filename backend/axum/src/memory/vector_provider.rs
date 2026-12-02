@@ -10,7 +10,7 @@ use serde::Deserialize;
 use std::time::Duration;
 use thiserror::Error;
 
-pub const LEXICAL_MEMORY_VECTOR_VERSION: &str = "axon-lexical-qkv-v1";
+pub const LEXICAL_MEMORY_VECTOR_VERSION: &str = "qoin-algorithm-memory-v1";
 const DIMENSION: usize = 64;
 
 #[derive(Debug, Error, PartialEq, Eq)]
