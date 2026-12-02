@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Modal, Pressable, SafeAreaView, ScrollView, Text, View } from "react-native";
-import { useAxonTheme } from "../theme-provider";
+import { useFutureTheme } from "../theme-provider";
 interface ProfileModalProps { visible: boolean; onClose: () => void; children: ReactNode; }
 export default function ProfileModal({ visible, onClose, children }: ProfileModalProps) {
-  const { mode, setMode, theme } = useAxonTheme();
+  const { mode, setMode, theme } = useFutureTheme();
   const nextMode = mode === "system" ? "dark" : mode === "dark" ? "light" : "system";
   const modeLabel = mode === "system" ? "System" : mode === "dark" ? "Dark" : "Light";
   return (
