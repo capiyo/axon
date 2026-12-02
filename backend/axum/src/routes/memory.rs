@@ -5,6 +5,10 @@ use axum::{routing, Router};
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route(
+            "/api/v1/workspaces/:workspace_id/memory/index",
+            routing::post(handlers::memory::index_memory),
+        )
+        .route(
             "/api/v1/workspaces/:workspace_id/memory/imports",
             routing::post(handlers::memory_imports::import_conversation),
         )
