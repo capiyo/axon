@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://future.axp/contracts/v1/supervisor-contract.schema.json",
+  "title": "Immutable supervisor shared contract",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "run_id",
+    "version",
+    "endpoints",
+    "data_schema",
+    "interfaces_exposed",
+    "interfaces_needed",
+    "auth_model",
+    "naming_conventions",
+    "assumptions",
+    "open_conflicts",
+    "resolutions",
+    "created_at"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "method",
+          "path",
+          "request_schema",
+          "response_schema",
+          "owner_role"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "request_schema": {
+            "type": "object"
+          },
+          "response_schema": {
+            "type": "object"
+          },
+          "owner_role": {
+            "$ref": "#/$defs/role"
+          }
+        }
+      }
+    },
+    "data_schema": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "fields",
+          "owner_role"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "field_type",
+                "required"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "field_type": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "owner_role": {
+            "$ref": "#/$defs/role"
+          }
+        }
+      }
+    },
+    "interfaces_exposed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "interfaces_needed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "auth_model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "naming_conventions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "open_conflicts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "resolutions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "conflict_key",
+          "resolution",
+          "decided_by_model_id",
+          "rationale"
+        ],
+        "properties": {
+          "conflict_key": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "decided_by_model_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rationale": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "$defs": {
+    "role": {
+      "enum": [
+        "frontend",
+        "backend",
+        "design",
+        "database_schema",
+        "security",
+        "generic"
+      ]
+    }
+  }
+}

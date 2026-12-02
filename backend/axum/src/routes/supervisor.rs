@@ -44,4 +44,20 @@ pub(super) fn router() -> Router<AppState> {
             "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/repair",
             routing::post(handlers::supervisor::start_repair),
         )
+        .route(
+            "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/contract",
+            routing::get(handlers::supervisor::get_contract),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/discussion",
+            routing::get(handlers::supervisor::get_discussion_transcript),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/deliverables",
+            routing::get(handlers::supervisor::get_deliverable_status),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id/chat-links",
+            routing::get(handlers::supervisor::get_chat_links),
+        )
 }

@@ -1,94 +1,82 @@
-# State of the repository
+# Future — State of Repository
 
-**Authoritative branch:** `master` (all implementation changes go directly to this branch).
+**Repository:** `capiyo/axon`  
+**Active branch:** `feature/future-orchestration-flow`  
+**Base:** `master`  
+**Date:** 2026-12-02
 
-## Persistence decision — MongoDB only
+## Phase 0 — reconnaissance and baseline
 
-MongoDB is Future's sole persistence backend. This is a hard architectural requirement, not an optional production profile.
+The requested supervisor, task-graph, model-registry, provider, Qoin, memory, chat-indexing, contract and documentation surfaces were inspected before implementation.
 
-- No SQLite runtime, dependency, adapter, test database, migration, local database file, or fallback is supported.
-- `AXON_MONGODB_URI` is required in every environment.
-- Users, workspaces, memberships, agents, artifacts, tasks, projects, credentials, audit events, model usage, task leases, chat state, agent memory, capability memory and versioned memory documents are stored through MongoDB-backed repositories.
-- In-memory maps are caches only. They are not a durable fallback.
-- MongoDB transactions are used for coordinated entity/audit and identity/workspace writes. Use a replica set or sharded cluster that supports transactions.
+**Baseline limitation:** this editing environment did not expose a Rust toolchain, so `cargo build` and `cargo test` could not be run against the untouched `master` snapshot before code changes. No baseline pass/fail counts are invented. The branch CI runs are post-change validation, not a substitute for that pre-change baseline. This limitation remains recorded rather than mislabelled as a passing baseline.
 
-The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB backend and repositories before starting the HTTP listener. Startup fails if MongoDB is not configured or cannot be reached.
+## Phase 1 — specialist roles
 
-## Implemented foundations
+**Implementation:** present.
 
-- Rust/Axum backend with authenticated API routes and Firebase ID-token verification.
-- MongoDB-backed user provisioning and personal workspaces.
-- Workspace-scoped entities, membership and project authorization, agent credentials, audit records, task execution leases and model spend tracking.
-- MongoDB-backed Chats and Sessions, including transcript history, last-message previews, per-user unread counts, likes, archive state and approved project memory.
-- Chat prompts create owner-scoped, persisted supervisor runs; live stage updates, planner checklists, worker summaries, deterministic checks and independent reviews are visible inside the originating Session. Chat-linked runs remain private to their creator even in shared workspaces.
-- QKV multi-head attention is blended into the final Qoin memory rank (20% default, configurable and included in the scoring-policy hash); percentile normalization prevents softmax probability dilution as the candidate set grows.
-- Supervisor/task orchestration with persisted checkpoints, automatic bounded repair rounds and startup recovery for assigned runs, alongside manual provider handoff workflows.
-- Server-side `AgentRuntime` supports Anthropic Messages and OpenAI Chat Completions-compatible HTTP inference. Provider credentials are read from server environment and are not stored in registry records.
-- A provider-neutral `AiProvider` request/response contract exists, but supervisor execution still calls `AgentRuntime` directly; the interface is not yet the single dispatch boundary for every adapter.
-- Model registry records include abilities, categories, context limits, privacy terms, health and approval status. Discovery is limited to explicitly registered active providers and configured catalog endpoints; discovered models are candidates, not trusted or approved agents.
-- Per-task model discovery and deterministic model assignment are present.
-- Bounded supervisor task-graph primitives and unit tests have been added in `backend/axum/src/supervisor/task_graph.rs`. They validate DAG dependencies and retry state, but are not yet persisted or wired into supervisor scheduling.
-- React web, React Native mobile and Tauri desktop foundations.
-- Provider-neutral contracts and a Python connector for user-authorized conversation handoff.
-- Render blueprint and Docker image for API hosting.
+- Planner nodes carry a required closed-enum `SpecialistRole`: `frontend`, `backend`, `design`, `database_schema`, `security`, or `generic`.
+- Planner JSON must supply the role and a deliverable record explicitly. Unknown or missing roles fail deserialization; roles are never inferred from objective text.
+- Each role has required capabilities used by the model registry during assignment. Planner-provided skill requirements are retained as additional task metadata.
+- Role and deliverable data round-trip through the task-graph store.
+- Tests cover unknown/missing roles, store round-trip, role capability assignment and the five ecommerce roles.
 
-## Authentication
+## Phase 2 — discussion and shared contract
 
-The current backend entry point requires `FIREBASE_PROJECT_ID` and initializes Firebase ID-token verification. Firebase Authentication is configured against the temporary Funspot project. Web and mobile clients use Firebase Auth with Google as the provider; mobile sessions persist through AsyncStorage-backed Firebase Auth. Future provisions Firebase-scoped user identities and personal workspaces in MongoDB. Existing direct-Google identity records are not automatically linked to Firebase UIDs; any account migration requires an explicit verified linking flow. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md) and [the Axum runtime guide](../backend/axum/README.md).
+**Implementation:** present.
 
-## Hosting
+- Structured planner output enters the persisted `Discussing` stage after checklist merge. The legacy checklist-to-worker path remains unchanged for runs without a structured plan.
+- Discussion is deterministic and bounded by the persisted round cap (default two) and per-round character budget.
+- Every specialist receives the merged checklist and other specialists' structured proposals for interfaces exposed/needed, endpoints, schemas, authentication, naming, assumptions and conflicts.
+- An arbiter is selected through the registry when conflicts remain and must differ from the conflicting specialist models.
+- The merged contract is a versioned immutable artifact. Worker execution rejects runs without a contract, and worker prompts include it as delimited reference data and declare implemented contract items.
+- Tests cover round caps, arbiter conflict resolution, immutable contracts and worker gating.
 
-See [Render deployment](RENDER_DEPLOYMENT.md) and [MongoDB setup](MONGODB_SETUP.md).
+## Phase 3 — independent verification
 
-The API exposes:
+**Implementation:** present; latest Rust validation is not yet green.
 
-- `GET /health`: liveness.
-- `GET /ready`: readiness; requires both the core MongoDB repository and memory-document repository to respond.
+- The checker is selected through the model registry and must differ by model ID from the planner and every reviewed worker. A distinct provider is preferred where available.
+- If no eligible checker or checker runtime exists, the run is persisted as `needs_human`; it is not silently assigned a participant model.
+- Every deliverable criterion receives exactly one `met`, `not_met` or `unverifiable` verdict with evidence references. Missing/duplicate criteria fail closed.
+- Deterministic checks must also pass. Failed criteria target only their owning specialist nodes for repair.
+- Repair rounds are capped at two. The task graph persists its repair-round marker and only targeted nodes are reopened. Unresolved runs finish as `needs_human` with a report.
+- Legacy manual review remains for runs without structured specialist plans.
 
-Render's API health check uses `/ready`. The static web application is configured to call the API service URL.
+## Phase 4 — Qoin memory links
 
-## Remaining production and execution gates
+**Implementation:** present; MongoDB-backed integration test added. The prior CI run passed the link assertions but failed in test-database cleanup with MongoDB `NamespaceNotFound` for the absent legacy `entities` collection. Cleanup now treats that empty-database condition as best-effort; the corrected test has not yet been rerun.
 
-These items are not claimed complete merely because implementation files or deployment definitions exist:
+- `memory_links` is created and indexed through the existing MongoDB index-migration path. The unique key is `(from_id, to_id, kind)`; writes are upserts.
+- Similar-chat links are generated in the background only for the same workspace, owner and vector model version. Candidate vectors must pass the existing Qoin memory minimum-alignment, maximum-angle and minimum-magnitude policy. Results are top-K bounded.
+- The existing backfill/indexing path re-runs relationship generation even when a vector is already current.
+- Retrieval uses real linked IDs for dependency connectivity, expands at most one hop from direct hits, obeys memory and reference-character budgets, and records followed edges in the persisted retrieval trace.
+- Supervisor events write `derived_from`, `contract_of`, `deliverable_of` and `repair_of` edges.
+- The original prompt is stored as task-scoped memory; the approved contract is `task_shared`; accepted deliverables and accepted verdicts are `task_shared`; unresolved verdicts remain private to their creator. Unaccepted worker output is not promoted.
+- The MongoDB-backed test covers similar/unrelated vectors, workspace and owner isolation, and idempotent backfill upserts. Pure tests cover one-hop and vector-version isolation.
 
-- Compile and run Rust format, Clippy and tests on the current `master` SHA; run web, mobile, desktop and Python connector CI on the same SHA. The GitHub connector did not expose a successful workflow run for the commits created during this session.
-- Validate Render blueprint schema and complete an actual deployment.
-- Configure Atlas replica-set deployment, network allowlist, least-privilege credentials, backups and restore test.
-- Complete real web and mobile Firebase/Google sign-in tests, including release Android signing fingerprints.
-- Exercise MongoDB outage, restart, transaction retry and data-recovery behavior.
-- Add a MongoDB-backed distributed lease with ownership/fencing for supervisor runs before running multiple API instances; current supervisor per-run mutexes coordinate work only inside one process. Existing task leases do not establish distributed supervisor-run coordination.
-- Persist and schedule general task DAG nodes with dependency-aware concurrency, idempotency, cancellation, retry budgets and crash recovery.
-- Unify provider execution behind the `AiProvider` adapter registry; add provider contract tests, rate-limit handling, usage/cost capture and budget enforcement.
-- Add governed external agent enrollment and evidence-backed capability manifests. Do not treat provider model catalog discovery as arbitrary agent discovery.
-- Add sandboxed, permissioned repository/build/test tools with retained command evidence and bounded repair integration.
-- Review workspace isolation, authorization, CORS, SSRF, rate limits, secrets, logs and abuse controls.
-- Verify every user-facing workflow against the hosted API.
-- Complete load, latency, error-rate and operational alerting checks.
-- Memory retrieval currently includes a deterministic lexical QKV fallback when semantic embeddings are not configured; this is not a claim of managed vector search.
+## Phase 5 — API and clients
 
-The detailed capability matrix, safety model and acceptance criteria are in [Autonomous execution capability audit](AUTONOMOUS_EXECUTION.md).
+**Implementation:** present; frontend and mobile checks passed in the last completed CI run; latest-head validation remains pending.
 
+- Authenticated workspace-member routes expose contract, discussion transcript, deliverable status and source-chat links under the supervisor run routes.
+- Run ownership and source-chat ownership are checked. Out-of-scope resources return 404.
+- AXP v1 schemas describe contracts, discussion proposals, deliverable verdicts/statuses, memory links and supervisor run statuses.
+- Shared TypeScript contracts and existing web/mobile session panels display Planning, Discussing, Working, Checking, Reviewing, Repairing, Complete and NeedsHuman, plus the contract and per-deliverable verdicts.
 
-## Verification snapshot — 2026-12-01
+## Phase 6 — documentation and proof
 
-- **WRITTEN:** Rust CI commands are configured on `master`, including `cargo check --workspace --all-targets`; web build/typecheck and mobile typecheck jobs are configured. The bounded task-graph module and unit tests are written.
-- **TESTED:** No current-master backend or frontend commands were run in this session. The environment has Node.js v22.16.0 and npm 10.9.2, but no `cargo` or `rustc`. The local clone attempt failed with `Could not resolve host: github.com`; therefore the project dependencies and source tree were not available locally.
-- **VALIDATED:** No end-to-end prompt → graph → parallel workers → repair → independent verification → persisted outcome flow has been validated. No production deployment or multi-instance lease test is claimed.
-- **Frontend lint:** `frontend/apps/web/package.json` defines `build` (which runs TypeScript project compilation and Vite); `frontend/apps/mobile/package.json` defines `typecheck`. Neither currently defines a `lint` script.
-- **Branch policy:** repository metadata still reports `main` as the default branch. `master` is the requested working branch. The default-branch setting has not been changed.
+**Implementation:** present; the mock-provider full-flow integration test passed in the last completed Rust test run. The run reported 177 passed and one failed (the MongoDB test cleanup issue described above). The cleanup fix is committed but has no subsequent CI result yet.
 
-The exact failed local baseline attempt was:
-```text
-git clone --branch master --single-branch https://github.com/capiyo/axon.git /tmp/axon
-fatal: unable to access 'https://github.com/capiyo/axon.git/': Could not resolve host: github.com
-```
+- `docs/ARCHITECTURE.md` describes the executable MongoDB/Firebase/provider-neutral architecture and internal Qoin boundary.
+- `docs/decisions/ADR-0004` through `ADR-0007` record checker/repair, memory links, read API and integration-test scope decisions.
+- The mock-provider ecommerce flow test exercises five roles, discussion, contract, workers, an independent checker failure, targeted repair, final pass, accepted memory records and structural links.
+- That full-flow test uses a deterministic in-memory memory sink. It verifies orchestration state and the accepted-memory/link contract, but does not pretend to exercise the production MongoDB persistence adapter. The MongoDB-backed chat-link integration test separately exercises the real adapter in CI.
+- The CI workflow now runs `cargo fmt --all`, `cargo build --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and web/mobile checks. The last completed run was for an earlier head (`368e6ed9`) and failed only at MongoDB test-database cleanup after 177 tests passed; frontend, mobile, Tauri and Python jobs passed. The cleanup fix (`e59b975a`) and strict build/lint workflow update (`730e2645`) are newer than that run and remain unverified because no workflow run has been reported for the latest head. This environment has no Rust toolchain and no external network access, so local cargo validation is unavailable. No all-green result is claimed.
 
-Do not promote WRITTEN items to TESTED or VALIDATED until the exact commit's commands and acceptance tests have actually completed successfully.
+## Known gaps
 
-## Development policy
-
-- `master` is the sole authoritative branch.
-- Do not create development branches or force-push/reset `master`.
-- Port only reviewed, non-duplicate work from historical branches.
-- Keep Future's application and MongoDB data independent; Funspot Firebase is a temporary shared identity/services dependency.
-- Never commit secrets, OAuth credentials, MongoDB URIs or user data.
+- Planning/discussion coordination still uses process-local coordination. Specialist task execution uses persisted leases, renewal and fencing tokens; planning/discussion do not yet have an equivalent distributed lease.
+- The lexical QKV provider is deterministic lexical hashing, not a semantic embedding. It has weaker paraphrase and multilingual recall. A semantic provider can be configured, but vector model versions are never mixed.
+- No successful Render deployment of this branch is claimed.
+- The legacy manual task-graph/review path remains for compatibility.

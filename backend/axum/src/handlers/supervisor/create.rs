@@ -298,6 +298,7 @@ pub async fn create_run(
         // independent review stages rather than bypassing supervision.
         profile.level = TaskLevel::Important;
     }
+    run.assignment_profile = Some(profile.clone());
     let assignment_engine = state.assignment_engine();
     let mut assignment = assignment_engine.assign(&profile, &providers, &models, &stats);
     if let Ok(plan) = &assignment {
@@ -441,7 +442,7 @@ pub async fn create_run(
         Ok(plan) => {
             run.assignment_level = Some(plan.level);
             if plan.level == TaskLevel::Quick {
-                run.status = SupervisorRunStatus::ReadyForWorkers;
+                run.status = SupervisorRunStatus::CollectingChecklists;
             }
             let mut notices = plan.notices;
             if policy_escalated {
@@ -458,6 +459,11 @@ pub async fn create_run(
             } else {
                 Some(notices.join(" "))
             };
+            run.planner_model_id = plan
+                .decisions
+                .iter()
+                .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
+                .map(|decision| decision.chosen_model_id);
             run.assignment_decisions = plan.decisions;
         }
         Err(error) => {

@@ -74,7 +74,22 @@ pub async fn resume_pending_task_graphs(state: AppState) {
     };
     match store.load_incomplete(100).await {
         Ok(graphs) => {
+            // New supervisor-flow graphs are resumed by execute_assigned_run,
+            // which uses registry-assigned specialist models and the installed
+            // shared contract. Never let the legacy provider-pool executor
+            // bypass that contract gate after a process restart.
+            let registry_supervisor_runs = state
+                .supervisor_runs
+                .read()
+                .await
+                .values()
+                .filter(|run| !run.planned_nodes.is_empty())
+                .map(|run| run.id)
+                .collect::<std::collections::BTreeSet<_>>();
             for graph in graphs {
+                if registry_supervisor_runs.contains(&graph.run_id) {
+                    continue;
+                }
                 let state = state.clone();
                 let store = store.clone();
                 let run_id = graph.run_id;

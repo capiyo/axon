@@ -92,6 +92,8 @@ pub struct TaskMemoryRetrievalTrace {
     pub prompt_fingerprint: String,
     pub created_at: DateTime<Utc>,
     pub memories: Vec<TaskMemoryRetrievalHit>,
+    #[serde(default)]
+    pub followed_links: Vec<crate::memory_store::MemoryLinkTrace>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,6 +105,8 @@ pub struct TaskMemoryRetrievalHit {
     pub role: String,
     pub relevance: f64,
     pub score: crate::qoin_algorithm::QoinVectorScore,
+    #[serde(default)]
+    pub followed_links: Vec<crate::memory_store::MemoryLinkTrace>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,6 +119,8 @@ struct TaskMemoryRetrievalTraceDocument {
     prompt_fingerprint: String,
     created_at: String,
     memories_json: String,
+    #[serde(default)]
+    followed_links_json: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -892,6 +898,7 @@ impl ChatMemoryStore {
             prompt_fingerprint: trace.prompt_fingerprint,
             created_at: trace.created_at.to_rfc3339(),
             memories_json: serde_json::to_string(&trace.memories)?,
+            followed_links_json: serde_json::to_string(&trace.followed_links)?,
         };
         self.backend
             .insert_one("task_memory_retrieval_traces", document)
@@ -935,6 +942,7 @@ impl ChatMemoryStore {
             prompt_fingerprint: document.prompt_fingerprint,
             created_at: parse_time(&document.created_at),
             memories: serde_json::from_str(&document.memories_json)?,
+            followed_links: if document.followed_links_json.is_empty() { Vec::new() } else { serde_json::from_str(&document.followed_links_json)? },
         }))
     }
 

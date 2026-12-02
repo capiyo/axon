@@ -70,6 +70,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+function supervisorStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    collecting_checklists: "Planning",
+    discussing: "Discussing",
+    ready_for_workers: "Working",
+    workers_running: "Working",
+    awaiting_checks: "Checking",
+    awaiting_reviews: "Reviewing",
+    repair_required: "Repairing",
+    accepted: "Complete",
+    needs_human: "NeedsHuman",
+    failed: "Failed",
+  };
+  return labels[status] ?? status.replaceAll("_", " ");
+}
+
 function taskProgress(status: string): number {
   switch (status) {
     case "completed": return 100;
@@ -949,7 +965,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <View style={styles.chatAgentHeader}><View style={styles.exploreAvatar}><Text style={styles.exploreAvatarText}>A</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{chatDetail.chat.title}</Text><Text style={styles.rowMeta}>Session</Text></View><Pressable onPress={archiveChat}><Text style={styles.back}>Archive</Text></Pressable></View>
                 <View style={styles.resumeBriefMobile}><Text style={styles.fieldLabel}>APPROVED MEMORY · RESUME BRIEF</Text><Text style={styles.rowMeta}>{chatDetail.resume_brief || "No approved context yet."}</Text></View>
                 {chatDetail.supervisor_runs?.map(run => <View key={run.id} style={styles.panel}>
-                  <Text style={styles.fieldLabel}>AGENT EXECUTION · {run.status.replaceAll("_", " ")} · REPAIR {run.repair_rounds_used}/2</Text>
+                  <Text style={styles.fieldLabel}>AGENT EXECUTION · {supervisorStatusLabel(run.status)} · REPAIR {run.repair_rounds_used}/2</Text>
                   <Text style={styles.rowTitle}>{run.title}</Text>
                   <Text style={styles.rowMeta}>{run.objective}</Text>
                   {chatDetail.chat.involved_agents?.length ? <Text style={styles.rowMeta}>Assigned agents: {chatDetail.chat.involved_agents.join(" · ")}</Text> : null}
@@ -961,6 +977,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   {run.worker_results.map((result, index) => <View key={result.worker_id}><Text style={styles.rowTitle}>Worker {index + 1}</Text><Text style={styles.rowMeta}>{result.summary}</Text><Text style={styles.muted}>{result.artifact_ids.length} saved artifacts</Text></View>)}
                   {run.deterministic_checks.map(check => <Text key={check.id} style={styles.rowMeta}>{check.passed ? "✓" : "!"} {check.id}</Text>)}
                   {run.reviews.map((review, index) => <View key={review.supervisor_id}><Text style={styles.rowTitle}>Reviewer {index + 1} · {review.verdict.replaceAll("_", " ")}</Text>{review.evidence.map((evidence, evidenceIndex) => <Text key={evidenceIndex} style={styles.rowMeta}>{evidence.observation}</Text>)}</View>)}
+                  {run.discussion_proposals?.map(proposal => <View key={proposal.node_id + "-" + proposal.round}><Text style={styles.rowTitle}>Discussion · round {proposal.round} · {proposal.specialist_role.replaceAll("_", " ")}</Text>{proposal.interfaces_exposed.map(item => <Text key={"ex-" + item} style={styles.rowMeta}>Exposes: {item}</Text>)}{proposal.interfaces_needed.map(item => <Text key={"need-" + item} style={styles.rowMeta}>Needs: {item}</Text>)}{proposal.assumptions.map((item, index) => <Text key={"assume-" + index} style={styles.rowMeta}>Assumption: {item}</Text>)}{proposal.conflicts.map((item, index) => <Text key={"conflict-" + index} style={styles.rowMeta}>Conflict: {item}</Text>)}</View>)}
+                  {run.contract ? <View><Text style={styles.rowTitle}>Shared contract · v{run.contract.version}</Text>{run.contract.auth_model ? <Text style={styles.rowMeta}>Authentication: {run.contract.auth_model}</Text> : null}{run.contract.endpoints.map(endpoint => <Text key={endpoint.key} style={styles.rowMeta}>{endpoint.method} {endpoint.path} · {endpoint.key} · {endpoint.owner_role.replaceAll("_", " ")}</Text>)}{run.contract.data_schema.map(schema => <Text key={schema.name} style={styles.rowMeta}>Schema {schema.name}: {schema.fields.map(field => field.name + (field.required ? " (required)" : "") + " · " + field.field_type).join(", ")}</Text>)}{run.contract.open_conflicts.map((item, index) => <Text key={index} style={styles.rowMeta}>Open conflict: {item}</Text>)}{run.contract.resolutions.map(item => <Text key={item.conflict_key} style={styles.rowMeta}>Resolved {item.conflict_key}: {item.resolution} · {item.rationale}</Text>)}</View> : null}
+                  {run.planned_nodes?.map(node => node.deliverable ? <View key={node.id}><Text style={styles.rowTitle}>Deliverable · {node.deliverable.key} · {node.specialist_role.replaceAll("_", " ")}</Text><Text style={styles.rowMeta}>{node.deliverable.summary}</Text>{node.deliverable.acceptance_criteria.map((criterion, index) => <Text key={index} style={styles.rowMeta}>• {criterion}</Text>)}</View> : null)}
+                  {run.deliverable_verdicts?.map(verdict => <View key={verdict.node_id}><Text style={styles.rowTitle}>Independent verdict · {verdict.deliverable_key}</Text>{verdict.criteria.map((criterion, index) => <Text key={index} style={styles.rowMeta}>{criterion.status.replaceAll("_", " ")} · {criterion.criterion}{criterion.evidence.map(evidence => " · " + evidence.observation).join("")}</Text>)}</View>)}
+                  {run.needs_human_report ? <Text style={styles.rowMeta}>Human review required · {run.needs_human_report}</Text> : null}
                   {run.decision ? <Text style={styles.rowMeta}>{run.decision.outcome.replaceAll("_", " ")} · {run.decision.reasons.join(" · ")}</Text> : null}
                 </View>)}
                 {chatDetail.messages.map(message => <View key={message.id} style={[styles.messageBubbleMobile,message.role==="user" && styles.userMessageBubble]}>{message.role === "assistant" ? <LinearGradient colors={[futureTheme.cyan, futureTheme.blue, futureTheme.indigo, futureTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}<Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? (message.answered_by || "Agent") : "System"} · {new Date(message.created_at).toLocaleString()}</Text><Text style={styles.messageTextMobile}>{message.content}</Text><ActionButton label="Index with Qoin" onPress={() => indexChatMessageWithQoin(message)} disabled={busy} secondary/></View>)}

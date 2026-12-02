@@ -78,7 +78,7 @@ impl MemoryDocument {
             || self.title.trim().is_empty()
             || self.title.len() > 300
             || self.content.trim().is_empty()
-            || self.content.len() > 256 * 1024
+            || self.content.len() > 512 * 1024
             || self.content_format.trim().is_empty()
             || self.content_format.len() > 80
             || self.source.trim().is_empty()

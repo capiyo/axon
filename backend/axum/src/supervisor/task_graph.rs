@@ -50,6 +50,47 @@ impl Default for TaskRole {
     fn default() -> Self { Self::General }
 }
 
+/// Product-specialist ownership is explicit planner data. It is deliberately
+/// separate from the legacy execution role used by configured Agent routing.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum SpecialistRole {
+    Frontend,
+    Backend,
+    Design,
+    DatabaseSchema,
+    Security,
+    Generic,
+}
+
+impl Default for SpecialistRole {
+    fn default() -> Self { Self::Generic }
+}
+
+impl SpecialistRole {
+    /// Canonical model-registry abilities required for each specialist role.
+    /// These are policy fields, never inferred from a node's objective text.
+    pub fn required_capabilities(self) -> BTreeSet<String> {
+        let required: &[&str] = match self {
+            Self::Frontend => &["frontend"],
+            Self::Backend => &["backend"],
+            Self::Design => &["design"],
+            Self::DatabaseSchema => &["database_schema"],
+            Self::Security => &["security"],
+            Self::Generic => &[],
+        };
+        required.iter().map(|value| (*value).to_owned()).collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Deliverable {
+    pub key: String,
+    pub summary: String,
+    pub acceptance_criteria: Vec<String>,
+    pub owner_role: SpecialistRole,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskPrivacy {
@@ -68,6 +109,12 @@ pub struct TaskNode {
     /// Planner-assigned execution role; never inferred from objective text.
     #[serde(default)]
     pub role: TaskRole,
+    /// Structured specialist assignment, independent of objective wording.
+    #[serde(default)]
+    pub specialist_role: SpecialistRole,
+    /// Deliverable owned by this specialist. Optional only for legacy graphs.
+    #[serde(default)]
+    pub deliverable: Option<Deliverable>,
     /// Explicit planner capabilities required for this node.
     #[serde(default)]
     pub required_skills: Vec<String>,
@@ -83,6 +130,12 @@ pub struct TaskNode {
     pub attempts: u8,
     pub max_attempts: u8,
     pub assigned_agent_id: Option<Uuid>,
+    #[serde(default)]
+    pub assigned_model_id: Option<Uuid>,
+    #[serde(default)]
+    pub implemented_contract_items: Vec<String>,
+    #[serde(default)]
+    pub completed_summary: Option<String>,
     pub output_artifact_ids: Vec<Uuid>,
     pub last_error: Option<String>,
 }
@@ -94,6 +147,8 @@ impl TaskNode {
             key: key.into(),
             objective: objective.into(),
             role: TaskRole::General,
+            specialist_role: SpecialistRole::Generic,
+            deliverable: None,
             required_skills: Vec::new(),
             min_context_tokens: None,
             privacy: TaskPrivacy::Private,
@@ -103,6 +158,9 @@ impl TaskNode {
             attempts: 0,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
             assigned_agent_id: None,
+            assigned_model_id: None,
+            implemented_contract_items: Vec::new(),
+            completed_summary: None,
             output_artifact_ids: Vec::new(),
             last_error: None,
         }
@@ -120,6 +178,10 @@ pub struct PlannerTaskNode {
     #[serde(default)]
     pub role: TaskRole,
     #[serde(default)]
+    pub specialist_role: SpecialistRole,
+    #[serde(default)]
+    pub deliverable: Option<Deliverable>,
+    #[serde(default)]
     pub required_skills: Vec<String>,
     #[serde(default)]
     pub min_context_tokens: Option<u32>,
@@ -136,6 +198,8 @@ impl PlannerTaskNode {
             key: key.into(),
             objective: objective.into(),
             role: TaskRole::General,
+            specialist_role: SpecialistRole::Generic,
+            deliverable: None,
             required_skills: Vec::new(),
             min_context_tokens: None,
             privacy: TaskPrivacy::Private,
@@ -150,6 +214,8 @@ pub struct TaskGraph {
     pub run_id: Uuid,
     pub version: u64,
     pub max_nodes: usize,
+    #[serde(default)]
+    pub repair_round: u8,
     pub nodes: BTreeMap<Uuid, TaskNode>,
 }
 
@@ -185,6 +251,8 @@ impl TaskGraph {
             key: planned.key,
             objective: planned.objective,
             role: planned.role,
+            specialist_role: planned.specialist_role,
+            deliverable: planned.deliverable,
             required_skills: planned.required_skills,
             min_context_tokens: planned.min_context_tokens,
             privacy: planned.privacy,
@@ -194,6 +262,9 @@ impl TaskGraph {
             attempts: 0,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
             assigned_agent_id: None,
+            assigned_model_id: None,
+            implemented_contract_items: Vec::new(),
+            completed_summary: None,
             output_artifact_ids: Vec::new(),
             last_error: None,
         }).collect();
@@ -206,6 +277,7 @@ impl TaskGraph {
             run_id,
             version: 1,
             max_nodes: DEFAULT_MAX_NODES,
+            repair_round: 0,
             nodes: BTreeMap::new(),
         };
         for node in nodes {
@@ -216,6 +288,19 @@ impl TaskGraph {
                 || node.max_attempts == 0
                 || node.max_attempts > DEFAULT_MAX_ATTEMPTS
                 || node.required_skills.iter().any(|skill| skill.trim().is_empty() || skill.len() > 100)
+                || node.implemented_contract_items.iter().any(|item| item.trim().is_empty() || item.len() > 200)
+                || node.completed_summary.as_ref().is_some_and(|summary| summary.trim().is_empty() || summary.len() > 2_000)
+                || node.deliverable.as_ref().is_some_and(|deliverable| {
+                    deliverable.key.trim().is_empty()
+                        || deliverable.key.len() > 100
+                        || deliverable.summary.trim().is_empty()
+                        || deliverable.summary.len() > 2_000
+                        || deliverable.acceptance_criteria.is_empty()
+                        || deliverable.acceptance_criteria.iter().any(|criterion| {
+                            criterion.trim().is_empty() || criterion.len() > 2_000
+                        })
+                        || deliverable.owner_role != node.specialist_role
+                })
             {
                 return Err(TaskGraphError::InvalidNode);
             }
@@ -412,6 +497,7 @@ impl TaskGraph {
         }
         node.last_error = Some(error.into().chars().take(2_000).collect());
         node.assigned_agent_id = None;
+        node.assigned_model_id = None;
         node.state = if node.attempts < node.max_attempts {
             NodeState::Pending
         } else {
@@ -440,6 +526,38 @@ impl TaskGraph {
             self.version = self.version.saturating_add(1);
         }
         recovered
+    }
+
+    /// Reopen only the failed specialist nodes once per repair round. The
+    /// round marker makes this safe to repeat after a process restart.
+    pub fn begin_repair(
+        &mut self,
+        repair_round: u8,
+        target_node_ids: &BTreeSet<Uuid>,
+    ) -> Result<bool, TaskGraphError> {
+        if repair_round == 0 || target_node_ids.is_empty()
+            || target_node_ids.iter().any(|id| !self.nodes.contains_key(id))
+        {
+            return Err(TaskGraphError::InvalidNode);
+        }
+        if repair_round <= self.repair_round {
+            return Ok(false);
+        }
+        for node_id in target_node_ids {
+            let node = self.nodes.get_mut(node_id).ok_or(TaskGraphError::InvalidNode)?;
+            node.state = NodeState::Pending;
+            node.attempts = 0;
+            node.assigned_agent_id = None;
+            node.assigned_model_id = None;
+            node.blocked_reason = None;
+            node.implemented_contract_items.clear();
+            node.completed_summary = None;
+            node.output_artifact_ids.clear();
+            node.last_error = None;
+        }
+        self.repair_round = repair_round;
+        self.version = self.version.saturating_add(1);
+        Ok(true)
     }
 
     pub fn is_complete(&self) -> bool {
@@ -560,15 +678,25 @@ mod tests {
         let mut value = serde_json::to_value(node).unwrap();
         let object = value.as_object_mut().unwrap();
         object.remove("role");
+        object.remove("specialist_role");
+        object.remove("deliverable");
         object.remove("required_skills");
         object.remove("min_context_tokens");
         object.remove("privacy");
         object.remove("blocked_reason");
+        object.remove("assigned_model_id");
+        object.remove("implemented_contract_items");
+        object.remove("completed_summary");
         let decoded: TaskNode = serde_json::from_value(value).unwrap();
         assert_eq!(decoded.role, TaskRole::General);
+        assert_eq!(decoded.specialist_role, SpecialistRole::Generic);
+        assert_eq!(decoded.deliverable, None);
         assert!(decoded.required_skills.is_empty());
         assert_eq!(decoded.min_context_tokens, None);
         assert_eq!(decoded.privacy, TaskPrivacy::Private);
+        assert_eq!(decoded.assigned_model_id, None);
+        assert!(decoded.implemented_contract_items.is_empty());
+        assert_eq!(decoded.completed_summary, None);
     }
 
     #[test]
@@ -590,6 +718,13 @@ mod tests {
     fn planner_policy_fields_round_trip_without_text_inference() {
         let mut node = TaskNode::new("review", "Review the implementation");
         node.role = TaskRole::Reviewer;
+        node.specialist_role = SpecialistRole::Security;
+        node.deliverable = Some(Deliverable {
+            key: "security-review".into(),
+            summary: "Review the implementation for security defects".into(),
+            acceptance_criteria: vec!["Threats and mitigations are documented".into()],
+            owner_role: SpecialistRole::Security,
+        });
         node.required_skills = vec!["rust".into(), "security-review".into()];
         node.min_context_tokens = Some(32_000);
         node.privacy = TaskPrivacy::Public;
@@ -598,6 +733,8 @@ mod tests {
         let decoded: TaskGraph = serde_json::from_slice(&serialized).unwrap();
         let restored = decoded.nodes.values().next().unwrap();
         assert_eq!(restored.role, TaskRole::Reviewer);
+        assert_eq!(restored.specialist_role, SpecialistRole::Security);
+        assert_eq!(restored.deliverable.as_ref().unwrap().owner_role, SpecialistRole::Security);
         assert_eq!(restored.required_skills, vec!["rust", "security-review"]);
         assert_eq!(restored.min_context_tokens, Some(32_000));
         assert_eq!(restored.privacy, TaskPrivacy::Public);
@@ -607,11 +744,20 @@ mod tests {
     fn planner_graph_builder_applies_explicit_fields_and_safe_defaults() {
         let mut planned = PlannerTaskNode::new("research", "Collect source material");
         planned.role = TaskRole::Researcher;
+        planned.specialist_role = SpecialistRole::DatabaseSchema;
+        planned.deliverable = Some(Deliverable {
+            key: "schema".into(),
+            summary: "Produce the relational and document data model".into(),
+            acceptance_criteria: vec!["Entities and constraints are specified".into()],
+            owner_role: SpecialistRole::DatabaseSchema,
+        });
         planned.required_skills = vec!["web-research".into()];
         planned.min_context_tokens = Some(16_000);
         let graph = TaskGraph::from_planner(Uuid::new_v4(), vec![planned]).unwrap();
         let node = graph.nodes.values().next().unwrap();
         assert_eq!(node.role, TaskRole::Researcher);
+        assert_eq!(node.specialist_role, SpecialistRole::DatabaseSchema);
+        assert_eq!(node.deliverable.as_ref().unwrap().key, "schema");
         assert_eq!(node.required_skills, vec!["web-research"]);
         assert_eq!(node.min_context_tokens, Some(16_000));
         assert_eq!(node.privacy, TaskPrivacy::Private);
@@ -635,7 +781,83 @@ mod tests {
             "last_error": null
         });
         assert!(serde_json::from_value::<TaskNode>(invalid_role).is_err());
+        let invalid_specialist_role = serde_json::json!({
+            "key": "bad-specialist",
+            "objective": "Do work",
+            "specialist_role": "administrator"
+        });
+        assert!(serde_json::from_value::<PlannerTaskNode>(invalid_specialist_role).is_err());
         assert!(TaskGraph::new(Uuid::new_v4(), vec![TaskNode::new("empty", " ")]).is_err());
+    }
+
+
+    #[test]
+    fn ecommerce_plan_preserves_all_five_explicit_specialist_roles() {
+        let roles = [
+            SpecialistRole::Frontend,
+            SpecialistRole::Backend,
+            SpecialistRole::Design,
+            SpecialistRole::DatabaseSchema,
+            SpecialistRole::Security,
+        ];
+        let planned = roles
+            .into_iter()
+            .enumerate()
+            .map(|(index, role)| {
+                let key = format!("specialist-{index}");
+                let mut node = PlannerTaskNode::new(key.clone(), format!("Build the ecommerce site: {key}"));
+                node.specialist_role = role;
+                node.deliverable = Some(Deliverable {
+                    key: key.clone(),
+                    summary: format!("Accepted {key} output"),
+                    acceptance_criteria: vec![format!("{key} meets its contract")],
+                    owner_role: role,
+                });
+                node
+            })
+            .collect();
+        let graph = TaskGraph::from_planner(Uuid::new_v4(), planned).unwrap();
+        let actual = graph
+            .nodes
+            .values()
+            .map(|node| node.specialist_role)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, roles.iter().copied().collect::<BTreeSet<_>>());
+        assert!(graph.nodes.values().all(|node| node.deliverable.is_some()));
+    }
+
+    #[test]
+    fn deliverable_owner_must_match_the_explicit_specialist_role() {
+        let mut node = TaskNode::new("backend", "Implement the API");
+        node.specialist_role = SpecialistRole::Backend;
+        node.deliverable = Some(Deliverable {
+            key: "api".into(),
+            summary: "API implementation".into(),
+            acceptance_criteria: vec!["Routes are defined".into()],
+            owner_role: SpecialistRole::Frontend,
+        });
+        assert_eq!(
+            TaskGraph::new(Uuid::new_v4(), vec![node]).unwrap_err(),
+            TaskGraphError::InvalidNode
+        );
+    }
+
+    #[test]
+    fn repair_reopens_only_failed_nodes_once_per_round() {
+        let first = TaskNode::new("accepted", "Keep accepted work");
+        let first_id = first.id;
+        let second = TaskNode::new("failed", "Repair failed work");
+        let second_id = second.id;
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![first, second]).unwrap();
+        for id in [first_id, second_id] {
+            graph.mark_running(id).unwrap();
+            graph.mark_succeeded(id, vec![Uuid::new_v4()]).unwrap();
+        }
+        assert!(graph.begin_repair(1, &BTreeSet::from([second_id])).unwrap());
+        assert_eq!(graph.nodes[&first_id].state, NodeState::Succeeded);
+        assert_eq!(graph.nodes[&second_id].state, NodeState::Pending);
+        assert!(!graph.begin_repair(1, &BTreeSet::from([second_id])).unwrap());
+        assert_eq!(graph.nodes[&second_id].state, NodeState::Pending);
     }
 
     #[test]

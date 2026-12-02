@@ -25,18 +25,19 @@ Copy `backend/axum/.env.example` to `backend/axum/.env` or export the variables 
 Required values:
 
 ```dotenv
-AXON_ENV=development
-AXON_MONGODB_URI=mongodb://127.0.0.1:27017/?replicaSet=rs0
-AXON_MONGODB_DATABASE=axon
-AXON_MONGODB_COLLECTION=memory_documents
+FUTURE_ENV=development
+FUTURE_MONGODB_URI=mongodb://127.0.0.1:27017/?replicaSet=rs0
+FUTURE_MONGODB_DATABASE=future
+FUTURE_MONGODB_COLLECTION=memory_documents
 FIREBASE_PROJECT_ID=funzy-d56d7
-AXON_ENABLE_SIMULATOR=false
+PORT=8080
+RUST_LOG=future_api=info,tower_http=info
 ```
 
 Then run from the repository root:
 
 ```sh
-cargo run -p axon-api
+cargo run -p future-api --bin future-api
 ```
 
 The API listens on `http://127.0.0.1:8080` by default (or the hosting platform's `PORT`). `GET /health` is liveness; `GET /ready` checks both the core MongoDB repository and the memory-document repository. Readiness fails closed if either is unavailable. There is no SQLite configuration, local database file, SQL adapter, or SQLite fallback.
@@ -49,17 +50,17 @@ npm install
 npm run dev
 ```
 
-Set the `VITE_FIREBASE_*` values from the shared Funspot Firebase web registration and `VITE_AXON_API_URL` in the app's local environment. Open the Vite URL printed in the terminal.
+Copy the web values from `frontend/.env.example` into `frontend/apps/web/.env`. Set `VITE_FUTURE_API_URL=http://127.0.0.1:8080` and the Firebase web public configuration values there. Open the Vite URL printed in the terminal.
 
 ## 4. Start the mobile client
 
 ```sh
 cd frontend/apps/mobile
 npm install
-npx expo start
+npx expo start --dev-client
 ```
 
-Set the `EXPO_PUBLIC_FIREBASE_*` values and the platform-specific Google OAuth client IDs in `frontend/apps/mobile/.env`. For an Android emulator, use `http://10.0.2.2:8080`; for a physical device, use the computer's LAN address or `adb reverse tcp:8080 tcp:8080`.
+Copy the mobile values from `frontend/.env.example` into `frontend/apps/mobile/.env`. Set `EXPO_PUBLIC_FUTURE_API_URL` to the API URL reachable from the device, then configure the Firebase public values and platform-specific Google OAuth client IDs. For an Android emulator, use `http://10.0.2.2:8080`; for a physical device, use the computer's LAN address or `adb reverse tcp:8080 tcp:8080`.
 
 ## 5. Sign in and use Future
 
@@ -80,3 +81,30 @@ See [MongoDB setup](MONGODB_SETUP.md), [MongoDB architecture](MONGODB_ARCHITECTU
 - Provider labels and agent registration do not themselves connect to provider APIs; the user-mediated handoff remains the default.
 - The current memory retrieval fallback is deterministic lexical QKV, not a neural embedding model.
 - A successful API health check does not establish production readiness. Run builds, tests, real Google sign-in checks, MongoDB failure/restart tests, backup/restore drills, security review and load tests before onboarding users.
+
+## 7. Validate the orchestration flow
+
+The API must be running with MongoDB and Firebase Authentication configured. Sign in to a workspace, open or create a chat/session, and start a supervisor run from the session workflow. The run uses active model-registry assignments; register and approve eligible planner, specialist, arbiter and independent checker models before expecting automated execution. Provider credentials belong in the backend secret environment and must never be placed in frontend `.env` files.
+
+Run the repository checks from the repository root:
+
+```sh
+cargo fmt --all
+cargo build --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+Run the client checks:
+
+```sh
+cd frontend/apps/web
+npm install
+npm run build
+
+cd ../mobile
+npm install
+npm run typecheck
+```
+
+The deterministic end-to-end orchestration test uses mock providers and can run without external model credentials. The MongoDB chat-link integration test additionally requires `FUTURE_TEST_MONGODB_URI`; CI supplies a disposable MongoDB service. Production provider execution requires registry entries and backend-only provider credentials.
