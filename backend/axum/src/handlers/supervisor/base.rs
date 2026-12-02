@@ -19,6 +19,10 @@ use axum::{
     Json,
 };
 use chrono::Utc;
+use crate::{
+    memory_documents::MemoryDocument,
+    memory_vector_provider::{LexicalMemoryVectorProvider, MemoryVectorProvider},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc};
@@ -172,6 +176,7 @@ async fn persist_created_run(
         .cloned()
         .map(StoredEntity::AssignmentDecision)
         .collect();
+    persist_contract_memory(state, &mut run).await?;
     state
         .persist_entity(
             StoredEntity::SupervisorRun(run.clone()),
@@ -311,10 +316,98 @@ fn supervisor_error(error: SupervisorError) -> (StatusCode, Json<ApiError>) {
     api_error(status, error.to_string())
 }
 
+async fn persist_contract_memory(
+    state: &AppState,
+    run: &mut SupervisorRun,
+) -> ApiResult<()> {
+    let Some(contract) = run.contract.as_ref() else {
+        return Ok(());
+    };
+    if run.contract_memory_id == Some(contract.id) {
+        return Ok(());
+    }
+    let repository = state.memory_documents.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Versioned contract memory storage is unavailable.",
+        )
+    })?;
+    let provider: Arc<dyn MemoryVectorProvider> = state
+        .memory_vector_provider
+        .clone()
+        .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
+    let content = serde_json::to_string_pretty(contract).map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The shared contract could not be serialized.",
+        )
+    })?;
+    let value_payload = serde_json::to_value(contract).map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The shared contract could not be serialized.",
+        )
+    })?;
+    let now = contract.created_at;
+    let mut document = MemoryDocument {
+        memory_id: contract.id,
+        workspace_id: run.workspace_id,
+        project_id: None,
+        task_id: Some(run.id),
+        owner_id: None,
+        scope: "task_shared".into(),
+        document_type: "supervisor_contract".into(),
+        version: contract.version,
+        title: format!("Shared contract for {}", run.title),
+        content,
+        content_format: "application/json".into(),
+        tags: vec!["supervisor".into(), "contract".into()],
+        source: run.id.to_string(),
+        source_kind: "supervisor_contract".into(),
+        source_event_sequence: run.version,
+        created_at: now,
+        updated_at: now,
+        content_hash: String::new(),
+        key_metadata: serde_json::json!({}),
+        value_payload,
+        qkv_version: provider.model_version().to_owned(),
+        qoin_vector_version: Some(provider.model_version().to_owned()),
+        status: "ready".into(),
+        retention_policy: Some("task_lifecycle".into()),
+    };
+    let key_text = format!("{} {}", document.title, document.content);
+    let key = provider.key_for_text(&key_text).await.map_err(|_| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The configured memory vector provider could not index the shared contract.",
+        )
+    })?;
+    document.key_metadata = serde_json::json!({
+        "qkv_key": key,
+        "qkv_key_version": provider.model_version(),
+        "qkv_source_hash": document.calculate_qkv_source_hash(),
+    });
+    document.content_hash = document.calculate_content_hash();
+    document.validate().map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The shared contract failed memory-document validation.",
+        )
+    })?;
+    repository.put_version(document).await.map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The immutable shared contract could not be persisted.",
+        )
+    })?;
+    run.contract_memory_id = Some(contract.id);
+    Ok(())
+}
+
 async fn persist_run(
     state: &AppState,
     user: &AuthenticatedUser,
-    run: SupervisorRun,
+    mut run: SupervisorRun,
     event_type: &'static str,
 ) -> ApiResult<SupervisorRun> {
     state
