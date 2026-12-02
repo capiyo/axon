@@ -25,21 +25,23 @@ A pass means formatting exits 0, clippy exits 0 with no warnings promoted to err
 | `731c815bab431d2fa9b44080fc05cab7835f7d36` | Clarify local chat-vector validation wording | The three Rust commands above; no frontend check | **NOT RUN** |
 | `24b8b1c383cd29d67612aeafb1ecbdbdacfe2840` | Configure lexical vector dimensions by model version | The three Rust commands above; no frontend check | **NOT RUN** |
 | `edbf909392011ceac8084fa4c6a2869a9e49d6e7` | Update lexical provider tests for configured dimensions | The three Rust commands above; no frontend check | **NOT RUN** |
+| `b70af285bdb9fed5df09645493dd503cba45388f` | Complete lexical provider fixture migration to configurable dimensions | The three Rust commands above; no frontend check | **NOT RUN** |
 | `5969741b400fb4ea783e5c1e3a33c8339d23cda8` | Wire configured lexical dimension at startup | The three Rust commands above; no frontend check | **NOT RUN** |
 | `bffed2dea720585e817cad9b0a8f2a192e2d5bf7` | Document chat indexing and retrieval trace | The three Rust commands above; no frontend check | **NOT RUN** |
 
-## Required test coverage to add (not run)
+## Test coverage ledger (all tests NOT RUN)
 
-- Qoin algorithm deterministic output for identical input; model-version/dimension isolation.
-- Pairwise attention matrix and directional-template math against hand-computed small examples.
-- Alignment, angle and magnitude gates; missing feature exclusion; explicit supported/refuted/unknown outcomes.
-- 1,000-candidate relevance-scale regression: an irrelevant memory with high outcome metadata cannot outrank a semantically relevant candidate solely because the softmax mass is diluted.
-- Message save remains successful when indexing fails or stalls; pending/failed retry on startup and scheduled retry.
-- Changed source hash triggers re-embedding; unchanged content does not.
-- Prompt retrieval is injected as delimited untrusted REFERENCE DATA and respects a hard size cap; retrieval trace persists and can be read only within its workspace.
-- Cross-workspace and cross-user private-memory isolation for every vector read/write.
-- Old market-vector model versions remain stored but are excluded from new scoring.
-- No outbound Qoin-service request or legacy Qoin API configuration/route remains.
+Source tests now cover lexical-vector determinism and normalization, configurable lexical dimensions, vector model-version isolation, feature normalization/missing inputs, explicit unknown outcomes, a hand-computed pairwise attention/template case, alignment/angle/magnitude gates, the 1,000-candidate attention regression, and workspace/owner/model-version filtering for chat vectors. Task retrieval persists gate/feature details in its trace; chat message indexing is detached from the successful message-save response and the startup worker retries/backfills on a five-minute schedule while source hashes prevent redundant embeddings.
+
+Still requiring explicit automated regression coverage:
+- A failure-injection test proving a failed/stalled asynchronous index cannot change the message-save response.
+- A retry-worker test proving pending/failed rows are revisited and unchanged hashes do not re-embed, while changed content does.
+- A prompt construction test proving the REFERENCE DATA boundary and configured character cap, plus trace read authorization.
+- Cross-workspace and cross-user negative retrieval tests at the repository boundary (current tests assert the Mongo filter's workspace/owner predicates).
+- A legacy model-version fixture proving old market vectors remain stored and are not scored by the new model.
+- A source/config/docs scan test proving no outbound Qoin service request or retired service configuration/route remains.
+
+These gaps are engineering work, not blocked.
 
 ## Source-only implementation ledger
 
