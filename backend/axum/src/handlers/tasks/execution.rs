@@ -554,6 +554,8 @@ async fn execute_task_claimed(
                                 if system_context.chars().count() + section.chars().count() <= 96_000 {
                                     system_context.push_str("\n\n");
                                     system_context.push_str(&section);
+                                } else {
+                                    trace_hits.clear();
                                 }
                             }
                             if let Some(trace) = retrieval_trace.as_mut() {
