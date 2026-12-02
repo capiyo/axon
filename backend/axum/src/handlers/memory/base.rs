@@ -14,7 +14,6 @@ use crate::{
         validate_memory_key, LexicalMemoryVectorProvider, MemoryVectorProvider,
         MemoryVectorProviderError,
     },
-    qoin_vectors::{QoinVectorError, QoinVectorSnapshot},
     AppState,
 };
 use axum::{
@@ -85,91 +84,4 @@ fn coordinator(state: &AppState) -> ApiResult<&crate::memory_architecture::Memor
     })
 }
 
-#[derive(Debug, Deserialize)]
-pub struct QoinVectorQuery {
-    pub symbol: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct IndexQoinMemoryRequest {
-    pub symbol: String,
-    #[serde(default = "default_visibility")]
-    pub visibility: String,
-    #[serde(default)]
-    pub task_id: Option<Uuid>,
-    #[serde(default)]
-    pub project_id: Option<Uuid>,
-    #[serde(default)]
-    pub owner_agent_id: Option<Uuid>,
-    #[serde(default)]
-    pub tags: BTreeSet<String>,
-    #[serde(default)]
-    pub dependency_ids: BTreeSet<Uuid>,
-    #[serde(default = "default_outcome_score")]
-    pub outcome_score: f32,
-    #[serde(default = "default_evidence_score")]
-    pub evidence_score: f32,
-}
-
-fn default_visibility() -> String {
-    "workspace_shared".into()
-}
-fn default_outcome_score() -> f32 {
-    0.5
-}
-fn default_evidence_score() -> f32 {
-    0.5
-}
-
-#[derive(Debug, Serialize)]
-pub struct QoinMemoryIndexReceipt {
-    pub memory_id: Uuid,
-    pub symbol: String,
-    pub model_version: String,
-    pub memory_context_timestamp_ms: i64,
-    pub qoin_event_ts_ms: i64,
-    pub indexed: bool,
-}
-
-fn qoin_error(error_value: QoinVectorError) -> (StatusCode, Json<ApiError>) {
-    match error_value {
-        QoinVectorError::MissingVector => error(
-            StatusCode::NOT_FOUND,
-            "Qoin has no historical vector at or before this memory timestamp.",
-        ),
-        QoinVectorError::InvalidVector | QoinVectorError::MissingModelVersion => error(
-            StatusCode::BAD_GATEWAY,
-            "Qoin returned an invalid or incompatible vector.",
-        ),
-        QoinVectorError::HttpStatus(_) | QoinVectorError::Request(_) => error(
-            StatusCode::BAD_GATEWAY,
-            "Qoin vector service is unavailable.",
-        ),
-        QoinVectorError::InvalidBaseUrl(_) => error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Qoin vector service is not configured correctly.",
-        ),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-pub struct IndexQoinChatMessageRequest {
-    pub symbol: String,
-    #[serde(default)]
-    pub tags: BTreeSet<String>,
-    #[serde(default)]
-    pub dependency_ids: BTreeSet<Uuid>,
-    #[serde(default = "default_evidence_score")]
-    pub evidence_score: f32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct QoinChatMessageIndexReceipt {
-    pub message_id: Uuid,
-    pub symbol: String,
-    pub model_version: String,
-    pub context_timestamp_ms: i64,
-    pub qoin_event_ts_ms: i64,
-    pub indexed: bool,
-}
 
