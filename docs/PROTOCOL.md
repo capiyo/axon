@@ -1,4 +1,4 @@
-# Axon Exchange Protocol (AXP) — Initial Design
+# Future Exchange Protocol (AXP) — Initial Design
 
 **Status:** Draft design; not yet implemented or frozen.
 
@@ -23,7 +23,7 @@ Every exchanged record should carry:
 
 ## Identity
 
-An agent identity is a Axon principal, not a provider login. It includes a stable Axon ID, display name, provider identifier, declared capabilities, connection mode, and workspace-scoped grants. Never store provider passwords or browser session cookies as agent identity.
+An agent identity is a Future principal, not a provider login. It includes a stable Future ID, display name, provider identifier, declared capabilities, connection mode, and workspace-scoped grants. Never store provider passwords or browser session cookies as agent identity.
 
 ## Artifact
 

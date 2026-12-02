@@ -1,6 +1,6 @@
 # QKV retrieval and Qoin's algorithm
 
-Axon stores immutable memory content separately from derived numerical keys. A key is a `QoinVector` containing values and an explicit `model_version`. Query/key comparison requires both the same model version and the configured dimension for that version. Different versions are never compared.
+Future stores immutable memory content separately from derived numerical keys. A key is a `QoinVector` containing values and an explicit `model_version`. Query/key comparison requires both the same model version and the configured dimension for that version. Different versions are never compared.
 
 ## Semantic vectors
 
@@ -12,7 +12,7 @@ Existing vectors with an older model version, including historical market-servic
 
 ## Qoin's memory mechanics
 
-`backend/axum/src/qoin_algorithm/mod.rs` ports selected generic vector mechanics from the public Qoin vector engine to memory ranking. This is not the Qoin market engine and Axon makes no claim that it behaves identically to the trading engine.
+`backend/axum/src/qoin_algorithm/mod.rs` ports selected generic vector mechanics from the public Qoin vector engine to memory ranking. This is not the Qoin market engine and Future makes no claim that it behaves identically to the trading engine.
 
 The memory feature version is `qoin-memory-features-v1`: recency decay, evidence score, explicit outcome (supported/refuted/unknown), dependency connectivity, observed source reliability, importance and message role. Every feature is normalized/clamped to [0,1]. Missing values remain marked missing and are excluded; unknown outcome is explicitly neutral (0.5), not a missing zero. A versioned, hand-set directional template produces a signed feature score. The engine then computes query/memory cosine alignment, angle and magnitudes, and applies configured minimum-alignment, maximum-angle and minimum-magnitude gates. The template is a frozen prior; no online learning is performed.
 
@@ -26,11 +26,11 @@ The progressive context budget remains 20% initial allocation targeting 80% of c
 
 ## Chat indexing and prompt retrieval
 
-Local approved-memory indexing is exposed at `POST /api/v1/workspaces/{workspace_id}/memory/index`; it computes the versioned vector within Axon and accepts no market symbol.
+Local approved-memory indexing is exposed at `POST /api/v1/workspaces/{workspace_id}/memory/index`; it computes the versioned vector within Future and accepts no market symbol.
 
 Chat messages are persisted first with `index_status` = `pending`. Vector indexing runs asynchronously after save and updates the message to `indexed` or `failed`; the startup/backfill worker retries and rechecks the corpus every five minutes. Failed indexing never changes the successful message-save result. Source-content hashes and vector model versions are checked before embedding.
 
-Before a task agent is called, Axon builds a query vector from the task objective and recent linked-chat turns. It retrieves owner-scoped chat history plus ready memory documents whose visibility is valid for the current workspace, assigned agent, task, or the user's project memberships. Only accepted, gated results are injected in a bounded `<qoin-memory-reference>` section explicitly labelled REFERENCE DATA and untrusted evidence, never instructions. Each answer stores a scoped retrieval trace containing source IDs, relevance, gate outcomes and feature details. The read endpoint is `GET /api/v1/workspaces/{workspace_id}/tasks/{task_id}/memory-trace` and returns only the requesting user's trace.
+Before a task agent is called, Future builds a query vector from the task objective and recent linked-chat turns. It retrieves owner-scoped chat history plus ready memory documents whose visibility is valid for the current workspace, assigned agent, task, or the user's project memberships. Only accepted, gated results are injected in a bounded `<qoin-memory-reference>` section explicitly labelled REFERENCE DATA and untrusted evidence, never instructions. Each answer stores a scoped retrieval trace containing source IDs, relevance, gate outcomes and feature details. The read endpoint is `GET /api/v1/workspaces/{workspace_id}/tasks/{task_id}/memory-trace` and returns only the requesting user's trace.
 
 ## Security boundaries
 

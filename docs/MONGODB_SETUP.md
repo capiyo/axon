@@ -1,6 +1,6 @@
 # MongoDB runtime configuration
 
-MongoDB is Axon's **only** persistence backend in development, tests that exercise durable behavior, and production. SQLite is not a fallback, test adapter, secondary source of truth, or supported deployment option.
+MongoDB is Future's **only** persistence backend in development, tests that exercise durable behavior, and production. SQLite is not a fallback, test adapter, secondary source of truth, or supported deployment option.
 
 ## Runtime initialization
 
@@ -34,7 +34,7 @@ The MongoDB URI is redacted from settings Debug output. Store it in the hosting 
 
 ## MongoDB deployment requirements
 
-Axon uses multi-document transactions for coordinated writes, including entity/audit changes and identity/workspace provisioning. Use MongoDB Atlas or a replica-set/sharded deployment that supports transactions. A standalone `mongod` without replica-set configuration is not sufficient.
+Future uses multi-document transactions for coordinated writes, including entity/audit changes and identity/workspace provisioning. Use MongoDB Atlas or a replica-set/sharded deployment that supports transactions. A standalone `mongod` without replica-set configuration is not sufficient.
 
 1. Create a dedicated production database and least-privilege database user.
 2. Require TLS and use the Atlas-generated SRV URI.

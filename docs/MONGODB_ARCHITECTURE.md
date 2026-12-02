@@ -1,6 +1,6 @@
 # MongoDB persistence architecture
 
-MongoDB is Axon's sole durable persistence backend. SQLite is not a development fallback,
+MongoDB is Future's sole durable persistence backend. SQLite is not a development fallback,
 a test fallback, or a secondary source of truth.
 
 ## Connection lifecycle
@@ -39,7 +39,7 @@ Optional: `AXON_MONGODB_COLLECTION`, `AXON_MONGODB_CONNECT_TIMEOUT_MS`,
 
 ## Derived-data caching
 
-Axon initializes a disposable two-tier cache before opening the HTTP listener:
+Future initializes a disposable two-tier cache before opening the HTTP listener:
 
 - A bounded process-local cache (2,048 entries) serves hot reads without a database round trip.
 - The `axon_derived_cache` MongoDB collection backs cached values across process restarts and deployments.
