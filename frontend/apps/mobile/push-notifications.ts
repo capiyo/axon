@@ -51,7 +51,7 @@ export async function registerForPushNotifications(): Promise<FutureDevicePushTo
       platform: Platform.OS === "ios" ? "ios" : "android"
     };
   } catch (error) {
-    if (__DEV__) console.warn("[axon] Firebase Messaging registration failed", error);
+    if (__DEV__) console.warn("[Future] Firebase Messaging registration failed", error);
     return null;
   }
 }
