@@ -563,6 +563,10 @@ async fn execute_discussion_stage(
                 .filter(|proposal| proposal.round + 1 == round && proposal.node_id != node.id)
                 .map(|proposal| serde_json::to_string(proposal).unwrap_or_default())
                 .collect::<Vec<_>>();
+            let repair_key = planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str());
+            let targeted_feedback = run.repair_feedback.iter()
+                .filter(|item| item.starts_with(&format!("{repair_key}:")) || item.starts_with("One or more deterministic checks"))
+                .cloned().collect::<Vec<_>>();
             let mut references = vec![
                 format!("Original user objective:\n{}", run.objective),
                 format!("Merged acceptance checklist:\n{checklist_reference}"),
@@ -896,7 +900,15 @@ async fn execute_specialist_workers_fenced(
     })?.ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "The planned task graph is missing.")
     })?;
-    if graph.recover_interrupted_nodes() > 0 {
+    let mut graph_changed = false;
+    if run.repair_rounds_used > 0 && !run.repair_target_node_ids.is_empty() {
+        let targets = run.repair_target_node_ids.iter().copied().collect::<std::collections::BTreeSet<_>>();
+        graph_changed |= graph.begin_repair(run.repair_rounds_used, &targets).map_err(|_| {
+            api_error(StatusCode::CONFLICT, "The persisted task graph could not start the requested targeted repair round.")
+        })?;
+    }
+    graph_changed |= graph.recover_interrupted_nodes() > 0;
+    if graph_changed {
         save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
     }
 
@@ -1011,6 +1023,9 @@ async fn execute_specialist_workers_fenced(
                 format!("Supervisor-approved contract version {}:\n{contract_reference}", contract.version),
                 format!("Contract item identifiers this deliverable may implement:\n{}", allowed_contract_items.iter().cloned().collect::<Vec<_>>().join("\n")),
             ];
+            if !targeted_feedback.is_empty() {
+                references.push(format!("Independent checker feedback for this deliverable; repair only these failed items:\n{}", targeted_feedback.join("\n")));
+            }
             if !prior_work_context.trim().is_empty() {
                 references.push(format!("Previously accepted work:\n{prior_work_context}"));
             }

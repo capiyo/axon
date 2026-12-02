@@ -234,6 +234,9 @@ async fn persist_created_run(
         SupervisorRunStatus::Failed => {
             "The run was not accepted after the maximum repair rounds."
         }
+        SupervisorRunStatus::NeedsHuman => {
+            "The run needs human review because the repair limit was reached."
+        }
     };
     if let (Some(chat_id), Some(chat_store)) =
         (run.source_chat_id, state.chat_memory.as_ref())
