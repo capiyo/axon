@@ -15,6 +15,8 @@ $env:npm_config_cache = Join-Path $BuildRoot "npm"
 $env:TEMP = Join-Path $BuildRoot "tmp"
 $env:TMP = $env:TEMP
 $env:EXPO_NO_TELEMETRY = "1"
+# Keep Expo's Gradle configuration deterministic for native builds.
+if ([string]::IsNullOrWhiteSpace($env:NODE_ENV)) { $env:NODE_ENV = "production" }
 function Write-Step([string]$Message) {
     Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message) -ForegroundColor Cyan
 }
@@ -199,6 +201,34 @@ try {
     $sdkPathForGradle = $env:ANDROID_HOME.Replace("\", "/")
     Set-Content -LiteralPath (Join-Path $MobileRoot "android\local.properties") -Value "sdk.dir=$sdkPathForGradle" -Encoding ASCII
     Write-Step "Configured Android SDK at $env:ANDROID_HOME."
+
+    # React Native 0.76 and Expo SDK 52 use AndroidX dependencies. Running
+    # Jetifier against react-android's large AAR needlessly duplicates the
+    # transform and was exhausting the default Gradle heap on Windows.
+    # Persist conservative, D-drive-friendly Gradle settings after prebuild.
+    $gradlePropertiesPath = Join-Path $MobileRoot "android\\gradle.properties"
+    $gradleProperties = if (Test-Path -LiteralPath $gradlePropertiesPath) {
+        @(Get-Content -LiteralPath $gradlePropertiesPath)
+    } else { @() }
+    $requiredGradleProperties = [ordered]@{
+        "org.gradle.jvmargs" = "-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+        "org.gradle.workers.max" = "2"
+        "org.gradle.parallel" = "false"
+        "android.useAndroidX" = "true"
+        "android.enableJetifier" = "false"
+    }
+    foreach ($property in $requiredGradleProperties.GetEnumerator()) {
+        $pattern = "^\\s*" + [regex]::Escape($property.Key) + "\\s*="
+        $matchingLine = -1
+        for ($i = 0; $i -lt $gradleProperties.Count; $i++) {
+            if ($gradleProperties[$i] -match $pattern) { $matchingLine = $i; break }
+        }
+        $line = "$($property.Key)=$($property.Value)"
+        if ($matchingLine -ge 0) { $gradleProperties[$matchingLine] = $line }
+        else { $gradleProperties += $line }
+    }
+    Set-Content -LiteralPath $gradlePropertiesPath -Value $gradleProperties -Encoding ASCII
+    Write-Step "Configured Gradle heap, worker limits, AndroidX and disabled redundant Jetifier transforms."
 
     if (-not $UseDebugSigning) {
     Write-Step "Configuring release signing for the Android build."
