@@ -38,6 +38,16 @@ pub struct MemoryStore {
     repository: Arc<MongoMemoryRepository>,
 }
 
+fn chat_vector_scope_filter(
+    workspace_id: Uuid,
+    owner_id: Uuid,
+) -> mongodb::bson::Document {
+    mongodb::bson::doc! {
+        "workspace_id": workspace_id.to_string(),
+        "owner_id": owner_id.to_string(),
+    }
+}
+
 fn scope_label(value: crate::memory_system::MemoryScope) -> &'static str {
     match value {
         crate::memory_system::MemoryScope::Workspace => "workspace",
@@ -726,10 +736,7 @@ impl MongoMemoryRepository {
         let query_key = provider.key_for_text(query).await?;
         let mut cursor = self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors")
             .find(
-                mongodb::bson::doc! {
-                    "workspace_id": workspace_id.to_string(),
-                    "owner_id": owner_id.to_string(),
-                },
+                chat_vector_scope_filter(workspace_id, owner_id),
                 mongodb::options::FindOptions::builder()
                     .sort(mongodb::bson::doc! { "created_at": -1 })
                     .limit(Some(5_000))
@@ -1216,5 +1223,22 @@ impl MongoMemoryRepository {
             })).await?;
         session.commit_transaction().await.map_err(Self::db_error)?;
         Ok(allocation)
+    }
+}
+
+
+#[cfg(test)]
+mod chat_vector_scope_tests {
+    use super::*;
+
+    #[test]
+    fn chat_vector_filter_isolated_by_workspace_and_owner() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let filter = chat_vector_scope_filter(workspace, owner);
+        assert_eq!(filter.get_str("workspace_id").unwrap(), workspace.to_string());
+        assert_eq!(filter.get_str("owner_id").unwrap(), owner.to_string());
+        assert_ne!(filter, chat_vector_scope_filter(Uuid::new_v4(), owner));
+        assert_ne!(filter, chat_vector_scope_filter(workspace, Uuid::new_v4()));
     }
 }
