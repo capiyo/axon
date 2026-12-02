@@ -1,4 +1,4 @@
-# Axon UI, UX and backend implementation report
+# Future UI, UX and backend implementation report
 
 **Audited base:** `production/phase-b-chats-memory`  
 **Implementation branch:** `implementation/axon-social-workspace`  
@@ -109,7 +109,7 @@ This section records a source-level inspection of the web and React Native imple
 
 **Important clarification:** Chats and Explore are implemented as two destinations inside one floating pill navigation. They are **not two separate circular floating-action buttons (FABs)**. The React Native implementation uses absolute positioning inside the root view rather than a viewport-fixed control; it does not currently apply a safe-area inset to the bottom offset. The web version does account for the safe-area inset.
 
-The mobile header source contains Axon branding/workspace identity, notifications and profile access. It does not currently expose a separate hamburger/menu button. The profile avatar is the direct profile entry point.
+The mobile header source contains Future branding/workspace identity, notifications and profile access. It does not currently expose a separate hamburger/menu button. The profile avatar is the direct profile entry point.
 
 ### Feature-by-feature implementation matrix
 
@@ -172,9 +172,9 @@ This section supersedes the earlier statement that all agent runtime invocation 
 - Execution validates workspace membership, verifies that the assigned agent belongs to the task workspace, and uses an owner-token SQLite lease with expiry to prevent concurrent execution across API instances sharing the same database.
 - Task lifecycle is persisted as offered → acknowledged → in progress → submitted. A provider failure leaves the task in progress and retryable; a successful response is stored as an artifact and remains subject to the existing review/acceptance lifecycle.
 - When a task references a source chat, the runtime injects the approved memory entries, bounded resume brief, bounded recent transcript and attached workspace artifacts. Retrieved conversation/artifact data is explicitly marked as untrusted reference material.
-- When the client supplies a real Qoin vector snapshot, Axon runs the existing QKV/Pareto handover against the latest compatible published memory epoch and can retrieve a bounded progressive batch. No synthetic embedding is created. If no compatible epoch exists, execution continues with the authorized chat/artifact context and records a warning.
+- When the client supplies a real Qoin vector snapshot, Future runs the existing QKV/Pareto handover against the latest compatible published memory epoch and can retrieve a bounded progressive batch. No synthetic embedding is created. If no compatible epoch exists, execution continues with the authorized chat/artifact context and records a warning.
 - Successful responses are appended to the source chat when one is linked, and the task owner receives an in-app response notification.
-- Added a Python connector persistence adapter. The Claude-export → DeepSeek CLI can explicitly persist its approved result as a workspace artifact using a Firebase ID token; Axon derives the actor identity from the verified token.
+- Added a Python connector persistence adapter. The Claude-export → DeepSeek CLI can explicitly persist its approved result as a workspace artifact using a Firebase ID token; Future derives the actor identity from the verified token.
 - Added provider setup and connector persistence instructions in `docs/AGENT_RUNTIME_SETUP.md` and `connectors/python/README.md`.
 
 ### Current boundaries — do not overstate completion
@@ -184,7 +184,7 @@ This section supersedes the earlier statement that all agent runtime invocation 
 3. QKV/Qoin historical retrieval is injected when the client supplies an actual Qoin vector snapshot. Without one, execution uses source-chat approved memories, the resume brief, recent chat and artifacts.
 4. Execution uses a durable SQLite lease and sends a stable task-version idempotency key to the provider. Providers that honor idempotency can deduplicate retries; providers that ignore it may still duplicate work if the API crashes after the provider finishes but before Axon persists the response. Horizontally scaled instances must share the same durable database.
 5. Provider credentials and endpoints must be configured in the backend hosting environment. CI does not have those secrets and therefore does not prove a live paid provider request succeeded.
-6. The Python connector persists the DeepSeek response artifact; it does not yet create an Axon task automatically or upload the imported Claude conversation itself.
+6. The Python connector persists the DeepSeek response artifact; it does not yet create an Future task automatically or upload the imported Claude conversation itself.
 7. External FCM/APNs push delivery, global-admin moderation, messaging attachments, native Android APK/device QA and full visual QA remain outstanding.
 8. Robotics remains separate from general agent execution. The simulator and safety contracts do not authorize physical actuator control; a production device gateway, identity grants, durable command replay protection and hardware interlocks are still required.
 
