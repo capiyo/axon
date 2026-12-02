@@ -9,6 +9,30 @@ pub(super) fn router() -> Router<AppState> {
             routing::post(handlers::memory::index_memory),
         )
         .route(
+            "/api/v1/workspaces/:workspace_id/memory/epochs/latest",
+            routing::get(handlers::memory::latest_epoch),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory/handover",
+            routing::post(handlers::memory::prepare_handover),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-sessions/:session_id/progressive",
+            routing::post(handlers::memory::progressive_retrieval),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-sessions/:session_id/context",
+            routing::post(handlers::memory::retrieve_session_context),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/agents/:agent_id/memory-sessions/:session_id/feedback",
+            routing::post(handlers::memory::record_session_feedback),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/chats/:chat_id/messages/:message_id/memory-index",
+            routing::post(handlers::memory::index_chat_message),
+        )
+        .route(
             "/api/v1/workspaces/:workspace_id/memory/imports",
             routing::post(handlers::memory_imports::import_conversation),
         )
