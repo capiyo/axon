@@ -1,6 +1,6 @@
-# Axon Desktop
+# Future Desktop
 
-Axon Desktop is the native desktop client, built with Tauri 2 (Rust host) and the shared React/Vite workspace.
+Future Desktop is the native desktop client, built with Tauri 2 (Rust host) and the shared React/Vite workspace.
 
 ## Development
 
@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Tauri starts the shared web application and embeds the Axon Axum API in the desktop process. The local API binds to `127.0.0.1:8080`; it is started before the webview loads and shut down gracefully when the desktop application exits.
+Tauri starts the shared web application and embeds the Future Axum API in the desktop process. The local API binds to `127.0.0.1:8080`; it is started before the webview loads and shut down gracefully when the desktop application exits.
 
 ## Build installers
 
