@@ -437,6 +437,39 @@ pub fn fallback_model(
         .map(|candidate| candidate.model.id)
 }
 
+/// Assign one specialist through the existing model registry and TaskLevel
+/// policy. The role's explicit capability requirement is added to the run-wide
+/// requirements; no capability is inferred from task prose.
+pub fn assign_specialist_model(
+    profile: &AssignmentProfile,
+    providers: &[ModelProvider],
+    models: &[ModelRecord],
+    stats: &[ModelStat],
+    specialist_role: crate::task_graph::SpecialistRole,
+    excluded_model_ids: &BTreeSet<Uuid>,
+    forbidden_provider_ids: &BTreeSet<Uuid>,
+) -> Option<Uuid> {
+    let mut specialist_profile = profile.clone();
+    specialist_profile
+        .required_abilities
+        .extend(specialist_role.required_capabilities());
+
+    candidates(
+        &specialist_profile,
+        providers,
+        models,
+        stats,
+        &profile.level,
+        &AssignmentRole::Worker,
+    )
+    .into_iter()
+    .find(|candidate| {
+        !excluded_model_ids.contains(&candidate.model.id)
+            && !forbidden_provider_ids.contains(&candidate.provider.id)
+    })
+    .map(|candidate| candidate.model.id)
+}
+
 /// Replace a failed assignment with the next eligible model while preserving
 /// role/provider diversity. Call only after a provider timeout or hard failure.
 pub fn recover_assignment(
@@ -510,3 +543,140 @@ pub fn recover_assignment(
     Ok(next)
 }
 
+#[cfg(test)]
+mod specialist_assignment_tests {
+    use super::*;
+    use crate::task_graph::SpecialistRole;
+
+    fn fixtures() -> (AssignmentProfile, Vec<ModelProvider>, Vec<ModelRecord>) {
+        let now = Utc::now();
+        let provider_id = Uuid::new_v4();
+        let frontend_id = Uuid::new_v4();
+        let generic_id = Uuid::new_v4();
+        let provider = ModelProvider {
+            id: provider_id,
+            name: "test-provider".into(),
+            base_url: "https://provider.invalid".into(),
+            model_discovery_url: None,
+            pricing_source_url: None,
+            api_key_env: None,
+            discovery_enabled: false,
+            rate_limit_per_minute: 60,
+            status: "active".into(),
+            data_terms: ProviderDataTerms {
+                processing_regions: vec!["global".into()],
+                trains_on_api_inputs: Some(false),
+                retention_days: Some(0),
+                retention_description: "No training or retention".into(),
+            },
+            terms_reviewed_at: Some(now),
+            reviewed_by: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let model = |id, abilities: &[&str]| ModelRecord {
+            id,
+            provider_id,
+            model_name: format!("model-{id}"),
+            status: RegistryStatus::Approved,
+            abilities: abilities.iter().map(|value| (*value).to_owned()).collect(),
+            categories: BTreeSet::from(["general".to_owned()]),
+            context_length: 32_000,
+            input_cost_per_million: 0,
+            output_cost_per_million: 0,
+            typical_latency_ms: 1_000,
+            regions: BTreeSet::from(["global".to_owned()]),
+            version: None,
+            last_seen_at: now,
+            notes: String::new(),
+            curated_rank: BTreeMap::from([("general".to_owned(), 1)]),
+            healthy: true,
+            flagged_for_review: false,
+            created_at: now,
+            updated_at: now,
+        };
+        let profile = AssignmentProfile {
+            run_id: Uuid::new_v4(),
+            category: "general".into(),
+            level: TaskLevel::Important,
+            low_risk: false,
+            required_abilities: BTreeSet::from(["text".to_owned()]),
+            required_context_tokens: 4_096,
+            privacy: PrivacyRequirement {
+                forbid_training: true,
+                forbid_retention: true,
+                allowed_regions: BTreeSet::new(),
+            },
+            estimated_input_tokens: 1_000,
+            estimated_output_tokens: 1_000,
+            per_task_budget_micros: 1_000_000,
+            daily_budget_remaining_micros: 1_000_000,
+            exploration_percent: 0,
+            minimum_history_runs: 1,
+            curated_model_ids: vec![frontend_id, generic_id],
+        };
+        (
+            profile,
+            vec![provider],
+            vec![
+                model(frontend_id, &["text", "frontend"]),
+                model(generic_id, &["text"]),
+            ],
+        )
+    }
+
+    #[test]
+    fn specialist_assignment_requires_the_role_capability() {
+        let (profile, providers, models) = fixtures();
+        let selected = assign_specialist_model(
+            &profile,
+            &providers,
+            &models,
+            &[],
+            SpecialistRole::Frontend,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
+        assert_eq!(selected, Some(models[0].id));
+
+        let unavailable = assign_specialist_model(
+            &profile,
+            &providers,
+            &models,
+            &[],
+            SpecialistRole::Security,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        );
+        assert_eq!(unavailable, None);
+    }
+
+    #[test]
+    fn specialist_assignment_honors_excluded_models_and_providers() {
+        let (profile, providers, models) = fixtures();
+        assert_eq!(
+            assign_specialist_model(
+                &profile,
+                &providers,
+                &models,
+                &[],
+                SpecialistRole::Frontend,
+                &BTreeSet::from([models[0].id]),
+                &BTreeSet::new(),
+            ),
+            None
+        );
+        assert_eq!(
+            assign_specialist_model(
+                &profile,
+                &providers,
+                &models,
+                &[],
+                SpecialistRole::Frontend,
+                &BTreeSet::new(),
+                &BTreeSet::from([providers[0].id]),
+            ),
+            None
+        );
+    }
+}
