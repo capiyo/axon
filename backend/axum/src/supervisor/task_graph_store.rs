@@ -555,6 +555,7 @@ impl MongoTaskGraphStore {
 #[cfg(test)]
 mod specialist_store_roundtrip_tests {
     use super::*;
+    use crate::task_graph::{Deliverable, PlannerTaskNode, SpecialistRole};
 
     #[test]
     fn specialist_role_and_deliverable_round_trip_through_store_document() {
