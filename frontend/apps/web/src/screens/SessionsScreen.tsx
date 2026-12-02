@@ -49,6 +49,22 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   return response.json() as Promise<T>;
 };
 
+function supervisorStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    collecting_checklists: "Planning",
+    discussing: "Discussing",
+    ready_for_workers: "Working",
+    workers_running: "Working",
+    awaiting_checks: "Checking",
+    awaiting_reviews: "Reviewing",
+    repair_required: "Repairing",
+    accepted: "Complete",
+    needs_human: "NeedsHuman",
+    failed: "Failed",
+  };
+  return labels[status] ?? status.replaceAll("_", " ");
+}
+
 function taskProgress(status: string): number {
   switch (status) {
     case "completed": return 100;
@@ -921,7 +937,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     {chatDetail.supervisor_runs?.length ? <section className="memory-section supervisor-run-activity">
                       <div className="panel-heading"><div><span className="kicker">AGENT EXECUTION</span><h3>Work activity</h3></div></div>
                       {chatDetail.supervisor_runs.map(run => <article className="memory-item" key={run.id}>
-                        <div><strong>{run.title}</strong><small> · {run.status.replaceAll("_", " ")} · repair {run.repair_rounds_used}/2</small></div>
+                        <div><strong>{run.title}</strong><small> · {supervisorStatusLabel(run.status)} · repair {run.repair_rounds_used}/2</small></div>
                         <p>{run.objective}</p>
                         {chatDetail.chat.involved_agents?.length ? <div><strong>Assigned agents</strong><p>{chatDetail.chat.involved_agents.join(" · ")}</p></div> : null}
                         {run.assignment_notice ? <p>{run.assignment_notice}</p> : null}
@@ -932,6 +948,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.worker_results.map((result, index) => <div key={result.worker_id}><strong>Worker {index + 1}</strong><p>{result.summary}</p><small>{result.artifact_ids.length} saved artifacts</small></div>)}
                         {run.deterministic_checks.map(check => <p key={check.id}>{check.passed ? "✓" : "!"} {check.id}{check.evidence_uri ? " · " + check.evidence_uri : ""}</p>)}
                         {run.reviews.map((review, index) => <div key={review.supervisor_id}><strong>Reviewer {index + 1} · {review.verdict.replaceAll("_", " ")}</strong>{review.evidence.map((evidence, evidenceIndex) => <p key={evidenceIndex}>{evidence.observation}</p>)}</div>)}
+                        {run.discussion_proposals?.map((proposal, index) => <div key={proposal.node_id + "-" + proposal.round}><strong>Discussion · round {proposal.round} · {proposal.specialist_role.replaceAll("_", " ")}</strong>{proposal.interfaces_exposed.map(item => <p key={"ex-" + item}>Exposes: {item}</p>)}{proposal.interfaces_needed.map(item => <p key={"need-" + item}>Needs: {item}</p>)}{proposal.assumptions.map((item, itemIndex) => <p key={"assume-" + itemIndex}>Assumption: {item}</p>)}{proposal.conflicts.map((item, itemIndex) => <p key={"conflict-" + itemIndex}>Conflict: {item}</p>)}</div>)}
+                        {run.contract ? <div className="supervisor-contract"><strong>Shared contract · v{run.contract.version}</strong>{run.contract.auth_model ? <p>Authentication: {run.contract.auth_model}</p> : null}{run.contract.endpoints.map(endpoint => <p key={endpoint.key}><strong>{endpoint.method} {endpoint.path}</strong> · {endpoint.key} · {endpoint.owner_role.replaceAll("_", " ")}</p>)}{run.contract.data_schema.map(schema => <p key={schema.name}>Schema {schema.name}: {schema.fields.map(field => field.name + (field.required ? " (required)" : "") + " · " + field.field_type).join(", ")}</p>)}{run.contract.naming_conventions.map((item, index) => <p key={"name-" + index}>Naming: {item}</p>)}{run.contract.open_conflicts.map((item, index) => <p key={"open-" + index}>Open conflict: {item}</p>)}{run.contract.resolutions.map(item => <p key={item.conflict_key}>Resolved {item.conflict_key}: {item.resolution} · {item.rationale}</p>)}</div> : null}
+                        {run.planned_nodes?.map(node => node.deliverable ? <div key={node.id}><strong>Deliverable · {node.deliverable.key} · {node.specialist_role.replaceAll("_", " ")}</strong><p>{node.deliverable.summary}</p>{node.deliverable.acceptance_criteria.map((criterion, index) => <p key={index}>• {criterion}</p>)}</div> : null)}
+                        {run.deliverable_verdicts?.map(verdict => <div key={verdict.node_id}><strong>Independent verdict · {verdict.deliverable_key}</strong><small> · artifact {verdict.artifact_id}</small>{verdict.criteria.map((criterion, index) => <p key={index}>{criterion.status.replaceAll("_", " ")} · {criterion.criterion}{criterion.evidence.map(evidence => " · " + evidence.observation).join("")}</p>)}</div>)}
+                        {run.needs_human_report ? <p><strong>Human review required</strong> · {run.needs_human_report}</p> : null}
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
                     </section> : null}
