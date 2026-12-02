@@ -14,10 +14,10 @@ pub enum ConfigError {
     InvalidInteger(&'static str),
     #[error("{0} must not be empty")]
     EmptyValue(&'static str),
-    #[error("FORUM_MONGODB_URI is required; MongoDB is the only supported backend")]
+    #[error("FUTURE_MONGODB_URI is required; MongoDB is the only supported backend")]
     MissingMongoUri,
     #[error(
-        "FORUM_QOIN_MEMORY_SCORING_CONFIG must contain a valid versioned Qoin scoring configuration"
+        "FUTURE_QOIN_MEMORY_SCORING_CONFIG must contain a valid versioned Qoin scoring configuration"
     )]
     InvalidQoinScoringConfig,
 }
@@ -55,22 +55,22 @@ pub struct BackendConfig {
 
 impl BackendConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let environment = env::var("FORUM_ENV").unwrap_or_default();
+        let environment = env_value("FUTURE_ENV", "FORUM_ENV").unwrap_or_default();
         // MongoDB is the required persistence backend in every environment.
         let required = mongo_is_required(
             &environment,
-            env::var("FORUM_MEMORY_DOCUMENTS_REQUIRED").ok().as_deref(),
+            env_value("FUTURE_MEMORY_DOCUMENTS_REQUIRED", "FORUM_MEMORY_DOCUMENTS_REQUIRED").as_deref(),
         )?;
-        let mongo_uri = env::var("FORUM_MONGODB_URI").ok();
+        let mongo_uri = env_value("FUTURE_MONGODB_URI", "FORUM_MONGODB_URI");
         let mongo = match mongo_uri {
             Some(uri) => {
                 if uri.trim().is_empty() {
-                    return Err(ConfigError::EmptyValue("FORUM_MONGODB_URI"));
+                    return Err(ConfigError::EmptyValue("FUTURE_MONGODB_URI"));
                 }
                 let database =
-                    env::var("FORUM_MONGODB_DATABASE").unwrap_or_else(|_| "forum".to_owned());
-                let collection = env::var("FORUM_MONGODB_COLLECTION")
-                    .unwrap_or_else(|_| "memory_documents".to_owned());
+                    env_value("FUTURE_MONGODB_DATABASE", "FORUM_MONGODB_DATABASE").unwrap_or_else(|| "future".to_owned());
+                let collection = env_value("FUTURE_MONGODB_COLLECTION", "FORUM_MONGODB_COLLECTION")
+                    .unwrap_or_else(|| "memory_documents".to_owned());
                 if database.trim().is_empty() {
                     return Err(ConfigError::EmptyValue("FORUM_MONGODB_DATABASE"));
                 }
@@ -81,12 +81,13 @@ impl BackendConfig {
                     uri,
                     database,
                     collection,
-                    connect_timeout: duration_from_env("FORUM_MONGODB_CONNECT_TIMEOUT_MS", 10_000)?,
+                    connect_timeout: duration_from_env("FUTURE_MONGODB_CONNECT_TIMEOUT_MS", "FORUM_MONGODB_CONNECT_TIMEOUT_MS", 10_000)?,
                     server_selection_timeout: duration_from_env(
+                        "FUTURE_MONGODB_SERVER_SELECTION_TIMEOUT_MS",
                         "FORUM_MONGODB_SERVER_SELECTION_TIMEOUT_MS",
                         5_000,
                     )?,
-                    max_pool_size: integer_from_env("FORUM_MONGODB_MAX_POOL_SIZE", 20, 1, 500)?,
+                    max_pool_size: integer_from_env("FUTURE_MONGODB_MAX_POOL_SIZE", "FORUM_MONGODB_MAX_POOL_SIZE", 20, 1, 500)?,
                 })
             }
             None if required => return Err(ConfigError::MissingMongoUri),
@@ -94,7 +95,7 @@ impl BackendConfig {
         };
 
         let (qoin_memory_scoring, qoin_algorithm_scoring) =
-            match env::var("FORUM_QOIN_MEMORY_SCORING_CONFIG") {
+            match env::var("FUTURE_QOIN_MEMORY_SCORING_CONFIG") {
                 Ok(serialized) => parse_qoin_memory_configs(&serialized)?,
                 Err(_) => (QoinScoringConfig::default(), QoinMemoryScoringConfig::default()),
             };
@@ -118,21 +119,26 @@ fn parse_bool(name: &'static str, value: &str) -> Result<bool, ConfigError> {
 fn mongo_is_required(environment: &str, override_value: Option<&str>) -> Result<bool, ConfigError> {
     if let Some(value) = override_value {
         // Validate the legacy setting, but never permit it to disable MongoDB.
-        let _ = parse_bool("FORUM_MEMORY_DOCUMENTS_REQUIRED", value)?;
+        let _ = parse_bool("FUTURE_MEMORY_DOCUMENTS_REQUIRED", value)?;
     }
     let _ = environment;
     Ok(true)
 }
 
+fn env_value(name: &'static str, legacy_name: &'static str) -> Option<String> {
+    env::var(name).ok().or_else(|| env::var(legacy_name).ok())
+}
+
 fn integer_from_env(
     name: &'static str,
+    legacy_name: &'static str,
     default: u32,
     minimum: u32,
     maximum: u32,
 ) -> Result<u32, ConfigError> {
-    match env::var(name) {
-        Ok(value) => parse_bounded_integer(name, &value, minimum, maximum),
-        Err(_) => Ok(default),
+    match env_value(name, legacy_name) {
+        Some(value) => parse_bounded_integer(name, &value, minimum, maximum),
+        None => Ok(default),
     }
 }
 
@@ -151,10 +157,10 @@ fn parse_bounded_integer(
     Ok(parsed)
 }
 
-fn duration_from_env(name: &'static str, default_ms: u64) -> Result<Duration, ConfigError> {
-    match env::var(name) {
-        Ok(value) => parse_duration_ms(name, &value),
-        Err(_) => Ok(Duration::from_millis(default_ms)),
+fn duration_from_env(name: &'static str, legacy_name: &'static str, default_ms: u64) -> Result<Duration, ConfigError> {
+    match env_value(name, legacy_name) {
+        Some(value) => parse_duration_ms(name, &value),
+        None => Ok(Duration::from_millis(default_ms)),
     }
 }
 
@@ -244,8 +250,8 @@ mod tests {
     #[test]
     fn mongo_debug_output_never_contains_uri_credentials() {
         let settings = MongoSettings {
-            uri: "mongodb://secret-user:secret-password@db.example/axon".into(),
-            database: "axon".into(),
+            uri: "mongodb://secret-user:secret-password@db.example/future".into(),
+            database: "future".into(),
             collection: "memory_documents".into(),
             connect_timeout: Duration::from_secs(10),
             server_selection_timeout: Duration::from_secs(5),

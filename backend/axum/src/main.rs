@@ -21,6 +21,10 @@ use std::{env, net::SocketAddr, sync::Arc};
 use tokio::net::TcpListener;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
+fn env_value(name: &str, legacy_name: &str) -> Option<String> {
+    env::var(name).ok().or_else(|| env::var(legacy_name).ok())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::registry()
@@ -53,7 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = config
         .mongo
         .as_ref()
-        .ok_or("FORUM_MONGODB_URI is required; MongoDB is the only persistence backend")?;
+        .ok_or("FUTURE_MONGODB_URI is required; MongoDB is the only persistence backend")?;
     let backend = MongoBackend::connect(
         &settings.uri,
         &settings.database,
@@ -99,7 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let simulator_enabled = env::var("FORUM_ENABLE_SIMULATOR")
+    let simulator_enabled = env_value("FUTURE_ENABLE_SIMULATOR", "FORUM_ENABLE_SIMULATOR")
         .map(|value| value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
@@ -284,7 +288,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let platform_port = env::var("PORT").ok();
-    let host = env::var("FORUM_HOST").unwrap_or_else(|_| {
+    let host = env_value("FUTURE_HOST", "FORUM_HOST").unwrap_or_else(|| {
         if platform_port.is_some() {
             "0.0.0.0".to_owned()
         } else {
