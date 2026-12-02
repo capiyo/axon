@@ -1189,6 +1189,25 @@ async fn execute_specialist_workers_fenced(
     Ok(run)
 }
 
+async fn fail_closed_without_checker(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    mut run: SupervisorRun,
+    reason: &str,
+) -> ApiResult<SupervisorRun> {
+    run.status = SupervisorRunStatus::NeedsHuman;
+    run.needs_human_report = Some(reason.to_owned());
+    run.decision = Some(crate::supervisor::SupervisionDecision {
+        outcome: crate::supervisor::SupervisionOutcome::Failed,
+        repair_rounds_used: run.repair_rounds_used,
+        reasons: vec![reason.to_owned()],
+    });
+    run.version = run.version.saturating_add(1);
+    run.updated_at = chrono::Utc::now();
+    let _ = persist_run(state, user, run, "supervisor_run.no_independent_checker").await?;
+    Err(api_error(StatusCode::SERVICE_UNAVAILABLE, reason))
+}
+
 async fn execute_independent_deliverable_check(
     state: &AppState,
     user: &AuthenticatedUser,
@@ -1213,33 +1232,46 @@ async fn execute_independent_deliverable_check(
     }).collect::<Vec<_>>();
     let checker_id = match run.checker_model_id {
         Some(id) if id != planner_id && !worker_ids.contains(&id) => id,
-        Some(_) => return Err(api_error(StatusCode::CONFLICT, "The persisted checker is not independent from the planner and reviewed workers.")),
-        None => crate::model_registry::assign_independent_checker(
+        Some(_) => {
+            return fail_closed_without_checker(
+                state, user, run,
+                "The persisted checker is not independent from the planner and reviewed workers.",
+            ).await;
+        }
+        None => match crate::model_registry::assign_independent_checker(
             &profile, &provider_values, &model_values, &stats, planner_id, &worker_ids,
-        ).map_err(|_| api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "No eligible independent checker exists. The checker must use a different model from the planner and every reviewed worker.",
-        ))?,
+        ) {
+            Ok(id) => id,
+            Err(_) => {
+                return fail_closed_without_checker(
+                    state, user, run,
+                    "No eligible independent checker exists. The checker must use a different model from the planner and every reviewed worker.",
+                ).await;
+            }
+        },
     };
-    let model = models.get(&checker_id).ok_or_else(|| {
-        api_error(StatusCode::SERVICE_UNAVAILABLE, "The independently assigned checker model is unavailable.")
-    })?;
-    let provider = providers.get(&model.provider_id).ok_or_else(|| {
-        api_error(StatusCode::SERVICE_UNAVAILABLE, "The independently assigned checker provider is unavailable.")
-    })?;
+    let Some(model) = models.get(&checker_id) else {
+        return fail_closed_without_checker(state, user, run, "The independently assigned checker model is unavailable.").await;
+    };
+    let Some(provider) = providers.get(&model.provider_id) else {
+        return fail_closed_without_checker(state, user, run, "The independently assigned checker provider is unavailable.").await;
+    };
     if model.status != crate::model_registry::RegistryStatus::Approved
         || !model.healthy || model.flagged_for_review || provider.status != "active"
         || checker_id == planner_id || worker_ids.contains(&checker_id)
     {
-        return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "The independent checker is no longer eligible."));
+        return fail_closed_without_checker(state, user, run, "The independent checker is no longer eligible.").await;
     }
     if run.checker_model_id.is_none() {
         run.checker_model_id = Some(checker_id);
         run = persist_run(state, user, run, "supervisor_run.independent_checker_assigned").await?;
     }
-    let runtime = AgentRuntime::from_registry(provider, model).map_err(|_| {
-        api_error(StatusCode::SERVICE_UNAVAILABLE, "The independent checker runtime is unavailable.")
-    })?;
+    let runtime = match AgentRuntime::from_registry(provider, model) {
+        Ok(runtime) => runtime,
+        Err(_) => return fail_closed_without_checker(
+            state, user, run, "The independent checker runtime is unavailable.",
+        ).await,
+    };
     let contract = run.contract.as_ref().ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "Independent verification requires the installed shared contract.")
     })?;
@@ -1324,7 +1356,11 @@ async fn execute_independent_deliverable_check(
         }
     }
     let deterministic_checks_passed = run.deterministic_checks.iter().all(|check| check.passed);
-    run.record_deliverable_verdicts(verdicts, deterministic_checks_passed).map_err(supervisor_error)?;
+    if run.record_deliverable_verdicts(verdicts, deterministic_checks_passed).is_err() {
+        record_invalid_structured_output(&mut run, crate::supervisor::ProviderCallStage::Checker, checker_id, None);
+        persist_run(state, user, run, "supervisor_run.checker_incomplete_verdicts").await?;
+        return Err(api_error(StatusCode::BAD_GATEWAY, "The independent checker omitted or duplicated an acceptance criterion; the run was not accepted."));
+    }
     let event = match run.status {
         SupervisorRunStatus::Accepted => "supervisor_run.deliverables_verified",
         SupervisorRunStatus::RepairRequired => "supervisor_run.deliverable_repair_required",
