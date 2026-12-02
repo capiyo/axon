@@ -950,7 +950,15 @@ impl SupervisorRun {
         }
         self.previous_worker_results = self.worker_results.clone();
         self.previous_deterministic_checks = self.deterministic_checks.clone();
-        self.worker_results.clear();
+        if self.repair_target_node_ids.is_empty() {
+            // Legacy/manual runs do not have node-scoped verdicts.
+            self.worker_results.clear();
+        } else {
+            let targets = self.repair_target_node_ids.iter().copied().collect::<BTreeSet<_>>();
+            self.worker_results.retain(|result| {
+                Uuid::parse_str(&result.worker_id).map_or(true, |node_id| !targets.contains(&node_id))
+            });
+        }
         self.deterministic_checks.clear();
         self.deliverable_verdicts.clear();
         self.needs_human_report = None;

@@ -214,6 +214,8 @@ pub struct TaskGraph {
     pub run_id: Uuid,
     pub version: u64,
     pub max_nodes: usize,
+    #[serde(default)]
+    pub repair_round: u8,
     pub nodes: BTreeMap<Uuid, TaskNode>,
 }
 
@@ -275,6 +277,7 @@ impl TaskGraph {
             run_id,
             version: 1,
             max_nodes: DEFAULT_MAX_NODES,
+            repair_round: 0,
             nodes: BTreeMap::new(),
         };
         for node in nodes {
@@ -523,6 +526,38 @@ impl TaskGraph {
             self.version = self.version.saturating_add(1);
         }
         recovered
+    }
+
+    /// Reopen only the failed specialist nodes once per repair round. The
+    /// round marker makes this safe to repeat after a process restart.
+    pub fn begin_repair(
+        &mut self,
+        repair_round: u8,
+        target_node_ids: &BTreeSet<Uuid>,
+    ) -> Result<bool, TaskGraphError> {
+        if repair_round == 0 || target_node_ids.is_empty()
+            || target_node_ids.iter().any(|id| !self.nodes.contains_key(id))
+        {
+            return Err(TaskGraphError::InvalidNode);
+        }
+        if repair_round <= self.repair_round {
+            return Ok(false);
+        }
+        for node_id in target_node_ids {
+            let node = self.nodes.get_mut(node_id).ok_or(TaskGraphError::InvalidNode)?;
+            node.state = NodeState::Pending;
+            node.attempts = 0;
+            node.assigned_agent_id = None;
+            node.assigned_model_id = None;
+            node.blocked_reason = None;
+            node.implemented_contract_items.clear();
+            node.completed_summary = None;
+            node.output_artifact_ids.clear();
+            node.last_error = None;
+        }
+        self.repair_round = repair_round;
+        self.version = self.version.saturating_add(1);
+        Ok(true)
     }
 
     pub fn is_complete(&self) -> bool {
@@ -805,6 +840,24 @@ mod tests {
             TaskGraph::new(Uuid::new_v4(), vec![node]).unwrap_err(),
             TaskGraphError::InvalidNode
         );
+    }
+
+    #[test]
+    fn repair_reopens_only_failed_nodes_once_per_round() {
+        let first = TaskNode::new("accepted", "Keep accepted work");
+        let first_id = first.id;
+        let second = TaskNode::new("failed", "Repair failed work");
+        let second_id = second.id;
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![first, second]).unwrap();
+        for id in [first_id, second_id] {
+            graph.mark_running(id).unwrap();
+            graph.mark_succeeded(id, vec![Uuid::new_v4()]).unwrap();
+        }
+        assert!(graph.begin_repair(1, &BTreeSet::from([second_id])).unwrap());
+        assert_eq!(graph.nodes[&first_id].state, NodeState::Succeeded);
+        assert_eq!(graph.nodes[&second_id].state, NodeState::Pending);
+        assert!(!graph.begin_repair(1, &BTreeSet::from([second_id])).unwrap());
+        assert_eq!(graph.nodes[&second_id].state, NodeState::Pending);
     }
 
     #[test]
