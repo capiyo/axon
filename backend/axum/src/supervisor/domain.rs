@@ -189,6 +189,32 @@ pub struct EvidenceReference {
     pub observation: String,
 }
 
+
+/// A criterion verdict is fail-closed: missing or unverifiable evidence cannot
+/// be treated as a pass.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CriterionVerdictStatus {
+    Met,
+    NotMet,
+    Unverifiable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CriterionVerdict {
+    pub criterion: String,
+    pub status: CriterionVerdictStatus,
+    pub evidence: Vec<EvidenceReference>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DeliverableVerdict {
+    pub node_id: Uuid,
+    pub deliverable_key: String,
+    pub artifact_id: String,
+    pub criteria: Vec<CriterionVerdict>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SupervisorVerdict {
@@ -230,6 +256,7 @@ pub enum SupervisorRunStatus {
     RepairRequired,
     Accepted,
     Failed,
+    NeedsHuman,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -277,6 +304,14 @@ pub struct SupervisorRun {
     pub planner_model_id: Option<Uuid>,
     #[serde(default)]
     pub specialist_assignments: Vec<SpecialistAssignment>,
+    #[serde(default)]
+    pub checker_model_id: Option<Uuid>,
+    #[serde(default)]
+    pub deliverable_verdicts: Vec<DeliverableVerdict>,
+    #[serde(default)]
+    pub repair_target_node_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub needs_human_report: Option<String>,
     #[serde(default)]
     pub provider_failures: Vec<ProviderCallFailure>,
     pub worker_results: Vec<WorkerResult>,
@@ -332,6 +367,8 @@ pub enum SupervisorError {
     DuplicateSubmission,
     #[error("a repair is not available after the configured repair limit")]
     RepairNotAvailable,
+    #[error("deliverable verdicts are incomplete, duplicated, or lack evidence")]
+    InvalidDeliverableVerdict,
     #[error("specialist discussion requires a valid non-empty planner graph and deliverables")]
     InvalidDiscussionPlan,
     #[error("discussion proposal is invalid or does not match its assigned specialist")]
@@ -401,6 +438,10 @@ impl SupervisorRun {
             assignment_profile: None,
             planner_model_id: None,
             specialist_assignments: Vec::new(),
+            checker_model_id: None,
+            deliverable_verdicts: Vec::new(),
+            repair_target_node_ids: Vec::new(),
+            needs_human_report: None,
             provider_failures: Vec::new(),
             worker_results: Vec::new(),
             deterministic_checks: Vec::new(),
@@ -754,6 +795,87 @@ impl SupervisorRun {
         Ok(())
     }
 
+    /// Install a complete, independently checked verdict set. A missing
+    /// criterion, duplicate, unknown deliverable or verdict without evidence
+    /// is rejected before state can advance.
+    pub fn record_deliverable_verdicts(
+        &mut self,
+        verdicts: Vec<DeliverableVerdict>,
+        deterministic_checks_passed: bool,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::AwaitingReviews || verdicts.is_empty() {
+            return Err(SupervisorError::InvalidRunState);
+        }
+        let mut seen_nodes = BTreeSet::new();
+        let mut failures = Vec::new();
+        let mut repair_nodes = BTreeSet::new();
+        for verdict in &verdicts {
+            if !seen_nodes.insert(verdict.node_id) {
+                return Err(SupervisorError::InvalidDeliverableVerdict);
+            }
+            let planned = self.planned_nodes.iter()
+                .find(|node| node.id == verdict.node_id)
+                .ok_or(SupervisorError::InvalidDeliverableVerdict)?;
+            let deliverable = planned.deliverable.as_ref()
+                .ok_or(SupervisorError::InvalidDeliverableVerdict)?;
+            if deliverable.key != verdict.deliverable_key
+                || verdict.artifact_id.trim().is_empty()
+                || !self.worker_results.iter().any(|result| result.artifact_ids.iter().any(|id| id == &verdict.artifact_id))
+            {
+                return Err(SupervisorError::InvalidDeliverableVerdict);
+            }
+            let expected = deliverable.acceptance_criteria.iter().collect::<BTreeSet<_>>();
+            let actual = verdict.criteria.iter().map(|item| &item.criterion).collect::<BTreeSet<_>>();
+            if expected.len() != deliverable.acceptance_criteria.len()
+                || actual.len() != verdict.criteria.len()
+                || expected != actual
+                || verdict.criteria.iter().any(|item| item.criterion.trim().is_empty()
+                    || item.evidence.is_empty()
+                    || item.evidence.iter().any(|evidence| evidence.source.trim().is_empty() || evidence.observation.trim().is_empty()))
+            {
+                return Err(SupervisorError::InvalidDeliverableVerdict);
+            }
+            for criterion in &verdict.criteria {
+                if criterion.status != CriterionVerdictStatus::Met {
+                    repair_nodes.insert(verdict.node_id);
+                    failures.push(format!("{}: {} — {:?}", deliverable.key, criterion.criterion, criterion.status));
+                }
+            }
+        }
+        if seen_nodes.len() != self.planned_nodes.len() {
+            return Err(SupervisorError::InvalidDeliverableVerdict);
+        }
+        if !deterministic_checks_passed {
+            for node in &self.planned_nodes {
+                repair_nodes.insert(node.id);
+            }
+            failures.push("One or more deterministic checks failed.".into());
+        }
+        self.deliverable_verdicts = verdicts;
+        self.repair_target_node_ids = repair_nodes.into_iter().collect();
+        let outcome = if failures.is_empty() {
+            SupervisionOutcome::Accepted
+        } else if self.repair_rounds_used < MAX_REPAIR_ROUNDS {
+            SupervisionOutcome::RepairRequired
+        } else {
+            SupervisionOutcome::Failed
+        };
+        self.status = match outcome {
+            SupervisionOutcome::Accepted => SupervisorRunStatus::Accepted,
+            SupervisionOutcome::RepairRequired => SupervisorRunStatus::RepairRequired,
+            SupervisionOutcome::Failed => SupervisorRunStatus::NeedsHuman,
+        };
+        self.needs_human_report = (outcome == SupervisionOutcome::Failed)
+            .then(|| format!("Human review required after {} repair rounds. {}", self.repair_rounds_used, failures.join("; ")));
+        self.decision = Some(SupervisionDecision {
+            outcome,
+            repair_rounds_used: self.repair_rounds_used,
+            reasons: if failures.is_empty() { vec!["Every deliverable criterion was independently verified and deterministic checks passed.".into()] } else { failures },
+        });
+        self.touch();
+        Ok(())
+    }
+
     pub fn submit_review(
         &mut self,
         review: SupervisorReview,
@@ -830,6 +952,8 @@ impl SupervisorRun {
         self.previous_deterministic_checks = self.deterministic_checks.clone();
         self.worker_results.clear();
         self.deterministic_checks.clear();
+        self.deliverable_verdicts.clear();
+        self.needs_human_report = None;
         self.reviews.clear();
         self.decision = None;
         self.status = SupervisorRunStatus::ReadyForWorkers;

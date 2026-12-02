@@ -470,6 +470,50 @@ pub fn assign_specialist_model(
     .map(|candidate| candidate.model.id)
 }
 
+
+/// Select one checker through the registry while excluding the planner and
+/// every reviewed worker model. A different provider is preferred whenever
+/// an eligible independent provider exists; same-provider fallback is allowed
+/// only when model identity remains independent.
+pub fn assign_independent_checker(
+    profile: &AssignmentProfile,
+    providers: &[ModelProvider],
+    models: &[ModelRecord],
+    stats: &[ModelStat],
+    planner_model_id: Uuid,
+    worker_model_ids: &BTreeSet<Uuid>,
+) -> Result<Uuid, AssignmentError> {
+    let excluded = std::iter::once(planner_model_id)
+        .chain(worker_model_ids.iter().copied())
+        .collect::<BTreeSet<_>>();
+    let participant_providers = models
+        .iter()
+        .filter(|model| excluded.contains(&model.id))
+        .map(|model| model.provider_id)
+        .collect::<BTreeSet<_>>();
+    let eligible = candidates(
+        profile,
+        providers,
+        models,
+        stats,
+        &profile.level,
+        &AssignmentRole::Supervisor,
+    );
+    eligible
+        .iter()
+        .find(|candidate| {
+            !excluded.contains(&candidate.model.id)
+                && !participant_providers.contains(&candidate.provider.id)
+        })
+        .or_else(|| {
+            eligible
+                .iter()
+                .find(|candidate| !excluded.contains(&candidate.model.id))
+        })
+        .map(|candidate| candidate.model.id)
+        .ok_or(AssignmentError::NoEligibleModels)
+}
+
 /// Replace a failed assignment with the next eligible model while preserving
 /// role/provider diversity. Call only after a provider timeout or hard failure.
 pub fn recover_assignment(
@@ -684,4 +728,75 @@ mod specialist_assignment_tests {
         assert_eq!(level_counts(&TaskLevel::Quick), (1, 1, 1));
     }
 
+}
+
+/// Checker selection must reject every planner/worker model and prefer a
+/// provider that did not participate in planning or implementation.
+#[cfg(test)]
+mod independent_checker_tests {
+    use super::*;
+
+    fn fixture() -> (AssignmentProfile, Vec<ModelProvider>, Vec<ModelRecord>) {
+        let now = Utc::now();
+        let provider_a = Uuid::new_v4();
+        let provider_b = Uuid::new_v4();
+        let provider = |id| ModelProvider {
+            id, name: format!("provider-{id}"), base_url: "https://provider.invalid".into(),
+            model_discovery_url: None, pricing_source_url: None, api_key_env: None,
+            discovery_enabled: false, rate_limit_per_minute: 60, status: "active".into(),
+            data_terms: ProviderDataTerms {
+                processing_regions: vec!["global".into()], trains_on_api_inputs: Some(false),
+                retention_days: Some(0), retention_description: "No training".into(),
+            },
+            terms_reviewed_at: Some(now), reviewed_by: None, created_at: now, updated_at: now,
+        };
+        let model = |id, provider_id| ModelRecord {
+            id, provider_id, model_name: format!("model-{id}"), status: RegistryStatus::Approved,
+            abilities: BTreeSet::from(["text".into()]), categories: BTreeSet::from(["general".into()]),
+            context_length: 32_000, input_cost_per_million: 0, output_cost_per_million: 0,
+            typical_latency_ms: 1_000, regions: BTreeSet::from(["global".into()]), version: None,
+            last_seen_at: now, notes: String::new(),
+            curated_rank: BTreeMap::from([("general".into(), 1)]), healthy: true,
+            flagged_for_review: false, created_at: now, updated_at: now,
+        };
+        let planner = Uuid::new_v4();
+        let worker = Uuid::new_v4();
+        let checker = Uuid::new_v4();
+        let profile = AssignmentProfile {
+            run_id: Uuid::new_v4(), category: "general".into(), level: TaskLevel::Normal,
+            low_risk: false, required_abilities: BTreeSet::from(["text".into()]),
+            required_context_tokens: 4_096,
+            privacy: PrivacyRequirement { forbid_training: true, forbid_retention: true, allowed_regions: BTreeSet::new() },
+            estimated_input_tokens: 1_000, estimated_output_tokens: 1_000,
+            per_task_budget_micros: 1_000_000, daily_budget_remaining_micros: 1_000_000,
+            exploration_percent: 0, minimum_history_runs: 1,
+            curated_model_ids: vec![planner, worker, checker],
+        };
+        (
+            profile,
+            vec![provider(provider_a), provider(provider_b)],
+            vec![model(planner, provider_a), model(worker, provider_a), model(checker, provider_b)],
+        )
+    }
+
+    #[test]
+    fn independent_checker_excludes_planner_and_workers_and_prefers_new_provider() {
+        let (profile, providers, models) = fixture();
+        let selected = assign_independent_checker(
+            &profile, &providers, &models, &[], models[0].id, &BTreeSet::from([models[1].id]),
+        ).unwrap();
+        assert_eq!(selected, models[2].id);
+    }
+
+    #[test]
+    fn independent_checker_fails_when_only_participant_models_are_eligible() {
+        let (profile, providers, mut models) = fixture();
+        models.pop();
+        assert_eq!(
+            assign_independent_checker(
+                &profile, &providers, &models, &[], models[0].id, &BTreeSet::from([models[1].id]),
+            ),
+            Err(AssignmentError::NoEligibleModels)
+        );
+    }
 }
