@@ -800,14 +800,16 @@ impl MongoMemoryRepository {
             ]},
             None => mongodb::bson::doc! { "owner_id": mongodb::bson::Bson::Null },
         };
-        let mut filter = mongodb::bson::doc! {
+        let filter = mongodb::bson::doc! {
             "workspace_id": workspace_id.to_string(),
-            "$or": [
-                { "from_id": memory_id.to_string() },
-                { "to_id": memory_id.to_string() },
+            "$and": [
+                { "$or": [
+                    { "from_id": memory_id.to_string() },
+                    { "to_id": memory_id.to_string() },
+                ]},
+                owner_filter,
             ],
         };
-        filter.extend(owner_filter);
         let mut cursor = self.backend.collection::<MongoMemoryLinkDocument>("memory_links")
             .find(filter, mongodb::options::FindOptions::builder().limit(Some(100)).build())
             .await.map_err(Self::db_error)?;
@@ -821,6 +823,34 @@ impl MongoMemoryRepository {
                 workspace_id,
                 owner_id: document.owner_id.as_deref().and_then(|value| Uuid::parse_str(value).ok()),
                 from_id, to_id, kind, score: document.score,
+                model_version: document.model_version,
+                created_at: chrono::DateTime::parse_from_rfc3339(&document.created_at)
+                    .map(|value| value.with_timezone(&Utc)).unwrap_or_else(|_| Utc::now()),
+            });
+        }
+        Ok(links)
+    }
+
+    async fn similar_links_for_scope(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        model_version: &str,
+    ) -> Result<Vec<MemoryLink>, MemoryStoreError> {
+        let mut cursor = self.backend.collection::<MongoMemoryLinkDocument>("memory_links")
+            .find(mongodb::bson::doc! {
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+                "kind": "similar",
+                "model_version": model_version,
+            }, mongodb::options::FindOptions::builder().limit(Some(20_000)).build())
+            .await.map_err(Self::db_error)?;
+        let mut links = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            let (Ok(from_id), Ok(to_id)) = (Uuid::parse_str(&document.from_id), Uuid::parse_str(&document.to_id)) else { continue; };
+            links.push(MemoryLink {
+                workspace_id, owner_id: Some(owner_id), from_id, to_id,
+                kind: MemoryLinkKind::Similar, score: document.score,
                 model_version: document.model_version,
                 created_at: chrono::DateTime::parse_from_rfc3339(&document.created_at)
                     .map(|value| value.with_timezone(&Utc)).unwrap_or_else(|_| Utc::now()),
@@ -982,6 +1012,12 @@ impl MongoMemoryRepository {
         if documents.is_empty() {
             return Ok(Vec::new());
         }
+        let scoped_links = self.similar_links_for_scope(workspace_id, owner_id, provider.model_version()).await?;
+        let mut link_neighbors: std::collections::HashMap<Uuid, std::collections::BTreeSet<Uuid>> = std::collections::HashMap::new();
+        for link in &scoped_links {
+            link_neighbors.entry(link.from_id).or_default().insert(link.to_id);
+            link_neighbors.entry(link.to_id).or_default().insert(link.from_id);
+        }
         let mut memories = Vec::new();
         for document in &documents {
             let Ok(message_id) = Uuid::parse_str(&document.message_id) else {
@@ -1027,7 +1063,13 @@ impl MongoMemoryRepository {
                         "chat_message".to_owned(),
                         document.role.clone(),
                     ]),
-                    dependency_ids: std::collections::BTreeSet::from([chat_id]),
+                    dependency_ids: {
+                        let mut dependencies = std::collections::BTreeSet::from([chat_id]);
+                        if let Some(neighbors) = link_neighbors.get(&message_id) {
+                            dependencies.extend(neighbors.iter().copied());
+                        }
+                        dependencies
+                    },
                 },
                 document,
                 chat_id,
@@ -1041,7 +1083,19 @@ impl MongoMemoryRepository {
             query: query_key,
             heads: head_count,
             tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
-            dependency_ids: preferred_chat_id.into_iter().collect(),
+            dependency_ids: {
+                let mut dependencies = preferred_chat_id.into_iter().collect::<std::collections::BTreeSet<_>>();
+                if let Some(preferred_chat) = preferred_chat_id {
+                    for document in documents.iter().filter(|item| item.chat_id == preferred_chat.to_string()) {
+                        if let Ok(id) = Uuid::parse_str(&document.message_id) {
+                            if let Some(neighbors) = link_neighbors.get(&id) {
+                                dependencies.extend(neighbors.iter().copied());
+                            }
+                        }
+                    }
+                }
+                dependencies
+            },
         };
         let attention_inputs = memories.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
         let scores = qkv_attention(&query, &attention_inputs)?;
@@ -1079,6 +1133,7 @@ impl MongoMemoryRepository {
                     content: document.content.clone(),
                     created_at: created_at.clone(),
                     attention,
+                    followed_links: Vec::new(),
                 },
             ));
         }
@@ -1089,6 +1144,7 @@ impl MongoMemoryRepository {
                 .then_with(|| right.1.created_at.cmp(&left.1.created_at))
         });
         let mut hits = Vec::new();
+        let mut selected_ids = std::collections::BTreeSet::new();
         let mut allocated = 0usize;
         for (_, hit) in ranked {
             let token_cost = hit.content.len().saturating_add(3) / 4;
@@ -1096,9 +1152,46 @@ impl MongoMemoryRepository {
                 continue;
             }
             allocated += token_cost;
+            if let Some(id) = hit.message_id { selected_ids.insert(id); }
             hits.push(hit);
-            if hits.len() >= 20 {
-                break;
+            if hits.len() >= 20 { break; }
+        }
+        // Expand exactly one hop from the direct result set. Neighbors are
+        // reloaded only from the already owner/workspace/model-version-scoped
+        // candidate set, and every followed edge is attached to the trace.
+        let direct_hits = hits.clone();
+        for direct in direct_hits {
+            let Some(source_id) = direct.message_id else { continue; };
+            let Some(neighbors) = link_neighbors.get(&source_id) else { continue; };
+            for neighbor_id in neighbors {
+                if selected_ids.contains(neighbor_id) || hits.len() >= 20 { continue; }
+                let Some((_, document, chat_id, message_id, created_at)) = by_id.get(neighbor_id) else { continue; };
+                let token_cost = document.content.len().saturating_add(3) / 4;
+                if allocated.saturating_add(token_cost) > token_budget { continue; }
+                let link = scoped_links.iter().find(|link| {
+                    (link.from_id == source_id && link.to_id == *neighbor_id)
+                        || (link.to_id == source_id && link.from_id == *neighbor_id)
+                });
+                let Some(link) = link else { continue; };
+                allocated += token_cost;
+                selected_ids.insert(*neighbor_id);
+                hits.push(ChatHistoryHit {
+                    workspace_id,
+                    chat_id: *chat_id,
+                    message_id: Some(*message_id),
+                    source_kind: "chat_message".into(),
+                    role: document.role.clone(),
+                    content: document.content.clone(),
+                    created_at: created_at.clone(),
+                    attention: link.score,
+                    followed_links: vec![MemoryLinkTrace {
+                        from_id: source_id,
+                        to_id: *neighbor_id,
+                        kind: link.kind,
+                        score: link.score,
+                        model_version: link.model_version.clone(),
+                    }],
+                });
             }
         }
         Ok(hits)
