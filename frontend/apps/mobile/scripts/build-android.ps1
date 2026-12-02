@@ -216,6 +216,9 @@ try {
         "org.gradle.parallel" = "false"
         "android.useAndroidX" = "true"
         "android.enableJetifier" = "false"
+        # Expo/RN read this Gradle property when generating the app module's
+        # defaultConfig. app.json alone can be overridden by the template.
+        "android.minSdkVersion" = "24"
     }
     foreach ($property in $requiredGradleProperties.GetEnumerator()) {
         $pattern = "^\\s*" + [regex]::Escape($property.Key) + "\\s*="
@@ -228,7 +231,7 @@ try {
         else { $gradleProperties += $line }
     }
     Set-Content -LiteralPath $gradlePropertiesPath -Value $gradleProperties -Encoding ASCII
-    Write-Step "Configured Gradle heap, worker limits, AndroidX and disabled redundant Jetifier transforms."
+    Write-Step "Configured Gradle heap, worker limits, AndroidX, minSdkVersion 24 and disabled redundant Jetifier transforms."
 
     if (-not $UseDebugSigning) {
     Write-Step "Configuring release signing for the Android build."
