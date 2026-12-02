@@ -306,7 +306,7 @@ impl MemoryEpochCoordinator {
         for workspace in workspaces {
             let Some(workspace_id) = workspace.as_str().and_then(|s| Uuid::parse_str(s).ok()) else { continue; };
             let latest = self.latest_epoch(workspace_id).await?;
-            if latest.as_ref().is_some_and(|epoch| Utc::now().signed_duration_since(epoch.published_at).num_seconds() < 3600) { continue; }
+            if latest.as_ref().is_some_and(|epoch| Utc::now().signed_duration_since(epoch.published_at.clone()).num_seconds() < 3600) { continue; }
             let mut cursor = indexes.find(doc! { "workspace_id": workspace_id.to_string(), "status": "approved" }, None).await?;
             let mut items = Vec::new();
             while let Some(item) = cursor.try_next().await? { items.push(item); }
