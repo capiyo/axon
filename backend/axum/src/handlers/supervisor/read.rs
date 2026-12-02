@@ -52,8 +52,12 @@ pub async fn get_deliverable_status(
         let deliverable = node.deliverable.as_ref()?;
         let verdict = run.deliverable_verdicts.iter().find(|item| item.node_id == node.id);
         let criteria = verdict.map(|item| item.criteria.clone()).unwrap_or_default();
+        let is_repair_target = run.repair_target_node_ids.contains(&node.id);
         let status = match verdict {
+            None if run.status == crate::supervisor::SupervisorRunStatus::NeedsHuman => "unverifiable",
             None => "pending",
+            Some(_) if is_repair_target && run.status == crate::supervisor::SupervisorRunStatus::NeedsHuman => "unverifiable",
+            Some(_) if is_repair_target && run.status == crate::supervisor::SupervisorRunStatus::RepairRequired => "repair_required",
             Some(item) if item.criteria.iter().all(|criterion| criterion.status == crate::supervisor::CriterionVerdictStatus::Met) => "passed",
             Some(item) if item.criteria.iter().any(|criterion| criterion.status == crate::supervisor::CriterionVerdictStatus::NotMet) => "repair_required",
             Some(_) => "unverifiable",
