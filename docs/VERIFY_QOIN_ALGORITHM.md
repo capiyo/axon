@@ -18,7 +18,7 @@ A pass means formatting exits 0, clippy exits 0 with no warnings promoted to err
 
 ## Commit-by-commit record
 
-All 54 commits after the Step 0 baseline are on `master`; no `main` commits are included. Every row below is **NOT RUN**.
+All listed implementation commits after the Step 0 baseline are on `master`; no `main` commits are included. Every row below is **NOT RUN**.
 
 | Commit | Scope | Required verification | Status |
 | --- | --- | --- | --- |
