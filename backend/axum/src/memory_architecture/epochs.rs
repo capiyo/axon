@@ -43,6 +43,7 @@ pub struct MemoryEpoch {
     pub source_event_sequence: i64,
     pub indexed_memory_count: i64,
     pub snapshot_digest: String,
+    pub qoin_scoring_version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -323,6 +324,7 @@ impl MemoryEpochCoordinator {
                 id, workspace_id, epoch_number: counter.sequence, published_at: Utc::now(),
                 source_event_sequence: max_sequence, indexed_memory_count: items.len() as i64,
                 snapshot_digest: digest,
+                qoin_scoring_version: self.qoin_scoring_version.clone(),
             };
             self.backend.insert_one("memory_epochs", EpochDocument {
                 id: id.to_string(), epoch, items,
@@ -352,7 +354,7 @@ impl MemoryEpochCoordinator {
         for item in &epoch_doc.items {
             let visible = item.visibility == "workspace_shared"
                 || (item.visibility == "agent_private" && item.owner_user_id == requester_user_id.to_string()
-                    && item.owner_agent_id.as_deref().is_none_or(|owner| owner == agent_id_text))
+                    && item.owner_agent_id.as_deref().map_or(true, |owner| owner == agent_id_text.as_str()))
                 || (item.visibility == "task_shared" && item.task_id == request.task_id.map(|v| v.to_string()))
                 || (item.visibility == "project_shared" && item.project_id == request.project_id.map(|v| v.to_string()));
             if !visible || item.vector.model_version != request.query.model_version { continue; }
