@@ -78,3 +78,4 @@ These are not claimed complete:
 - No successful Render deployment of the new orchestration branch is claimed.
 - The legacy manual task-graph route remains for compatibility; new supervisor-owned graphs are excluded from its automatic resumer.
 - Semantic embeddings are optional. Lexical QKV is the default and is weaker than semantic retrieval; it must not be represented as semantic embedding quality.
+CI note (2026-12-02): the first all-target compile exposed test-only imports that had been removed from the production module; those imports now live inside the relevant test module. The corrected commit is awaiting a fresh CI run.
