@@ -50,6 +50,47 @@ impl Default for TaskRole {
     fn default() -> Self { Self::General }
 }
 
+/// Product-specialist ownership is explicit planner data. It is deliberately
+/// separate from the legacy execution role used by configured Agent routing.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum SpecialistRole {
+    Frontend,
+    Backend,
+    Design,
+    DatabaseSchema,
+    Security,
+    Generic,
+}
+
+impl Default for SpecialistRole {
+    fn default() -> Self { Self::Generic }
+}
+
+impl SpecialistRole {
+    /// Canonical model-registry abilities required for each specialist role.
+    /// These are policy fields, never inferred from a node's objective text.
+    pub fn required_capabilities(self) -> BTreeSet<String> {
+        let required: &[&str] = match self {
+            Self::Frontend => &["frontend"],
+            Self::Backend => &["backend"],
+            Self::Design => &["design"],
+            Self::DatabaseSchema => &["database_schema"],
+            Self::Security => &["security"],
+            Self::Generic => &[],
+        };
+        required.iter().map(|value| (*value).to_owned()).collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Deliverable {
+    pub key: String,
+    pub summary: String,
+    pub acceptance_criteria: Vec<String>,
+    pub owner_role: SpecialistRole,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskPrivacy {
@@ -68,6 +109,12 @@ pub struct TaskNode {
     /// Planner-assigned execution role; never inferred from objective text.
     #[serde(default)]
     pub role: TaskRole,
+    /// Structured specialist assignment, independent of objective wording.
+    #[serde(default)]
+    pub specialist_role: SpecialistRole,
+    /// Deliverable owned by this specialist. Optional only for legacy graphs.
+    #[serde(default)]
+    pub deliverable: Option<Deliverable>,
     /// Explicit planner capabilities required for this node.
     #[serde(default)]
     pub required_skills: Vec<String>,
@@ -94,6 +141,8 @@ impl TaskNode {
             key: key.into(),
             objective: objective.into(),
             role: TaskRole::General,
+            specialist_role: SpecialistRole::Generic,
+            deliverable: None,
             required_skills: Vec::new(),
             min_context_tokens: None,
             privacy: TaskPrivacy::Private,
@@ -120,6 +169,10 @@ pub struct PlannerTaskNode {
     #[serde(default)]
     pub role: TaskRole,
     #[serde(default)]
+    pub specialist_role: SpecialistRole,
+    #[serde(default)]
+    pub deliverable: Option<Deliverable>,
+    #[serde(default)]
     pub required_skills: Vec<String>,
     #[serde(default)]
     pub min_context_tokens: Option<u32>,
@@ -136,6 +189,8 @@ impl PlannerTaskNode {
             key: key.into(),
             objective: objective.into(),
             role: TaskRole::General,
+            specialist_role: SpecialistRole::Generic,
+            deliverable: None,
             required_skills: Vec::new(),
             min_context_tokens: None,
             privacy: TaskPrivacy::Private,
@@ -185,6 +240,8 @@ impl TaskGraph {
             key: planned.key,
             objective: planned.objective,
             role: planned.role,
+            specialist_role: planned.specialist_role,
+            deliverable: planned.deliverable,
             required_skills: planned.required_skills,
             min_context_tokens: planned.min_context_tokens,
             privacy: planned.privacy,
@@ -216,6 +273,17 @@ impl TaskGraph {
                 || node.max_attempts == 0
                 || node.max_attempts > DEFAULT_MAX_ATTEMPTS
                 || node.required_skills.iter().any(|skill| skill.trim().is_empty() || skill.len() > 100)
+                || node.deliverable.as_ref().is_some_and(|deliverable| {
+                    deliverable.key.trim().is_empty()
+                        || deliverable.key.len() > 100
+                        || deliverable.summary.trim().is_empty()
+                        || deliverable.summary.len() > 2_000
+                        || deliverable.acceptance_criteria.is_empty()
+                        || deliverable.acceptance_criteria.iter().any(|criterion| {
+                            criterion.trim().is_empty() || criterion.len() > 2_000
+                        })
+                        || deliverable.owner_role != node.specialist_role
+                })
             {
                 return Err(TaskGraphError::InvalidNode);
             }
