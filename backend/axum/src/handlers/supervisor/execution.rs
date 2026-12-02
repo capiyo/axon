@@ -1346,7 +1346,7 @@ async fn execute_assigned_run(
 
     if matches!(
         &run.status,
-        SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
+        SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed | SupervisorRunStatus::NeedsHuman
     ) {
         publish_run_result(state, &run).await;
         return Ok(run);
@@ -1900,7 +1900,7 @@ pub async fn resume_pending_runs(state: AppState) {
                 && run.assignment_level.is_some()
                 && !matches!(
                     &run.status,
-                    SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
+                    SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed | SupervisorRunStatus::NeedsHuman
                 )
         })
         .cloned()
@@ -1931,7 +1931,7 @@ pub async fn resume_pending_runs(state: AppState) {
                     .map(|current| {
                         !matches!(
                             current.status,
-                            SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed
+                            SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed | SupervisorRunStatus::NeedsHuman
                         )
                     })
                     .unwrap_or(false);

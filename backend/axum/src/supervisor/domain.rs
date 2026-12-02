@@ -1620,4 +1620,111 @@ mod tests {
             })
         );
     }
+
+    fn specialist_verdict_run() -> (SupervisorRun, Uuid, Uuid) {
+        let mut run = SupervisorRun::new(Uuid::new_v4(), "Ecommerce".into(), "Build an ecommerce site".into()).unwrap();
+        let node_id = Uuid::new_v4();
+        let artifact_id = Uuid::new_v4();
+        run.status = SupervisorRunStatus::AwaitingReviews;
+        run.planned_nodes = vec![crate::task_graph::PlannerTaskNode {
+            id: node_id,
+            key: "backend".into(),
+            objective: "Build API".into(),
+            role: crate::task_graph::TaskRole::Coder,
+            specialist_role: crate::task_graph::SpecialistRole::Backend,
+            deliverable: Some(crate::task_graph::Deliverable {
+                key: "api".into(),
+                summary: "API".into(),
+                acceptance_criteria: vec!["Routes are authenticated".into(), "Errors use the shared shape".into()],
+                owner_role: crate::task_graph::SpecialistRole::Backend,
+            }),
+            required_skills: vec![],
+            min_context_tokens: None,
+            privacy: crate::task_graph::TaskPrivacy::Private,
+            dependencies: BTreeSet::new(),
+        }];
+        run.worker_results = vec![WorkerResult {
+            worker_id: node_id.to_string(),
+            summary: "API output".into(),
+            artifact_ids: vec![artifact_id.to_string()],
+        }];
+        run.deterministic_checks = vec![DeterministicCheck {
+            id: "artifact-exists".into(),
+            passed: true,
+            evidence_uri: Some(format!("axon://artifact/{artifact_id}")),
+        }];
+        (run, node_id, artifact_id)
+    }
+
+    fn specialist_verdict(node_id: Uuid, artifact_id: Uuid, status: CriterionVerdictStatus) -> Vec<DeliverableVerdict> {
+        vec![DeliverableVerdict {
+            node_id,
+            deliverable_key: "api".into(),
+            artifact_id: artifact_id.to_string(),
+            criteria: vec![
+                CriterionVerdict {
+                    criterion: "Routes are authenticated".into(),
+                    status,
+                    evidence: vec![EvidenceReference {
+                        check_id: "criterion".into(),
+                        source: format!("axon://artifact/{artifact_id}"),
+                        observation: "The artifact contains route authentication evidence.".into(),
+                    }],
+                },
+                CriterionVerdict {
+                    criterion: "Errors use the shared shape".into(),
+                    status: CriterionVerdictStatus::Met,
+                    evidence: vec![EvidenceReference {
+                        check_id: "criterion".into(),
+                        source: format!("axon://artifact/{artifact_id}"),
+                        observation: "The artifact documents the shared error shape.".into(),
+                    }],
+                },
+            ],
+        }]
+    }
+
+    #[test]
+    fn a_partial_deliverable_failure_targets_only_that_node_for_repair() {
+        let (mut run, node_id, artifact_id) = specialist_verdict_run();
+        run.record_deliverable_verdicts(
+            specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::NotMet),
+            true,
+        ).unwrap();
+        assert_eq!(run.status, SupervisorRunStatus::RepairRequired);
+        assert_eq!(run.repair_target_node_ids, vec![node_id]);
+        assert!(run.decision.as_ref().unwrap().reasons.iter().any(|reason| reason.contains("Routes are authenticated")));
+    }
+
+    #[test]
+    fn missing_deliverable_verdict_never_passes() {
+        let (mut run, _, _) = specialist_verdict_run();
+        assert!(run.record_deliverable_verdicts(Vec::new(), true).is_err());
+        assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+        assert!(run.decision.is_none());
+    }
+
+    #[test]
+    fn unverifiable_criteria_at_repair_cap_require_human_review() {
+        let (mut run, node_id, artifact_id) = specialist_verdict_run();
+        run.repair_rounds_used = MAX_REPAIR_ROUNDS;
+        run.record_deliverable_verdicts(
+            specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Unverifiable),
+            true,
+        ).unwrap();
+        assert_eq!(run.status, SupervisorRunStatus::NeedsHuman);
+        assert!(run.needs_human_report.as_deref().is_some_and(|report| report.contains("Human review required")));
+        assert_eq!(run.decision.as_ref().unwrap().outcome, SupervisionOutcome::Failed);
+    }
+
+    #[test]
+    fn every_met_criterion_and_deterministic_check_accepts() {
+        let (mut run, node_id, artifact_id) = specialist_verdict_run();
+        run.record_deliverable_verdicts(
+            specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Met),
+            true,
+        ).unwrap();
+        assert_eq!(run.status, SupervisorRunStatus::Accepted);
+    }
+
 }
