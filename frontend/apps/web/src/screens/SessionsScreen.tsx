@@ -21,7 +21,7 @@ import type {
 } from "../../../../packages/contracts/src";
 
 
-const API_BASE_URL = (import.meta.env.VITE_AXON_API_URL ?? "").replace(/\/$/, "");
+const API_BASE_URL = (import.meta.env.VITE_FUTURE_API_URL ?? "").replace(/\/$/, "");
 
 async function verifyFirebaseToken(token: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
@@ -29,8 +29,8 @@ async function verifyFirebaseToken(token: string): Promise<void> {
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: "Firebase sign-in could not be verified by Axon." }));
-    throw new Error(body.error ?? "Google sign-in could not be verified by Axon.");
+    const body = await response.json().catch(() => ({ error: "Firebase sign-in could not be verified by Future." }));
+    throw new Error(body.error ?? "Google sign-in could not be verified by Future.");
   }
 }
 
@@ -42,7 +42,7 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   });
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
-    if (response.status === 401 && token) window.dispatchEvent(new Event("axon:auth-expired"));
+    if (response.status === 401 && token) window.dispatchEvent(new Event("future:auth-expired"));
     const body = await response.json().catch(() => ({ error: response.statusText }));
     throw new Error(body.error ?? "Request failed");
   }
@@ -352,14 +352,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     const handlePush = () => {
       void refreshNotifications().catch(() => undefined);
     };
-    window.addEventListener("axon:push-message", handlePush);
-    return () => window.removeEventListener("axon:push-message", handlePush);
+    window.addEventListener("future:push-message", handlePush);
+    return () => window.removeEventListener("future:push-message", handlePush);
   }, [user.uid]);
 
   useEffect(() => {
     let active = true;
     void registerForBrowserPush(payload => {
-      window.dispatchEvent(new CustomEvent("axon:push-message", { detail: payload }));
+      window.dispatchEvent(new CustomEvent("future:push-message", { detail: payload }));
     })
       .then(token => {
         if (!active || !token) return;
@@ -373,7 +373,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }, [user.uid]);
 
   useEffect(() => {
-    void refreshWorkspaces().catch(cause => setError(cause instanceof Error ? cause.message : "Could not reach the Axon API."));
+    void refreshWorkspaces().catch(cause => setError(cause instanceof Error ? cause.message : "Could not reach the Future API."));
   }, []);
 
   useEffect(() => {
@@ -819,7 +819,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <aside className="rail profile-sidebar">
         <div className="profile-identity">
           <div className="profile-avatar">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || "A").slice(0, 1).toUpperCase()}</div>
-          <div className="profile-identity-copy"><strong>{user.displayName || user.email || "Axon user"}</strong><small>{selected?.name ?? "Personal workspace"}</small></div>
+          <div className="profile-identity-copy"><strong>{user.displayName || user.email || "Future user"}</strong><small>{selected?.name ?? "Personal workspace"}</small></div>
           <span className="profile-presence" title="Signed in" />
         </div>
         <div className="profile-section"><span className="profile-section-label">WORKSPACE OVERVIEW</span><div className="profile-stat-grid">
@@ -831,11 +831,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         <div className="profile-section"><span className="profile-section-label">EXECUTION & HEALTH</span><div className="profile-metric"><span>Awaiting review</span><strong>{tasks.filter(task => task.status === "review_required" || task.status === "submitted").length}</strong></div><div className="profile-metric"><span>Rejected / cancelled</span><strong>{tasks.filter(task => task.status === "rejected" || task.status === "cancelled").length}</strong></div><div className="profile-metric"><span>API status</span><strong>{health?.status === "ok" ? "Connected" : "Unavailable"}</strong></div><div className="profile-metric"><span>Storage</span><strong>{health?.storage === "persistent" ? "Persistent" : health?.storage ?? "Unknown"}</strong></div></div>
         <div className="profile-section"><span className="profile-section-label">WORKSPACE RESOURCES</span><div className="profile-metric"><span>Captured artifacts</span><strong>{artifacts.length}</strong></div><div className="profile-metric"><span>Total tasks</span><strong>{tasks.length}</strong></div><div className="profile-metric"><span>Active sessions</span><strong>{chats.length} active</strong></div></div>
         <div className="profile-section profile-activity"><span className="profile-section-label">RECENT WORK</span>{tasks.slice().sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).slice(0,4).map(task => <div className="profile-activity-row" key={task.id}><span className={`activity-dot activity-${task.status}`} /><div><strong>{task.title}</strong><small>{task.status.replaceAll("_"," ")} · {new Date(task.updated_at).toLocaleDateString()}</small></div></div>)}{tasks.length === 0 && <p className="profile-empty">Task activity will appear here as work is assigned.</p>}</div>
-        <div className="profile-bottom"><span>AXON WORKSPACE</span><small>Private · Google authenticated</small></div>
+        <div className="profile-bottom"><span>FUTURE WORKSPACE</span><small>Private · Google authenticated</small></div>
       </aside>
       <section className="content">
         <header className="topbar">
-          <div className="topbar-brand"><span className="brand-mark">A</span><div><p className="eyebrow">AXON WORKSPACE</p><h1>{selected?.name ?? "Your workspace"}</h1></div></div>
+          <div className="topbar-brand"><span className="brand-mark">A</span><div><p className="eyebrow">FUTURE WORKSPACE</p><h1>{selected?.name ?? "Your workspace"}</h1></div></div>
           <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);setActiveView("chats");}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setActiveView("chats");setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" onClick={() => {setActiveView("explore");setMobileConversationOpen(false);setMenuOpen(false);}}>Explore agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || "A").slice(0,1).toUpperCase()}</button></div>
         </header>
 
@@ -843,7 +843,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <>
             <section className="intro">
               <div>
-                <span className="kicker">YOUR AXON WORKSPACE</span>
+                <span className="kicker">YOUR FUTURE WORKSPACE</span>
                 <h2>Give every agent the context it needs.</h2>
                 <p>Capture work once. Hand it off with its evidence, decisions and history intact.</p>
               </div>
@@ -911,11 +911,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;
                       return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} involvedAgents={involvedAgents} active={activeChat === chat.id} onOpen={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }} onLike={() => void toggleChatLike(chat.id)} onArchive={() => void archiveChatById(chat.id)} />;
                     })}
-                    {chats.length === 0 && <div className="chat-list-empty"><span className="chat-empty-mark">＋</span><strong>No chats yet</strong><p>Create a chat topic. Open it to enter its session and work with Axon and its agents.</p></div>}
+                    {chats.length === 0 && <div className="chat-list-empty"><span className="chat-empty-mark">＋</span><strong>No chats yet</strong><p>Create a chat topic. Open it to enter its session and work with Future and its agents.</p></div>}
                   </div>
                 </aside>
                 <div className="chat-main">
-                  {!chatDetail ? <div className="chat-welcome"><span className="chat-welcome-mark">✳</span><span className="kicker">YOUR CONVERSATIONS</span><h3>Open a chat.</h3><p>Choose a chat topic or create one. Opening it takes you into its session, where you message Axon and coordinate agents.</p><div className="chat-welcome-note"><strong>{selected.name}</strong><span>Shared project Hub</span></div></div> : <>
+                  {!chatDetail ? <div className="chat-welcome"><span className="chat-welcome-mark">✳</span><span className="kicker">YOUR CONVERSATIONS</span><h3>Open a chat.</h3><p>Choose a chat topic or create one. Opening it takes you into its session, where you message Future and coordinate agents.</p><div className="chat-welcome-note"><strong>{selected.name}</strong><span>Shared project Hub</span></div></div> : <>
                     <div className="chat-mobile-back"><button type="button" onClick={() => setMobileConversationOpen(false)}>← Chats</button></div><div className="chat-conversation-heading"><div><span className="kicker">SESSION · {selected.name}</span><h3>{chatDetail.chat.title}</h3><p>{chatDetail.messages.length} {chatDetail.messages.length === 1 ? "message" : "messages"} · Updated {new Date(chatDetail.chat.updated_at).toLocaleString()}</p></div><span className="chat-live-mark">●</span></div>
                     <div className="resume-brief"><div className="panel-heading"><span className="kicker">RESUME BRIEF · APPROVED MEMORY ONLY</span><button type="button" className="secondary" disabled={busy} onClick={() => void archiveChat()}>Archive session</button></div><p>{chatDetail.resume_brief || "No context yet. Add messages and approve useful memory to build a concise handoff."}</p></div>
                     {chatDetail.supervisor_runs?.length ? <section className="memory-section supervisor-run-activity">
@@ -935,7 +935,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
                     </section> : null}
-                    <div className="chat-messages">{chatDetail.messages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading"><strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Axon assistant" : "System"}</strong><small>{message.answered_by ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><button type="button" className="secondary qoin-message-index" disabled={busy} onClick={() => void indexChatMessageWithQoin(message)}>Index with Qoin</button></article>)}{chatDetail.messages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
+                    <div className="chat-messages">{chatDetail.messages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading"><strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong><small>{message.answered_by ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><button type="button" className="secondary qoin-message-index" disabled={busy} onClick={() => void indexChatMessageWithQoin(message)}>Index with Qoin</button></article>)}{chatDetail.messages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || busy}>Send prompt</button></form>
                     <div className="memory-section">
                       <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>
@@ -961,7 +961,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <h2>{selectedExploreAgent.title}</h2>
                 <p>{selectedExploreAgent.description}</p>
                 <div className="explore-agent-meta"><span>{selectedExploreAgent.category} · {selectedExploreAgent.provider}</span><span>{selectedExploreAgent.like_count} likes · {selectedExploreAgent.comment_count} community comments</span></div>
-                <p>Community reputation is based on real member reactions and discussion. Comments are written by signed-in Axon members.</p>
+                <p>Community reputation is based on real member reactions and discussion. Comments are written by signed-in Future members.</p>
               </section>}
               <div className="explore-card-list">
                 {(selectedExploreAgent ? [selectedExploreAgent] : exploreAgents).map(listing => {
@@ -983,16 +983,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </div>
                   </article>;
                 })}
-                {exploreAgents.length === 0 && <div className="chat-list-empty"><strong>No public agents yet</strong><p>Publish an agent from this workspace to make it discoverable to the Axon community.</p></div>}
+                {exploreAgents.length === 0 && <div className="chat-list-empty"><strong>No public agents yet</strong><p>Publish an agent from this workspace to make it discoverable to the Future community.</p></div>}
               </div>
             </section></ExploreScreen>}
 
             <section className="panel qoin-memory-panel">
               <div className="panel-heading">
-                <div><span className="kicker">05 · QOIN × AXON</span><h3>Market-aware historical memory</h3></div>
+                <div><span className="kicker">05 · QOIN × FUTURE</span><h3>Market-aware historical memory</h3></div>
                 <span className="count">QKV + QOIN VECTOR</span>
               </div>
-              <p className="muted">Qoin supplies its six-dimensional attended market-state vector. Axon uses it as the query/key context for historical decisions; it is a market-state vector, not a text embedding.</p>
+              <p className="muted">Qoin supplies its six-dimensional attended market-state vector. Future uses it as the query/key context for historical decisions; it is a market-state vector, not a text embedding.</p>
               <div className="qoin-bridge-controls">
                 <label>Market symbol<input value={qoinSymbol} onChange={event => { setQoinSymbol(event.target.value.toUpperCase()); setQoinVector(null); setHandover(null); setProgressiveContext(null); }} maxLength={32} placeholder="BTCUSDT" /></label>
                 <button type="button" disabled={busy || !qoinSymbol.trim()} onClick={() => void loadQoinVector()}>{busy ? "Loading…" : "Load latest Qoin vector"}</button>
@@ -1084,7 +1084,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
         {profileOpen && <ProfileModal user={user} selected={selected} agents={agents} chats={chats} tasks={tasks} artifacts={artifacts} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
-        <footer><span>AXON</span><span>Context should travel with the work.</span><span>FOUNDATION BUILD · 0.1</span></footer>
+        <footer><span>FUTURE</span><span>Context should travel with the work.</span><span>FOUNDATION BUILD · 0.1</span></footer>
         {health && health.storage !== "mongodb" && (
           <p className="dev-warning">MongoDB persistence is unavailable. Changes may not be retained; check the API connection before continuing.</p>
         )}
@@ -1106,10 +1106,10 @@ function AuthGate() {
     let active = true;
     const expireSession = () => {
       setUser(null);
-      setAuthError("Your Axon session expired. Sign in again.");
+      setAuthError("Your Future session expired. Sign in again.");
       void firebaseSignOut(firebaseAuth);
     };
-    window.addEventListener("axon:auth-expired", expireSession);
+    window.addEventListener("future:auth-expired", expireSession);
     const unsubscribe = onAuthStateChanged(firebaseAuth, async current => {
       if (!active) return;
       if (!current) {
@@ -1140,7 +1140,7 @@ function AuthGate() {
     return () => {
       active = false;
       unsubscribe();
-      window.removeEventListener("axon:auth-expired", expireSession);
+      window.removeEventListener("future:auth-expired", expireSession);
     };
   }, []);
 
@@ -1190,8 +1190,8 @@ function AuthGate() {
   };
 
   if (!ready) return <main className="auth-shell"><section className="auth-card"><p>Restoring your secure session…</p></section></main>;
-  if (!auth) return <main className="auth-shell"><section className="auth-card"><h1>Firebase configuration required</h1><p>Set the VITE_FIREBASE_* environment variables, then restart Axon.</p></section></main>;
+  if (!auth) return <main className="auth-shell"><section className="auth-card"><h1>Firebase configuration required</h1><p>Set the VITE_FIREBASE_* environment variables, then restart Future.</p></section></main>;
   if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle} onProfileUpdated={updates => setUser(current => current ? { ...current, ...updates } : current)} />;
-  return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><span className="auth-mark">A</span><span>AXON</span></div><p className="eyebrow">YOUR WORK, IN ONE PLACE</p><h1>Welcome to Axon</h1><p className="auth-description">Continue securely with your Google account. Firebase manages your sign-in session.</p><button type="button" onClick={() => void signIn()} disabled={working}>{working ? "Connecting to Google…" : "Continue with Google"}</button>{authError && <p className="auth-error" role="alert">{authError}</p>}<p className="auth-footnote">By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</p></section></main>;
+  return <main className="auth-shell"><section className="auth-card"><div className="auth-brand"><span className="auth-mark">A</span><span>FUTURE</span></div><p className="eyebrow">YOUR WORK, IN ONE PLACE</p><h1>Welcome to Future</h1><p className="auth-description">Continue securely with your Google account. Firebase manages your sign-in session.</p><button type="button" onClick={() => void signIn()} disabled={working}>{working ? "Connecting to Google…" : "Continue with Google"}</button>{authError && <p className="auth-error" role="alert">{authError}</p>}<p className="auth-footnote">By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</p></section></main>;
 }
 export default function App() { return <AuthGate />; }

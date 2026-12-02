@@ -22,8 +22,8 @@ import { StatusBar } from "expo-status-bar";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
-import type { AxonTheme } from "../../../packages/theme/src";
-import { useAxonTheme } from "../theme-provider";
+import type { FutureTheme } from "../../../packages/theme/src";
+import { useFutureTheme } from "../theme-provider";
 import { auth } from "../firebase";
 import { getCurrentDevicePushToken, onFcmNotificationOpened, onFcmTokenRefresh, onForegroundFcmMessage, registerForPushNotifications } from "../push-notifications";
 import { uploadProfilePhoto } from "../firebase-storage";
@@ -39,7 +39,7 @@ import type { Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMe
 
 WebBrowser.maybeCompleteAuthSession();
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_AXON_API_URL ?? "http://127.0.0.1:8080";
+const API_BASE_URL = process.env.EXPO_PUBLIC_FUTURE_API_URL ?? "http://127.0.0.1:8080";
 
 async function verifyFirebaseToken(token: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
@@ -47,8 +47,8 @@ async function verifyFirebaseToken(token: string): Promise<void> {
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: "Firebase sign-in could not be verified by Axon." }));
-    throw new Error(body.error ?? "Google sign-in could not be verified by Axon.");
+    const body = await response.json().catch(() => ({ error: "Firebase sign-in could not be verified by Future." }));
+    throw new Error(body.error ?? "Google sign-in could not be verified by Future.");
   }
 }
 
@@ -90,7 +90,7 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
   disabled?: boolean;
   secondary?: boolean;
 }) {
-  const { theme } = useAxonTheme();
+  const { theme } = useFutureTheme();
   return (
     <Pressable onPress={onPress} disabled={disabled} style={{ borderRadius: 10, backgroundColor: secondary ? theme.color.surfaceRaised : theme.color.primary, paddingVertical: 12, paddingHorizontal: 14, alignItems: "center", marginVertical: 5, opacity: disabled ? 0.45 : 1 }}>
       <Text style={{ color: secondary ? theme.color.link : theme.color.primaryText, fontSize: 11, fontWeight: "800" }}>{label}</Text>
@@ -99,8 +99,8 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
 }
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
-  const { theme: axonTheme, resolvedMode } = useAxonTheme();
-  const styles = useMemo(() => createStyles(axonTheme), [axonTheme]);
+  const { theme: futureTheme, resolvedMode } = useFutureTheme();
+  const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
   const [health, setHealth] = useState<Health | null>(null);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selected, setSelected] = useState<Workspace | null>(null);
@@ -188,7 +188,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       const uploaded = await uploadProfilePhoto(
         user.uid,
         asset.uri,
-        asset.fileName ?? `axon-avatar-${Date.now()}.jpg`,
+        asset.fileName ?? `future-avatar-${Date.now()}.jpg`,
         asset.mimeType ?? "image/jpeg"
       );
       await updateProfile(currentUser, { photoURL: uploaded.downloadUrl });
@@ -827,7 +827,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               <View style={styles.panel}>
                 <View style={styles.profileIdentityMobile}>
                   {user.photoURL ? <Image source={{uri:user.photoURL}} style={styles.profileAvatarMobile}/> : <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{(user.displayName || user.email || "A").slice(0,1).toUpperCase()}</Text></View>}
-                  <View style={{flex:1}}><Text style={styles.rowTitle}>{user.displayName || user.email || "Axon user"}</Text><Text style={styles.rowMeta}>{selected?.name ?? "Personal workspace"}</Text></View>
+                  <View style={{flex:1}}><Text style={styles.rowTitle}>{user.displayName || user.email || "Future user"}</Text><Text style={styles.rowMeta}>{selected?.name ?? "Personal workspace"}</Text></View>
                 </View>
                 <ActionButton label={avatarBusy ? "Uploading photo…" : "Change profile photo"} onPress={changeProfilePhoto} disabled={avatarBusy || busy}/>
                 <View style={styles.mobileStatsGrid}>
@@ -864,7 +864,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <TextInput value={artifactContent} onChangeText={setArtifactContent} placeholder="Capture findings and evidence…" style={[styles.input,styles.multiline]} multiline/>
                 <ActionButton label="Capture artifact" onPress={captureArtifact} disabled={!artifactTitle.trim() || !artifactContent.trim() || busy}/>
                 {artifacts.map(artifact => <View key={artifact.id} style={styles.listRow}><Text style={styles.rowTitle}>{artifact.title}</Text><Text style={styles.rowMeta}>{artifact.content}</Text></View>)}
-                <Text style={styles.fieldLabel}>QOIN × AXON MEMORY CONTEXT</Text>
+                <Text style={styles.fieldLabel}>QOIN × FUTURE MEMORY CONTEXT</Text>
                 <TextInput value={qoinSymbol} onChangeText={value => {setQoinSymbol(value.toUpperCase());setQoinVector(null);setHandover(null);setProgressiveContext(null);}} placeholder="Market symbol (BTCUSDT)" autoCapitalize="characters" style={styles.input}/>
                 <ActionButton label="Load latest Qoin vector" onPress={loadQoinVector} disabled={busy || !qoinSymbol.trim()} secondary/>
                 {qoinVector ? <View style={styles.listRow}><Text style={styles.rowTitle}>{qoinVector.symbol} · {qoinVector.vector.model_version} · {qoinVector.action.toUpperCase()}</Text><Text style={styles.rowMeta}>{qoinVector.reason}</Text>{Object.entries(qoinVector.features).map(([key,value]) => <Text key={key} style={styles.rowMeta}>{key.replaceAll("_"," ")}: {value.toFixed(3)}</Text>)}</View> : <Text style={styles.muted}>Load a current market-state vector to prepare bounded historical context for an agent.</Text>}
@@ -890,7 +890,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         <View style={styles.mobileHeader}>
           <Pressable accessibilityRole="button" accessibilityLabel="Open Session workspace menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
           <View style={styles.mobileBrandMark}><Text style={styles.mobileBrandMarkText}>A</Text></View>
-          <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>AXON</Text><Text style={styles.mobileWorkspace}>{selected?.name ?? "Your workspace"}</Text></View>
+          <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>FUTURE</Text><Text style={styles.mobileWorkspace}>{selected?.name ?? "Your workspace"}</Text></View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
           <Pressable onPress={() => setProfileOpen(true)} style={styles.mobileProfileButton} accessibilityLabel="Open profile">
             {user.photoURL ? <Image source={{uri:user.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(user.displayName || user.email || "A").slice(0,1).toUpperCase()}</Text>}
@@ -911,7 +911,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             
             {activeTab === "explore" ? (
             <ExploreScreen>
-              <View style={styles.screenHeading}><Text style={styles.eyebrow}>PUBLIC DISCOVERY</Text><Text style={styles.screenTitle}>{selectedExploreAgent ? "Agent details" : "Explore agents"}</Text><Text style={styles.description}>{selectedExploreAgent ? "Review this agent's capabilities and what the Axon community says about it." : "Discover agents that their owners have deliberately published, and read the community discussion."}</Text></View>
+              <View style={styles.screenHeading}><Text style={styles.eyebrow}>PUBLIC DISCOVERY</Text><Text style={styles.screenTitle}>{selectedExploreAgent ? "Agent details" : "Explore agents"}</Text><Text style={styles.description}>{selectedExploreAgent ? "Review this agent's capabilities and what the Future community says about it." : "Discover agents that their owners have deliberately published, and read the community discussion."}</Text></View>
               {selectedExploreAgent ? <View style={[styles.panel,{marginBottom:12}]}>
                 <Pressable onPress={() => setSelectedExploreAgent(null)}><Text style={styles.back}>← Back to Explore</Text></Pressable>
                 <Text style={styles.eyebrow}>AGENT PROFILE</Text>
@@ -919,7 +919,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <Text style={styles.description}>{selectedExploreAgent.description}</Text>
                 <Text style={styles.rowMeta}>{selectedExploreAgent.category} · {selectedExploreAgent.provider}</Text>
                 <Text style={styles.rowMeta}>{selectedExploreAgent.like_count} likes · {selectedExploreAgent.comment_count} community comments</Text>
-                <Text style={styles.muted}>Community reputation comes from member reactions and real discussion by signed-in Axon members.</Text>
+                <Text style={styles.muted}>Community reputation comes from member reactions and real discussion by signed-in Future members.</Text>
               </View> : null}
               {!selectedExploreAgent ? <View style={styles.exploreSortRow}>{([{value:"recent",label:"Newest"},{value:"popular",label:"Most liked"},{value:"discussed",label:"Discussed"}] as const).map(option => <Pressable key={option.value} onPress={() => setExploreSort(option.value)} style={[styles.exploreSortChip,exploreSort===option.value && styles.agentChoiceActive]}><Text style={styles.rowTitle}>{option.label}</Text></Pressable>)}</View> : null}
               {(selectedExploreAgent ? [selectedExploreAgent] : exploreAgents).map(listing => {
@@ -963,9 +963,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   {run.reviews.map((review, index) => <View key={review.supervisor_id}><Text style={styles.rowTitle}>Reviewer {index + 1} · {review.verdict.replaceAll("_", " ")}</Text>{review.evidence.map((evidence, evidenceIndex) => <Text key={evidenceIndex} style={styles.rowMeta}>{evidence.observation}</Text>)}</View>)}
                   {run.decision ? <Text style={styles.rowMeta}>{run.decision.outcome.replaceAll("_", " ")} · {run.decision.reasons.join(" · ")}</Text> : null}
                 </View>)}
-                {chatDetail.messages.map(message => <View key={message.id} style={[styles.messageBubbleMobile,message.role==="user" && styles.userMessageBubble]}>{message.role === "assistant" ? <LinearGradient colors={[axonTheme.cyan, axonTheme.blue, axonTheme.indigo, axonTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}<Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? (message.answered_by || "Agent") : "System"} · {new Date(message.created_at).toLocaleString()}</Text><Text style={styles.messageTextMobile}>{message.content}</Text><ActionButton label="Index with Qoin" onPress={() => indexChatMessageWithQoin(message)} disabled={busy} secondary/></View>)}
-                {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No activity yet. Prompt Axon to begin.</Text> : null}
-                <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Prompt Axon…" style={[styles.input,styles.multiline]} multiline/>
+                {chatDetail.messages.map(message => <View key={message.id} style={[styles.messageBubbleMobile,message.role==="user" && styles.userMessageBubble]}>{message.role === "assistant" ? <LinearGradient colors={[futureTheme.cyan, futureTheme.blue, futureTheme.indigo, futureTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}<Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? (message.answered_by || "Agent") : "System"} · {new Date(message.created_at).toLocaleString()}</Text><Text style={styles.messageTextMobile}>{message.content}</Text><ActionButton label="Index with Qoin" onPress={() => indexChatMessageWithQoin(message)} disabled={busy} secondary/></View>)}
+                {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No activity yet. Prompt Future to begin.</Text> : null}
+                <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Prompt Future…" style={[styles.input,styles.multiline]} multiline/>
                 <ActionButton label="Send prompt" onPress={sendChatMessage} disabled={!messageDraft.trim() || busy}/>
                 <Text style={styles.fieldLabel}>PROJECT MEMORY</Text>
                 <TextInput value={memoryDraft} onChangeText={setMemoryDraft} placeholder="Propose a decision, fact or constraint…" style={[styles.input,styles.multiline]} multiline maxLength={4000}/>
@@ -1003,7 +1003,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <Pressable style={styles.mobileMenuItem} onPress={() => { setActiveTab("explore"); setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Explore agents</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setSelected(null); setActiveTab("chats"); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>All workspaces</Text></Pressable>
-          <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: axonTheme.color.errorText }]}>Sign out</Text></Pressable>
+          <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: futureTheme.color.errorText }]}>Sign out</Text></Pressable>
         </View> : null}
         {selected ? <HomeScreen activeTab={activeTab} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveTab(tab); setMobileChatOpen(false); }} /> : null}
 
@@ -1034,171 +1034,171 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   );
 }
 
-function createStyles(axonTheme: AxonTheme) { return StyleSheet.create({
-  authPage: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 26, paddingVertical: 42, backgroundColor: axonTheme.color.canvas },
+function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
+  authPage: { flexGrow: 1, justifyContent: "center", paddingHorizontal: 26, paddingVertical: 42, backgroundColor: futureTheme.color.canvas },
   authBrand: { flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 42 },
-  authEyebrow: { color: axonTheme.color.link, fontSize: 10, fontWeight: "800", letterSpacing: 2, marginBottom: 12 },
-  authTitle: { color: axonTheme.color.text, fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -0.8, marginBottom: 10 },
-  authLabel: { color: axonTheme.color.textMuted, fontSize: 10, fontWeight: "700", letterSpacing: 1.1, marginTop: 18, marginBottom: 8 },
-  authInput: { height: 52, borderRadius: 13, borderWidth: 1, borderColor: axonTheme.color.border, backgroundColor: axonTheme.color.surface, color: axonTheme.color.text, paddingHorizontal: 15, fontSize: 14 },
-  authPasswordWrap: { minHeight: 52, flexDirection: "row", alignItems: "center", borderRadius: 13, borderWidth: 1, borderColor: axonTheme.color.border, backgroundColor: axonTheme.color.surface },
-  authPasswordInput: { flex: 1, height: 52, color: axonTheme.color.text, paddingHorizontal: 15, fontSize: 14 },
-  authShowPassword: { color: axonTheme.color.link, fontSize: 12, fontWeight: "700", paddingHorizontal: 15, paddingVertical: 16 },
-  authForgot: { color: axonTheme.color.link, fontSize: 12, fontWeight: "700", textAlign: "right", marginTop: 17 },
+  authEyebrow: { color: futureTheme.color.link, fontSize: 10, fontWeight: "800", letterSpacing: 2, marginBottom: 12 },
+  authTitle: { color: futureTheme.color.text, fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -0.8, marginBottom: 10 },
+  authLabel: { color: futureTheme.color.textMuted, fontSize: 10, fontWeight: "700", letterSpacing: 1.1, marginTop: 18, marginBottom: 8 },
+  authInput: { height: 52, borderRadius: 13, borderWidth: 1, borderColor: futureTheme.color.border, backgroundColor: futureTheme.color.surface, color: futureTheme.color.text, paddingHorizontal: 15, fontSize: 14 },
+  authPasswordWrap: { minHeight: 52, flexDirection: "row", alignItems: "center", borderRadius: 13, borderWidth: 1, borderColor: futureTheme.color.border, backgroundColor: futureTheme.color.surface },
+  authPasswordInput: { flex: 1, height: 52, color: futureTheme.color.text, paddingHorizontal: 15, fontSize: 14 },
+  authShowPassword: { color: futureTheme.color.link, fontSize: 12, fontWeight: "700", paddingHorizontal: 15, paddingVertical: 16 },
+  authForgot: { color: futureTheme.color.link, fontSize: 12, fontWeight: "700", textAlign: "right", marginTop: 17 },
   authDivider: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 28, marginBottom: 15 },
-  authDividerLine: { flex: 1, height: 1, backgroundColor: axonTheme.color.border },
-  authDividerText: { color: axonTheme.color.textSubtle, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
-  authLink: { color: axonTheme.color.link, fontSize: 13, fontWeight: "700", textAlign: "center", paddingVertical: 12 },
-  authFootnote: { color: axonTheme.color.textSubtle, fontSize: 10, textAlign: "center", marginTop: 22 },
-  authNotice: { color: axonTheme.color.link, backgroundColor: axonTheme.color.selected, borderRadius: 10, padding: 12, fontSize: 12, lineHeight: 18, marginTop: 12 },
+  authDividerLine: { flex: 1, height: 1, backgroundColor: futureTheme.color.border },
+  authDividerText: { color: futureTheme.color.textSubtle, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
+  authLink: { color: futureTheme.color.link, fontSize: 13, fontWeight: "700", textAlign: "center", paddingVertical: 12 },
+  authFootnote: { color: futureTheme.color.textSubtle, fontSize: 10, textAlign: "center", marginTop: 22 },
+  authNotice: { color: futureTheme.color.link, backgroundColor: futureTheme.color.selected, borderRadius: 10, padding: 12, fontSize: 12, lineHeight: 18, marginTop: 12 },
 
-  safe: { flex: 1, backgroundColor: axonTheme.color.canvas },
+  safe: { flex: 1, backgroundColor: futureTheme.color.canvas },
   page: { padding: 22, paddingTop: 26, paddingBottom: 48 },
   brandRow: { flexDirection: "row", alignItems: "center", marginBottom: 42 },
   logo: { width: 38, height: 38, borderRadius: 13, alignItems: "center", justifyContent: "center" },
-  logoText: { color: axonTheme.color.accentText, fontSize: 21, fontWeight: "800" },
-  brand: { marginLeft: 11, color: axonTheme.color.text, fontSize: 12, fontWeight: "800", letterSpacing: 2 },
-  version: { marginLeft: "auto", backgroundColor: axonTheme.color.surfaceRaised, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5 },
-  versionText: { color: axonTheme.color.accent, fontSize: 10, fontWeight: "700" },
-  eyebrow: { color: axonTheme.color.accent, fontSize: 10, letterSpacing: 1.5, fontWeight: "700" },
-  title: { color: axonTheme.color.text, fontSize: 34, fontWeight: "800", letterSpacing: -1.2, marginTop: 12 },
-  description: { color: axonTheme.color.textMuted, fontSize: 14, lineHeight: 22, marginTop: 12, marginBottom: 22 },
-  panel: { backgroundColor: axonTheme.color.surface, borderRadius: 17, padding: 17, marginTop: 14, borderWidth: 1, borderColor: axonTheme.color.border },
-  panelTitle: { color: axonTheme.color.text, fontSize: 13, fontWeight: "800", marginBottom: 13 },
+  logoText: { color: futureTheme.color.accentText, fontSize: 21, fontWeight: "800" },
+  brand: { marginLeft: 11, color: futureTheme.color.text, fontSize: 12, fontWeight: "800", letterSpacing: 2 },
+  version: { marginLeft: "auto", backgroundColor: futureTheme.color.surfaceRaised, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5 },
+  versionText: { color: futureTheme.color.accent, fontSize: 10, fontWeight: "700" },
+  eyebrow: { color: futureTheme.color.accent, fontSize: 10, letterSpacing: 1.5, fontWeight: "700" },
+  title: { color: futureTheme.color.text, fontSize: 34, fontWeight: "800", letterSpacing: -1.2, marginTop: 12 },
+  description: { color: futureTheme.color.textMuted, fontSize: 14, lineHeight: 22, marginTop: 12, marginBottom: 22 },
+  panel: { backgroundColor: futureTheme.color.surface, borderRadius: 17, padding: 17, marginTop: 14, borderWidth: 1, borderColor: futureTheme.color.border },
+  panelTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "800", marginBottom: 13 },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 9, marginBottom: 8 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: axonTheme.color.warning },
-  online: { backgroundColor: axonTheme.color.success },
-  statusText: { color: axonTheme.color.text, fontSize: 12, fontWeight: "700", flex: 1 },
-  input: { borderWidth: 1, borderColor: axonTheme.color.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, color: axonTheme.color.text, fontSize: 12, marginBottom: 9, backgroundColor: axonTheme.color.surfaceInput },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: futureTheme.color.warning },
+  online: { backgroundColor: futureTheme.color.success },
+  statusText: { color: futureTheme.color.text, fontSize: 12, fontWeight: "700", flex: 1 },
+  input: { borderWidth: 1, borderColor: futureTheme.color.border, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11, color: futureTheme.color.text, fontSize: 12, marginBottom: 9, backgroundColor: futureTheme.color.surfaceInput },
   multiline: { minHeight: 86, textAlignVertical: "top" },
-  button: { borderRadius: 10, backgroundColor: axonTheme.color.accent, paddingVertical: 12, paddingHorizontal: 14, alignItems: "center", marginVertical: 5 },
-  buttonText: { color: axonTheme.color.accentText, fontSize: 11, fontWeight: "800" },
-  secondaryButton: { backgroundColor: axonTheme.color.surfaceRaised },
-  secondaryButtonText: { color: axonTheme.color.accent },
+  button: { borderRadius: 10, backgroundColor: futureTheme.color.accent, paddingVertical: 12, paddingHorizontal: 14, alignItems: "center", marginVertical: 5 },
+  buttonText: { color: futureTheme.color.accentText, fontSize: 11, fontWeight: "800" },
+  secondaryButton: { backgroundColor: futureTheme.color.surfaceRaised },
+  secondaryButtonText: { color: futureTheme.color.accent },
   disabled: { opacity: 0.45 },
-  listRow: { borderTopWidth: 1, borderTopColor: axonTheme.color.border, paddingVertical: 11, marginTop: 7 },
-  contextChoice: { paddingVertical: 7, paddingHorizontal: 9, borderRadius: 9, backgroundColor: axonTheme.color.surfaceRaised, marginBottom: 5 },
-  responseNote: { color: axonTheme.color.accent, fontSize: 10, marginTop: 8 },
-  rowTitle: { color: axonTheme.color.text, fontSize: 12, fontWeight: "700" },
-  rowMeta: { color: axonTheme.color.textMuted, fontSize: 10, lineHeight: 15, marginTop: 4 },
-  muted: { color: axonTheme.color.textSubtle, fontSize: 11, lineHeight: 17, marginTop: 10 },
-  fieldLabel: { color: axonTheme.color.textMuted, fontSize: 9, fontWeight: "800", letterSpacing: 1, marginBottom: 8 },
-  agentChoice: { borderWidth: 1, borderColor: axonTheme.color.border, borderRadius: 10, padding: 10, marginBottom: 7 },
-  agentChoiceActive: { borderColor: axonTheme.color.accent, backgroundColor: axonTheme.color.surfaceRaised },
-  workspaceRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderTopWidth: 1, borderTopColor: axonTheme.color.border, marginTop: 8 },
-  workspaceGlyph: { width: 34, height: 34, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, alignItems: "center", justifyContent: "center" },
-  glyphText: { color: axonTheme.color.accent, fontSize: 13, fontWeight: "800" },
+  listRow: { borderTopWidth: 1, borderTopColor: futureTheme.color.border, paddingVertical: 11, marginTop: 7 },
+  contextChoice: { paddingVertical: 7, paddingHorizontal: 9, borderRadius: 9, backgroundColor: futureTheme.color.surfaceRaised, marginBottom: 5 },
+  responseNote: { color: futureTheme.color.accent, fontSize: 10, marginTop: 8 },
+  rowTitle: { color: futureTheme.color.text, fontSize: 12, fontWeight: "700" },
+  rowMeta: { color: futureTheme.color.textMuted, fontSize: 10, lineHeight: 15, marginTop: 4 },
+  muted: { color: futureTheme.color.textSubtle, fontSize: 11, lineHeight: 17, marginTop: 10 },
+  fieldLabel: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "800", letterSpacing: 1, marginBottom: 8 },
+  agentChoice: { borderWidth: 1, borderColor: futureTheme.color.border, borderRadius: 10, padding: 10, marginBottom: 7 },
+  agentChoiceActive: { borderColor: futureTheme.color.accent, backgroundColor: futureTheme.color.surfaceRaised },
+  workspaceRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderTopWidth: 1, borderTopColor: futureTheme.color.border, marginTop: 8 },
+  workspaceGlyph: { width: 34, height: 34, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, alignItems: "center", justifyContent: "center" },
+  glyphText: { color: futureTheme.color.accent, fontSize: 13, fontWeight: "800" },
   workspaceCopy: { flex: 1, marginLeft: 11 },
-  chevron: { color: axonTheme.color.textSubtle, fontSize: 24 },
-  back: { color: axonTheme.color.accent, fontSize: 12, marginBottom: 20 },
-  error: { backgroundColor: axonTheme.color.surfaceRaised, borderRadius: 10, padding: 12, marginTop: 14 },
-  errorText: { color: axonTheme.color.errorText, fontSize: 11 },
-  footer: { color: axonTheme.color.textSubtle, fontSize: 9, letterSpacing: 1.1, marginTop: 34, textAlign: "center" },
-  warning: { color: axonTheme.color.warningText, fontSize: 10, lineHeight: 15, marginTop: 10, textAlign: "center" },
+  chevron: { color: futureTheme.color.textSubtle, fontSize: 24 },
+  back: { color: futureTheme.color.accent, fontSize: 12, marginBottom: 20 },
+  error: { backgroundColor: futureTheme.color.surfaceRaised, borderRadius: 10, padding: 12, marginTop: 14 },
+  errorText: { color: futureTheme.color.errorText, fontSize: 11 },
+  footer: { color: futureTheme.color.textSubtle, fontSize: 9, letterSpacing: 1.1, marginTop: 34, textAlign: "center" },
+  warning: { color: futureTheme.color.warningText, fontSize: 10, lineHeight: 15, marginTop: 10, textAlign: "center" },
 
-  mobileRoot: { flex:  1, backgroundColor: axonTheme.color.canvas },
-  mobileHeader: { minHeight: 64, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: axonTheme.color.canvas },
-  mobileMenuButton: { width: 34, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: axonTheme.color.surface },
-  mobileMenuIcon: { color: axonTheme.color.link, fontSize: 19, fontWeight: "700" },
-  mobileMenu: { position: "absolute", zIndex: 42, top: 60, left: 12, width: 224, padding: 7, borderRadius: 15, backgroundColor: axonTheme.color.surfaceRaised, elevation: 20, shadowColor: axonTheme.effects.shadow, shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
+  mobileRoot: { flex:  1, backgroundColor: futureTheme.color.canvas },
+  mobileHeader: { minHeight: 64, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: futureTheme.color.canvas },
+  mobileMenuButton: { width: 34, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surface },
+  mobileMenuIcon: { color: futureTheme.color.link, fontSize: 19, fontWeight: "700" },
+  mobileMenu: { position: "absolute", zIndex: 42, top: 60, left: 12, width: 224, padding: 7, borderRadius: 15, backgroundColor: futureTheme.color.surfaceRaised, elevation: 20, shadowColor: futureTheme.effects.shadow, shadowOpacity: 0.3, shadowRadius: 14, shadowOffset: { width: 0, height: 6 } },
   mobileMenuItem: { minHeight: 43, justifyContent: "center", paddingHorizontal: 13, borderRadius: 10 },
-  mobileMenuItemText: { color: axonTheme.color.text, fontSize: 12, fontWeight: "700" },
-  mobileBrandMark: { width: 38, height: 38, borderRadius: 19, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  mobileBrandMarkText: { color: axonTheme.color.text, fontSize: 18, fontWeight: "900" },
+  mobileMenuItemText: { color: futureTheme.color.text, fontSize: 12, fontWeight: "700" },
+  mobileBrandMark: { width: 38, height: 38, borderRadius: 19, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  mobileBrandMarkText: { color: futureTheme.color.text, fontSize: 18, fontWeight: "900" },
   mobileHeaderCopy: { flex: 1, gap: 2 },
-  mobileBrand: { color: axonTheme.color.text, fontSize: 11, fontWeight: "900", letterSpacing: 2 },
-  mobileWorkspace: { color: axonTheme.color.textMuted, fontSize: 10 },
-  mobileProfileButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  mobileNotificationButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised, alignItems: "center", justifyContent: "center" },
-  mobileNotificationIcon: { color: axonTheme.color.link, fontSize: 17 },
-  mobileNotificationBadge: { position: "absolute", top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: axonTheme.color.primary, color: axonTheme.color.text, fontSize: 8, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
+  mobileBrand: { color: futureTheme.color.text, fontSize: 11, fontWeight: "900", letterSpacing: 2 },
+  mobileWorkspace: { color: futureTheme.color.textMuted, fontSize: 10 },
+  mobileProfileButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  mobileNotificationButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised, alignItems: "center", justifyContent: "center" },
+  mobileNotificationIcon: { color: futureTheme.color.link, fontSize: 17 },
+  mobileNotificationBadge: { position: "absolute", top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: futureTheme.color.primary, color: futureTheme.color.text, fontSize: 8, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
   mobileProfileImage: { width: 38, height: 38, borderRadius: 19 },
-  mobileProfileInitial: { color: axonTheme.color.text, fontSize: 14, fontWeight: "800" },
+  mobileProfileInitial: { color: futureTheme.color.text, fontSize: 14, fontWeight: "800" },
   mobileContent: { paddingHorizontal: 13, paddingTop: 10, paddingBottom: 160 },
   screenHeading: { marginBottom: 15, gap: 6 },
-  screenTitle: { color: axonTheme.color.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.6 },
+  screenTitle: { color: futureTheme.color.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.6 },
   profileIdentityMobile: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 18 },
-  profileMetricsMobile: { gap: 8, paddingVertical: 14, marginBottom: 14, borderTopWidth: 1, borderTopColor: axonTheme.color.border, borderBottomWidth: 1, borderBottomColor: axonTheme.color.border },
+  profileMetricsMobile: { gap: 8, paddingVertical: 14, marginBottom: 14, borderTopWidth: 1, borderTopColor: futureTheme.color.border, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
   profileAvatarMobile: { width: 48, height: 48, borderRadius: 24 },
-  profileAvatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  profileAvatarFallbackText: { color: axonTheme.color.primaryText, fontSize: 18, fontWeight: "800" },
+  profileAvatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  profileAvatarFallbackText: { color: futureTheme.color.primaryText, fontSize: 18, fontWeight: "800" },
   mobileStatsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 20 },
-  mobileStat: { width: "31%", minHeight: 65, borderRadius: 12, padding: 10, backgroundColor: axonTheme.color.surfaceRaised, justifyContent: "center", gap: 3 },
-  mobileStatValue: { color: axonTheme.color.text, fontSize: 19, fontWeight: "800" },
-  mobileStatLabel: { color: axonTheme.color.textMuted, fontSize: 9 },
-  chatCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: axonTheme.color.surface, marginBottom: 12, gap: 13 },
+  mobileStat: { width: "31%", minHeight: 65, borderRadius: 12, padding: 10, backgroundColor: futureTheme.color.surfaceRaised, justifyContent: "center", gap: 3 },
+  mobileStatValue: { color: futureTheme.color.text, fontSize: 19, fontWeight: "800" },
+  mobileStatLabel: { color: futureTheme.color.textMuted, fontSize: 9 },
+  chatCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: futureTheme.color.surface, marginBottom: 12, gap: 13 },
   chatCardMobileHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
-  chatCardMobileAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  chatCardMobileAvatarText: { color: axonTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
-  chatCardMobileTitle: { color: axonTheme.color.text, fontSize: 13, fontWeight: "800" },
-  chatCardMobileAgent: { color: axonTheme.color.textMuted, fontSize: 10, marginTop: 4 },
-  chatCardMobileTime: { color: axonTheme.color.textSubtle, fontSize: 9, maxWidth: 86, textAlign: "right" },
-  chatCardMobilePreview: { color: axonTheme.color.text, fontSize: 12, lineHeight: 19 },
-  chatCardMobileProgress: { width: "100%", height: 4, overflow: "hidden", borderRadius: 999, backgroundColor: axonTheme.color.borderStrong },
-  chatCardMobileProgressFill: { height: 4, borderRadius: 999, backgroundColor: axonTheme.color.primary },
+  chatCardMobileAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  chatCardMobileAvatarText: { color: futureTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
+  chatCardMobileTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "800" },
+  chatCardMobileAgent: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 4 },
+  chatCardMobileTime: { color: futureTheme.color.textSubtle, fontSize: 9, maxWidth: 86, textAlign: "right" },
+  chatCardMobilePreview: { color: futureTheme.color.text, fontSize: 12, lineHeight: 19 },
+  chatCardMobileProgress: { width: "100%", height: 4, overflow: "hidden", borderRadius: 999, backgroundColor: futureTheme.color.borderStrong },
+  chatCardMobileProgressFill: { height: 4, borderRadius: 999, backgroundColor: futureTheme.color.primary },
   chatCardMobileFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   chatCardMobileActions: { flexDirection: "row", alignItems: "center", gap: 13 },
-  chatUnreadCount: { minWidth: 19, height: 19, overflow: "hidden", borderRadius: 10, textAlign: "center", textAlignVertical: "center", paddingHorizontal: 5, backgroundColor: axonTheme.color.primary, color: axonTheme.color.primaryText, fontSize: 9, fontWeight: "900" },
-  chatCardMobileLike: { color: axonTheme.color.link, fontSize: 16, fontWeight: "800" },
-  chatCardMobileArchive: { color: axonTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
-  chatCardMobileMeta: { color: axonTheme.color.textMuted, fontSize: 9, flex: 1 },
-  chatCardMobileOpen: { color: axonTheme.color.link, fontSize: 9, fontWeight: "800" },
-  homeFab: { position: "absolute", right: 22, bottom: 88, width: 58, height: 58, borderRadius: 29, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center", elevation: 16, shadowColor: axonTheme.effects.shadow, shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
-  homeFabText: { color: axonTheme.color.primaryText, fontSize: 32, fontWeight: "400", lineHeight: 36 },
-  quickChatComposer: { position: "absolute", zIndex: 30, left: 14, right: 14, bottom: 162, padding: 15, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised, gap: 10, elevation: 18 },
+  chatUnreadCount: { minWidth: 19, height: 19, overflow: "hidden", borderRadius: 10, textAlign: "center", textAlignVertical: "center", paddingHorizontal: 5, backgroundColor: futureTheme.color.primary, color: futureTheme.color.primaryText, fontSize: 9, fontWeight: "900" },
+  chatCardMobileLike: { color: futureTheme.color.link, fontSize: 16, fontWeight: "800" },
+  chatCardMobileArchive: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
+  chatCardMobileMeta: { color: futureTheme.color.textMuted, fontSize: 9, flex: 1 },
+  chatCardMobileOpen: { color: futureTheme.color.link, fontSize: 9, fontWeight: "800" },
+  homeFab: { position: "absolute", right: 22, bottom: 88, width: 58, height: 58, borderRadius: 29, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center", elevation: 16, shadowColor: futureTheme.effects.shadow, shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
+  homeFabText: { color: futureTheme.color.primaryText, fontSize: 32, fontWeight: "400", lineHeight: 36 },
+  quickChatComposer: { position: "absolute", zIndex: 30, left: 14, right: 14, bottom: 162, padding: 15, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised, gap: 10, elevation: 18 },
 
   mobileNavItem: { flex: 1, borderRadius: 22, paddingVertical: 9, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 7 },
-  mobileNavItemActive: { backgroundColor: axonTheme.color.selected },
-  mobileNavIcon: { color: axonTheme.color.textMuted, fontSize: 17 },
-  mobileNavText: { color: axonTheme.color.textMuted, fontSize: 11, fontWeight: "700" },
-  mobileNavBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, backgroundColor: axonTheme.color.primary, color: axonTheme.color.primaryText, fontSize: 9, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
-  mobileError: { marginHorizontal: 14, marginBottom: 72, padding: 10, borderRadius: 10, backgroundColor: axonTheme.color.surfaceRaised },
-  notificationsOverlay: { position: "absolute", zIndex: 45, top: 64, left: 10, right: 10, bottom: 78, padding: 14, borderRadius: 18, backgroundColor: axonTheme.color.surface, elevation: 16 },
+  mobileNavItemActive: { backgroundColor: futureTheme.color.selected },
+  mobileNavIcon: { color: futureTheme.color.textMuted, fontSize: 17 },
+  mobileNavText: { color: futureTheme.color.textMuted, fontSize: 11, fontWeight: "700" },
+  mobileNavBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 5, backgroundColor: futureTheme.color.primary, color: futureTheme.color.primaryText, fontSize: 9, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
+  mobileError: { marginHorizontal: 14, marginBottom: 72, padding: 10, borderRadius: 10, backgroundColor: futureTheme.color.surfaceRaised },
+  notificationsOverlay: { position: "absolute", zIndex: 45, top: 64, left: 10, right: 10, bottom: 78, padding: 14, borderRadius: 18, backgroundColor: futureTheme.color.surface, elevation: 16 },
   notificationsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: 12 },
   notificationsHeaderActions: { flexDirection: "row", alignItems: "center", gap: 12 },
   notificationsList: { gap: 8, paddingBottom: 20 },
-  notificationItemMobile: { padding: 12, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, gap: 5 },
+  notificationItemMobile: { padding: 12, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, gap: 5 },
   notificationReadMobile: { opacity: 0.65 },
-  notificationTime: { color: axonTheme.color.textSubtle, fontSize: 9 },
-  exploreCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: axonTheme.color.surface, marginBottom: 12, gap: 12 },
+  notificationTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
+  exploreCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: futureTheme.color.surface, marginBottom: 12, gap: 12 },
   exploreCardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
-  exploreAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  exploreAvatarText: { color: axonTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
-  exploreStatus: { color: axonTheme.color.link, fontSize: 9, fontWeight: "700" },
-  exploreDescription: { color: axonTheme.color.text, fontSize: 12, lineHeight: 19 },
+  exploreAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  exploreAvatarText: { color: futureTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
+  exploreStatus: { color: futureTheme.color.link, fontSize: 9, fontWeight: "700" },
+  exploreDescription: { color: futureTheme.color.text, fontSize: 12, lineHeight: 19 },
   exploreMeta: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   chatAgentHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
-  resumeBriefMobile: { padding: 12, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, marginBottom: 12 },
-  messageBubbleMobile: { position: "relative", overflow: "hidden", padding: 13, borderRadius: 14, backgroundColor: axonTheme.color.surface, marginBottom: 10, gap: 7 },
-  userMessageBubble: { backgroundColor: axonTheme.color.surfaceRaised, borderLeftWidth: 0, marginLeft: 18 },
-  messageSenderMobile: { color: axonTheme.color.link, fontSize: 9, fontWeight: "700" },
-  messageTextMobile: { color: axonTheme.color.text, fontSize: 12, lineHeight: 19 },
+  resumeBriefMobile: { padding: 12, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, marginBottom: 12 },
+  messageBubbleMobile: { position: "relative", overflow: "hidden", padding: 13, borderRadius: 14, backgroundColor: futureTheme.color.surface, marginBottom: 10, gap: 7 },
+  userMessageBubble: { backgroundColor: futureTheme.color.surfaceRaised, borderLeftWidth: 0, marginLeft: 18 },
+  messageSenderMobile: { color: futureTheme.color.link, fontSize: 9, fontWeight: "700" },
+  messageTextMobile: { color: futureTheme.color.text, fontSize: 12, lineHeight: 19 },
   memoryTypeRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 8 },
-  memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised },
+  memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
   newChatRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 13 },
   newChatInput: { flex: 1, marginBottom: 0 },
 
   exploreSortRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 12 },
-  exploreSortChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: axonTheme.color.surfaceRaised },
+  exploreSortChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
   exploreActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 15, marginTop: 9 },
-  exploreActionText: { color: axonTheme.color.link, fontSize: 10, fontWeight: "700" },
-  exploreDiscussionMobile: { borderTopWidth: 1, borderTopColor: axonTheme.color.border, paddingTop: 12, marginTop: 4, gap: 12 },
-  exploreModerationMobile: { padding: 11, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, gap: 9 },
-  exploreModerationItemMobile: { gap: 5, paddingVertical: 8, borderTopWidth: 1, borderTopColor: axonTheme.color.border },
-  exploreReportForm: { padding: 10, borderRadius: 12, backgroundColor: axonTheme.color.surfaceRaised, gap: 8 },
+  exploreActionText: { color: futureTheme.color.link, fontSize: 10, fontWeight: "700" },
+  exploreDiscussionMobile: { borderTopWidth: 1, borderTopColor: futureTheme.color.border, paddingTop: 12, marginTop: 4, gap: 12 },
+  exploreModerationMobile: { padding: 11, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, gap: 9 },
+  exploreModerationItemMobile: { gap: 5, paddingVertical: 8, borderTopWidth: 1, borderTopColor: futureTheme.color.border },
+  exploreReportForm: { padding: 10, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, gap: 8 },
   exploreCommentMobile: { flexDirection: "row", alignItems: "flex-start", gap: 9 },
-  exploreCommentAvatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: axonTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  exploreCommentAuthor: { color: axonTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
-  exploreCommentBody: { color: axonTheme.color.text, fontSize: 11, lineHeight: 17, marginTop: 4 },
-  exploreReplyMobile: { marginTop: 10, marginLeft: 10, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: axonTheme.color.selected },
+  exploreCommentAvatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  exploreCommentAuthor: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
+  exploreCommentBody: { color: futureTheme.color.text, fontSize: 11, lineHeight: 17, marginTop: 4 },
+  exploreReplyMobile: { marginTop: 10, marginLeft: 10, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: futureTheme.color.selected },
   exploreCommentInputRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 8 },
   exploreCommentInput: { flex: 1, marginBottom: 0 },
 }); }
 
 
 function AuthGate() {
-  const { theme: axonTheme } = useAxonTheme();
-  const styles = useMemo(() => createStyles(axonTheme), [axonTheme]);
+  const { theme: futureTheme } = useFutureTheme();
+  const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
   const [user, setUser] = useState<GoogleUser | null>(null);
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState("");
@@ -1228,7 +1228,7 @@ function AuthGate() {
     let active = true;
     handleAuthExpired = () => {
       setUser(null);
-      setAuthError("Your Axon session expired. Sign in again.");
+      setAuthError("Your Future session expired. Sign in again.");
     };
     const unsubscribe = onAuthStateChanged(firebaseAuth, async current => {
       if (!active) return;
@@ -1320,9 +1320,9 @@ function AuthGate() {
   };
 
   if (!ready) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><ActivityIndicator/><Text style={styles.muted}>Restoring your secure session…</Text></View></SafeAreaView>;
-  if (!auth) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Firebase configuration required</Text><Text style={styles.description}>Set the EXPO_PUBLIC_FIREBASE_* environment variables and restart Axon.</Text></View></SafeAreaView>;
+  if (!auth) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Firebase configuration required</Text><Text style={styles.description}>Set the EXPO_PUBLIC_FIREBASE_* environment variables and restart Future.</Text></View></SafeAreaView>;
   if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle} onProfileUpdated={updates => setUser(current => current ? { ...current, ...updates } : current)}/>;
-  if (!googleAuthConfigured) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Google Sign-In needs setup</Text><Text style={styles.description}>Add the Google OAuth client ID for this platform to the mobile app environment, then restart Axon.</Text></View></SafeAreaView>;
-  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.authPage} keyboardShouldPersistTaps="handled"><View style={styles.authBrand}><LinearGradient colors={[axonTheme.cyan, axonTheme.blue, axonTheme.indigo, axonTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.logo}><Text style={styles.logoText}>A</Text></LinearGradient><Text style={styles.brand}>AXON</Text></View><Text style={styles.authEyebrow}>YOUR WORK, IN ONE PLACE</Text><Text style={styles.authTitle}>Welcome to Axon</Text><Text style={styles.description}>Continue securely with your Google account. Firebase manages your sign-in session.</Text><ActionButton label={working ? "Connecting to Google…" : "Continue with Google"} onPress={()=>{setAuthError("");setWorking(true);void promptAsync().finally(()=>setWorking(false));}} disabled={working || !request}/>{authError ? <Text style={styles.errorText}>{authError}</Text> : null}<Text style={styles.authFootnote}>By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</Text></ScrollView></SafeAreaView>;
+  if (!googleAuthConfigured) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Google Sign-In needs setup</Text><Text style={styles.description}>Add the Google OAuth client ID for this platform to the mobile app environment, then restart Future.</Text></View></SafeAreaView>;
+  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.authPage} keyboardShouldPersistTaps="handled"><View style={styles.authBrand}><LinearGradient colors={[futureTheme.cyan, futureTheme.blue, futureTheme.indigo, futureTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.logo}><Text style={styles.logoText}>A</Text></LinearGradient><Text style={styles.brand}>FUTURE</Text></View><Text style={styles.authEyebrow}>YOUR WORK, IN ONE PLACE</Text><Text style={styles.authTitle}>Welcome to Future</Text><Text style={styles.description}>Continue securely with your Google account. Firebase manages your sign-in session.</Text><ActionButton label={working ? "Connecting to Google…" : "Continue with Google"} onPress={()=>{setAuthError("");setWorking(true);void promptAsync().finally(()=>setWorking(false));}} disabled={working || !request}/>{authError ? <Text style={styles.errorText}>{authError}</Text> : null}<Text style={styles.authFootnote}>By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</Text></ScrollView></SafeAreaView>;
 }
 export default function App() { return <AuthGate />; }
