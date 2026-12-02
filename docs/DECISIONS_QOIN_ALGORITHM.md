@@ -4,11 +4,11 @@
 
 ## Scope and naming
 
-The internal engine remains named **Qoin's algorithm**. The Axon type `QoinVector` remains the versioned vector envelope. The memory model version is `qoin-algorithm-memory-v1`; scoring configuration remains `AXON_QOIN_MEMORY_SCORING_CONFIG`. The port applies selected vector mechanics to general-purpose memory. It is **not** the Qoin market engine and no claim is made that its outputs behave identically to Qoin trading signals.
+The internal engine remains named **Qoin's algorithm**. The Future type `QoinVector` remains the versioned vector envelope. The memory model version is `qoin-algorithm-memory-v1`; scoring configuration remains `AXON_QOIN_MEMORY_SCORING_CONFIG`. The port applies selected vector mechanics to general-purpose memory. It is **not** the Qoin market engine and no claim is made that its outputs behave identically to Qoin trading signals.
 
 The network adapter is the part to remove: `backend/axum/src/vectors/qoin.rs`, `qoin_vectors` state and builder, startup client construction, symbol-based request DTOs, Qoin HTTP error mapping, and every caller/configuration of that service (including the retired environment variable). Do not remove the `QoinVector` name or the existing version checks.
 
-## 1. Existing Axon implementation to reuse
+## 1. Existing Future implementation to reuse
 
 - `backend/axum/src/memory_architecture/attention.rs`: `QoinVector { values, model_version }` validates finite nonempty values and a nonempty version. `AttentionMemory` carries the key, source reference, outcome/evidence, event sequence, tags and dependency IDs. `AttentionQuery` carries a versioned query plus tags/dependencies. `qkv_attention` checks both dimension and exact model-version equality, computes multi-head scaled dot-product attention, then mixes attention (0.65), outcome (0.15), evidence (0.10), tag overlap (0.05), and dependency overlap (0.05). The current softmax is across all candidates, so its per-candidate mass shrinks as candidate count grows; relevance must be normalized per query before metadata is mixed. `pareto_select` already implements the progressive initial 20% budget / 80% contribution-coverage heuristic and deferred candidates. Preserve it.
 - `backend/axum/src/memory_intelligence/scoring.rs`: deterministic lexical/scoring pipeline, explicit `MemoryVisibility`, status and workspace filters, component explanations, and versioned `QoinScoringConfig`. `backend/axum/src/config/mod.rs` parses `AXON_QOIN_MEMORY_SCORING_CONFIG` and validates the config at startup. Reuse config validation/fingerprinting patterns; do not conflate this existing general scorer with the new feature-template policy.

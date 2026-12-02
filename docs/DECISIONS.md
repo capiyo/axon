@@ -1,4 +1,4 @@
-# Axon decision log
+# Future decision log
 
 This file is append-only. Add a new dated entry when a product or architecture decision is approved; do not rewrite or delete earlier decisions.
 
@@ -12,9 +12,9 @@ This file is append-only. Add a new dated entry when a product or architecture d
 
 ## 2026-11-21 — Funspot navigation reference
 
-- Axon should follow Funspot's evenly spaced full-width bottom navigation reference, not invent a new navigation design.
+- Future should follow Funspot's evenly spaced full-width bottom navigation reference, not invent a new navigation design.
 - The center floating action is adapted to New chat.
-- Reuse Funspot tokens and shared components where compatible with Axon's web and React Native stacks.
+- Reuse Funspot tokens and shared components where compatible with Future's web and React Native stacks.
 
 ## 2026-11-21 — News isolation
 
@@ -22,7 +22,7 @@ This file is append-only. Add a new dated entry when a product or architecture d
 - Required item fields: title, source, publish time and article link; image is optional.
 - Source and publish time must always be displayed.
 - Full articles open in the browser.
-- News content is not sent to AI and is not saved to memory unless the user explicitly invokes an action such as Ask Axon about this.
+- News content is not sent to AI and is not saved to memory unless the user explicitly invokes an action such as Ask Future about this.
 - The exact endpoint response schema is pending explicit user agreement before News consumer coding.
 - News must be paginated, cached on device and readable offline from the last fetched pages. Images are optional.
 - Ads, if ever added, are separate and clearly labelled.
