@@ -1294,22 +1294,22 @@ async fn execute_assigned_run(
             let (system, mut objective) =
                 role_prompt(&run, AssignmentRole::Worker, &checklist_text);
             objective.push_str(&prior_work_context);
-            let response = runtime
-                .execute(
-                    &system,
-                    &objective,
-                    &format!(
-                        "axon-supervisor-{}-repair-{}-{}",
-                        run.id, run.repair_rounds_used, decision.id
-                    ),
-                )
-                .await
-                .map_err(|_| {
-                    api_error(
-                        StatusCode::BAD_GATEWAY,
-                        "A worker model failed. Retry this run to resume from its last saved stage.",
-                    )
-                })?;
+            let response = match execute_structured_with_retry(
+                &runtime,
+                &system,
+                &objective,
+                &format!("future-legacy-worker-{}-{}", run.id, decision.id),
+                &mut run,
+                crate::supervisor::ProviderCallStage::Worker,
+                decision.chosen_model_id,
+                None,
+            ).await {
+                Ok(response) => response,
+                Err(error) => {
+                    run = persist_run(state, &user, run, "supervisor_run.worker_provider_failed").await?;
+                    return Err(error);
+                }
+            };
             if response.trim().is_empty() || response.len() > 512_000 {
                 return Err(api_error(
                     StatusCode::BAD_GATEWAY,
