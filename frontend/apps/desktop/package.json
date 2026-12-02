@@ -1,5 +1,5 @@
 {
-  "name": "@axon/desktop",
+  "name": "@forum/desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "dev": "tauri dev",
     "build": "npm run icons && tauri build",
     "check": "tauri info",
-    "icons": "tauri icon assets/axon-mark.svg --output src-tauri/icons"
+    "icons": "tauri icon assets/forum-mark.svg --output src-tauri/icons"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"
