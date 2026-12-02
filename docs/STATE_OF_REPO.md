@@ -143,3 +143,16 @@ The requested baseline commands are **NOT RUN** in the available execution envir
 
 This section is a reconnaissance record only. It does not claim that any new orchestration behavior has been implemented or tested.
 
+## Future orchestration flow — Phase 1 implementation status (2026-12-02)
+
+**Status: WRITTEN; execution checks not yet run.**
+
+- Added a closed `SpecialistRole` enum with `frontend`, `backend`, `design`, `database_schema`, `security`, and `generic`.
+- Kept legacy `TaskRole` unchanged for existing provider-pool routing and stored graphs. Specialist ownership is a separate structured planner field; no objective-text inference was added.
+- Added an optional, typed per-node deliverable (`key`, `summary`, `acceptance_criteria`, `owner_role`) with owner-role validation. Optional deserialization preserves legacy graph compatibility; the new planner prompt requests it explicitly.
+- Added a model-registry assignment helper that adds the role's canonical capability requirement to the existing run requirements and preserves category, approval, health, context, privacy, and provider exclusions.
+- Added unit tests for unknown specialist roles, five-role ecommerce planner output, role/deliverable graph round-trip, store-document round-trip, deliverable owner validation, and capability-constrained model assignment.
+- Added ADR-0001 documenting the separation between specialist ownership and legacy execution roles.
+
+The tests are written but have not been executed. No Phase 1 behavior is marked TESTED or VALIDATED until Rust formatting, compilation, Clippy and tests run successfully on the exact phase commit.
+
