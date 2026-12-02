@@ -1490,22 +1490,22 @@ async fn execute_assigned_run(
             let (system, mut objective) =
                 role_prompt(&run, AssignmentRole::Supervisor, &checklist_text);
             objective.push_str(&prior_work_context);
-            let response = runtime
-                .execute(
-                    &system,
-                    &objective,
-                    &format!(
-                        "axon-supervisor-{}-repair-{}-{}",
-                        run.id, run.repair_rounds_used, decision.id
-                    ),
-                )
-                .await
-                .map_err(|_| {
-                    api_error(
-                        StatusCode::BAD_GATEWAY,
-                        "A supervisor model failed. Retry this run to resume from its last saved stage.",
-                    )
-                })?;
+            let response = match execute_structured_with_retry(
+                &runtime,
+                &system,
+                &objective,
+                &format!("future-legacy-review-{}-{}", run.id, decision.id),
+                &mut run,
+                crate::supervisor::ProviderCallStage::Checker,
+                decision.chosen_model_id,
+                None,
+            ).await {
+                Ok(response) => response,
+                Err(error) => {
+                    run = persist_run(state, &user, run, "supervisor_run.review_provider_failed").await?;
+                    return Err(error);
+                }
+            };
             let first_line = response.lines().next().unwrap_or("").trim().to_ascii_uppercase();
             let verdict = if first_line.contains("VERDICT: APPROVE")
                 && !first_line.contains("REQUEST_CHANGES")
