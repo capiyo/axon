@@ -1734,6 +1734,28 @@ mod memory_link_tests {
     }
 
 
+    struct FixedTestVectorProvider;
+
+    #[async_trait::async_trait]
+    impl crate::memory_vector_provider::MemoryVectorProvider for FixedTestVectorProvider {
+        fn model_version(&self) -> &str { "fixed-test-vector-v1" }
+
+        async fn key_for_text(
+            &self,
+            text: &str,
+        ) -> Result<crate::memory_architecture::QoinVector, crate::memory_vector_provider::MemoryVectorProviderError> {
+            let values = if text.contains("same semantic fixture") {
+                vec![1.0, 0.0, 0.0]
+            } else {
+                vec![0.0, 1.0, 0.0]
+            };
+            Ok(crate::memory_architecture::QoinVector {
+                values,
+                model_version: self.model_version().into(),
+            })
+        }
+    }
+
     #[tokio::test]
     async fn mongodb_chat_links_are_workspace_owner_and_version_scoped_and_idempotent() {
         let Ok(uri) = std::env::var("FUTURE_TEST_MONGODB_URI") else {
@@ -1749,7 +1771,7 @@ mod memory_link_tests {
             10,
         ).await.unwrap();
         let memory = MemoryStore::new(backend.clone());
-        let provider = crate::memory_vector_provider::LexicalMemoryVectorProvider::default();
+        let provider = FixedTestVectorProvider;
         let workspace = Uuid::new_v4();
         let owner = Uuid::new_v4();
         let other_owner = Uuid::new_v4();
@@ -1764,11 +1786,11 @@ mod memory_link_tests {
         let created_at = Utc::now();
 
         let result = async {
-            let same = "ecommerce catalog product checkout shopping cart order payment";
+            let same = "same semantic fixture ecommerce catalog";
             memory.index_chat_message(workspace, owner, chat_a, message_a, "user", same, created_at, &provider).await.unwrap();
             memory.index_chat_message(workspace, owner, chat_b, message_b, "user", same, created_at, &provider).await.unwrap();
             memory.index_chat_message(workspace, owner, Uuid::new_v4(), unrelated, "user",
-                "weather rainfall wind temperature forecast climate", created_at, &provider).await.unwrap();
+                "unrelated weather rainfall wind temperature forecast climate", created_at, &provider).await.unwrap();
             memory.index_chat_message(other_workspace, owner, Uuid::new_v4(), cross_workspace, "user", same, created_at, &provider).await.unwrap();
             memory.index_chat_message(workspace, other_owner, Uuid::new_v4(), cross_owner, "user", same, created_at, &provider).await.unwrap();
 
