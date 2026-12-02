@@ -363,6 +363,7 @@ fn remaining_contract_conflict_requires_a_distinct_arbiter_and_records_why() {
 #[test]
 fn workers_cannot_start_without_a_contract() {
     let mut run = run_to_discussing();
+    run.set_planned_nodes(vec![planned_node("backend", SpecialistRole::Backend)]).unwrap();
     run.status = SupervisorRunStatus::ReadyForWorkers;
     assert_eq!(
         run.submit_worker_result(worker("worker-a", "artifact-a")).unwrap_err(),
