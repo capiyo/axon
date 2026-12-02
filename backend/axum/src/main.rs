@@ -12,7 +12,6 @@ use axon_api::{
     },
     mongo_backend::MongoBackend,
     provider_pool::reload_providers,
-    qoin_vectors::QoinVectorClient,
     storage::mongo_entities::MongoEntityRepository,
     task_graph_store::MongoTaskGraphStore,
     AppState,
@@ -91,10 +90,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let qoin_vectors = env::var("QOIN_API_URL")
-        .ok()
-        .map(|url| QoinVectorClient::new(&url))
-        .transpose()?;
     let simulator_enabled = env::var("AXON_ENABLE_SIMULATOR")
         .map(|value| value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
@@ -117,7 +112,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             memory_documents.clone(),
         )))
         .with_memory_repository(Some(capability_memory))
-        .with_qoin_vector_client(qoin_vectors)
         .with_qoin_memory_scoring_config(config.qoin_memory_scoring)
         .with_memory_vector_provider(Some(Arc::new(CachingMemoryVectorProvider::new(
             memory_vector_provider,
@@ -284,7 +278,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         agent_memory = "mongodb",
         simulator_enabled,
         firebase_messaging_enabled = firebase_messaging.is_some(),
-        qoin_vectors = env::var("QOIN_API_URL").is_ok(),
         "Axon API listening with MongoDB as the authoritative persistence backend"
     );
 
