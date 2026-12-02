@@ -610,3 +610,34 @@ async fn execute_task_claimed(
     Ok(Json(TaskSubmission { task, artifact }))
 }
 
+
+pub async fn get_task_memory_retrieval_trace(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Path((workspace_id, task_id)): Path<(Uuid, Uuid)>,
+) -> TaskResult<Json<Option<crate::chat_memory::TaskMemoryRetrievalTrace>>> {
+    if !state
+        .is_workspace_member(user.user_id, workspace_id)
+        .await
+        .map_err(|_| storage_failure())?
+    {
+        return Err(error(StatusCode::NOT_FOUND, "Task not found."));
+    }
+    let task = state
+        .tasks
+        .read()
+        .await
+        .get(&task_id)
+        .cloned()
+        .filter(|task| task.workspace_id == workspace_id)
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Task not found."))?;
+    if task.created_by != user.user_id && task.source_chat_id.is_some() {
+        return Err(error(StatusCode::NOT_FOUND, "Task not found."));
+    }
+    let chat_store = state.chat_memory.as_ref().ok_or_else(storage_failure)?;
+    let trace = chat_store
+        .latest_task_memory_retrieval_trace(workspace_id, task_id, user.user_id)
+        .await
+        .map_err(|_| storage_failure())?;
+    Ok(Json(trace))
+}
