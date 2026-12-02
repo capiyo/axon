@@ -190,6 +190,8 @@ pub struct FeatureAttention {
 pub struct QoinVectorScore {
     pub semantic_alignment: f64,
     pub angle_radians: f64,
+    pub query_magnitude: f64,
+    pub memory_magnitude: f64,
     pub magnitude: f64,
     pub feature_score: f64,
     pub alignment_gate_passed: bool,
@@ -288,7 +290,7 @@ pub fn attend_features(
     Ok(FeatureAttention { names, normalized: normalized.to_vec(), matrix, attended, signed_score })
 }
 
-fn cosine(query: &[f32], memory: &[f32]) -> Result<(f64, f64), AlgorithmError> {
+fn cosine(query: &[f32], memory: &[f32]) -> Result<(f64, f64, f64), AlgorithmError> {
     if query.is_empty() || query.len() != memory.len()
         || query.iter().chain(memory).any(|value| !value.is_finite())
     {
@@ -298,9 +300,9 @@ fn cosine(query: &[f32], memory: &[f32]) -> Result<(f64, f64), AlgorithmError> {
     let query_norm = query.iter().map(|value| (*value as f64).powi(2)).sum::<f64>().sqrt();
     let memory_norm = memory.iter().map(|value| (*value as f64).powi(2)).sum::<f64>().sqrt();
     if query_norm <= f64::EPSILON || memory_norm <= f64::EPSILON {
-        return Ok((0.0, memory_norm));
+        return Ok((0.0, query_norm, memory_norm));
     }
-    Ok(((dot / (query_norm * memory_norm)).clamp(-1.0, 1.0), memory_norm))
+    Ok(((dot / (query_norm * memory_norm)).clamp(-1.0, 1.0), query_norm, memory_norm))
 }
 
 pub fn score_memory(
@@ -317,7 +319,9 @@ pub fn score_memory(
     if query.values.len() != expected || memory.values.len() != expected {
         return Err(AlgorithmError::DimensionMismatch);
     }
-    let (semantic_alignment, magnitude) = cosine(&query.values, &memory.values)?;
+    let (semantic_alignment, query_magnitude, memory_magnitude) =
+        cosine(&query.values, &memory.values)?;
+    let magnitude = (query_magnitude * memory_magnitude).sqrt();
     let angle_radians = semantic_alignment.acos();
     let features = attend_features(normalized, config)?;
     let alignment_gate_passed = semantic_alignment >= config.minimum_alignment;
@@ -327,6 +331,8 @@ pub fn score_memory(
     Ok(QoinVectorScore {
         semantic_alignment,
         angle_radians,
+        query_magnitude,
+        memory_magnitude,
         magnitude,
         feature_score: features.signed_score,
         alignment_gate_passed,
