@@ -140,12 +140,20 @@ pub fn map_session(
         }
     }
 
-    // Incoming influence is the average share of attention received from peers.
+    // Incoming influence is the normalized attention received from peers.
+    // Normalize after accumulation so the influence vector is a probability
+    // distribution even as session size changes.
     let mut influence = vec![0.0; count];
     if count > 1 {
         for row in &matrix {
             for (index, weight) in row.iter().enumerate() {
-                influence[index] += weight / (count - 1) as f64;
+                influence[index] += weight;
+            }
+        }
+        let total_incoming = influence.iter().sum::<f64>();
+        if total_incoming > 0.0 {
+            for value in &mut influence {
+                *value /= total_incoming;
             }
         }
     } else {
