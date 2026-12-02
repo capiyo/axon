@@ -76,6 +76,7 @@ All 54 commits after the Step 0 baseline are on `master`; no `main` commits are 
 | `a408e48395c7e7d53f4f0978b0db6e871d37c621` | fix(memory): preserve newlines in reference data formatting | The three Rust commands above; no frontend check | **NOT RUN** |
 | `14bf8fd22422aedb6c786a37bc2b626db7342831` | fix(memory): preserve newlines in reference data formatting | The three Rust commands above; no frontend check | **NOT RUN** |
 | `f7105fa7761ceeee8372aaeccd265960ce6dce1e` | docs(memory): update Qoin prompt regression ledger | The three Rust commands above; no frontend check | **NOT RUN** |
+| `2d3bf4af0a8f689f09701ed67c7e446a2f70a272` | Trace only reference items actually injected into the prompt | The three Rust commands above; no frontend check | **NOT RUN** |
 
 ## Test coverage ledger (all tests NOT RUN)
 
