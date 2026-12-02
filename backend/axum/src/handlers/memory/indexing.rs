@@ -12,31 +12,28 @@ pub async fn index_memory(
         ));
     }
     if let Some(agent_id) = input.owner_agent_id {
-        let agents = state.agents.read().await;
-        if !agents
-            .get(&agent_id)
-            .is_some_and(|agent| agent.workspace_id == workspace_id)
-        {
-            return Err(error(
-                StatusCode::BAD_REQUEST,
-                "Private-memory owner is not registered in this workspace.",
-            ));
-        }
+        require_agent_owner(&state, user.user_id, workspace_id, agent_id).await?;
     }
     if let Some(task_id) = input.task_id {
         let tasks = state.tasks.read().await;
-        if !tasks
-            .get(&task_id)
-            .is_some_and(|task| task.workspace_id == workspace_id)
-        {
-            return Err(error(
-                StatusCode::BAD_REQUEST,
-                "Task scope does not belong to this workspace.",
-            ));
+        let Some(task) = tasks.get(&task_id) else {
+            return Err(error(StatusCode::BAD_REQUEST, "Task scope does not belong to this workspace."));
+        };
+        if task.workspace_id != workspace_id {
+            return Err(error(StatusCode::BAD_REQUEST, "Task scope does not belong to this workspace."));
+        }
+        if input.visibility == "task_shared" && task.assignee_agent_id != input.owner_agent_id {
+            return Err(error(StatusCode::FORBIDDEN, "Task-shared memory must be indexed for the assigned agent."));
+        }
+    }
+    if input.visibility == "project_shared" {
+        let project_id = input.project_id.ok_or_else(|| error(StatusCode::BAD_REQUEST, "Project scope identifier is required."))?;
+        if !state.is_project_member(workspace_id, project_id, user.user_id).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership."))? {
+            return Err(error(StatusCode::FORBIDDEN, "Project membership is required to index project-shared memory."));
         }
     }
     coordinator(&state)?
-        .index_approved_memory(input)
+        .index_approved_memory(input, user.user_id)
         .await
         .map_err(|_| {
             error(
@@ -61,6 +58,11 @@ pub async fn prepare_handover(
         ));
     }
     require_agent_owner(&state, user.user_id, workspace_id, agent_id).await?;
+    if let Some(project_id) = input.project_id {
+        if !state.is_project_member(workspace_id, project_id, user.user_id).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership."))? {
+            return Err(error(StatusCode::FORBIDDEN, "Project membership is required for this handover."));
+        }
+    }
     if let Some(task_id) = input.task_id {
         let tasks = state.tasks.read().await;
         if !tasks.get(&task_id).is_some_and(|task| {
@@ -72,7 +74,7 @@ pub async fn prepare_handover(
             ));
         }
     }
-    let context = coordinator(&state)?.prepare_handover(input).await
+    let context = coordinator(&state)?.prepare_handover(input, user.user_id).await
         .map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "Could not construct a verified memory handover. Check the published epoch, compatible vector model version, and vector dimensions."))?;
     Ok(Json(context))
 }
@@ -103,8 +105,26 @@ pub async fn progressive_retrieval(
 ) -> ApiResult<Json<ProgressiveRetrieval>> {
     require_member(&state, user.user_id, workspace_id).await?;
     require_agent_owner(&state, user.user_id, workspace_id, agent_id).await?;
-    let result = coordinator(&state)?
-        .retrieve_progressive(workspace_id, agent_id, session_id, input)
+    let coordinator = coordinator(&state)?;
+    let (task_id, project_id) = coordinator
+        .session_scopes(workspace_id, agent_id, session_id, user.user_id)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify the memory session."))?
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Memory session was not found for this agent."))?;
+    if let Some(task_id) = task_id {
+        let tasks = state.tasks.read().await;
+        if !tasks.get(&task_id).is_some_and(|task| task.workspace_id == workspace_id && task.assignee_agent_id == agent_id) {
+            return Err(error(StatusCode::FORBIDDEN, "The session task is no longer assigned to this agent."));
+        }
+    }
+    if let Some(project_id) = project_id {
+        if !state.is_project_member(workspace_id, project_id, user.user_id).await
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership."))? {
+            return Err(error(StatusCode::FORBIDDEN, "Project membership is required to retrieve this session."));
+        }
+    }
+    let result = coordinator
+        .retrieve_progressive(workspace_id, agent_id, session_id, user.user_id, input)
         .await
         .map_err(|_| {
             error(
