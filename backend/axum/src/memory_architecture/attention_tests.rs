@@ -56,6 +56,28 @@ mod tests {
     }
 
     #[test]
+    fn relevant_attention_does_not_collapse_among_one_thousand_candidates() {
+        let relevant_id = Uuid::new_v4();
+        let query = AttentionQuery {
+            query: q(vec![1.0, 0.0]),
+            heads: 1,
+            tags: BTreeSet::new(),
+            dependency_ids: BTreeSet::new(),
+        };
+        let mut candidates = Vec::with_capacity(1_000);
+        candidates.push(memory(relevant_id, vec![1.0, 0.0], 0.0));
+        for _ in 1..1_000 {
+            // A highly successful but semantically orthogonal memory must not
+            // win solely because the candidate softmax was diluted by corpus size.
+            candidates.push(memory(Uuid::new_v4(), vec![0.0, 1.0], 1.0));
+        }
+        let ranked = qkv_attention(&query, &candidates).unwrap();
+        assert_eq!(ranked[0].memory_id, relevant_id);
+        assert!((ranked[0].attention - 1.0).abs() < 1e-12);
+        assert_eq!(ranked.len(), 1_000);
+    }
+
+    #[test]
     fn pareto_selection_respects_budget_and_reports_real_coverage() {
         let scores = (0..10)
             .map(|i| AttentionScore {
