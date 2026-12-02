@@ -192,6 +192,9 @@ fn supervisor_run_chat_origin_round_trips_and_legacy_documents_remain_readable()
     object.remove("contract_draft");
     object.remove("contract");
     object.remove("contract_memory_id");
+    object.remove("assignment_profile");
+    object.remove("planner_model_id");
+    object.remove("specialist_assignments");
     object.remove("repair_feedback");
     object.remove("previous_worker_results");
     object.remove("previous_deterministic_checks");
@@ -203,6 +206,9 @@ fn supervisor_run_chat_origin_round_trips_and_legacy_documents_remain_readable()
     assert_eq!(restored_legacy.max_discussion_rounds, 2);
     assert!(restored_legacy.discussion_proposals.is_empty());
     assert_eq!(restored_legacy.contract, None);
+    assert_eq!(restored_legacy.assignment_profile, None);
+    assert_eq!(restored_legacy.planner_model_id, None);
+    assert!(restored_legacy.specialist_assignments.is_empty());
     assert!(restored_legacy.repair_feedback.is_empty());
     assert!(restored_legacy.previous_worker_results.is_empty());
     assert!(restored_legacy.previous_deterministic_checks.is_empty());
