@@ -671,6 +671,7 @@ impl ChatMemoryStore {
                             "content": &content,
                             "created_at": now.to_rfc3339(),
                             "answered_by": "Axon",
+                            "index_status": "pending",
                         }
                     },
                     false,
