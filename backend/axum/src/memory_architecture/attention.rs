@@ -1,8 +1,8 @@
 // Axon's historical context architecture.
 //
-// Qoin owns semantic vector production and vector-space conventions. Axon owns
-// authorization, QKV attention, event provenance, epoch publication, Pareto
-// context selection, and task-local progressive retrieval.
+// Axon owns semantic vector production, including the internal Qoin algorithm
+// memory port, as well as authorization, QKV attention, event provenance,
+// epoch publication, Pareto context selection, and progressive retrieval.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use thiserror::Error;
