@@ -152,7 +152,15 @@ struct EpochDocument {
     #[serde(rename = "_id")]
     id: String,
     epoch: MemoryEpoch,
-    items: Vec<IndexedMemory>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct EpochItemDocument {
+    #[serde(rename = "_id")]
+    id: String,
+    epoch_id: String,
+    workspace_id: String,
+    item: IndexedMemory,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -216,6 +224,7 @@ impl MemoryEpochCoordinator {
             ("memory_vector_index", doc! { "workspace_id": 1, "status": 1, "source_event_sequence": -1 }),
             ("memory_index_events", doc! { "workspace_id": 1, "sequence": 1 }),
             ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": -1 }),
+            ("memory_epoch_items", doc! { "epoch_id": 1, "workspace_id": 1, "item.memory_id": 1 }),
             ("agent_memory_sessions", doc! { "workspace_id": 1, "agent_id": 1, "session_id": 1, "owner_user_id": 1 }),
         ];
         for (collection, keys) in indexes {
@@ -354,6 +363,7 @@ impl MemoryEpochCoordinator {
                     doc! { "$inc": { "sequence": 1_i64 } },
                     FindOneAndUpdateOptions::builder().upsert(true).return_document(ReturnDocument::After).build(),
                 ).await?.ok_or(MemoryArchitectureError::InvalidMetadata)?;
+            items.sort_by(|left, right| left.id.cmp(&right.id));
             let max_sequence = items.iter().map(|item| item.source_event_sequence).max().unwrap_or(0);
             let id = Uuid::new_v4();
             let canonical_snapshot = serde_json::to_vec(&items)?;
@@ -365,8 +375,19 @@ impl MemoryEpochCoordinator {
                 snapshot_digest: digest,
                 qoin_scoring_version: self.qoin_scoring_version.clone(),
             };
+            let epoch_id = id.to_string();
+            let snapshot_items = items.into_iter().map(|item| EpochItemDocument {
+                id: format!("{}:{}", epoch_id, item.id),
+                epoch_id: epoch_id.clone(),
+                workspace_id: workspace_id.to_string(),
+                item,
+            }).collect::<Vec<_>>();
+            // Write all immutable snapshot rows first and publish the epoch
+            // manifest last. Readers only discover complete manifests.
+            self.backend.collection::<EpochItemDocument>("memory_epoch_items")
+                .insert_many(snapshot_items, None).await?;
             self.backend.insert_one("memory_epochs", EpochDocument {
-                id: id.to_string(), epoch, items,
+                id: epoch_id, epoch,
             }).await?;
             published += 1;
         }
@@ -390,7 +411,10 @@ impl MemoryEpochCoordinator {
         let mut candidates = Vec::new();
         let agent_id_text = request.agent_id.to_string();
         let mut payloads = std::collections::HashMap::new();
-        for item in &epoch_doc.items {
+        let mut snapshot_cursor = self.backend.collection::<EpochItemDocument>("memory_epoch_items")
+            .find(doc! { "epoch_id": &epoch_doc.id, "workspace_id": request.workspace_id.to_string() }, None).await?;
+        while let Some(snapshot) = snapshot_cursor.try_next().await? {
+            let item = snapshot.item;
             let visible = item.visibility == "workspace_shared"
                 || (item.visibility == "agent_private" && item.owner_user_id == requester_user_id.to_string()
                     && item.owner_agent_id.as_deref().map_or(true, |owner| owner == agent_id_text.as_str()))
@@ -468,7 +492,10 @@ impl MemoryEpochCoordinator {
         let retrieved = session.retrieved_memory_ids.iter().cloned().collect::<HashSet<_>>();
         let mut candidates = Vec::new();
         let mut payloads = std::collections::HashMap::new();
-        for item in &epoch.items {
+        let mut snapshot_cursor = self.backend.collection::<EpochItemDocument>("memory_epoch_items")
+            .find(doc! { "epoch_id": &epoch.id, "workspace_id": workspace_id.to_string() }, None).await?;
+        while let Some(snapshot) = snapshot_cursor.try_next().await? {
+            let item = snapshot.item;
             if !session.deferred_memory_ids.contains(&item.memory_id) || retrieved.contains(&item.memory_id)
                 || item.vector.model_version != request.query.model_version { continue; }
             let id = Uuid::parse_str(&item.memory_id).map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
