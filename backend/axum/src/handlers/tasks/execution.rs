@@ -302,6 +302,7 @@ async fn execute_task_claimed(
             prompt_fingerprint,
             created_at: Utc::now(),
             memories: Vec::new(),
+            followed_links: Vec::new(),
         });
 
         match vector_provider.key_for_text(&history_query).await {
@@ -345,6 +346,7 @@ async fn execute_task_claimed(
                                 String,
                                 crate::qoin_algorithm::QoinVectorScore,
                                 f64,
+                                Vec<crate::memory_store::MemoryLinkTrace>,
                             )> = Vec::new();
                             for hit in hits {
                                 let memory_vector = match vector_provider.key_for_text(&hit.content).await {
@@ -406,6 +408,7 @@ async fn execute_task_claimed(
                                     hit.content,
                                     score,
                                     relevance,
+                                    hit.followed_links,
                                 ));
                             }
 
@@ -523,7 +526,7 @@ async fn execute_task_claimed(
                                 .collect::<Vec<_>>();
                             let mut reference_items = Vec::new();
                             let mut trace_hits = Vec::new();
-                            for (memory_id, chat_id, message_id, source_kind, role, content, score, relevance) in selected {
+                            for (memory_id, chat_id, message_id, source_kind, role, content, score, relevance, followed_links) in selected {
                                 let source = memory_id.map(|id| format!("memory {id}"))
                                     .or_else(|| chat_id.map(|id| format!("chat {id}")))
                                     .unwrap_or_else(|| "unknown source".to_owned());
@@ -543,6 +546,7 @@ async fn execute_task_claimed(
                                     role,
                                     relevance,
                                     score,
+                                    followed_links,
                                 });
                             }
                             let (section, included) = crate::qoin_algorithm::build_reference_data_section(
@@ -559,6 +563,7 @@ async fn execute_task_claimed(
                                 }
                             }
                             if let Some(trace) = retrieval_trace.as_mut() {
+                                trace.followed_links = trace_hits.iter().flat_map(|hit| hit.followed_links.clone()).collect();
                                 trace.memories = trace_hits;
                             }
                         }
