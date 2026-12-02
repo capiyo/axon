@@ -208,6 +208,24 @@ pub async fn register_agent(
         provider: provider.to_owned(),
         connection_mode: ConnectionMode::Manual,
         created_at: Utc::now(),
+        // Manually registered workspace agents do not inherit provider-pool
+        // capabilities or trust. They must be explicitly configured before
+        // participating in autonomous task routing.
+        external_provider_id: String::new(),
+        model_id: String::new(),
+        roles: Vec::new(),
+        skills: Vec::new(),
+        context_length: 0,
+        rate_limit_per_minute: None,
+        rate_limit_per_day: None,
+        token_limit_per_minute: None,
+        token_limit_per_day: None,
+        success_rate: 0.0,
+        verified_runs: 0,
+        average_latency_ms: 0,
+        status: "manual".to_owned(),
+        local: false,
+        data_may_be_trained_on: true,
     };
     state
         .persist_entity(
