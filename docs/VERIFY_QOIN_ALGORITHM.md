@@ -18,23 +18,64 @@ A pass means formatting exits 0, clippy exits 0 with no warnings promoted to err
 
 ## Commit-by-commit record
 
+All 54 commits after the Step 0 baseline are on `master`; no `main` commits are included. Every row below is **NOT RUN**.
+
 | Commit | Scope | Required verification | Status |
 | --- | --- | --- | --- |
-| `9829263af3b4681bd16de515e9636edb39b024f0` | Step 0 decisions/source audit documentation | The three Rust commands above; no frontend check | **NOT RUN** |
-| `66c72fc3dc3790cd9807f181f58802752f2652c5` | Normalize QKV attention relevance per query | The three Rust commands above; no frontend check | **NOT RUN** |
-| `731c815bab431d2fa9b44080fc05cab7835f7d36` | Clarify local chat-vector validation wording | The three Rust commands above; no frontend check | **NOT RUN** |
-| `24b8b1c383cd29d67612aeafb1ecbdbdacfe2840` | Configure lexical vector dimensions by model version | The three Rust commands above; no frontend check | **NOT RUN** |
-| `edbf909392011ceac8084fa4c6a2869a9e49d6e7` | Update lexical provider tests for configured dimensions | The three Rust commands above; no frontend check | **NOT RUN** |
-| `b70af285bdb9fed5df09645493dd503cba45388f` | Complete lexical provider fixture migration to configurable dimensions | The three Rust commands above; no frontend check | **NOT RUN** |
-| `5a2d1ea80b2623c62c2e105cbd4b5d5486b9ced8` | Clarify that Axon owns local Qoin vector generation | The three Rust commands above; no frontend check | **NOT RUN** |
-| `3cdabf6d1d32d72a208942f863ee53213896b12f` | Record covered and outstanding Qoin regression tests | The three Rust commands above; no frontend check | **NOT RUN** |
-| `f297630d6ef94c1ec56493012344e9677e4c2ab9` | Record implementation follow-through and reference mechanics | The three Rust commands above; no frontend check | **NOT RUN** |
-| `e90b312f6f9a860a67a5cdbdac26e20f981ab0fd` | Add bounded, delimited reference-data formatter and regression test | The three Rust commands above; no frontend check | **NOT RUN** |
-| `a38c3c0f9da4dafa590c24ca27c54f2c80d19484` | Use the tested formatter in task prompt construction | The three Rust commands above; no frontend check | **NOT RUN** |
-| `a408e48395c7e7d53f4f0978b0db6e871d37c621` | Preserve line breaks in prompt reference formatting | The three Rust commands above; no frontend check | **NOT RUN** |
-| `14bf8fd22422aedb6c786a37bc2b626db7342831` | Correct formatter test fixture line breaks | The three Rust commands above; no frontend check | **NOT RUN** |
-| `5969741b400fb4ea783e5c1e3a33c8339d23cda8` | Wire configured lexical dimension at startup | The three Rust commands above; no frontend check | **NOT RUN** |
-| `bffed2dea720585e817cad9b0a8f2a192e2d5bf7` | Document chat indexing and retrieval trace | The three Rust commands above; no frontend check | **NOT RUN** |
+| `3000c18330c44bcc63f8b25d6250da68cc59d7da` | docs: add Qoin algorithm verification checklist | The three Rust commands above; no frontend check | **NOT RUN** |
+| `7e2bd80ab28131cac3c10fd770b7d596a772d4f7` | feat(memory): add internal Qoin vector mechanics | The three Rust commands above; no frontend check | **NOT RUN** |
+| `b2d0301814e6767ddd402acf4aa9de7644f5bc18` | test(memory): correct Qoin vector math expectations | The three Rust commands above; no frontend check | **NOT RUN** |
+| `d33d1aaf066c83a7aca13f3a86bedc8c707c939c` | feat(memory): register internal Qoin algorithm module | The three Rust commands above; no frontend check | **NOT RUN** |
+| `2adad18eb7be1cf04919d29164fe04d086355106` | test(memory): cover QKV scale at 1000 candidates | The three Rust commands above; no frontend check | **NOT RUN** |
+| `b14f0ece6dcee96a362ee40e1802967f2ccb1d76` | refactor(memory): remove Qoin HTTP client from app state | The three Rust commands above; no frontend check | **NOT RUN** |
+| `326a59dc7a29fb15cf7b36e6815bc61c65c984de` | refactor(memory): remove Qoin service startup wiring | The three Rust commands above; no frontend check | **NOT RUN** |
+| `011d7fd7d5817f57f20643005dc67b34090eb0c0` | refactor(memory): remove symbol-based Qoin request contracts | The three Rust commands above; no frontend check | **NOT RUN** |
+| `a5530b06c4df8f457c8f806a4c11100ba4260557` | refactor(memory): remove market-vector indexing handlers | The three Rust commands above; no frontend check | **NOT RUN** |
+| `3e7cb7b73b4818deaad74915f1aaaa4697f2385d` | refactor(memory): stop exporting Qoin network adapter | The three Rust commands above; no frontend check | **NOT RUN** |
+| `33b2417b86c933e909fbb798a61dfbfbe0c1ac4a` | refactor(memory): delete Qoin HTTP vector adapter | The three Rust commands above; no frontend check | **NOT RUN** |
+| `ed7871044261c42ec20d16dbe69bf9699c0fdd5f` | chore(config): remove Qoin service environment variable | The three Rust commands above; no frontend check | **NOT RUN** |
+| `30e47fa3bcccb2e590294bda216302e0de3f2269` | docs(memory): describe internal Qoin algorithm port | The three Rust commands above; no frontend check | **NOT RUN** |
+| `4655f85d3539be619d2894b971404a12496c1269` | feat(memory): version lexical vectors for Qoin memory algorithm | The three Rust commands above; no frontend check | **NOT RUN** |
+| `c6601d193a4c885cfc35e118ac2c80ccd0f49879` | docs: remove retired service variable reference | The three Rust commands above; no frontend check | **NOT RUN** |
+| `8635aa9cec5e94ad76a3bb6d7da141621bcc7531` | feat(config): configure Qoin memory algorithm policy | The three Rust commands above; no frontend check | **NOT RUN** |
+| `e5f220d00cc4b748daa17b31c445ad3ae63f18d5` | feat(memory): store Qoin algorithm policy in app state | The three Rust commands above; no frontend check | **NOT RUN** |
+| `60bba651d3d17c4239e2fb4502eea67973562255` | feat(memory): wire Qoin algorithm config at startup | The three Rust commands above; no frontend check | **NOT RUN** |
+| `ac8ea0563ef7fac597073b5446c12abc29c4cde1` | fix(memory): normalize QKV relevance per query | The three Rust commands above; no frontend check | **NOT RUN** |
+| `2bf0036f8e3b45c62fbe1a348a3ff0fdc51982fd` | feat(memory): configure Qoin reference injection budget | The three Rust commands above; no frontend check | **NOT RUN** |
+| `abf6e5bc5a28bf19483a4fb5981685e2ff7271fd` | feat(memory): persist scoped task retrieval traces | The three Rust commands above; no frontend check | **NOT RUN** |
+| `2e8ce6398f3c548360f2bdbfb82cabb2e613410a` | feat(memory): inject Qoin-ranked chat references into agent tasks | The three Rust commands above; no frontend check | **NOT RUN** |
+| `55b400a33477ca228de1dec995f8a5977bacabc9` | feat(memory): expose owner-scoped task retrieval traces | The three Rust commands above; no frontend check | **NOT RUN** |
+| `9936cb7732f0416de6bf114916909d1878587f44` | feat(memory): add scoped retrieval trace read route | The three Rust commands above; no frontend check | **NOT RUN** |
+| `28d1afbb2c56ad0f96879461e829c05284cd4a8e` | feat(memory): track per-message vector indexing status | The three Rust commands above; no frontend check | **NOT RUN** |
+| `4b7fe38769eaf803de9c1f471ded9428b5e30dd0` | feat(chats): index saved messages asynchronously | The three Rust commands above; no frontend check | **NOT RUN** |
+| `a607195f5dd3472c9b06de9ecb05e6f87cc26360` | fix(chats): requeue edited supervisor responses for indexing | The three Rust commands above; no frontend check | **NOT RUN** |
+| `1e5619f7d7f833e3ee9ce44d27609c052d61fdad` | feat(memory): retry pending chat vector indexing on schedule | The three Rust commands above; no frontend check | **NOT RUN** |
+| `8662318a54e23e4e746833519ed877b35947355f` | fix(memory): persist retrieval trace identifiers consistently | The three Rust commands above; no frontend check | **NOT RUN** |
+| `fb2331bb99c5e0ff0acef54cfc7679725739d958` | fix(memory): reject malformed persisted trace identifiers | The three Rust commands above; no frontend check | **NOT RUN** |
+| `44f9ddd60f91232274d7719e9634f960adf02340` | feat(memory): support document sources in retrieval traces | The three Rust commands above; no frontend check | **NOT RUN** |
+| `f1f057e5e2208b371549481cd4030b8d8fe3b3a7` | feat(memory): retrieve scoped project and workspace documents | The three Rust commands above; no frontend check | **NOT RUN** |
+| `b790a82a233eb23499507a0c2c0f168cd9e57b98` | fix(memory): report both Qoin vector magnitudes | The three Rust commands above; no frontend check | **NOT RUN** |
+| `fbf19b6c2a40340f26db8d51062147c7a641bbad` | fix(memory): keep external embeddings explicitly opt-in | The three Rust commands above; no frontend check | **NOT RUN** |
+| `cd880d8c26d6099a2e0463fb5fe81fe9a406b564` | docs(memory): update QKV retrieval for internal Qoin vectors | The three Rust commands above; no frontend check | **NOT RUN** |
+| `dd78db7a9adaa0f381cb6271650cc5226ff31edf` | docs(memory): document async indexing and Qoin retrieval | The three Rust commands above; no frontend check | **NOT RUN** |
+| `953f618a5fb07caa95ed90213df20f8813ab0d86` | test(memory): cover retrieval trace tenant isolation | The three Rust commands above; no frontend check | **NOT RUN** |
+| `72cbc9224f1927ba9cc8b1bf0c0c675dfe491846` | test(memory): assert workspace and owner vector isolation | The three Rust commands above; no frontend check | **NOT RUN** |
+| `13f8ef339420aed3f8b014cd5c423e82fc794b48` | fix(memory): preserve historical vector model versions | The three Rust commands above; no frontend check | **NOT RUN** |
+| `5969741b400fb4ea783e5c1e3a33c8339d23cda8` | feat(memory): apply configured Qoin lexical model dimension | The three Rust commands above; no frontend check | **NOT RUN** |
+| `24b8b1c383cd29d67612aeafb1ecbdbdacfe2840` | feat(memory): configure lexical vector dimensions by model | The three Rust commands above; no frontend check | **NOT RUN** |
+| `edbf909392011ceac8084fa4c6a2869a9e49d6e7` | test(memory): update lexical provider fixtures | The three Rust commands above; no frontend check | **NOT RUN** |
+| `d5a504f5ca75c17beeb19a48f6882a50bc6537c6` | docs(memory): record Qoin algorithm verification ledger | The three Rust commands above; no frontend check | **NOT RUN** |
+| `b70af285bdb9fed5df09645493dd503cba45388f` | test(memory): use configured lexical provider fixtures | The three Rust commands above; no frontend check | **NOT RUN** |
+| `3cdabf6d1d32d72a208942f863ee53213896b12f` | docs(memory): distinguish covered and pending Qoin regressions | The three Rust commands above; no frontend check | **NOT RUN** |
+| `5a2d1ea80b2623c62c2e105cbd4b5d5486b9ced8` | docs(memory): clarify internal vector ownership | The three Rust commands above; no frontend check | **NOT RUN** |
+| `f154d0b86d6c630932ece361d685d19ac14f3d47` | docs(memory): record Qoin ownership and coverage updates | The three Rust commands above; no frontend check | **NOT RUN** |
+| `f297630d6ef94c1ec56493012344e9677e4c2ab9` | docs(memory): record internal Qoin implementation decisions | The three Rust commands above; no frontend check | **NOT RUN** |
+| `f8f6d4fb38570e13994121e1b029be1ba65081a2` | docs(memory): record implementation decision ledger | The three Rust commands above; no frontend check | **NOT RUN** |
+| `e90b312f6f9a860a67a5cdbdac26e20f981ab0fd` | feat(memory): add bounded Qoin reference-data formatter | The three Rust commands above; no frontend check | **NOT RUN** |
+| `a38c3c0f9da4dafa590c24ca27c54f2c80d19484` | fix(memory): enforce full Qoin reference block size limit | The three Rust commands above; no frontend check | **NOT RUN** |
+| `a408e48395c7e7d53f4f0978b0db6e871d37c621` | fix(memory): preserve newlines in reference data formatting | The three Rust commands above; no frontend check | **NOT RUN** |
+| `14bf8fd22422aedb6c786a37bc2b626db7342831` | fix(memory): preserve newlines in reference data formatting | The three Rust commands above; no frontend check | **NOT RUN** |
+| `f7105fa7761ceeee8372aaeccd265960ce6dce1e` | docs(memory): update Qoin prompt regression ledger | The three Rust commands above; no frontend check | **NOT RUN** |
 
 ## Test coverage ledger (all tests NOT RUN)
 
