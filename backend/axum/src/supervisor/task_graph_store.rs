@@ -34,6 +34,8 @@ struct TaskGraphDocument {
     run_id: String,
     version: i64,
     max_nodes: i64,
+    #[serde(default)]
+    repair_round: i64,
     nodes: Vec<TaskNode>,
     updated_at: String,
     #[serde(default)]
@@ -63,6 +65,8 @@ impl TryFrom<TaskGraphDocument> for TaskGraph {
                 .map_err(|_| TaskGraphStoreError::InvalidDocument)?,
             max_nodes: usize::try_from(document.max_nodes)
                 .map_err(|_| TaskGraphStoreError::InvalidDocument)?,
+            repair_round: u8::try_from(document.repair_round)
+                .map_err(|_| TaskGraphStoreError::InvalidDocument)?,
             nodes: document
                 .nodes
                 .into_iter()
@@ -84,6 +88,7 @@ impl From<&TaskGraph> for TaskGraphDocument {
             run_id: graph.run_id.to_string(),
             version: graph.version.min(i64::MAX as u64) as i64,
             max_nodes: graph.max_nodes.min(i64::MAX as usize) as i64,
+            repair_round: i64::from(graph.repair_round),
             nodes: graph.nodes.values().cloned().collect(),
             updated_at: chrono::Utc::now().to_rfc3339(),
             fencing_token: 0,

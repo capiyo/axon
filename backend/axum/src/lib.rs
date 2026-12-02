@@ -4,6 +4,8 @@ use uuid::Uuid;
 pub mod agent_runtime;
 #[path = "providers/ai.rs"]
 pub mod ai_provider;
+#[path = "providers/ai.rs"]
+pub mod ai_provider;
 #[path = "observability/audit.rs"]
 pub mod audit;
 #[path = "auth/middleware.rs"]

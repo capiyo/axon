@@ -411,7 +411,7 @@ fn provider_failures_are_structured_and_do_not_store_prompt_text() {
 
 struct MockAiProvider {
     responses: tokio::sync::Mutex<std::collections::VecDeque<String>>,
-    calls: std::sync::Mutex<Vec<crate::providers::ai::AiRole>>,
+    calls: std::sync::Mutex<Vec<crate::ai_provider::AiRole>>,
 }
 
 impl MockAiProvider {
@@ -424,21 +424,21 @@ impl MockAiProvider {
 }
 
 #[async_trait::async_trait]
-impl crate::providers::ai::AiProvider for MockAiProvider {
+impl crate::ai_provider::AiProvider for MockAiProvider {
     fn provider_id(&self) -> &str { "mock-provider" }
 
     async fn generate(
         &self,
-        request: crate::providers::ai::AiRequest,
-    ) -> Result<crate::providers::ai::AiResponse, crate::providers::ai::AiProviderError> {
+        request: crate::ai_provider::AiRequest,
+    ) -> Result<crate::ai_provider::AiResponse, crate::ai_provider::AiProviderError> {
         self.calls.lock().unwrap().push(request.role);
         let content = self.responses.lock().await.pop_front()
-            .ok_or(crate::providers::ai::AiProviderError::InvalidResponse)?;
-        Ok(crate::providers::ai::AiResponse {
+            .ok_or(crate::ai_provider::AiProviderError::InvalidResponse)?;
+        Ok(crate::ai_provider::AiResponse {
             provider_id: "mock-provider".into(),
             model_id: request.model_name,
             content,
-            usage: crate::providers::ai::AiUsage {
+            usage: crate::ai_provider::AiUsage {
                 input_tokens: 100,
                 output_tokens: 100,
                 estimated_cost_micros: Some(0),
@@ -448,12 +448,12 @@ impl crate::providers::ai::AiProvider for MockAiProvider {
 }
 
 async fn mock_stage(
-    provider: &dyn crate::providers::ai::AiProvider,
-    role: crate::providers::ai::AiRole,
+    provider: &dyn crate::ai_provider::AiProvider,
+    role: crate::ai_provider::AiRole,
     model_name: &str,
     stage: &str,
 ) -> String {
-    provider.generate(crate::providers::ai::AiRequest {
+    provider.generate(crate::ai_provider::AiRequest {
         role,
         model_name: model_name.into(),
         system_prompt: format!("Mock {stage} provider. Return only the supplied structured fixture."),
@@ -516,8 +516,8 @@ fn ecommerce_verdicts(
 
 #[tokio::test]
 async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() {
-    use crate::providers::ai::AiRole;
-    use crate::supervisor::CriterionVerdictStatus;
+    use crate::ai_provider::AiRole;
+    use crate::supervisor::{CriterionVerdictStatus, DeliverableVerdict};
     use crate::memory_store::MemoryLinkKind;
 
     let mut run = SupervisorRun::new(

@@ -563,10 +563,6 @@ async fn execute_discussion_stage(
                 .filter(|proposal| proposal.round + 1 == round && proposal.node_id != node.id)
                 .map(|proposal| serde_json::to_string(proposal).unwrap_or_default())
                 .collect::<Vec<_>>();
-            let repair_key = planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str());
-            let targeted_feedback = run.repair_feedback.iter()
-                .filter(|item| item.starts_with(&format!("{repair_key}:")) || item.starts_with("One or more deterministic checks"))
-                .cloned().collect::<Vec<_>>();
             let mut references = vec![
                 format!("Original user objective:\n{}", run.objective),
                 format!("Merged acceptance checklist:\n{checklist_reference}"),
@@ -1015,6 +1011,10 @@ async fn execute_specialist_workers_fenced(
             }).collect::<Vec<_>>().join("\n");
             let deliverable_reference = serde_json::to_string(&planned.deliverable).unwrap_or_default();
             let contract_reference = serde_json::to_string(&contract).unwrap_or_default();
+            let repair_key = planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str());
+            let targeted_feedback = run.repair_feedback.iter()
+                .filter(|item| item.starts_with(&format!("{repair_key}:")) || item.starts_with("One or more deterministic checks"))
+                .cloned().collect::<Vec<_>>();
             let mut references = vec![
                 format!("Original user objective:\n{}", run.objective),
                 format!("Merged acceptance checklist:\n{checklist_reference}"),

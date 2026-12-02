@@ -506,6 +506,8 @@ pub struct ChatHistoryHit {
     pub content: String,
     pub created_at: chrono::DateTime<Utc>,
     pub attention: f64,
+    #[serde(default)]
+    pub followed_links: Vec<MemoryLinkTrace>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
