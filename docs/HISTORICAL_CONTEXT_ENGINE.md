@@ -1,4 +1,4 @@
-# Axon Historical Context Engine
+# Future Historical Context Engine
 
 ## Contract
 
@@ -7,9 +7,9 @@ The immutable chat and execution event history is the source of truth. Qoin vect
 ## Data path
 
 1. Chat messages, decisions, task transitions, artifact changes, tool results, and outcomes are appended as source events.
-2. Qoin produces versioned vectors. Axon stores them with workspace scope, source event sequence, dependencies, visibility, outcome/evidence scores, and a pointer to the original payload.
+2. Qoin produces versioned vectors. Future stores them with workspace scope, source event sequence, dependencies, visibility, outcome/evidence scores, and a pointer to the original payload.
 3. Multi-head scaled dot-product attention compares the current task query with historical keys. Values are source references/payloads, not lossy replacements.
-4. A relevance and evidence ranking is computed. The initial context uses a strict 20% budget and attempts to cover 80% of ranked contribution. If it cannot, Axon reports the actual coverage and defers the rest; it never claims a universal 80/20 law.
+4. A relevance and evidence ranking is computed. The initial context uses a strict 20% budget and attempts to cover 80% of ranked contribution. If it cannot, Future reports the actual coverage and defers the rest; it never claims a universal 80/20 law.
 5. The rest of the memories remain available for progressive, task-local retrieval.
 6. A reconstruction stage replays immutable source events and compares the result against an independent checkpoint before context is marked verified.
 
@@ -24,7 +24,7 @@ Urgent security controls, revoked permissions, deleted access, and critical inva
 ## QKV and Qoin responsibilities
 
 - Qoin: embedding/vector production, model/version identity, vector normalization conventions.
-- Axon: access control, vector index lifecycle, QKV attention, Pareto selection, provenance, memory epochs, agent sessions, reconstruction, and audit.
+- Future: access control, vector index lifecycle, QKV attention, Pareto selection, provenance, memory epochs, agent sessions, reconstruction, and audit.
 - Q = current task/context vector.
 - K = versioned Qoin historical vectors.
 - V = original memory payload references.
