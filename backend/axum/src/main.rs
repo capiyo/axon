@@ -125,116 +125,135 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::error!(%error, "provider configuration reload failed; API remains available without newly loaded provider runtimes");
     }
 
-    // Backfill every existing transcript after deployment. New messages are
-    // indexed synchronously on write; this pass covers the historical corpus.
+    // Backfill and retry persisted chat vectors. Message writes enqueue their
+    // own asynchronous indexing; this worker recovers pending/failed rows and
+    // lazily refreshes stale model versions without re-embedding unchanged text.
     if let (Some(chat_store), Some(memory_store), Some(vector_provider)) = (
         state.chat_memory.clone(),
         state.memory_store.clone(),
         state.memory_vector_provider.clone(),
     ) {
         tokio::spawn(async move {
-            let mut offset = 0u64;
-            let mut indexed_messages = 0usize;
             loop {
-                let chats = match chat_store
-                    .list_chats_for_embedding_backfill_page(offset, 500)
-                    .await
-                {
-                    Ok(chats) => chats,
-                    Err(error) => {
-                        tracing::error!(%error, offset, "historical chat embedding backfill page failed");
-                        break;
-                    }
-                };
-                if chats.is_empty() {
-                    break;
-                }
-                offset += chats.len() as u64;
-                for chat in chats {
-                    let detail = match chat_store
-                        .get_chat_for_user(chat.workspace_id, chat.id, chat.owner_id)
+                let mut offset = 0u64;
+                let mut indexed_messages = 0usize;
+                loop {
+                    let chats = match chat_store
+                        .list_chats_for_embedding_backfill_page(offset, 500)
                         .await
                     {
-                        Ok(Some(detail)) => detail,
-                        Ok(None) => continue,
+                        Ok(chats) => chats,
                         Err(error) => {
-                            tracing::warn!(%error, chat_id = %chat.id, "historical chat could not be loaded for embedding");
-                            continue;
+                            tracing::error!(%error, offset, "historical chat embedding retry page failed");
+                            break;
                         }
                     };
-                    for message in &detail.messages {
-                        match memory_store
-                            .index_chat_message(
+                    if chats.is_empty() {
+                        break;
+                    }
+                    offset += chats.len() as u64;
+                    for chat in chats {
+                        let detail = match chat_store
+                            .get_chat_for_user(chat.workspace_id, chat.id, chat.owner_id)
+                            .await
+                        {
+                            Ok(Some(detail)) => detail,
+                            Ok(None) => continue,
+                            Err(error) => {
+                                tracing::warn!(%error, chat_id = %chat.id, "historical chat could not be loaded for embedding");
+                                continue;
+                            }
+                        };
+                        for message in &detail.messages {
+                            let status = match memory_store
+                                .index_chat_message(
+                                    detail.chat.workspace_id,
+                                    detail.chat.owner_id,
+                                    message.chat_id,
+                                    message.id,
+                                    &message.role,
+                                    &message.content,
+                                    message.created_at.clone(),
+                                    vector_provider.as_ref(),
+                                )
+                                .await
+                            {
+                                Ok(()) => {
+                                    indexed_messages += 1;
+                                    "indexed"
+                                }
+                                Err(error) => {
+                                    tracing::warn!(
+                                        %error,
+                                        chat_id = %detail.chat.id,
+                                        message_id = %message.id,
+                                        "chat message embedding failed; scheduled retry retained"
+                                    );
+                                    "failed"
+                                }
+                            };
+                            if let Err(status_error) = chat_store
+                                .set_message_index_status(
+                                    detail.chat.workspace_id,
+                                    detail.chat.id,
+                                    detail.chat.owner_id,
+                                    message.id,
+                                    status,
+                                )
+                                .await
+                            {
+                                tracing::warn!(%status_error, message_id = %message.id, "chat index status update failed");
+                            }
+                        }
+                        let approved_memory = detail
+                            .memory
+                            .iter()
+                            .filter(|entry| entry.status == "approved")
+                            .take(30)
+                            .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let recent_messages = detail
+                            .messages
+                            .iter()
+                            .rev()
+                            .take(24)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .map(|message| {
+                                format!(
+                                    "[{}] {}",
+                                    message.role,
+                                    message.content.chars().take(1_200).collect::<String>()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let summary = format!(
+                            "Conversation title: {}\nApproved conversation memories:\n{}\nRecent conversation history:\n{}",
+                            detail.chat.title,
+                            approved_memory,
+                            recent_messages,
+                        );
+                        if let Err(error) = memory_store
+                            .index_chat_summary(
                                 detail.chat.workspace_id,
                                 detail.chat.owner_id,
-                                message.chat_id,
-                                message.id,
-                                &message.role,
-                                &message.content,
-                                message.created_at.clone(),
+                                detail.chat.id,
+                                &summary,
+                                detail.chat.updated_at.clone(),
                                 vector_provider.as_ref(),
                             )
                             .await
                         {
-                            Ok(()) => indexed_messages += 1,
-                            Err(error) => tracing::warn!(
-                                %error,
-                                chat_id = %detail.chat.id,
-                                message_id = %message.id,
-                                "historical chat message embedding failed; it will retry when opened"
-                            ),
+                            tracing::warn!(%error, chat_id = %detail.chat.id, "historical chat summary embedding failed");
                         }
                     }
-                    let approved_memory = detail
-                        .memory
-                        .iter()
-                        .filter(|entry| entry.status == "approved")
-                        .take(30)
-                        .map(|entry| format!("- [{}] {}", entry.entry_type, entry.text))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    let recent_messages = detail
-                        .messages
-                        .iter()
-                        .rev()
-                        .take(24)
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .map(|message| {
-                            format!(
-                                "[{}] {}",
-                                message.role,
-                                message.content.chars().take(1_200).collect::<String>()
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    let summary = format!(
-                        "Conversation title: {}\nApproved conversation memories:\n{}\nRecent conversation history:\n{}",
-                        detail.chat.title,
-                        approved_memory,
-                        recent_messages,
-                    );
-                    if let Err(error) = memory_store
-                        .index_chat_summary(
-                            detail.chat.workspace_id,
-                            detail.chat.owner_id,
-                            detail.chat.id,
-                            &summary,
-                            detail.chat.updated_at.clone(),
-                            vector_provider.as_ref(),
-                        )
-                        .await
-                    {
-                        tracing::warn!(%error, chat_id = %detail.chat.id, "historical chat summary embedding failed");
-                    }
                 }
+                tracing::info!(indexed_messages, "chat vector retry/backfill pass completed");
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
             }
-            tracing::info!(
-                indexed_messages,
-                "historical chat embedding backfill completed"
-            );
         });
     }
 
