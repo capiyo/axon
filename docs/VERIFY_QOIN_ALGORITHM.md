@@ -83,6 +83,9 @@ All listed implementation commits after the Step 0 baseline are on `master`; no 
 | `dd89bee128a4420323506be5883667075da5a4ad` | Record retrieval trace consistency fix | The three Rust commands above; no frontend check | **NOT RUN** |
 | `be5fd63f66973b995a9d220835e1fdb1af34a2d9` | Record local indexing route changes | The three Rust commands above; no frontend check | **NOT RUN** |
 | `2f6c8568e40dc3fffa4bee8c1e29ebed481319d0` | Record the local approved-memory indexing route in decisions | The three Rust commands above; no frontend check | **NOT RUN** |
+| `86563d7fbf9d9d1a39a92a4478e248595a409b73` | Complete the implementation commit ledger | The three Rust commands above; no frontend check | **NOT RUN** |
+| `f01f081b27bc975c841239657cc57362898985d7` | Clarify master-only verification ledger scope | The three Rust commands above; no frontend check | **NOT RUN** |
+| `376aa41b02e93788cf161d715b570e066d4de4fa` | Record the final local indexing route documentation | The three Rust commands above; no frontend check | **NOT RUN** |
 
 ## Test coverage ledger (all tests NOT RUN)
 
