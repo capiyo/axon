@@ -8,7 +8,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::{
-    bson::{doc, Document},
+    bson::doc,
     options::{FindOneAndUpdateOptions, ReturnDocument},
 };
 use serde::{Deserialize, Serialize};
@@ -332,7 +332,7 @@ impl MemoryEpochCoordinator {
     pub async fn latest_epoch(&self, workspace_id: Uuid) -> Result<Option<MemoryEpoch>, MemoryArchitectureError> {
         let latest = self.backend.collection::<EpochDocument>("memory_epochs")
             .find_one(doc! { "epoch.workspace_id": workspace_id.to_string() },
-                mongodb::options::FindOneOptions::builder().sort(doc! { "epoch.epoch_number": -1 }).build())
+                Some(mongodb::options::FindOneOptions::builder().sort(doc! { "epoch.epoch_number": -1 }).build()))
             .await?;
         Ok(latest.map(|document| document.epoch))
     }
@@ -344,10 +344,11 @@ impl MemoryEpochCoordinator {
                 mongodb::options::FindOneOptions::builder().sort(doc! { "epoch.epoch_number": -1 }).build())
             .await?.ok_or(MemoryArchitectureError::NotFound)?;
         let mut candidates = Vec::new();
+        let agent_id_text = request.agent_id.to_string();
         let mut payloads = std::collections::HashMap::new();
         for item in &epoch_doc.items {
             let visible = item.visibility == "workspace_shared"
-                || (item.visibility == "agent_private" && item.owner_agent_id.as_deref() == Some(&request.agent_id.to_string()))
+                || (item.visibility == "agent_private" && item.owner_agent_id.as_deref() == Some(agent_id_text.as_str()))
                 || (item.visibility == "task_shared" && item.task_id == request.task_id.map(|v| v.to_string()))
                 || (item.visibility == "project_shared" && item.project_id == request.project_id.map(|v| v.to_string()));
             if !visible || item.vector.model_version != request.query.model_version { continue; }
