@@ -96,7 +96,8 @@ pub struct TaskMemoryRetrievalTrace {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskMemoryRetrievalHit {
-    pub chat_id: Uuid,
+    pub memory_id: Option<Uuid>,
+    pub chat_id: Option<Uuid>,
     pub message_id: Option<Uuid>,
     pub source_kind: String,
     pub role: String,
