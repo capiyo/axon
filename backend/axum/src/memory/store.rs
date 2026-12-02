@@ -46,7 +46,7 @@ pub enum MemoryLinkKind {
 }
 
 impl MemoryLinkKind {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Similar => "similar",
             Self::DerivedFrom => "derived_from",
