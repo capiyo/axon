@@ -1797,3 +1797,36 @@ pub async fn execute_run(
     require_run_owner(&user, &existing)?;
     Ok(Json(execute_assigned_run(&state, user, workspace_id, run_id).await?))
 }
+
+#[cfg(test)]
+mod planner_payload_tests {
+    use super::*;
+
+    #[test]
+    fn planner_payload_requires_explicit_known_specialist_role_and_deliverable() {
+        let base = serde_json::json!({
+            "id": Uuid::nil(),
+            "key": "backend-api",
+            "objective": "Build the API",
+            "role": "coder",
+            "deliverable": {
+                "key": "api",
+                "summary": "API contract and implementation",
+                "acceptance_criteria": ["Routes respond"],
+                "owner_role": "backend"
+            }
+        });
+        assert!(serde_json::from_value::<PlannerNodePayload>(base.clone()).is_err());
+
+        let mut unknown_role = base.clone();
+        unknown_role["specialist_role"] = serde_json::json!("chief_architect");
+        assert!(serde_json::from_value::<PlannerNodePayload>(unknown_role).is_err());
+
+        let mut valid = base;
+        valid["specialist_role"] = serde_json::json!("backend");
+        let parsed = serde_json::from_value::<PlannerNodePayload>(valid).unwrap();
+        assert_eq!(parsed.specialist_role, crate::task_graph::SpecialistRole::Backend);
+        assert_eq!(parsed.deliverable.owner_role, crate::task_graph::SpecialistRole::Backend);
+    }
+}
+
