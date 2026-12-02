@@ -15,6 +15,8 @@ pub enum ChatMemoryError {
     Mongo(#[from] mongodb::error::Error),
     #[error("MongoDB backend operation failed: {0}")]
     Backend(#[from] MongoBackendError),
+    #[error("retrieval trace serialization failed: {0}")]
+    Serialization(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,6 +100,18 @@ pub struct TaskMemoryRetrievalHit {
     pub role: String,
     pub relevance: f64,
     pub score: crate::qoin_algorithm::QoinVectorScore,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TaskMemoryRetrievalTraceDocument {
+    trace_id: String,
+    workspace_id: String,
+    requester_user_id: String,
+    task_id: String,
+    source_chat_id: Option<String>,
+    prompt_fingerprint: String,
+    created_at: String,
+    memories_json: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -854,8 +868,18 @@ impl ChatMemoryStore {
         &self,
         trace: TaskMemoryRetrievalTrace,
     ) -> Result<(), ChatMemoryError> {
+        let document = TaskMemoryRetrievalTraceDocument {
+            trace_id: trace.trace_id.to_string(),
+            workspace_id: trace.workspace_id.to_string(),
+            requester_user_id: trace.requester_user_id.to_string(),
+            task_id: trace.task_id.to_string(),
+            source_chat_id: trace.source_chat_id.map(|id| id.to_string()),
+            prompt_fingerprint: trace.prompt_fingerprint,
+            created_at: trace.created_at.to_rfc3339(),
+            memories_json: serde_json::to_string(&trace.memories)?,
+        };
         self.backend
-            .insert_one("task_memory_retrieval_traces", trace)
+            .insert_one("task_memory_retrieval_traces", document)
             .await?;
         Ok(())
     }
@@ -868,7 +892,7 @@ impl ChatMemoryStore {
     ) -> Result<Option<TaskMemoryRetrievalTrace>, ChatMemoryError> {
         let mut cursor = self
             .backend
-            .collection::<TaskMemoryRetrievalTrace>("task_memory_retrieval_traces")
+            .collection::<TaskMemoryRetrievalTraceDocument>("task_memory_retrieval_traces")
             .find(
                 doc! {
                     "workspace_id": workspace_id.to_string(),
@@ -881,7 +905,26 @@ impl ChatMemoryStore {
                     .build(),
             )
             .await?;
-        Ok(cursor.try_next().await?)
+        let Some(document) = cursor.try_next().await? else {
+            return Ok(None);
+        };
+        Ok(Some(TaskMemoryRetrievalTrace {
+            trace_id: Uuid::parse_str(&document.trace_id)
+                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+            workspace_id: Uuid::parse_str(&document.workspace_id)
+                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+            requester_user_id: Uuid::parse_str(&document.requester_user_id)
+                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+            task_id: Uuid::parse_str(&document.task_id)
+                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+            source_chat_id: document.source_chat_id
+                .map(|id| Uuid::parse_str(&id))
+                .transpose()
+                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+            prompt_fingerprint: document.prompt_fingerprint,
+            created_at: parse_time(&document.created_at),
+            memories: serde_json::from_str(&document.memories_json)?,
+        }))
     }
 
     pub async fn archive_chat(
