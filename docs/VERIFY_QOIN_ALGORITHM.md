@@ -29,6 +29,10 @@ A pass means formatting exits 0, clippy exits 0 with no warnings promoted to err
 | `5a2d1ea80b2623c62c2e105cbd4b5d5486b9ced8` | Clarify that Axon owns local Qoin vector generation | The three Rust commands above; no frontend check | **NOT RUN** |
 | `3cdabf6d1d32d72a208942f863ee53213896b12f` | Record covered and outstanding Qoin regression tests | The three Rust commands above; no frontend check | **NOT RUN** |
 | `f297630d6ef94c1ec56493012344e9677e4c2ab9` | Record implementation follow-through and reference mechanics | The three Rust commands above; no frontend check | **NOT RUN** |
+| `e90b312f6f9a860a67a5cdbdac26e20f981ab0fd` | Add bounded, delimited reference-data formatter and regression test | The three Rust commands above; no frontend check | **NOT RUN** |
+| `a38c3c0f9da4dafa590c24ca27c54f2c80d19484` | Use the tested formatter in task prompt construction | The three Rust commands above; no frontend check | **NOT RUN** |
+| `a408e48395c7e7d53f4f0978b0db6e871d37c621` | Preserve line breaks in prompt reference formatting | The three Rust commands above; no frontend check | **NOT RUN** |
+| `14bf8fd22422aedb6c786a37bc2b626db7342831` | Correct formatter test fixture line breaks | The three Rust commands above; no frontend check | **NOT RUN** |
 | `5969741b400fb4ea783e5c1e3a33c8339d23cda8` | Wire configured lexical dimension at startup | The three Rust commands above; no frontend check | **NOT RUN** |
 | `bffed2dea720585e817cad9b0a8f2a192e2d5bf7` | Document chat indexing and retrieval trace | The three Rust commands above; no frontend check | **NOT RUN** |
 
@@ -39,7 +43,7 @@ Source tests now cover lexical-vector determinism and normalization, configurabl
 Still requiring explicit automated regression coverage:
 - A failure-injection test proving a failed/stalled asynchronous index cannot change the message-save response.
 - A retry-worker test proving pending/failed rows are revisited and unchanged hashes do not re-embed, while changed content does.
-- A prompt construction test proving the REFERENCE DATA boundary and configured character cap, plus trace read authorization.
+- A trace-read authorization test proving that another workspace member/requester cannot read the saved trace (the handler currently scopes the query by workspace, task and requester).
 - Cross-workspace and cross-user negative retrieval tests at the repository boundary (current tests assert the Mongo filter's workspace/owner predicates).
 - A legacy model-version fixture proving old market vectors remain stored and are not scored by the new model.
 - A source/config/docs scan test proving no outbound Qoin service request or retired service configuration/route remains.
