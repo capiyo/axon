@@ -15,7 +15,7 @@ pub async fn index_chat_message(
         ));
     }
     coordinator(&state)?
-        .index_chat_message(input)
+        .index_chat_message(input, user.user_id)
         .await
         .map_err(|_| {
             error(
