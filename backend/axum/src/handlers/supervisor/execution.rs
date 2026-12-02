@@ -179,7 +179,7 @@ async fn execute_structured_with_retry(
             )
             .await
         {
-            Ok(result) => return Ok(result.content),
+            Ok(result) => return Ok(result),
             Err(error) => {
                 let (failure_kind, retryable) = match error {
                     crate::agent_runtime::ProviderError::Timeout => (
