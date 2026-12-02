@@ -231,6 +231,23 @@ impl MemoryEpochCoordinator {
             self.backend.collection::<Document>(collection)
                 .create_index(IndexModel::builder().keys(keys).build(), None).await?;
         }
+        // A workspace sequence is an audit identity, not merely a sort key.
+        // Unique indexes prevent concurrent writers from creating ambiguous
+        // event or epoch histories.
+        let unique_indexes = [
+            ("memory_index_events", doc! { "workspace_id": 1, "sequence": 1 }),
+            ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": 1 }),
+        ];
+        for (collection, keys) in unique_indexes {
+            self.backend.collection::<Document>(collection)
+                .create_index(
+                    IndexModel::builder()
+                        .keys(keys)
+                        .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                        .build(),
+                    None,
+                ).await?;
+        }
         Ok(())
     }
 
