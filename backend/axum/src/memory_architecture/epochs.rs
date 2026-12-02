@@ -385,7 +385,7 @@ impl MemoryEpochCoordinator {
             .find(doc! {
                 "workspace_id": input.workspace_id.to_string(),
                 "chat_id": input.chat_id.to_string(),
-                "owner_user_id": owner,
+                "owner_user_id": &owner,
                 "source_kind": "chat_message",
                 "status": "approved",
                 "vector.model_version": &input.vector.model_version,
