@@ -157,8 +157,7 @@ fn rank_similar_chat_vectors(
 }
 
 fn next_token_allocation(current: usize, token_cost: usize, budget: usize) -> Option<usize> {
-    let next = current.saturating_add(token_cost);
-    (next <= budget).then_some(next)
+    current.checked_add(token_cost).filter(|next| *next <= budget)
 }
 
 fn one_hop_link_candidates(
