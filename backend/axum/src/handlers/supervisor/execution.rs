@@ -762,7 +762,7 @@ async fn execute_specialist_workers(
                 api_error(StatusCode::CONFLICT, "A specialist node is not ready for execution.")
             })?;
             if let Some(stored_node) = graph.nodes.get_mut(&planned.id) {
-                stored_node.assigned_model_id = Some(assignment.model_id);
+                stored_node.assigned_model_id = Some(assigned_model_id);
             }
             store.save(&graph).await.map_err(|_| {
                 api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist execution state could not be checkpointed.")
@@ -801,6 +801,10 @@ async fn execute_specialist_workers(
                 system,
                 &prompt,
                 &format!("future-worker-{}-{}-repair-{}", run.id, planned.id, run.repair_rounds_used),
+                &mut run,
+                crate::supervisor::ProviderCallStage::Worker,
+                assigned_model_id,
+                Some(planned.id),
             ).await {
                 Ok(content) => content,
                 Err(error) => {
