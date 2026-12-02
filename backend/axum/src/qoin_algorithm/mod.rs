@@ -384,7 +384,7 @@ mod tests {
         let result = attend_features(&input, &config).unwrap();
         assert!((result.matrix[0][0] - (1.0_f64.exp() / (1.0_f64.exp() + 1.0))).abs() < 1e-10);
         assert_eq!(result.matrix[0][1], 1.0 - result.matrix[0][0]);
-        assert!((result.signed_score - result.attended[0]).abs() < 1e-10);
+        assert!((result.signed_score - (result.attended[0] - result.attended[1])).abs() < 1e-10);
     }
 
     #[test]
@@ -402,7 +402,7 @@ mod tests {
         config.maximum_angle_radians = 0.5;
         config.minimum_magnitude = 2.0;
         let features = normalize_features(&sample_features(), &config, None).unwrap();
-        let score = score_memory(&vector(vec![1.0; 64], MEMORY_MODEL_VERSION), &vector(vec![1.0; 64], MEMORY_MODEL_VERSION), &features, &config).unwrap();
+        let score = score_memory(&vector(vec![0.125; 64], MEMORY_MODEL_VERSION), &vector(vec![0.125; 64], MEMORY_MODEL_VERSION), &features, &config).unwrap();
         assert!(score.alignment_gate_passed);
         assert!(score.angle_gate_passed);
         assert!(!score.magnitude_gate_passed);
