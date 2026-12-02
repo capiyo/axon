@@ -679,4 +679,9 @@ mod specialist_assignment_tests {
             None
         );
     }
+    #[test]
+    fn quick_level_keeps_the_planner_worker_and_checker_stages() {
+        assert_eq!(level_counts(&TaskLevel::Quick), (1, 1, 1));
+    }
+
 }
