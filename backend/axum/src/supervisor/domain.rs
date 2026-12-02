@@ -636,7 +636,11 @@ impl SupervisorRun {
         {
             return Err(SupervisorError::DuplicateSubmission);
         }
-        let required_workers = required_role_counts(self.assignment_level.as_ref()).1;
+        let required_workers = if self.planned_nodes.is_empty() {
+            required_role_counts(self.assignment_level.as_ref()).1
+        } else {
+            self.planned_nodes.len()
+        };
         let mut results = self.worker_results.clone();
         results.push(result);
         if results.len() > required_workers {
