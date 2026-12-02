@@ -670,7 +670,7 @@ impl SupervisorRun {
         ) {
             return Err(SupervisorError::InvalidRunState);
         }
-        if self.contract.is_none() {
+        if self.contract.is_none() && !self.planned_nodes.is_empty() {
             return Err(SupervisorError::MissingContract);
         }
         if result.worker_id.trim().is_empty()
