@@ -418,6 +418,187 @@ impl SupervisorRun {
         Ok(())
     }
 
+    /// Attach the planner's explicit specialist graph before discussion starts.
+    /// Every new-flow node must carry a deliverable owned by the same role.
+    pub fn set_planned_nodes(
+        &mut self,
+        nodes: Vec<PlannerTaskNode>,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.contract.is_some()
+            || !self.worker_results.is_empty()
+            || nodes.is_empty()
+            || nodes.len() > crate::task_graph::DEFAULT_MAX_NODES
+            || self.max_discussion_rounds == 0
+            || self.max_discussion_rounds > MAX_DISCUSSION_ROUNDS
+            || nodes.iter().any(|node| node.deliverable.is_none())
+        {
+            return Err(SupervisorError::InvalidDiscussionPlan);
+        }
+        TaskGraph::from_planner(self.id, nodes.clone())
+            .map_err(|_| SupervisorError::InvalidDiscussionPlan)?;
+        self.planned_nodes = nodes;
+        self.discussion_round = 1;
+        self.discussion_proposals.clear();
+        self.contract_draft = None;
+        self.touch();
+        Ok(())
+    }
+
+    /// Record one specialist proposal. The proposal is accepted only for the
+    /// assigned node/role and current bounded round. A completed round is
+    /// merged deterministically into a shared contract draft.
+    pub fn submit_discussion_proposal(
+        &mut self,
+        proposal: DiscussionProposal,
+    ) -> Result<Option<ContractDraft>, SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.planned_nodes.is_empty()
+            || self.contract.is_some()
+            || proposal.round != self.discussion_round
+            || proposal.round == 0
+            || proposal.round > self.max_discussion_rounds
+            || proposal.model_id.is_nil()
+        {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+
+        let Some(node) = self.planned_nodes.iter().find(|node| node.id == proposal.node_id) else {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        };
+        if node.specialist_role != proposal.specialist_role {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+        if self.discussion_proposals.iter().any(|existing| {
+            existing.round == proposal.round && existing.node_id == proposal.node_id
+        }) {
+            return Err(SupervisorError::DuplicateDiscussionProposal);
+        }
+        validate_discussion_proposal(&proposal)?;
+
+        let encoded = serde_json::to_string(&proposal)
+            .map_err(|_| SupervisorError::InvalidDiscussionProposal)?;
+        let current_round_chars = self
+            .discussion_proposals
+            .iter()
+            .filter(|existing| existing.round == proposal.round)
+            .filter_map(|existing| serde_json::to_string(existing).ok())
+            .map(|value| value.chars().count())
+            .sum::<usize>();
+        if current_round_chars.saturating_add(encoded.chars().count())
+            > MAX_DISCUSSION_CHARS_PER_ROUND
+        {
+            return Err(SupervisorError::DiscussionBudgetExceeded);
+        }
+
+        self.discussion_proposals.push(proposal);
+        let current_round_count = self
+            .discussion_proposals
+            .iter()
+            .filter(|item| item.round == self.discussion_round)
+            .count();
+        if current_round_count == self.planned_nodes.len() {
+            let draft = merge_discussion_round(&self.discussion_proposals, self.discussion_round);
+            self.contract_draft = Some(draft.clone());
+            if draft.open_conflicts.is_empty() {
+                self.install_contract(Vec::new())?;
+            } else if self.discussion_round < self.max_discussion_rounds {
+                self.discussion_round += 1;
+            }
+            // At the cap, discussion stops. The only valid next operation is
+            // independent arbiter resolution; a third discussion round is rejected.
+        }
+        self.touch();
+        Ok(self.contract_draft.clone())
+    }
+
+    /// Resolve every remaining conflict after the discussion cap. The arbiter
+    /// must be a different model from every specialist who participated.
+    pub fn resolve_contract_conflicts(
+        &mut self,
+        arbiter_model_id: Uuid,
+        resolutions: Vec<ContractResolution>,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.contract.is_some()
+            || self.discussion_round != self.max_discussion_rounds
+            || arbiter_model_id.is_nil()
+        {
+            return Err(SupervisorError::InvalidRunState);
+        }
+        let draft = self
+            .contract_draft
+            .clone()
+            .ok_or(SupervisorError::InvalidDiscussionProposal)?;
+        if draft.open_conflicts.is_empty() {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+        if self
+            .discussion_proposals
+            .iter()
+            .any(|proposal| proposal.model_id == arbiter_model_id)
+        {
+            return Err(SupervisorError::ArbiterMustBeIndependent);
+        }
+
+        let expected = draft.open_conflicts.iter().cloned().collect::<BTreeSet<_>>();
+        let mut actual = BTreeSet::new();
+        if resolutions.iter().any(|resolution| {
+            resolution.decided_by_model_id != arbiter_model_id
+                || resolution.conflict_key.trim().is_empty()
+                || resolution.resolution.trim().is_empty()
+                || resolution.rationale.trim().is_empty()
+                || !actual.insert(resolution.conflict_key.clone())
+        }) || actual != expected
+        {
+            return Err(SupervisorError::IncompleteConflictResolution);
+        }
+        self.install_contract(resolutions)?;
+        self.touch();
+        Ok(())
+    }
+
+    fn install_contract(
+        &mut self,
+        resolutions: Vec<ContractResolution>,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.contract.is_some()
+            || !self.worker_results.is_empty()
+        {
+            return Err(SupervisorError::ContractImmutable);
+        }
+        let draft = self
+            .contract_draft
+            .clone()
+            .ok_or(SupervisorError::InvalidDiscussionProposal)?;
+        if !draft.open_conflicts.is_empty()
+            && (resolutions.len() != draft.open_conflicts.len()
+                || resolutions.iter().any(|item| {
+                    item.resolution.trim().is_empty() || item.rationale.trim().is_empty()
+                }))
+        {
+            return Err(SupervisorError::IncompleteConflictResolution);
+        }
+        self.contract = Some(Contract {
+            id: Uuid::new_v4(),
+            run_id: self.id,
+            version: 1,
+            endpoints: draft.endpoints,
+            data_schema: draft.data_schema,
+            interfaces_exposed: draft.interfaces_exposed,
+            interfaces_needed: draft.interfaces_needed,
+            auth_model: draft.auth_model,
+            naming_conventions: draft.naming_conventions,
+            assumptions: draft.assumptions,
+            open_conflicts: Vec::new(),
+            resolutions,
+            created_at: Utc::now(),
+        });
+        self.status = SupervisorRunStatus::ReadyForWorkers;
+        Ok(())
+    }
+
     pub fn submit_worker_result(&mut self, result: WorkerResult) -> Result<(), SupervisorError> {
         if !matches!(
             self.status,
