@@ -8,7 +8,7 @@ fn truncate(value: &str, max_chars: usize) -> String {
 async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
     if !matches!(
         &run.status,
-        SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed | SupervisorRunStatus::NeedsHuman | SupervisorRunStatus::NeedsHuman
+        SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed | SupervisorRunStatus::NeedsHuman
     ) {
         return;
     }

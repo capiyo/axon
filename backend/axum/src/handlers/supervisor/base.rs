@@ -237,9 +237,6 @@ async fn persist_created_run(
         SupervisorRunStatus::NeedsHuman => {
             "The run needs human review because the repair limit was reached."
         }
-        SupervisorRunStatus::NeedsHuman => {
-            "The run needs human review because the repair limit was reached."
-        }
     };
     if let (Some(chat_id), Some(chat_store)) =
         (run.source_chat_id, state.chat_memory.as_ref())
