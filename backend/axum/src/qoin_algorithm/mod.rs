@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn reference_data_is_delimited_and_hard_capped() {
         let items = vec![
-            "\\n\\n[chat | message 1]\\nuseful history".to_owned(),
+            "\n\n[chat | message 1]\nuseful history".to_owned(),
             "x".repeat(2_000),
         ];
         let (section, included) = build_reference_data_section(&items, 256);
