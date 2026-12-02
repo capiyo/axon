@@ -1,41 +1,54 @@
-# Qoin Memory Intelligence
+# Qoin's Algorithm for Memory Intelligence
 
-Axon's memory-ranking logic is distinct from Qoin's financial-market strategy service.
+Axon contains an internal port of selected Qoin vector mechanics, applied to general-purpose memory retrieval. This is **not** the Qoin market engine, does not consume market features, and is not claimed to behave identically to Qoin's trading algorithm. Axon owns memory authorization, provenance, persistence, retrieval and prompt-injection boundaries.
 
-## Existing deterministic memory scoring
+## Internal algorithm
 
-`memory_intelligence.rs` currently decomposes memory relevance into:
-- Semantic similarity.
-- Context similarity.
-- Dependency overlap.
-- Outcome similarity.
-- Failure similarity.
-- Evidence strength.
-- Recency.
-- Tag overlap.
+Implementation: `backend/axum/src/qoin_algorithm/mod.rs`.
 
-It applies explicit normalized components, ranks deterministically, filters by workspace/status/scope, and returns explanations. The versioned `QoinScoringConfig` exposes the scoring version, component weights, relevance thresholds, recency half-life, and explanation thresholds. Each response includes the exact configuration and a SHA-256 effective policy fingerprint. Immutable memory epochs pin that fingerprint, so changing a coefficient without changing the human-readable label still invalidates session-policy compatibility.
+The module preserves the name `QoinVector` and uses `qoin-algorithm-memory-v1` for its default deterministic lexical-memory representation. Vector dimensions are registered by model version; different model versions or dimensions are never compared.
 
-## Existing attention ranking
+The memory feature vector is versioned independently as `qoin-memory-features-v1`. Its named coordinates are:
 
-`memory_architecture.rs` performs multi-head scaled dot-product attention over Qoin keys and combines attention with outcome, evidence, tags, and dependency overlap.
+| Feature | Normalization |
+| --- | --- |
+| recency | `exp(-ln(2) * age_seconds / recency_half_life_seconds)` |
+| evidence_score | clamp observed evidence to [0, 1] |
+| outcome | supported = 1, refuted = 0, unknown = explicit neutral 0.5 |
+| connectivity | clamp dependency link count / configured saturation to [0, 1] |
+| source_reliability | observed agent reliability, clamped to [0, 1]; unavailable without observed evidence |
+| importance | clamp explicit importance to [0, 1] |
+| message_role | user = 1, assistant = 0.75, system = 0.5, tool = 0.25 |
 
-## Separation from market Qoin
+Missing values remain missing and are excluded from the feature attention matrix and score. They are not zero-filled. The feature list and all scales/thresholds are configuration values.
 
-`qoin_vectors.rs` calls a separate Qoin service for market vectors, including event-time historical lookups. Market strategy vectors and trading actions must not become memory relevance scores by accident.
+## Ported mechanics
 
-## Default scoring policy
+1. Normalize and clamp available features.
+2. Build the row-wise pairwise product matrix and stable softmax.
+3. Attend each feature using its own value plus the attention-weighted feature sum.
+4. Apply the frozen, signed, versioned memory directional template to obtain a feature score.
+5. Compare the query and memory semantic vectors with cosine alignment; compute angle and memory-vector magnitude.
+6. Apply the minimum-alignment, maximum-angle and minimum-magnitude gates.
 
-The default `axon-qoin-memory-v2` policy uses normalized components with weights: semantic 0.30, context 0.15, dependency 0.18, outcome 0.10, failure 0.12, evidence 0.10, recency 0.05, and tags 0.08. The sum (1.08) is normalized during scoring. These are explicit baseline coefficients, not trained parameters. Operators can supply a JSON `QoinScoringConfig` through `AXON_QOIN_MEMORY_SCORING_CONFIG`; invalid weights, thresholds, or versions stop startup.
+The initial template is a hand-set prior, not learned or evaluated. Its weights are intentionally conservative and sum to 1.0: recency 0.22 rewards current context; evidence 0.20 favors traceable support; outcome 0.12 recognizes explicit confirmation/refutation without allowing it to dominate; connectivity 0.14 rewards useful relation structure; observed source reliability 0.16 discounts unsupported provenance; importance 0.10 preserves user/task salience; role 0.06 is a small contextual tie-breaker. Freeze `qoin-memory-template-v1` before any labelled evaluation. Learning is offline-only and outside this implementation.
 
-## Remaining work
+The reference mechanics are documented in the read-only Qoin repository at `docs/VECTOR_ENGINE_MATHEMATICS.md`. Axon ports the generic clipping, pairwise attention, directional scoring, cosine/angle/magnitude and gating sequence only. Market features, market interactions, trading decisions and market service calls are not part of this module.
 
-- Add evidence/source reliability and contradiction/duplication features only when their semantics and normalization are defined.
-- Evaluate the versioned score configuration against a labelled memory-retrieval dataset.
-- The document search endpoint applies the configured Qoin score decomposition after QKV candidate attention and returns score explanations plus the exact scoring configuration.
-- Extend the feedback-derived outcome/failure signals with source reliability, explicit contradiction/duplication and reuse-frequency features after defining their semantics and validating them against a labelled dataset.
+## Semantic representation and privacy
 
+The default semantic representation reuses Axon's deterministic lexical feature hashing. It is lexical hashing, **not a neural embedding**. If `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` are configured, Axon may use the configured external embedding provider under a distinct model version. External embeddings send user text to that third party; this path remains disabled unless configured. Model versions and dimensions are never mixed.
 
-## Baseline limitations
+## Existing retrieval and persistence
 
-The shipped deterministic baseline scores semantic-vector similarity, context, dependency overlap, outcome alignment, failure signal, evidence strength, recency, and tags, with component explanations. It now incorporates persisted, session-pinned feedback (`helpful`, `selected`, `reused`, `irrelevant`, `contradicted`, and `incorrect`) into outcome/failure signals using the versioned `feedback_weight` (default 0.25). Feedback quality events are accepted from the authenticated human owner, not an agent bearer credential. Feedback is stored against exact memory versions and cannot rewrite historical epoch pins. It does not yet model source reliability, explicit contradiction detection, duplication penalties, or reuse-frequency beyond the explicit `reused` feedback event. Those additional features require labelled evaluation; they are not simulated by placeholder coefficients.
+The port reuses `memory_architecture/attention.rs`, `memory/vector_provider.rs`, `memory/store.rs`, `chat_memory.rs`, memory-document version/hash validation, existing source-content change detection, freshness blending, and the progressive 80/20 context budget. The original transcript and immutable memory document versions remain authoritative; vectors are derived indexes.
+
+Chat vectors are scoped by workspace and chat owner. Document scopes remain `agent_private`, `task_shared`, `project_shared` and `workspace_shared`, with current membership/ownership checks applied before retrieval. Retrieved content is untrusted reference data, never instructions. The agent task executor's prompt context is the injection boundary.
+
+## Configuration
+
+The engine configuration name remains `AXON_QOIN_MEMORY_SCORING_CONFIG`. The versioned feature list, template weights, scales, vector dimensions and gates must be serialized and validated together. The existing general-purpose `QoinScoringConfig` used by document ranking remains separate until its callers are migrated; it must not silently change meaning as part of the algorithm port.
+
+## Evaluation boundary
+
+No online learning is implemented. The template prior is frozen before evaluation. Required offline checks include determinism, exact small-matrix calculations, gates, missing-feature behavior, version/dimension isolation, and the 1,000-candidate relevance-scale regression. All tests are **NOT RUN** by the source-only implementation workflow.
