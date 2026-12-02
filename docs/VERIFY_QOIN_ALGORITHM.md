@@ -79,6 +79,9 @@ All 54 commits after the Step 0 baseline are on `master`; no `main` commits are 
 | `2d3bf4af0a8f689f09701ed67c7e446a2f70a272` | Trace only reference items actually injected into the prompt | The three Rust commands above; no frontend check | **NOT RUN** |
 | `bf60f2cad2c1e3d3f2afd9710373dece12d8601d` | Expose local approved-memory indexing route without market symbol | The three Rust commands above; no frontend check | **NOT RUN** |
 | `321e88babfb1a9b1d234d1c975a0222a1ea316d4` | Document local memory indexing endpoint | The three Rust commands above; no frontend check | **NOT RUN** |
+| `276345c1a384517c5c2fdde5f428c4a9034c2eaf` | List the initial 54 implementation commits | The three Rust commands above; no frontend check | **NOT RUN** |
+| `dd89bee128a4420323506be5883667075da5a4ad` | Record retrieval trace consistency fix | The three Rust commands above; no frontend check | **NOT RUN** |
+| `be5fd63f66973b995a9d220835e1fdb1af34a2d9` | Record local indexing route changes | The three Rust commands above; no frontend check | **NOT RUN** |
 
 ## Test coverage ledger (all tests NOT RUN)
 
