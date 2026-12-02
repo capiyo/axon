@@ -749,7 +749,7 @@ mod tests {
             .enumerate()
             .map(|(index, role)| {
                 let key = format!("specialist-{index}");
-                let mut node = PlannerTaskNode::new(key.clone(), format!("Deliver {key}"));
+                let mut node = PlannerTaskNode::new(key.clone(), format!("Build the ecommerce site: {key}"));
                 node.specialist_role = role;
                 node.deliverable = Some(Deliverable {
                     key: key.clone(),
