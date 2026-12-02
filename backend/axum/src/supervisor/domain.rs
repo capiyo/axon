@@ -775,6 +775,146 @@ impl SupervisorRun {
     }
 }
 
+fn bounded_text(value: &str, maximum: usize) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= maximum
+}
+
+fn validate_discussion_proposal(
+    proposal: &DiscussionProposal,
+) -> Result<(), SupervisorError> {
+    let valid_list = |values: &[String]| {
+        values.len() <= 64 && values.iter().all(|value| bounded_text(value, 512))
+    };
+    if !valid_list(&proposal.interfaces_exposed)
+        || !valid_list(&proposal.interfaces_needed)
+        || !valid_list(&proposal.naming_conventions)
+        || !valid_list(&proposal.assumptions)
+        || !valid_list(&proposal.conflicts)
+        || proposal.endpoints.len() > 32
+        || proposal.data_schema.len() > 32
+        || proposal
+            .auth_model
+            .as_ref()
+            .is_some_and(|value| !bounded_text(value, 512))
+    {
+        return Err(SupervisorError::InvalidDiscussionProposal);
+    }
+
+    for endpoint in &proposal.endpoints {
+        let request_size = serde_json::to_string(&endpoint.request_schema)
+            .map(|value| value.chars().count())
+            .unwrap_or(usize::MAX);
+        let response_size = serde_json::to_string(&endpoint.response_schema)
+            .map(|value| value.chars().count())
+            .unwrap_or(usize::MAX);
+        if !bounded_text(&endpoint.key, 100)
+            || !bounded_text(&endpoint.method, 12)
+            || !endpoint.method.bytes().all(|byte| byte.is_ascii_alphabetic())
+            || !endpoint.path.starts_with('/')
+            || endpoint.path.len() > 200
+            || endpoint.owner_role != proposal.specialist_role
+            || request_size > 8_000
+            || response_size > 8_000
+        {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+    }
+
+    for schema in &proposal.data_schema {
+        if !bounded_text(&schema.name, 100)
+            || schema.owner_role != proposal.specialist_role
+            || schema.fields.is_empty()
+            || schema.fields.len() > 128
+            || schema.fields.iter().any(|field| {
+                !bounded_text(&field.name, 100) || !bounded_text(&field.field_type, 80)
+            })
+        {
+            return Err(SupervisorError::InvalidDiscussionProposal);
+        }
+    }
+    Ok(())
+}
+
+/// Merge one complete round in stable node/key order. Conflicts are explicit
+/// identifiers so a later independent arbiter can resolve every one.
+fn merge_discussion_round(
+    proposals: &[DiscussionProposal],
+    round: u8,
+) -> ContractDraft {
+    let mut round_proposals = proposals
+        .iter()
+        .filter(|proposal| proposal.round == round)
+        .cloned()
+        .collect::<Vec<_>>();
+    round_proposals.sort_by_key(|proposal| proposal.node_id);
+
+    let mut endpoints = BTreeMap::<(String, String), ContractEndpoint>::new();
+    let mut schemas = BTreeMap::<String, ContractDataSchema>::new();
+    let mut exposed = BTreeSet::new();
+    let mut needed = BTreeSet::new();
+    let mut auth_models = BTreeSet::new();
+    let mut naming = BTreeSet::new();
+    let mut assumptions = BTreeSet::new();
+    let mut conflicts = BTreeSet::new();
+
+    for proposal in round_proposals {
+        exposed.extend(proposal.interfaces_exposed);
+        needed.extend(proposal.interfaces_needed);
+        naming.extend(proposal.naming_conventions);
+        assumptions.extend(proposal.assumptions);
+        conflicts.extend(
+            proposal
+                .conflicts
+                .into_iter()
+                .map(|conflict| format!("proposal:{conflict}")),
+        );
+        if let Some(auth_model) = proposal.auth_model {
+            auth_models.insert(auth_model);
+        }
+
+        for mut endpoint in proposal.endpoints {
+            endpoint.method = endpoint.method.to_ascii_uppercase();
+            let key = (endpoint.method.clone(), endpoint.path.clone());
+            if let Some(existing) = endpoints.get(&key) {
+                if existing != &endpoint {
+                    conflicts.insert(format!("endpoint:{}:{}", key.0, key.1));
+                }
+            } else {
+                endpoints.insert(key, endpoint);
+            }
+        }
+
+        for mut schema in proposal.data_schema {
+            schema.fields.sort_by(|left, right| left.name.cmp(&right.name));
+            if let Some(existing) = schemas.get(&schema.name) {
+                if existing != &schema {
+                    conflicts.insert(format!("schema:{}", schema.name));
+                }
+            } else {
+                schemas.insert(schema.name.clone(), schema);
+            }
+        }
+    }
+
+    if auth_models.len() > 1 {
+        conflicts.insert("auth_model".into());
+    }
+    if naming.len() > 1 {
+        conflicts.insert("naming_conventions".into());
+    }
+
+    ContractDraft {
+        endpoints: endpoints.into_values().collect(),
+        data_schema: schemas.into_values().collect(),
+        interfaces_exposed: exposed.into_iter().collect(),
+        interfaces_needed: needed.into_iter().collect(),
+        auth_model: auth_models.into_iter().next(),
+        naming_conventions: naming.into_iter().collect(),
+        assumptions: assumptions.into_iter().collect(),
+        open_conflicts: conflicts.into_iter().collect(),
+    }
+}
+
 fn normalized_key(key: &str) -> Result<String, SupervisorError> {
     let normalized = key.trim().to_ascii_lowercase();
     if normalized.is_empty()
