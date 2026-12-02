@@ -510,6 +510,7 @@ async fn execute_task_claimed(
                                                 format!("{}\n{}", document.title, document.content),
                                                 score,
                                                 relevance,
+                                                Vec::new(),
                                             ));
                                         }
                                     }

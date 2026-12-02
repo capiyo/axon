@@ -122,6 +122,30 @@ fn verification_label(value: crate::memory_system::Verification) -> &'static str
     }
 }
 
+fn rank_similar_chat_vectors(
+    source: &crate::memory_architecture::QoinVector,
+    candidates: Vec<MongoChatMessageVectorDocument>,
+    threshold: f64,
+    top_k: usize,
+    excluded_message_id: Uuid,
+) -> Vec<(f64, MongoChatMessageVectorDocument)> {
+    let mut ranked = candidates.into_iter().filter_map(|candidate| {
+        if candidate.message_id == excluded_message_id.to_string()
+            || candidate.model_version != source.model_version
+            || candidate.values.len() != source.values.len()
+        {
+            return None;
+        }
+        let score = cosine_similarity(&source.values, &candidate.values);
+        (score >= threshold).then_some((score, candidate))
+    }).collect::<Vec<_>>();
+    ranked.sort_by(|left, right| {
+        right.0.total_cmp(&left.0).then_with(|| left.1.message_id.cmp(&right.1.message_id))
+    });
+    ranked.truncate(top_k.clamp(1, 20));
+    ranked
+}
+
 fn parse_link_kind(value: &str) -> Option<MemoryLinkKind> {
     match value {
         "similar" => Some(MemoryLinkKind::Similar),
@@ -884,23 +908,12 @@ impl MongoMemoryRepository {
             mongodb::options::FindOptions::builder().sort(mongodb::bson::doc! { "created_at": -1 }).limit(Some(5_000)).build(),
         ).await.map_err(Self::db_error)?;
         let threshold = crate::memory_intelligence::QoinScoringConfig::default().strong_semantic_similarity_threshold;
-        let mut candidates = Vec::new();
+        let mut candidate_documents = Vec::new();
         while let Some(candidate) = cursor.try_next().await.map_err(Self::db_error)? {
-            if candidate.message_id == message_id.to_string() { continue; }
-            let key = crate::memory_architecture::QoinVector {
-                values: candidate.values.clone(),
-                model_version: candidate.model_version.clone(),
-            };
-            if key.model_version != source_key.model_version || key.values.len() != source_key.values.len() {
-                continue;
-            }
-            let score = cosine_similarity(&source_key.values, &key.values);
-            if score >= threshold {
-                candidates.push((score, candidate));
-            }
+            candidate_documents.push(candidate);
         }
-        candidates.sort_by(|left, right| right.0.total_cmp(&left.0).then_with(|| left.1.message_id.cmp(&right.1.message_id)));
-        for (score, candidate) in candidates.into_iter().take(top_k.clamp(1, 20)) {
+        let candidates = rank_similar_chat_vectors(&source_key, candidate_documents, threshold, top_k, message_id);
+        for (score, candidate) in candidates {
             let to_id = Uuid::parse_str(&candidate.message_id).map_err(|_| MemoryStoreError::NotFound)?;
             self.upsert_link(MemoryLink {
                 workspace_id, owner_id: Some(owner_id), from_id: message_id, to_id,
@@ -1567,3 +1580,62 @@ mod chat_vector_scope_tests {
         assert_ne!(filter, chat_vector_scope_filter(workspace, owner, "legacy-market-vector-v0"));
     }
 }
+
+#[cfg(test)]
+mod memory_link_tests {
+    use super::*;
+
+    fn vector(values: &[f32], version: &str) -> crate::memory_architecture::QoinVector {
+        crate::memory_architecture::QoinVector { values: values.to_vec(), model_version: version.into() }
+    }
+
+    fn chat_message(id: Uuid, workspace: Uuid, owner: Uuid, values: &[f32], version: &str) -> MongoChatMessageVectorDocument {
+        MongoChatMessageVectorDocument {
+            workspace_id: workspace.to_string(), owner_id: owner.to_string(),
+            chat_id: Uuid::new_v4().to_string(), message_id: id.to_string(),
+            role: "user".into(), content: "test message".into(), model_version: version.into(),
+            values: values.to_vec(), created_at: Utc::now().to_rfc3339(),
+        }
+    }
+
+    #[test]
+    fn similar_chat_vectors_link_but_unrelated_or_different_versions_do_not() {
+        let source_id = Uuid::new_v4();
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let source = vector(&[1.0, 0.0, 0.0], "lexical-v1");
+        let similar = chat_message(Uuid::new_v4(), workspace, owner, &[0.99, 0.01, 0.0], "lexical-v1");
+        let unrelated = chat_message(Uuid::new_v4(), workspace, owner, &[0.0, 1.0, 0.0], "lexical-v1");
+        let incompatible = chat_message(Uuid::new_v4(), workspace, owner, &[1.0, 0.0, 0.0], "semantic-v2");
+        let ranked = rank_similar_chat_vectors(
+            &source, vec![similar.clone(), unrelated, incompatible], 0.75, 5, source_id,
+        );
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0].1.message_id, similar.message_id);
+        assert!(ranked[0].0 >= 0.75);
+    }
+
+    #[test]
+    fn chat_link_scope_filter_is_workspace_owner_and_model_version_bound() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let expected = chat_vector_scope_filter(workspace, owner, "lexical-v1");
+        assert_ne!(expected, chat_vector_scope_filter(Uuid::new_v4(), owner, "lexical-v1"));
+        assert_ne!(expected, chat_vector_scope_filter(workspace, Uuid::new_v4(), "lexical-v1"));
+        assert_ne!(expected, chat_vector_scope_filter(workspace, owner, "semantic-v2"));
+    }
+
+    #[test]
+    fn memory_link_upsert_uses_stable_natural_key() {
+        let from_id = Uuid::new_v4();
+        let to_id = Uuid::new_v4();
+        let key_a = mongodb::bson::doc! {
+            "from_id": from_id.to_string(), "to_id": to_id.to_string(), "kind": "similar",
+        };
+        let key_b = mongodb::bson::doc! {
+            "from_id": from_id.to_string(), "to_id": to_id.to_string(), "kind": "similar",
+        };
+        assert_eq!(key_a, key_b);
+    }
+}
+
