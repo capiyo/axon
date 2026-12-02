@@ -516,8 +516,8 @@ fn ecommerce_verdicts(
 
 #[tokio::test]
 async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() {
-    use crate::providers::ai::{AiRole, AiProvider};
-    use crate::supervisor::{CriterionVerdictStatus, DeliverableVerdict};
+    use crate::providers::ai::AiRole;
+    use crate::supervisor::CriterionVerdictStatus;
     use crate::memory_store::MemoryLinkKind;
 
     let mut run = SupervisorRun::new(
@@ -583,7 +583,7 @@ async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() 
     run.submit_checklist(proposal("planner-checklist-a")).unwrap();
     run.submit_checklist(proposal("planner-checklist-b")).unwrap();
     run.set_planned_nodes(planned_nodes.clone()).unwrap();
-    for round in 1..=2 {
+    for _round in 1..=2 {
         for (index, node) in planned_nodes.iter().enumerate() {
             let raw = mock_stage(&provider, AiRole::Worker, &format!("worker-{index}"), "discussion").await;
             let discussion: DiscussionProposal = serde_json::from_str(&raw).unwrap();
