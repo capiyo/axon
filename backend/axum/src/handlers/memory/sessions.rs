@@ -332,12 +332,15 @@ pub async fn retrieve_session_context(
 
     // The coordinator verifies the session/agent/workspace binding and records
     // progressive retrieval against the already pinned immutable epoch.
+    let mut progressive_request = input.progressive.clone();
+    progressive_request.query = document_query_vector.clone();
     let progressive = coordinator(&state)?
         .retrieve_progressive(
             workspace_id,
             agent_id,
             session_id,
-            input.progressive.clone(),
+            user.user_id,
+            progressive_request,
         )
         .await
         .map_err(|_| {
