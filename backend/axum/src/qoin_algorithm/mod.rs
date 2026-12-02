@@ -1,3 +1,6 @@
+mod session;
+pub use session::*;
+
 //! Internal port of selected Qoin vector mechanics for Axon memory ranking.
 //! This is not the Qoin market engine and does not call the Qoin service.
 use crate::memory_architecture::QoinVector;
