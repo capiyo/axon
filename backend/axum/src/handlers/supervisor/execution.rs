@@ -810,6 +810,7 @@ async fn execute_specialist_workers(
                     store.save(&graph).await.map_err(|_| {
                         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist failure state could not be persisted.")
                     })?;
+                    run = persist_run(state, user, run, "supervisor_run.worker_provider_failed").await?;
                     return Err(error);
                 }
             };
@@ -822,6 +823,13 @@ async fn execute_specialist_workers(
                     store.save(&graph).await.map_err(|_| {
                         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist validation failure could not be persisted.")
                     })?;
+                    record_invalid_structured_output(
+                        &mut run,
+                        crate::supervisor::ProviderCallStage::Worker,
+                        assigned_model_id,
+                        Some(planned.id),
+                    );
+                    run = persist_run(state, user, run, "supervisor_run.worker_invalid_output").await?;
                     return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist returned invalid structured deliverable JSON."));
                 }
             };
@@ -841,6 +849,13 @@ async fn execute_specialist_workers(
                 store.save(&graph).await.map_err(|_| {
                     api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist contract-validation failure could not be persisted.")
                 })?;
+                record_invalid_structured_output(
+                    &mut run,
+                    crate::supervisor::ProviderCallStage::Worker,
+                    assigned_model_id,
+                    Some(planned.id),
+                );
+                run = persist_run(state, user, run, "supervisor_run.worker_invalid_output").await?;
                 return Err(api_error(
                     StatusCode::BAD_GATEWAY,
                     "A specialist deliverable was empty, oversized, or referenced contract items it did not implement.",
