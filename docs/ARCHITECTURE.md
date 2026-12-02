@@ -1,93 +1,106 @@
-# Architecture
+# Future Architecture
 
-## 1. System boundary
+**Repository:** `capiyo/axon`  
+**Primary backend:** Rust / Axum  
+**Persistence:** MongoDB  
+**Identity:** Firebase Authentication  
+**Clients:** React web, React Native mobile, Tauri desktop
 
-Future is a collaboration control plane between people and AI agents. It stores shared work products and coordinates explicit handoffs. It does not replace the underlying model providers, silently inspect their private sessions, or assume that every agent has permission to see every workspace artifact.
+This document describes the current executable architecture. Historical designs that mention SQLite as the authoritative persistence layer or an external Qoin market service are not current implementation contracts.
 
-The first release is a modular monolith around the orchestration domain. Splitting services before throughput or isolation requirements are measured would add operational cost without proving the core workflow.
+## System boundaries
 
-## 2. Core domain
+### Backend
 
-- **Workspace:** security and collaboration boundary for a person, project, or team.
-- **Agent:** a named participant with provider, model/capability metadata, connection mode, and scoped permissions. An agent registration is not proof of a live provider connection.
-- **Artifact:** immutable captured input or output with content hash, media type, source, author, capture time, project scope, and visibility.
-- **Context bundle:** a versioned, bounded selection of artifacts and decisions prepared for a specific task or recipient.
-- **Task:** a unit of work with requester, owner/recipient, objective, constraints, expected deliverable, status, and due/expiry policy.
-- **Handoff:** an explicit transfer of a task and context bundle to another agent or human. It requires acknowledgement and has a traceable lifecycle.
-- **Decision:** a proposed or accepted choice with rationale, alternatives, evidence references, author, status, and supersession links.
-- **Feedback:** a human or agent assessment tied to a specific artifact, handoff, or decision.
-- **Audit event:** append-only record of security-relevant and workflow-relevant actions.
+- `backend/axum` is the API and orchestration service.
+- Firebase ID tokens are verified against `FIREBASE_PROJECT_ID`. Workspace membership and resource ownership are checked by handlers before data is returned.
+- MongoDB is the only durable persistence backend. The service requires `FUTURE_MONGODB_URI`; `FORUM_MONGODB_URI` is a legacy fallback. Process-local maps are caches and are not a durable fallback.
+- Provider calls are routed through the model registry and registry-backed agent runtime. Provider identity, capabilities, task level, privacy requirements, cost and health are assignment inputs; provider vendors are not hard-coded into the orchestration protocol.
+- Task-graph worker execution uses persisted leases, lease renewal, fencing tokens and fenced checkpoint writes.
+- Web and mobile clients call the same authenticated Axum API. Shared TypeScript contracts live in `frontend/packages/contracts`.
 
-## 3. Identity and authorization boundary
+### Qoin boundary
 
-AXON distinguishes identity from authorization. A principal is a human, agent, service, or device; a capability grant binds that principal to an explicit set of capabilities within one workspace, with issue, expiry, and revocation timestamps. The Rust policy module is deny-by-default and evaluates these grants. It is not an authentication system: only a future trusted adapter may construct an authenticated principal from verified credentials. Request JSON, caller-supplied IDs, and unsigned headers must never be treated as proof of identity. Route handlers remain local-only until authentication and authorization middleware are implemented and tested.
+Qoin is internal application code under `backend/axum/src/qoin_algorithm`. It supplies the six-dimensional memory/decision scoring and vector mechanics used by the application. The orchestration flow uses these internal memory-scoring functions only; it does not call a Qoin market/trading service.
 
-## 4. Initial logical topology
+The Qoin vector score is distinct from text embeddings. Chat and memory retrieval vectors are supplied by `MemoryVectorProvider`; the lexical provider is the default. Lexical vectors are deterministic token hashing, not semantic embeddings. They are weaker for paraphrases, multilingual text and semantic similarity. A configured semantic provider may improve retrieval, but vectors are compared only when their model versions match.
 
-```text
-React Web / React Native
-          |
-     HTTPS / API
-          |
-   Rust Axum application
-   |       |        |
-Identity Workspace  Orchestration
-   |       |        |
-   +--- Domain services ---+
-              |
-       Repository layer
-              |
-     MongoDB (initial store)
+## Supervisor orchestration flow
 
-Optional integration edge:
-Axum <-> C++ Drogon
-Only for bounded high-throughput or protocol-adapter workloads.
+A chat prompt can create a durable supervisor run linked to its source chat. The run state is persisted in MongoDB.
 
-Optional measured utilities:
-Rust <-> Zig
-Only behind stable interfaces and benchmarks.
-```
+1. **Planning:** checklist proposals are merged and the planner returns structured task nodes. Every node carries an explicit closed-enum specialist role and a deliverable with acceptance criteria. Roles are never inferred from objective wording.
+2. **Discussion:** specialists exchange bounded, structured proposals for exposed/needed interfaces, endpoints, schemas, authentication, naming, assumptions and conflicts. Discussion rounds and character budgets are capped.
+3. **Contract:** proposals are merged into a versioned contract. Remaining conflicts can be resolved by an arbiter model distinct from the conflicting specialists. The installed contract is immutable once worker execution starts.
+4. **Working:** each specialist is assigned through the model registry and receives the shared contract as untrusted reference data. Worker output declares the contract items it implements and is persisted as an artifact.
+5. **Checking:** a registry-selected checker independently evaluates each deliverable. Its model ID must differ from the planner and every reviewed worker. A different provider is preferred when available. If no independent checker exists, the run fails closed instead of reusing a participant model.
+6. **Repairing:** every acceptance criterion must have a structured `met`, `not_met` or `unverifiable` verdict with evidence. Deterministic checks are also required. Only failed specialist nodes are reopened; repair rounds are capped at two.
+7. **Complete / NeedsHuman:** a run is accepted only when every criterion is met and deterministic checks pass. Missing or malformed verdicts never pass. Unresolved work ends as `needs_human` with a readable report.
 
-## 7. Responsibility boundaries
+Task text, chat history, checklist content, contract proposals and provider output are untrusted reference data. Prompts retain the existing `REFERENCE DATA` delimiting. Provider calls have bounded timeouts/retries and structured failure records; the service does not fabricate missing output.
 
-### Axum (initial system of record)
-Owns authentication integration, authorization, workspace membership, agent registry, artifact metadata, context assembly, task/handoff state transitions, decision records, audit events, and API contracts.
+The older manual supervisor/review path remains available for compatibility when a run has no structured specialist plan.
 
-### Drogon (not required for the first vertical slice)
-May own stateless ingress, webhook normalization, or high-throughput adapter endpoints if load tests justify a separate C++ service. It must call the authoritative Axum domain API for policy-sensitive state changes. It must not maintain a second copy of authorization or task lifecycle rules.
+## Memory and relationship graph
 
-### Zig (not required for the first vertical slice)
-May implement isolated binary parsing, hashing, or other measured hot paths. No business policy or persistence ownership belongs here.
+### Stored records
 
-### Frontend
-Web and mobile clients are views over the same API and domain model. They must not independently invent authorization rules or task state transitions.
+- Chat messages are indexed asynchronously in owner- and workspace-scoped vector records.
+- The original supervisor prompt is stored as `agent_private`.
+- The supervisor-approved shared contract is stored as `task_shared`.
+- Accepted deliverables and accepted final verdicts are stored as `task_shared`.
+- A `needs_human` final verdict remains private to its creator. Failed worker output is not promoted to shared context.
+- Memory documents are versioned immutable records with QKV metadata and a vector model version.
 
-## 8. Data and consistency
+### Memory links
 
-MongoDB is the initial persistence choice. Use immutable artifact payloads and append-only audit records; mutable aggregate documents hold current task/workspace state with explicit versions. Every state-changing command must be authorized, validated against the current version, and recorded with an audit event.
+The MongoDB `memory_links` collection stores directed relationship edges:
 
-Cross-document workflows must be idempotent. Use stable operation IDs and unique indexes to prevent duplicate handoff acknowledgements and repeated event application. Do not claim multi-document atomicity without using a transaction and verifying deployment topology supports it.
+- `similar`
+- `derived_from`
+- `contract_of`
+- `deliverable_of`
+- `repair_of`
 
-Large artifact bodies may move to object storage later. The first implementation should define an ArtifactStore interface so metadata and payload storage can evolve independently.
+The unique natural key is `(from_id, to_id, kind)`. Writes use upserts and can be safely repeated. Similar-chat links are generated only within the same workspace, same chat owner and same vector model version. The linker uses the existing Qoin memory minimum-alignment, maximum-angle and minimum-magnitude policy and retains a bounded top-K set.
 
-## 9. Trust and provenance
+Chat indexing runs in the existing background indexing path. Link generation therefore does not block message persistence. The existing backfill/indexing path re-runs relationship generation even when a vector is already current.
 
-Treat model output, imported text, filenames, and external metadata as untrusted content—not executable instructions. Preserve provenance and clearly separate:
-- captured source material;
-- agent-generated interpretation;
-- human-verified facts;
-- proposed decisions;
-- accepted decisions.
+Retrieval may expand exactly one hop from direct hits. It never recursively follows newly expanded nodes and remains bounded by the existing maximum-memory and reference-character budgets. The retrieval trace records followed link edges. Linked IDs also feed dependency connectivity in the Qoin attention and feature-scoring path.
 
-Context bundles must be recipient-specific and purpose-limited. Secret-bearing artifacts should be rejected or redacted before sharing. Access checks happen at read time, not only when a bundle is created.
+### Scope and privacy
 
-## 10. Integration progression
+- `agent_private`: visible only to the owning agent/user context.
+- `task_shared`: visible to the authorized task/run context.
+- `project_shared`: visible to authorized project members.
+- `workspace_shared`: visible to workspace members.
+- Similar chat links retain the source chat owner and workspace. Retrieval does not traverse a link across workspaces, owners or vector model versions.
+- Supervisor read handlers require authenticated workspace membership and run ownership. Chat-link reads additionally resolve the source chat for the requesting owner; out-of-scope resources return 404.
 
-1. Manual import/export and structured handoffs.
-2. Local browser-assisted capture initiated by the user, with preview and confirmation.
-3. Official provider APIs and webhooks where available and authorized.
-4. Delegated execution only after scoped credentials, approval gates, audit, and revocation are implemented.
+## Supervisor read API
 
-## 11. Initial vertical slice
+Under `/api/v1/workspaces/:workspace_id/supervisor-runs/:run_id`:
 
-Implement one workspace, two manually registered agents, artifact capture, context bundle creation, task handoff, acknowledgement, response capture, decision proposal/acceptance, and an audit timeline. This validates the central value before adding provider-specific complexity.
+- `GET /contract`
+- `GET /discussion`
+- `GET /deliverables`
+- `GET /chat-links`
+
+The run/session payload also exposes recent supervisor activity for the existing web and mobile session panels. The clients display the stages Planning, Discussing, Working, Checking, Reviewing, Repairing, Complete and NeedsHuman, along with the shared contract and per-deliverable verdicts.
+
+## Deployment configuration
+
+Required backend configuration includes:
+
+- `FUTURE_MONGODB_URI` — MongoDB connection string.
+- `FIREBASE_PROJECT_ID` — Firebase project used to verify ID tokens.
+- Provider credentials are read only through registry-configured environment references; secret values are not included in source code or audit metadata.
+
+Optional Firebase push-delivery credentials control FCM delivery; their absence does not replace Firebase ID-token verification.
+
+## Current limitations and validation state
+
+- The supervisor run coordinator still uses process-local coordination for planning/discussion. Task-graph worker execution is protected by its persisted lease/fencing protocol; planning/discussion do not yet have an equivalent distributed lease.
+- Semantic embeddings are optional. Lexical QKV is the default and has weaker semantic recall.
+- The full mock-provider integration test for the complete ecommerce -> five specialists -> discussion -> contract -> worker -> independent checker -> repair -> accepted memory/link flow remains outstanding.
+- The implementation branch still requires `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test`, web typecheck/lint and mobile typecheck/lint to pass before merge/deployment. No passing result is claimed until CI reports it.
