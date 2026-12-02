@@ -272,6 +272,35 @@ try {
 '@ | Set-Content -LiteralPath $launcherBackground -Encoding UTF8
     Write-Step "Generated the missing adaptive launcher background drawable."
 
+    # Expo's splashscreen drawable references this named color. Some SDK 52
+    # prebuild configurations emit the drawable without emitting colors.xml,
+    # which makes AAPT resource linking fail. Preserve other generated colors.
+    $valuesDirectory = Join-Path $MobileRoot "android\app\src\main\res\values"
+    Ensure-Directory $valuesDirectory
+    $colorsFile = Join-Path $valuesDirectory "colors.xml"
+    if (Test-Path -LiteralPath $colorsFile -PathType Leaf) {
+        $colorsXml = Get-Content -LiteralPath $colorsFile -Raw
+        if ($colorsXml -notmatch 'name\s*=\s*"splashscreen_background"') {
+            if ($colorsXml -notmatch '(?s)</resources>') {
+                throw "Generated Android colors.xml has no resources closing element: $colorsFile"
+            }
+            $colorsXml = [regex]::Replace(
+                $colorsXml,
+                '(?s)</resources>',
+                '    <color name="splashscreen_background">#eaf1fc</color>' + [Environment]::NewLine + '</resources>',
+                1
+            )
+            Set-Content -LiteralPath $colorsFile -Value $colorsXml -Encoding UTF8
+        }
+    } else {
+        @'
+<resources>
+    <color name="splashscreen_background">#eaf1fc</color>
+</resources>
+'@ | Set-Content -LiteralPath $colorsFile -Encoding UTF8
+    }
+    Write-Step "Generated the missing splash-screen background color resource."
+
     if (-not $UseDebugSigning) {
     Write-Step "Configuring release signing for the Android build."
     $gradleFile = Join-Path $MobileRoot "android\\app\\build.gradle"
