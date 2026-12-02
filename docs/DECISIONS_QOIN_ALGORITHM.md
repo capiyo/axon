@@ -6,7 +6,7 @@
 
 The internal engine remains named **Qoin's algorithm**. The Axon type `QoinVector` remains the versioned vector envelope. The memory model version is `qoin-algorithm-memory-v1`; scoring configuration remains `AXON_QOIN_MEMORY_SCORING_CONFIG`. The port applies selected vector mechanics to general-purpose memory. It is **not** the Qoin market engine and no claim is made that its outputs behave identically to Qoin trading signals.
 
-The network adapter is the part to remove: `backend/axum/src/vectors/qoin.rs`, `qoin_vectors` state and builder, startup client construction, symbol-based request DTOs, Qoin HTTP error mapping, and every caller/configuration of that service. Do not remove the `QoinVector` name or the existing version checks.
+The network adapter is the part to remove: `backend/axum/src/vectors/qoin.rs`, `qoin_vectors` state and builder, startup client construction, symbol-based request DTOs, Qoin HTTP error mapping, and every caller/configuration of that service (including the retired environment variable). Do not remove the `QoinVector` name or the existing version checks.
 
 ## 1. Existing Axon implementation to reuse
 
@@ -51,7 +51,7 @@ For memory, use a separately defined, versioned feature vector: recency decay, e
 Backend network implementation and wiring:
 - `backend/axum/src/vectors/qoin.rs` (HTTP client, endpoint, symbol DTO contract, six-feature constant).
 - `backend/axum/src/lib.rs` exports it as `qoin_vectors`.
-- `backend/axum/src/main.rs` reads `QOIN_API_URL`, creates `QoinVectorClient`, wires `with_qoin_vector_client`, and reports whether it is configured.
+- `backend/axum/src/main.rs` reads the retired Qoin service URL variable, creates `QoinVectorClient`, wires `with_qoin_vector_client`, and reports whether it is configured.
 - `backend/axum/src/app/state.rs` owns `qoin_vectors` and `with_qoin_vector_client`.
 - `backend/axum/src/handlers/memory/base.rs` defines `QoinVectorQuery`, symbol-based request/receipt types and `qoin_error`.
 - `backend/axum/src/handlers/memory/indexing.rs` implements `index_chat_message_with_qoin`, `latest_qoin_vector`, and `index_memory_with_qoin`.
@@ -75,4 +75,4 @@ The repository tree also contains `connectors/python/axon_connector/{api,memory}
 - Persist per-message index state and retry work in MongoDB. A failed embedding/index operation must not fail message persistence. Startup and scheduled retry process pending/failed rows; unchanged transcript source hashes do not re-embed.
 - Every retrieval query and vector read/write must carry workspace and authenticated membership; private records additionally require the owning user/agent, task-shared records require the matching task, and project/workspace scopes require their existing authorization. Legacy market vectors are retained but excluded from this model version.
 - Retrieval text is injected only inside a bounded, clearly delimited `REFERENCE DATA` section. Persist a trace with source IDs, relevance, gate outcomes and feature contributions; expose an authenticated, workspace-scoped read endpoint.
-- Remove the Qoin HTTP adapter and all environment/client/route references. Never import the Qoin repository or call its service at runtime.
+- Remove the Qoin HTTP adapter and all service environment/client/route references. Never import the Qoin repository or call its service at runtime.
