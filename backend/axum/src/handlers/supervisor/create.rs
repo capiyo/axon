@@ -289,7 +289,6 @@ pub async fn create_run(
         curated_model_ids,
     };
     run.assignment_category = Some(profile.category.clone());
-    run.assignment_profile = Some(profile.clone());
     let risk = task_risk_score(&run.title, &run.objective);
     let ambiguity = task_ambiguity(&run.title, &run.objective);
     let policy_escalated =
@@ -299,6 +298,7 @@ pub async fn create_run(
         // independent review stages rather than bypassing supervision.
         profile.level = TaskLevel::Important;
     }
+    run.assignment_profile = Some(profile.clone());
     let assignment_engine = state.assignment_engine();
     let mut assignment = assignment_engine.assign(&profile, &providers, &models, &stats);
     if let Ok(plan) = &assignment {
