@@ -21,6 +21,12 @@ A pass means formatting exits 0, clippy exits 0 with no warnings promoted to err
 | Commit | Scope | Required verification | Status |
 | --- | --- | --- | --- |
 | `9829263af3b4681bd16de515e9636edb39b024f0` | Step 0 decisions/source audit documentation | The three Rust commands above; no frontend check | **NOT RUN** |
+| `66c72fc3dc3790cd9807f181f58802752f2652c5` | Normalize QKV attention relevance per query | The three Rust commands above; no frontend check | **NOT RUN** |
+| `731c815bab431d2fa9b44080fc05cab7835f7d36` | Clarify local chat-vector validation wording | The three Rust commands above; no frontend check | **NOT RUN** |
+| `24b8b1c383cd29d67612aeafb1ecbdbdacfe2840` | Configure lexical vector dimensions by model version | The three Rust commands above; no frontend check | **NOT RUN** |
+| `edbf909392011ceac8084fa4c6a2869a9e49d6e7` | Update lexical provider tests for configured dimensions | The three Rust commands above; no frontend check | **NOT RUN** |
+| `5969741b400fb4ea783e5c1e3a33c8339d23cda8` | Wire configured lexical dimension at startup | The three Rust commands above; no frontend check | **NOT RUN** |
+| `bffed2dea720585e817cad9b0a8f2a192e2d5bf7` | Document chat indexing and retrieval trace | The three Rust commands above; no frontend check | **NOT RUN** |
 
 ## Required test coverage to add (not run)
 
