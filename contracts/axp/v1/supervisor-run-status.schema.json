@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://future.axp/contracts/v1/supervisor-run-status.schema.json",
+  "title": "Supervisor run status",
+  "type": "string",
+  "enum": [
+    "collecting_checklists",
+    "discussing",
+    "ready_for_workers",
+    "workers_running",
+    "awaiting_checks",
+    "awaiting_reviews",
+    "repair_required",
+    "accepted",
+    "failed",
+    "needs_human"
+  ]
+}

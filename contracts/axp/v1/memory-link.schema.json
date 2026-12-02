@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://future.axp/contracts/v1/memory-link.schema.json",
+  "title": "Future memory relationship link",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "workspace_id",
+    "owner_id",
+    "from_id",
+    "to_id",
+    "kind",
+    "score",
+    "model_version",
+    "created_at"
+  ],
+  "properties": {
+    "workspace_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "owner_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "from_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "to_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "kind": {
+      "enum": [
+        "similar",
+        "derived_from",
+        "contract_of",
+        "deliverable_of",
+        "repair_of"
+      ]
+    },
+    "score": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1
+    },
+    "model_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
