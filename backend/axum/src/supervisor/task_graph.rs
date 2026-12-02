@@ -749,7 +749,7 @@ mod tests {
             .enumerate()
             .map(|(index, role)| {
                 let key = format!("specialist-{index}");
-                let mut node = PlannerTaskNode::new(&key, format!("Deliver {key}"));
+                let mut node = PlannerTaskNode::new(key.clone(), format!("Deliver {key}"));
                 node.specialist_role = role;
                 node.deliverable = Some(Deliverable {
                     key: key.clone(),
@@ -766,7 +766,7 @@ mod tests {
             .values()
             .map(|node| node.specialist_role)
             .collect::<BTreeSet<_>>();
-        assert_eq!(actual, BTreeSet::from(roles));
+        assert_eq!(actual, roles.iter().copied().collect::<BTreeSet<_>>());
         assert!(graph.nodes.values().all(|node| node.deliverable.is_some()));
     }
 
