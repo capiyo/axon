@@ -634,7 +634,7 @@ impl MongoBackend {
                 .and_then(|options| options.unique)
                 .unwrap_or(false);
 
-            if existing_unique == unique || existing_unique && !unique {
+            if existing_unique || !unique {
                 // An existing unique index also satisfies a non-unique lookup
                 // requirement; never weaken an already-enforced constraint.
                 return Ok(());
@@ -657,7 +657,7 @@ impl MongoBackend {
             }
 
             if let Some(name) = existing.options.and_then(|options| options.name) {
-                documents.drop_index(name, None).await?;
+                documents.drop_index(name.as_str(), None).await?;
             }
             break;
         }
