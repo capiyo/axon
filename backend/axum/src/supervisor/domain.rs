@@ -1,5 +1,5 @@
 use crate::{
-    model_registry::AssignmentDecision,
+    model_registry::{AssignmentDecision, AssignmentProfile},
     task_graph::{PlannerTaskNode, SpecialistRole, TaskGraph},
 };
 pub use crate::model_registry::TaskLevel;
@@ -105,6 +105,14 @@ pub struct ContractResolution {
     pub resolution: String,
     pub decided_by_model_id: Uuid,
     pub rationale: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SpecialistAssignment {
+    pub node_id: Uuid,
+    pub specialist_role: SpecialistRole,
+    pub model_id: Uuid,
+    pub provider_id: Uuid,
 }
 
 /// Versioned contract snapshot. Once installed on a run it is never mutated;
@@ -229,6 +237,12 @@ pub struct SupervisorRun {
     pub contract: Option<Contract>,
     #[serde(default)]
     pub contract_memory_id: Option<Uuid>,
+    #[serde(default)]
+    pub assignment_profile: Option<AssignmentProfile>,
+    #[serde(default)]
+    pub planner_model_id: Option<Uuid>,
+    #[serde(default)]
+    pub specialist_assignments: Vec<SpecialistAssignment>,
     pub worker_results: Vec<WorkerResult>,
     pub deterministic_checks: Vec<DeterministicCheck>,
     pub reviews: Vec<SupervisorReview>,
@@ -348,6 +362,9 @@ impl SupervisorRun {
             contract_draft: None,
             contract: None,
             contract_memory_id: None,
+            assignment_profile: None,
+            planner_model_id: None,
+            specialist_assignments: Vec::new(),
             worker_results: Vec::new(),
             deterministic_checks: Vec::new(),
             reviews: Vec::new(),
