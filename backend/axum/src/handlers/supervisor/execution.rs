@@ -482,7 +482,7 @@ async fn execute_discussion_stage(
                 &format!("future-discussion-{}-{}-round-{}", run.id, node.id, round),
                 &mut run,
                 crate::supervisor::ProviderCallStage::Discussion,
-                assignment.model_id,
+                assigned_model_id,
                 Some(node.id),
             ).await {
                 Ok(content) => content,
@@ -518,7 +518,16 @@ async fn execute_discussion_stage(
                 assumptions: payload.assumptions,
                 conflicts: payload.conflicts,
             };
-            run.submit_discussion_proposal(proposal).map_err(supervisor_error)?;
+            if run.submit_discussion_proposal(proposal).is_err() {
+                record_invalid_structured_output(
+                    &mut run,
+                    crate::supervisor::ProviderCallStage::Discussion,
+                    assigned_model_id,
+                    Some(node.id),
+                );
+                run = persist_run(state, user, run, "supervisor_run.discussion_invalid_output").await?;
+                return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist proposal failed contract validation."));
+            }
             run = persist_run(state, user, run, "supervisor_run.discussion_proposal").await?;
             if run.status != SupervisorRunStatus::Discussing {
                 break;
