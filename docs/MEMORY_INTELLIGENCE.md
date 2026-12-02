@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Memory Intelligence adds deterministic, explainable retrieval and historical-state reconstruction primitives to Axon's existing append-only chat memory system. It addresses agent handover without requiring a replacement agent to read the entire historical archive.
+Memory Intelligence adds deterministic, explainable retrieval and historical-state reconstruction primitives to Future's existing append-only chat memory system. It addresses agent handover without requiring a replacement agent to read the entire historical archive.
 
 The source of truth remains the immutable memory-event history. A vector is a retrieval index and must never replace or become the only copy of the original event payload.
 
@@ -66,7 +66,7 @@ The memory architecture now includes:
 - Source event/message pointers and immediate live-index invalidation when curated memories are edited, rejected, or deleted.
 - Tests for QKV ranking, Pareto selection, durable epoch publication, handover, progressive retrieval, and rejection of unapproved memories.
 
-Qoin remains responsible for producing embeddings and sending the vector with a model version. Axon does not fabricate vectors or call an unconfigured embedding provider. The SQLite implementation performs an exact JSON-backed scan and is a correctness baseline, not a billion-record ANN index. A production billion-record deployment must replace the scan with a Qoin-compatible ANN/vector index while preserving epoch snapshots, source provenance, authorization filters, and reconstruction semantics.
+Qoin remains responsible for producing embeddings and sending the vector with a model version. Future does not fabricate vectors or call an unconfigured embedding provider. The SQLite implementation performs an exact JSON-backed scan and is a correctness baseline, not a billion-record ANN index. A production billion-record deployment must replace the scan with a Qoin-compatible ANN/vector index while preserving epoch snapshots, source provenance, authorization filters, and reconstruction semantics.
 
 The implementation does not provide KMS-backed encryption, distributed multi-replica epoch leadership, a production ANN index, or automatic LLM synthesis of retrieved context. These must not be simulated with custom cryptography, fake embeddings, or mutable summaries.
 

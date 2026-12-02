@@ -1,4 +1,4 @@
-# Axon Memory Implementation Audit
+# Future Memory Implementation Audit
 
 > Audit date: 2026-11-26  
 > Repository: `capiyo/axon`  
@@ -71,7 +71,7 @@ The SQLite transaction records metadata and a durable outbox event. The worker c
 - Full MongoDB outage/restart integration tests.
 - Qoin source-reliability, contradiction, duplication, reuse-frequency, and persisted retrieval-feedback features with a labelled evaluation set.
 - Full readiness/observability coverage (basic DB readiness exists, worker health/metrics do not), backup/restore drills, production secrets management, and measured performance results.
-- Independent agent bearer credentials are now implemented for a fixed allowlist of memory routes. Tokens are high-entropy, SHA-256-hashed at rest, expire after 90 days, and support atomic rotation/revocation. Middleware binds each token to one agent and workspace. General-purpose persisted capability grants for all Axon resource families remain outstanding; legacy agents without an owner still fail closed.
+- Independent agent bearer credentials are now implemented for a fixed allowlist of memory routes. Tokens are high-entropy, SHA-256-hashed at rest, expire after 90 days, and support atomic rotation/revocation. Middleware binds each token to one agent and workspace. General-purpose persisted capability grants for all Future resource families remain outstanding; legacy agents without an owner still fail closed.
 - Session-document hydration is now bound to the persisted session epoch, and a combined session-context API returns it alongside progressive retrieval. The repository still has no autonomous provider-backed agent execution runtime to wire this context into; client/agent consumer integration needs to use the new endpoint.
 
 
@@ -122,7 +122,7 @@ Added migration `0014_agent_credentials.sql` and storage/API support for:
 
 Added tests for hash-only storage, authentication, rotation, revocation, cross-agent rejection, and non-agent route rejection. These Rust tests have not been executed in this environment.
 
-The credential currently represents a fixed memory-route capability boundary. The broader capability-grant model in `identity.rs` is not yet persisted or enforced for all Axon resource families.
+The credential currently represents a fixed memory-route capability boundary. The broader capability-grant model in `identity.rs` is not yet persisted or enforced for all Future resource families.
 
 
 ## 8. Retrieval feedback and Qoin v2 implementation pass (2026-11-26)

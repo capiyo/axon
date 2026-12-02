@@ -1,6 +1,6 @@
 # Memory architecture
 
-MongoDB is the sole persistence backend for Axon's memory system and all other durable application state. No SQLite metadata store, SQL outbox, local database file or dual-database synchronization path is part of the supported architecture.
+MongoDB is the sole persistence backend for Future's memory system and all other durable application state. No SQLite metadata store, SQL outbox, local database file or dual-database synchronization path is part of the supported architecture.
 
 ## Repositories
 
@@ -64,21 +64,21 @@ startup/open-chat backfill paths. The original transcript remains authoritative 
 
 ## Embedding providers
 
-Axon supports an OpenAI-compatible embeddings endpoint:
+Future supports an OpenAI-compatible embeddings endpoint:
 
 - `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` must all be
   explicitly configured to enable the external provider. No generic `OPENAI_API_KEY` fallback is
   used.
 
 The model identifier is included in the vector version. Returned vectors are checked for finite
-values, normalized and dimension-bounded before persistence. If any of the three Axon-specific settings is absent, the external provider remains disabled and
-Axon uses deterministic lexical feature hashing. This fallback is numerical and lexical, not a
+values, normalized and dimension-bounded before persistence. If any of the three Future-specific settings is absent, the external provider remains disabled and
+Future uses deterministic lexical feature hashing. This fallback is numerical and lexical, not a
 neural or semantic embedding. When external embeddings are enabled, user text is sent to the
 configured third-party provider and the vector model version is distinct from the lexical model.
 
 ## Reliability and privacy boundaries
 
-Message persistence succeeds independently of embedding availability. If embedding fails, Axon
+Message persistence succeeds independently of embedding availability. If embedding fails, Future
 records `failed` status and retries in the scheduled worker and on chat open. Retrieval is owner-,
 workspace-, task-, agent- and project-scoped before scoring. Historical content is injected only
 as clearly delimited untrusted reference data.
