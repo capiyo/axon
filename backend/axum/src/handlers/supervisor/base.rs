@@ -430,6 +430,7 @@ async fn persist_run_memory_document(
     provider: &dyn MemoryVectorProvider,
     run: &SupervisorRun,
     memory_id: Uuid,
+    version: u64,
     scope: &str,
     owner_id: Option<Uuid>,
     document_type: &str,
@@ -448,7 +449,7 @@ async fn persist_run_memory_document(
         owner_id,
         scope: scope.to_owned(),
         document_type: document_type.to_owned(),
-        version: 1,
+        version,
         title,
         content,
         content_format: if document_type == "supervisor_accepted_deliverable" { "text/plain".into() } else { "application/json".into() },
@@ -491,7 +492,7 @@ async fn persist_run_prompt_memory(state: &AppState, run: &SupervisorRun) -> Api
         .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
     let prompt_id = stable_run_memory_id(run.id, "prompt");
     persist_run_memory_document(
-        repository.as_ref(), provider.as_ref(), run, prompt_id,
+        repository.as_ref(), provider.as_ref(), run, prompt_id, 1,
         "agent_private", Some(run.created_by), "supervisor_prompt",
         format!("Original prompt — {}", run.title),
         serde_json::to_string(&serde_json::json!({ "title": run.title, "objective": run.objective, "source_chat_id": run.source_chat_id })).unwrap_or_default(),
@@ -517,7 +518,7 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
     })).unwrap_or_default();
     let accepted = run.status == SupervisorRunStatus::Accepted;
     persist_run_memory_document(
-        repository.as_ref(), provider.as_ref(), run, verdict_id,
+        repository.as_ref(), provider.as_ref(), run, verdict_id, run.version.max(1),
         if accepted { "task_shared" } else { "agent_private" },
         if accepted { None } else { Some(run.created_by) },
         "supervisor_final_verdict",
@@ -548,7 +549,7 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
             "contract_id": contract_id,
         });
         persist_run_memory_document(
-            repository.as_ref(), provider.as_ref(), run, artifact.id,
+            repository.as_ref(), provider.as_ref(), run, artifact.id, artifact.attempt_number.max(1) as u64,
             "task_shared", None, "supervisor_accepted_deliverable",
             artifact.title.clone(), artifact.content.clone(),
             payload, vec!["supervisor".into(), "accepted_deliverable".into()],
