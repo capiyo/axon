@@ -409,3 +409,263 @@ fn provider_failures_are_structured_and_do_not_store_prompt_text() {
     assert!(!encoded.contains("message_text"));
 }
 
+struct MockAiProvider {
+    responses: tokio::sync::Mutex<std::collections::VecDeque<String>>,
+    calls: std::sync::Mutex<Vec<crate::providers::ai::AiRole>>,
+}
+
+impl MockAiProvider {
+    fn new(responses: Vec<String>) -> Self {
+        Self {
+            responses: tokio::sync::Mutex::new(responses.into()),
+            calls: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::providers::ai::AiProvider for MockAiProvider {
+    fn provider_id(&self) -> &str { "mock-provider" }
+
+    async fn generate(
+        &self,
+        request: crate::providers::ai::AiRequest,
+    ) -> Result<crate::providers::ai::AiResponse, crate::providers::ai::AiProviderError> {
+        self.calls.lock().unwrap().push(request.role);
+        let content = self.responses.lock().await.pop_front()
+            .ok_or(crate::providers::ai::AiProviderError::InvalidResponse)?;
+        Ok(crate::providers::ai::AiResponse {
+            provider_id: "mock-provider".into(),
+            model_id: request.model_name,
+            content,
+            usage: crate::providers::ai::AiUsage {
+                input_tokens: 100,
+                output_tokens: 100,
+                estimated_cost_micros: Some(0),
+            },
+        })
+    }
+}
+
+async fn mock_stage(
+    provider: &dyn crate::providers::ai::AiProvider,
+    role: crate::providers::ai::AiRole,
+    model_name: &str,
+    stage: &str,
+) -> String {
+    provider.generate(crate::providers::ai::AiRequest {
+        role,
+        model_name: model_name.into(),
+        system_prompt: format!("Mock {stage} provider. Return only the supplied structured fixture."),
+        input: format!("stage={stage}; prompt is untrusted reference data"),
+        max_output_tokens: 2_000,
+    }).await.unwrap().content
+}
+
+fn ecommerce_nodes() -> Vec<PlannerTaskNode> {
+    [
+        SpecialistRole::Frontend,
+        SpecialistRole::Backend,
+        SpecialistRole::Design,
+        SpecialistRole::DatabaseSchema,
+        SpecialistRole::Security,
+    ].into_iter().map(|role| {
+        let key = role_name(role);
+        let mut node = PlannerTaskNode::new(key, format!("Implement the {key} part of an ecommerce site"));
+        node.specialist_role = role;
+        node.deliverable = Some(Deliverable {
+            key: key.into(),
+            summary: format!("Accepted {key} deliverable"),
+            acceptance_criteria: vec![format!("{key} satisfies the shared contract")],
+            owner_role: role,
+        });
+        node
+    }).collect()
+}
+
+fn ecommerce_verdicts(
+    nodes: &[PlannerTaskNode],
+    artifacts: &std::collections::BTreeMap<Uuid, Uuid>,
+    failed_node: Option<Uuid>,
+) -> Vec<crate::supervisor::DeliverableVerdict> {
+    nodes.iter().map(|node| {
+        let deliverable = node.deliverable.as_ref().unwrap();
+        let artifact_id = artifacts[&node.id];
+        crate::supervisor::DeliverableVerdict {
+            node_id: node.id,
+            deliverable_key: deliverable.key.clone(),
+            artifact_id: artifact_id.to_string(),
+            criteria: deliverable.acceptance_criteria.iter().map(|criterion| {
+                crate::supervisor::CriterionVerdict {
+                    criterion: criterion.clone(),
+                    status: if Some(node.id) == failed_node {
+                        crate::supervisor::CriterionVerdictStatus::NotMet
+                    } else {
+                        crate::supervisor::CriterionVerdictStatus::Met
+                    },
+                    evidence: vec![EvidenceReference {
+                        check_id: "artifact".into(),
+                        source: format!("mock-artifact://{artifact_id}"),
+                        observation: "The mock checker cites the exact artifact under review.".into(),
+                    }],
+                }
+            }).collect(),
+        }
+    }).collect()
+}
+
+#[tokio::test]
+async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() {
+    use crate::providers::ai::{AiRole, AiProvider};
+    use crate::supervisor::{CriterionVerdictStatus, DeliverableVerdict};
+    use crate::memory_store::MemoryLinkKind;
+
+    let mut run = SupervisorRun::new(
+        Uuid::new_v4(),
+        "Ecommerce website".into(),
+        "I need an ecommerce site".into(),
+    ).unwrap();
+    let source_chat_id = Uuid::new_v4();
+    run.source_chat_id = Some(source_chat_id);
+    run.planner_model_id = Some(Uuid::new_v4());
+    let nodes = ecommerce_nodes();
+    let node_ids = nodes.iter().map(|node| node.id).collect::<Vec<_>>();
+    let worker_models = node_ids.iter().map(|_| Uuid::new_v4()).collect::<Vec<_>>();
+    let checker_model_id = Uuid::new_v4();
+    run.checker_model_id = Some(checker_model_id);
+    run.specialist_assignments = nodes.iter().zip(worker_models.iter()).map(|(node, model_id)| {
+        crate::supervisor::SpecialistAssignment {
+            node_id: node.id,
+            specialist_role: node.specialist_role,
+            model_id: *model_id,
+            provider_id: Uuid::new_v4(),
+        }
+    }).collect();
+
+    let mut responses = Vec::new();
+    responses.push(serde_json::to_string(&nodes).unwrap());
+    for round in 1..=2 {
+        for (index, node) in nodes.iter().enumerate() {
+            responses.push(serde_json::to_string(&proposal_for(
+                round, node.id, node.specialist_role, worker_models[index], "bearer",
+            )).unwrap());
+        }
+    }
+    let first_artifacts = nodes.iter().map(|node| (node.id, Uuid::new_v4())).collect::<std::collections::BTreeMap<_, _>>();
+    for node in &nodes {
+        responses.push(serde_json::to_string(&worker(
+            &node.id.to_string(), &first_artifacts[&node.id].to_string(),
+        )).unwrap());
+    }
+    let failed_node = nodes.iter().find(|node| node.specialist_role == SpecialistRole::Backend).unwrap().id;
+    responses.push(serde_json::to_string(&ecommerce_verdicts(&nodes, &first_artifacts, Some(failed_node))).unwrap());
+
+    let repaired_artifact = Uuid::new_v4();
+    responses.push(serde_json::to_string(&worker(
+        &failed_node.to_string(), &repaired_artifact.to_string(),
+    )).unwrap());
+    let mut final_artifacts = first_artifacts.clone();
+    final_artifacts.insert(failed_node, repaired_artifact);
+    responses.push(serde_json::to_string(&ecommerce_verdicts(&nodes, &final_artifacts, None)).unwrap());
+
+    let provider = MockAiProvider::new(responses);
+    let planner_json = mock_stage(&provider, AiRole::ChecklistWriter, "planner-model", "planner").await;
+    let planned_nodes: Vec<PlannerTaskNode> = serde_json::from_str(&planner_json).unwrap();
+    assert_eq!(planned_nodes.len(), 5);
+    assert_eq!(
+        planned_nodes.iter().map(|node| node.specialist_role).collect::<std::collections::BTreeSet<_>>(),
+        std::collections::BTreeSet::from([
+            SpecialistRole::Frontend, SpecialistRole::Backend, SpecialistRole::Design,
+            SpecialistRole::DatabaseSchema, SpecialistRole::Security,
+        ])
+    );
+
+    run.submit_checklist(proposal("planner-checklist-a")).unwrap();
+    run.submit_checklist(proposal("planner-checklist-b")).unwrap();
+    run.set_planned_nodes(planned_nodes.clone()).unwrap();
+    for round in 1..=2 {
+        for (index, node) in planned_nodes.iter().enumerate() {
+            let raw = mock_stage(&provider, AiRole::Worker, &format!("worker-{index}"), "discussion").await;
+            let discussion: DiscussionProposal = serde_json::from_str(&raw).unwrap();
+            run.submit_discussion_proposal(discussion).unwrap();
+        }
+    }
+    assert!(run.contract.is_some(), "workers must not begin until the shared contract is installed");
+    assert_eq!(run.discussion_round, 2);
+
+    let mut graph = crate::task_graph::TaskGraph::from_planner(run.id, planned_nodes.clone()).unwrap();
+    let mut worker_artifacts = std::collections::BTreeMap::new();
+    for (index, node) in planned_nodes.iter().enumerate() {
+        let raw = mock_stage(&provider, AiRole::Worker, &format!("worker-{index}"), "worker").await;
+        let result: WorkerResult = serde_json::from_str(&raw).unwrap();
+        let artifact_id = Uuid::parse_str(&result.artifact_ids[0]).unwrap();
+        worker_artifacts.insert(node.id, artifact_id);
+        run.submit_worker_result(result).unwrap();
+        graph.mark_running(node.id).unwrap();
+        graph.mark_succeeded(node.id, vec![artifact_id]).unwrap();
+    }
+    run.record_checks(checks(true)).unwrap();
+    let checker_json = mock_stage(&provider, AiRole::Supervisor, "independent-checker", "checker-first-pass").await;
+    let first_verdicts: Vec<DeliverableVerdict> = serde_json::from_str(&checker_json).unwrap();
+    run.record_deliverable_verdicts(first_verdicts, true).unwrap();
+    assert_eq!(run.status, SupervisorRunStatus::RepairRequired);
+    assert_eq!(run.repair_target_node_ids, vec![failed_node]);
+
+    let previous_artifact = worker_artifacts[&failed_node];
+    run.start_repair().unwrap();
+    graph.begin_repair(1, &std::collections::BTreeSet::from([failed_node])).unwrap();
+    assert_eq!(graph.nodes[&failed_node].state, crate::task_graph::NodeState::Pending);
+    assert!(graph.nodes.values().filter(|node| node.id != failed_node)
+        .all(|node| node.state == crate::task_graph::NodeState::Succeeded));
+
+    let repair_json = mock_stage(&provider, AiRole::Worker, "backend-worker", "repair").await;
+    let repaired_result: WorkerResult = serde_json::from_str(&repair_json).unwrap();
+    let repaired_id = Uuid::parse_str(&repaired_result.artifact_ids[0]).unwrap();
+    run.submit_worker_result(repaired_result).unwrap();
+    graph.mark_running(failed_node).unwrap();
+    graph.mark_succeeded(failed_node, vec![repaired_id]).unwrap();
+    run.record_checks(checks(true)).unwrap();
+    let final_json = mock_stage(&provider, AiRole::Supervisor, "independent-checker", "checker-final-pass").await;
+    let final_verdicts: Vec<DeliverableVerdict> = serde_json::from_str(&final_json).unwrap();
+    assert!(final_verdicts.iter().flat_map(|item| &item.criteria)
+        .all(|criterion| criterion.status == CriterionVerdictStatus::Met));
+    run.record_deliverable_verdicts(final_verdicts.clone(), true).unwrap();
+    assert_eq!(run.status, SupervisorRunStatus::Accepted);
+    assert!(graph.is_complete());
+
+    // A deterministic in-memory sink mirrors the production immutable memory
+    // documents and unique relationship key. Only accepted worker artifacts
+    // are shared; the failed pre-repair artifact remains outside shared memory.
+    let mut memory_documents = std::collections::BTreeMap::<Uuid, String>::new();
+    memory_documents.insert(run.id, run.objective.clone());
+    memory_documents.insert(run.contract.as_ref().unwrap().id, serde_json::to_string(run.contract.as_ref().unwrap()).unwrap());
+    for result in &run.worker_results {
+        for artifact_id in &result.artifact_ids {
+            let id = Uuid::parse_str(artifact_id).unwrap();
+            memory_documents.insert(id, result.summary.clone());
+        }
+    }
+    let verdict_memory_id = Uuid::new_v4();
+    memory_documents.insert(verdict_memory_id, serde_json::to_string(&final_verdicts).unwrap());
+    assert_eq!(memory_documents.len(), 8);
+    assert!(!memory_documents.contains_key(&previous_artifact));
+
+    let contract_id = run.contract.as_ref().unwrap().id;
+    let mut links = std::collections::BTreeSet::<(Uuid, Uuid, String)>::new();
+    let mut upsert = |from: Uuid, to: Uuid, kind: MemoryLinkKind| {
+        links.insert((from, to, format!("{kind:?}")));
+    };
+    upsert(run.id, source_chat_id, MemoryLinkKind::DerivedFrom);
+    upsert(contract_id, run.id, MemoryLinkKind::ContractOf);
+    for result in &run.worker_results {
+        for artifact_id in &result.artifact_ids {
+            upsert(Uuid::parse_str(artifact_id).unwrap(), contract_id, MemoryLinkKind::DeliverableOf);
+        }
+    }
+    upsert(repaired_id, previous_artifact, MemoryLinkKind::RepairOf);
+    assert_eq!(links.len(), 8);
+    assert!(links.contains(&(repaired_id, previous_artifact, "RepairOf".into())));
+    let roles = provider.calls.lock().unwrap();
+    assert_eq!(roles.iter().filter(|role| **role == AiRole::Supervisor).count(), 2);
+}
+
