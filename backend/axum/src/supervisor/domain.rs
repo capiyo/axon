@@ -395,7 +395,7 @@ fn default_discussion_round_limit() -> u8 {
 
 fn required_role_counts(level: Option<&TaskLevel>) -> (usize, usize, usize) {
     match level {
-        Some(TaskLevel::Quick) => (1, 1, 1),
+        Some(TaskLevel::Quick) => (0, 1, 0),
         Some(TaskLevel::Normal) => (1, 1, 1),
         Some(TaskLevel::Important) | None => (2, 2, 2),
     }
@@ -507,7 +507,9 @@ impl SupervisorRun {
         if let Some(merged) = merged {
             self.merged_checklist = merged;
             self.discussion_round = 1;
-            self.status = SupervisorRunStatus::Discussing;
+            // Preserve the legacy checklist -> worker transition. Structured
+            // planner output explicitly enters Discussing in set_planned_nodes.
+            self.status = SupervisorRunStatus::ReadyForWorkers;
         }
         self.touch();
         Ok(())
@@ -527,7 +529,7 @@ impl SupervisorRun {
         &mut self,
         nodes: Vec<PlannerTaskNode>,
     ) -> Result<(), SupervisorError> {
-        if self.status != SupervisorRunStatus::Discussing
+        if !matches!(self.status, SupervisorRunStatus::Discussing | SupervisorRunStatus::ReadyForWorkers)
             || self.contract.is_some()
             || !self.worker_results.is_empty()
             || nodes.is_empty()
@@ -541,6 +543,7 @@ impl SupervisorRun {
         TaskGraph::from_planner(self.id, nodes.clone())
             .map_err(|_| SupervisorError::InvalidDiscussionPlan)?;
         self.planned_nodes = nodes;
+        self.status = SupervisorRunStatus::Discussing;
         self.discussion_round = 1;
         self.discussion_proposals.clear();
         self.contract_draft = None;
