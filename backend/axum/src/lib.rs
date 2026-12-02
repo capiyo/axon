@@ -44,8 +44,6 @@ pub mod models;
 pub mod mongo_backend;
 pub mod provider_pool;
 pub mod qoin_algorithm;
-#[path = "vectors/qoin.rs"]
-pub mod qoin_vectors;
 pub mod robotics;
 pub mod routes;
 pub mod storage;
