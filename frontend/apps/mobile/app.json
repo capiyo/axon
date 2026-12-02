@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Axon",
-    "slug": "axon",
+    "name": "Forum",
+    "slug": "forum",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
@@ -12,7 +12,8 @@
       "infoPlist": {
         "UIBackgroundModes": [
           "remote-notification"
-        ]
+        ],
+        "CFBundleDisplayName": "Forum"
       }
     },
     "android": {
@@ -27,7 +28,7 @@
       ]
     },
     "scheme": [
-      "axon",
+      "forum",
       "com.tech.Funzy"
     ],
     "plugins": [
