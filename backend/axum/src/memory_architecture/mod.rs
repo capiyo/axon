@@ -1,3 +1,5 @@
 include!("attention.rs");
 include!("attention_tests.rs");
-include!("epochs.rs");
+
+mod epochs;
+pub use epochs::*;
