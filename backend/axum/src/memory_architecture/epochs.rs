@@ -243,6 +243,7 @@ impl MemoryEpochCoordinator {
             ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": -1 }),
             ("memory_epoch_items", doc! { "epoch_id": 1, "workspace_id": 1, "item.memory_id": 1 }),
             ("agent_memory_sessions", doc! { "workspace_id": 1, "agent_id": 1, "session_id": 1, "owner_user_id": 1 }),
+            ("qoin_session_maps", doc! { "workspace_id": 1, "owner_user_id": 1, "session_id": 1, "model_version": 1, "revision": -1 }),
         ];
         for (collection, keys) in indexes {
             self.backend.collection::<Document>(collection)
