@@ -631,7 +631,7 @@ impl MongoBackend {
             // new uniqueness constraint.
             let mut grouped_fields = Document::new();
             for field in keys.keys() {
-                grouped_fields.insert(field, format!("$\u{7b}", field));
+                grouped_fields.insert(field, format!("${}", field));
             }
             let duplicates = documents
                 .aggregate(
