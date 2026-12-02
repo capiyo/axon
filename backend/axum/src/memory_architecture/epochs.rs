@@ -485,6 +485,30 @@ impl MemoryEpochCoordinator {
         Ok(latest.map(|document| document.epoch))
     }
 
+    /// Retrieve the latest complete Qoin map for a chat, strictly scoped to
+    /// its workspace and owner. Agents must be authorized before this method
+    /// is called; no workspace-wide fallback is permitted.
+    pub async fn session_qoin_map(
+        &self,
+        workspace_id: Uuid,
+        owner_user_id: Uuid,
+        chat_id: Uuid,
+    ) -> Result<Option<crate::qoin_algorithm::SessionQoinRepresentation>, MemoryArchitectureError> {
+        let document = self.backend.collection::<SessionQoinDocument>("qoin_session_maps")
+            .find_one(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_user_id": owner_user_id.to_string(),
+                    "session_id": chat_id.to_string(),
+                },
+                Some(mongodb::options::FindOneOptions::builder()
+                    .sort(doc! { "updated_at": -1 })
+                    .build()),
+            )
+            .await?;
+        Ok(document.map(|document| document.representation))
+    }
+
     pub async fn prepare_handover(&self, request: HandoverRequest, requester_user_id: Uuid) -> Result<HandoverContext, MemoryArchitectureError> {
         request.query.validate()?;
         let epoch_doc = self.backend.collection::<EpochDocument>("memory_epochs")
