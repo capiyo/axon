@@ -1,4 +1,4 @@
-use axon_api::{
+use forum_api::{
     app,
     cache::{CacheLayer, CachingMemoryVectorProvider},
     chat_memory::ChatMemoryStore,
@@ -25,16 +25,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "axon_api=info,tower_http=info".into()),
+                .unwrap_or_else(|_| "forum_api=info,tower_http=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
-    let verifier = axon_api::firebase_auth::FirebaseVerifier::new(firebase_project_id.clone())?;
+    let verifier = forum_api::firebase_auth::FirebaseVerifier::new(firebase_project_id.clone())?;
     let firebase_messaging =
-        axon_api::firebase_messaging::FirebaseMessagingSender::from_environment()?.map(Arc::new);
+        forum_api::firebase_messaging::FirebaseMessagingSender::from_environment()?.map(Arc::new);
     if let Some(sender) = &firebase_messaging {
         if sender.project_id() != firebase_project_id {
             return Err(
@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let settings = config
         .mongo
         .as_ref()
-        .ok_or("AXON_MONGODB_URI is required; MongoDB is the only persistence backend")?;
+        .ok_or("FORUM_MONGODB_URI is required; MongoDB is the only persistence backend")?;
     let backend = MongoBackend::connect(
         &settings.uri,
         &settings.database,
@@ -94,7 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let simulator_enabled = env::var("AXON_ENABLE_SIMULATOR")
+    let simulator_enabled = env::var("FORUM_ENABLE_SIMULATOR")
         .map(|value| value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
@@ -269,7 +269,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             recovered_nodes,
             "interrupted supervisor DAG nodes recovered from MongoDB"
         );
-        axon_api::resume_pending_supervisor_runs(state.clone()).await;
+        forum_api::resume_pending_supervisor_runs(state.clone()).await;
     } else {
         tracing::warn!(
             reason = "mongodb_not_replica_set",
@@ -278,14 +278,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let platform_port = env::var("PORT").ok();
-    let host = env::var("AXON_HOST").unwrap_or_else(|_| {
+    let host = env::var("FORUM_HOST").unwrap_or_else(|_| {
         if platform_port.is_some() {
             "0.0.0.0".to_owned()
         } else {
             "127.0.0.1".to_owned()
         }
     });
-    let port = env::var("AXON_PORT")
+    let port = env::var("FORUM_PORT")
         .ok()
         .or(platform_port)
         .unwrap_or_else(|| "8080".to_owned())
