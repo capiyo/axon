@@ -784,6 +784,7 @@ async fn execute_specialist_workers(
         fencing_token,
     ).await;
     heartbeat.abort();
+    let _ = heartbeat.await;
     if let Err(error) = store.release_run_lease(run_id, owner_id, fencing_token).await {
         tracing::warn!(%error, run_id = %run_id, "specialist task graph lease release failed");
     }
