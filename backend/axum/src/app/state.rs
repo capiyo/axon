@@ -17,7 +17,6 @@ use crate::{
         WorkspaceMembership,
     },
     model_registry::{DeterministicModelAssigner, ModelAssigner},
-    qoin_vectors::QoinVectorClient,
     robotics::TelemetryEvent,
     storage::{
         mongo_entities::MongoEntityRepository, AgentCredentialIdentity, EntityKind,
@@ -83,7 +82,6 @@ pub struct AppState {
     pub memory_documents: Option<Arc<dyn MemoryDocumentRepository>>,
     pub memory: Option<Arc<MemoryRepository>>,
     pub memory_outbox: Option<MemoryOutbox>,
-    pub qoin_vectors: Option<QoinVectorClient>,
     pub qoin_memory_scoring: QoinScoringConfig,
     pub memory_vector_provider: Option<Arc<dyn MemoryVectorProvider>>,
     pub google_verifier: Option<GoogleVerifier>,
@@ -514,11 +512,6 @@ impl AppState {
 
         self.audit.write().await.append_event(event);
         Ok(())
-    }
-
-    pub fn with_qoin_vector_client(mut self, client: Option<QoinVectorClient>) -> Self {
-        self.qoin_vectors = client;
-        self
     }
 
     pub fn with_qoin_memory_scoring_config(mut self, config: QoinScoringConfig) -> Self {
