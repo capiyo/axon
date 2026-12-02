@@ -367,7 +367,7 @@ async fn execute_discussion_stage(
         ).await {
             Ok(content) => content,
             Err(error) => {
-                run = persist_run(state, user, run, "supervisor_run.planner_failed").await?;
+                persist_run(state, user, run, "supervisor_run.planner_failed").await?;
                 return Err(error);
             }
         };
@@ -384,7 +384,7 @@ async fn execute_discussion_stage(
                     planner_model_id,
                     None,
                 );
-                run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
+                persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
                 return Err(api_error(
                     StatusCode::BAD_GATEWAY,
                     "The planner returned invalid nodes, an unsupported specialist role, or a missing deliverable.",
@@ -398,7 +398,7 @@ async fn execute_discussion_stage(
                 planner_model_id,
                 None,
             );
-            run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
+            persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
             return Err(api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."));
         }
         if crate::task_graph::TaskGraph::from_planner(run.id, planned_nodes).is_err() {
@@ -408,7 +408,7 @@ async fn execute_discussion_stage(
                 planner_model_id,
                 None,
             );
-            run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
+            persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
             return Err(api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."));
         }
         run.planner_model_id = Some(planner_model_id);
@@ -574,7 +574,7 @@ async fn execute_discussion_stage(
             ).await {
                 Ok(content) => content,
                 Err(error) => {
-                    run = persist_run(state, user, run, "supervisor_run.discussion_provider_failed").await?;
+                    persist_run(state, user, run, "supervisor_run.discussion_provider_failed").await?;
                     return Err(error);
                 }
             };
@@ -588,7 +588,7 @@ async fn execute_discussion_stage(
                         assigned_model_id,
                         Some(node.id),
                     );
-                    run = persist_run(state, user, run, "supervisor_run.discussion_invalid_output").await?;
+                    persist_run(state, user, run, "supervisor_run.discussion_invalid_output").await?;
                     return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist returned an invalid discussion proposal."));
                 }
             };
@@ -613,7 +613,7 @@ async fn execute_discussion_stage(
                     assigned_model_id,
                     Some(node.id),
                 );
-                run = persist_run(state, user, run, "supervisor_run.discussion_invalid_output").await?;
+                persist_run(state, user, run, "supervisor_run.discussion_invalid_output").await?;
                 return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist proposal failed contract validation."));
             }
             run = persist_run(state, user, run, "supervisor_run.discussion_proposal").await?;
@@ -683,7 +683,7 @@ async fn execute_discussion_stage(
         })?;
         let references = vec![
             format!("Open contract conflicts:\n{}", draft.open_conflicts.join("\n")),
-            format!("Contract draft:\n{}", serde_json::to_string(draft).unwrap_or_default()),
+            format!("Contract draft:\n{}", serde_json::to_string(&draft).unwrap_or_default()),
             format!(
                 "Discussion transcript:\n{}",
                 run.discussion_proposals.iter()
@@ -710,7 +710,7 @@ async fn execute_discussion_stage(
         ).await {
             Ok(content) => content,
             Err(error) => {
-                run = persist_run(state, user, run, "supervisor_run.arbiter_provider_failed").await?;
+                persist_run(state, user, run, "supervisor_run.arbiter_provider_failed").await?;
                 return Err(error);
             }
         };
@@ -727,7 +727,7 @@ async fn execute_discussion_stage(
                     arbiter_model_id,
                     None,
                 );
-                run = persist_run(state, user, run, "supervisor_run.arbiter_invalid_output").await?;
+                persist_run(state, user, run, "supervisor_run.arbiter_invalid_output").await?;
                 return Err(api_error(StatusCode::BAD_GATEWAY, "The independent arbiter returned invalid conflict resolutions."));
             }
         }.into_iter()
@@ -745,7 +745,7 @@ async fn execute_discussion_stage(
                 arbiter_model_id,
                 None,
             );
-            run = persist_run(state, user, run, "supervisor_run.arbiter_invalid_output").await?;
+            persist_run(state, user, run, "supervisor_run.arbiter_invalid_output").await?;
             return Err(api_error(StatusCode::BAD_GATEWAY, "The arbiter did not resolve every contract conflict."));
         }
         run = persist_run(state, user, run, "supervisor_run.contract_installed").await?;
@@ -1012,7 +1012,7 @@ async fn execute_specialist_workers_fenced(
                         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist failure state could not be recorded.")
                     })?;
                     save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
-                    run = persist_run(state, user, run, "supervisor_run.worker_provider_failed").await?;
+                    persist_run(state, user, run, "supervisor_run.worker_provider_failed").await?;
                     return Err(error);
                 }
             };
@@ -1029,7 +1029,7 @@ async fn execute_specialist_workers_fenced(
                         assigned_model_id,
                         Some(planned.id),
                     );
-                    run = persist_run(state, user, run, "supervisor_run.worker_invalid_output").await?;
+                    persist_run(state, user, run, "supervisor_run.worker_invalid_output").await?;
                     return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist returned invalid structured deliverable JSON."));
                 }
             };
@@ -1053,7 +1053,7 @@ async fn execute_specialist_workers_fenced(
                     assigned_model_id,
                     Some(planned.id),
                 );
-                run = persist_run(state, user, run, "supervisor_run.worker_invalid_output").await?;
+                persist_run(state, user, run, "supervisor_run.worker_invalid_output").await?;
                 return Err(api_error(
                     StatusCode::BAD_GATEWAY,
                     "A specialist deliverable was empty, oversized, or referenced contract items it did not implement.",
@@ -1327,7 +1327,7 @@ async fn execute_assigned_run(
             ).await {
                 Ok(response) => response,
                 Err(error) => {
-                    run = persist_run(state, &user, run, "supervisor_run.checklist_provider_failed").await?;
+                    persist_run(state, &user, run, "supervisor_run.checklist_provider_failed").await?;
                     return Err(error);
                 }
             };
@@ -1441,7 +1441,7 @@ async fn execute_assigned_run(
             ).await {
                 Ok(response) => response,
                 Err(error) => {
-                    run = persist_run(state, &user, run, "supervisor_run.worker_provider_failed").await?;
+                    persist_run(state, &user, run, "supervisor_run.worker_provider_failed").await?;
                     return Err(error);
                 }
             };
@@ -1638,7 +1638,7 @@ async fn execute_assigned_run(
             ).await {
                 Ok(response) => response,
                 Err(error) => {
-                    run = persist_run(state, &user, run, "supervisor_run.review_provider_failed").await?;
+                    persist_run(state, &user, run, "supervisor_run.review_provider_failed").await?;
                     return Err(error);
                 }
             };

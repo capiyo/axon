@@ -20,7 +20,7 @@ use axum::{
 };
 use chrono::Utc;
 use crate::{
-    memory_documents::{MemoryDocument, MemoryDocumentRepository},
+    memory_documents::MemoryDocument,
     memory_vector_provider::{LexicalMemoryVectorProvider, MemoryVectorProvider},
 };
 use serde::{Deserialize, Serialize};
