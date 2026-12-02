@@ -983,6 +983,17 @@ async fn execute_assigned_run(
         &run.status,
         SupervisorRunStatus::ReadyForWorkers | SupervisorRunStatus::WorkersRunning
     ) {
+        if !run.planned_nodes.is_empty() {
+            run = execute_specialist_workers(
+                state,
+                &user,
+                run,
+                &providers,
+                &models,
+                &prior_work_context,
+            )
+            .await?;
+        }
         let checklist_text = run.merged_checklist.iter()
             .map(|item| {
                 format!(
@@ -993,7 +1004,9 @@ async fn execute_assigned_run(
                 )
             })
             .collect::<Vec<_>>().join("\n");
-        for decision in decisions.iter().filter(|item| item.role == AssignmentRole::Worker) {
+        for decision in decisions.iter().filter(|item| {
+            item.role == AssignmentRole::Worker && run.planned_nodes.is_empty()
+        }) {
             let worker_id = decision.id.to_string();
             if run.worker_results.iter().any(|result| result.worker_id == worker_id) {
                 continue;
