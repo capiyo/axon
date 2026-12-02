@@ -4,6 +4,7 @@ use forum_api::{
     chat_memory::ChatMemoryStore,
     config::BackendConfig,
     memory::MemoryRepository,
+    memory_architecture::MemoryEpochCoordinator,
     memory_documents::{MemoryDocumentRepository, MongoMemoryDocumentRepository},
     memory_outbox::MemoryOutbox,
     memory_store::MemoryStore,
@@ -63,6 +64,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await?;
 
     let cache = Arc::new(CacheLayer::new(&backend).await?);
+    let memory_epochs = MemoryEpochCoordinator::new(backend.clone())
+        .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
+    memory_epochs.ensure_indexes().await?;
+    tokio::spawn(memory_epochs.clone().run_hourly());
     let task_graph_store = if backend.transactions_supported() {
         Some(Arc::new(MongoTaskGraphStore::new(backend.clone()).await?))
     } else {
@@ -115,6 +120,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             backend.clone(),
             memory_documents.clone(),
         )))
+        .with_memory_epoch_coordinator(Some(memory_epochs))
         .with_memory_repository(Some(capability_memory))
         .with_qoin_memory_scoring_config(config.qoin_memory_scoring)
         .with_qoin_algorithm_scoring_config(config.qoin_algorithm_scoring)
