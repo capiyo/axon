@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Forum",
+  "productName": "Future",
   "version": "0.1.0",
-  "identifier": "co.axon.desktop",
+  "identifier": "co.future.desktop",
   "build": {
     "beforeDevCommand": "npm --prefix ../web run dev -- --mode desktop",
     "devUrl": "http://127.0.0.1:5173",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Forum",
+        "title": "Future",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,

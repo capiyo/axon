@@ -15,7 +15,7 @@ fn main() {
                 Box::new(std::io::Error::new(
                     error.kind(),
                     format!(
-                        "Forum could not start its local API on 127.0.0.1:8080: {error}. Close the process using that port before opening Forum."
+                        "Future could not start its local API on 127.0.0.1:8080: {error}. Close the process using that port before opening Future."
                     ),
                 )) as Box<dyn std::error::Error>
             })?;
@@ -26,24 +26,24 @@ fn main() {
 
             tauri::async_runtime::spawn(async move {
                 let listener = tokio::net::TcpListener::from_std(listener)
-                    .expect("the Forum API listener must be created inside the Tauri runtime");
+                    .expect("the Future API listener must be created inside the Tauri runtime");
                 if let Err(error) = axum::serve(
                     listener,
-                    forum_api::app(forum_api::AppState::default()),
+                    future_api::app(future_api::AppState::default()),
                 )
                 .with_graceful_shutdown(async {
                     let _ = shutdown_rx.await;
                 })
                 .await
                 {
-                    eprintln!("Forum local API stopped unexpectedly: {error}");
+                    eprintln!("Future local API stopped unexpectedly: {error}");
                 }
             });
 
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to initialize Forum desktop");
+        .expect("failed to initialize Future desktop");
 
     application.run(|handle, event| {
         if let RunEvent::Exit = event {

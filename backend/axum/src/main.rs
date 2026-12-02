@@ -1,4 +1,4 @@
-use forum_api::{
+use future_api::{
     app,
     cache::{CacheLayer, CachingMemoryVectorProvider},
     chat_memory::ChatMemoryStore,
@@ -26,16 +26,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "forum_api=info,tower_http=info".into()),
+                .unwrap_or_else(|_| "future_api=info,tower_http=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
 
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
-    let verifier = forum_api::firebase_auth::FirebaseVerifier::new(firebase_project_id.clone())?;
+    let verifier = future_api::firebase_auth::FirebaseVerifier::new(firebase_project_id.clone())?;
     let firebase_messaging =
-        forum_api::firebase_messaging::FirebaseMessagingSender::from_environment()?.map(Arc::new);
+        future_api::firebase_messaging::FirebaseMessagingSender::from_environment()?.map(Arc::new);
     if let Some(sender) = &firebase_messaging {
         if sender.project_id() != firebase_project_id {
             return Err(
@@ -93,8 +93,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             let dimension = config
                 .qoin_algorithm_scoring
-                .dimension_for(forum_api::qoin_algorithm::MEMORY_MODEL_VERSION)
-                .unwrap_or(forum_api::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION);
+                .dimension_for(future_api::qoin_algorithm::MEMORY_MODEL_VERSION)
+                .unwrap_or(future_api::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION);
             Arc::new(LexicalMemoryVectorProvider::with_dimension(dimension)?)
         }
     };
@@ -275,7 +275,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             recovered_nodes,
             "interrupted supervisor DAG nodes recovered from MongoDB"
         );
-        forum_api::resume_pending_supervisor_runs(state.clone()).await;
+        future_api::resume_pending_supervisor_runs(state.clone()).await;
     } else {
         tracing::warn!(
             reason = "mongodb_not_replica_set",

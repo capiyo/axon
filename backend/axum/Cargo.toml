@@ -1,10 +1,15 @@
 [package]
-name = "forum-api"
+name = "future-api"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[[bin]]
+name = "future-api"
+path = "src/main.rs"
+
+# Retain the previous executable name during the Render service transition.
 [[bin]]
 name = "axon-api"
 path = "src/main.rs"
