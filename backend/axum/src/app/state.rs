@@ -10,6 +10,7 @@ use crate::{
     memory::MemoryRepository,
     memory_documents::MemoryDocumentRepository,
     memory_intelligence::QoinScoringConfig,
+    qoin_algorithm::QoinMemoryScoringConfig,
     memory_outbox::MemoryOutbox,
     memory_vector_provider::MemoryVectorProvider,
     model::{
@@ -83,6 +84,7 @@ pub struct AppState {
     pub memory: Option<Arc<MemoryRepository>>,
     pub memory_outbox: Option<MemoryOutbox>,
     pub qoin_memory_scoring: QoinScoringConfig,
+    pub qoin_algorithm_scoring: QoinMemoryScoringConfig,
     pub memory_vector_provider: Option<Arc<dyn MemoryVectorProvider>>,
     pub google_verifier: Option<GoogleVerifier>,
     pub firebase_verifier: Option<FirebaseVerifier>,
@@ -516,6 +518,14 @@ impl AppState {
 
     pub fn with_qoin_memory_scoring_config(mut self, config: QoinScoringConfig) -> Self {
         self.qoin_memory_scoring = config;
+        self
+    }
+
+    pub fn with_qoin_algorithm_scoring_config(
+        mut self,
+        config: QoinMemoryScoringConfig,
+    ) -> Self {
+        self.qoin_algorithm_scoring = config;
         self
     }
 
