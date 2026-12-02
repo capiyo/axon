@@ -1,7 +1,7 @@
 //! MongoDB persistence and bounded concurrent dispatch for supervisor task DAGs.
 use crate::{
     mongo_backend::MongoBackend,
-    task_graph::{TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor, NodeState, TaskPrivacy, TaskRole},
+    task_graph::{Deliverable, PlannerTaskNode, SpecialistRole, TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor, NodeState, TaskPrivacy, TaskRole},
 };
 use futures_util::StreamExt;
 use mongodb::{
@@ -549,5 +549,35 @@ impl MongoTaskGraphStore {
             }
         }
         Ok(graph)
+    }
+}
+
+#[cfg(test)]
+mod specialist_store_roundtrip_tests {
+    use super::*;
+
+    #[test]
+    fn specialist_role_and_deliverable_round_trip_through_store_document() {
+        let mut planned = PlannerTaskNode::new("schema", "Design the application schema");
+        planned.specialist_role = SpecialistRole::DatabaseSchema;
+        planned.deliverable = Some(Deliverable {
+            key: "schema-v1".into(),
+            summary: "Versioned database schema".into(),
+            acceptance_criteria: vec!["Relationships and indexes are specified".into()],
+            owner_role: SpecialistRole::DatabaseSchema,
+        });
+        let graph = TaskGraph::from_planner(Uuid::new_v4(), vec![planned]).unwrap();
+
+        // Exercise the same typed document conversion used by MongoTaskGraphStore.
+        let stored = TaskGraphDocument::from(&graph);
+        let restored = TaskGraph::try_from(stored).unwrap();
+        let node = restored.nodes.values().next().unwrap();
+
+        assert_eq!(node.specialist_role, SpecialistRole::DatabaseSchema);
+        assert_eq!(node.deliverable.as_ref().unwrap().key, "schema-v1");
+        assert_eq!(
+            node.deliverable.as_ref().unwrap().owner_role,
+            SpecialistRole::DatabaseSchema
+        );
     }
 }
