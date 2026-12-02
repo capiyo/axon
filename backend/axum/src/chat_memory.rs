@@ -17,6 +17,8 @@ pub enum ChatMemoryError {
     Backend(#[from] MongoBackendError),
     #[error("retrieval trace serialization failed: {0}")]
     Serialization(#[from] serde_json::Error),
+    #[error("stored retrieval trace contains an invalid identifier")]
+    InvalidTrace,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -910,7 +912,7 @@ impl ChatMemoryStore {
         };
         Ok(Some(TaskMemoryRetrievalTrace {
             trace_id: Uuid::parse_str(&document.trace_id)
-                .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
+                .map_err(|_| ChatMemoryError::InvalidTrace)?,
             workspace_id: Uuid::parse_str(&document.workspace_id)
                 .map_err(|_| ChatMemoryError::Backend(MongoBackendError::Serialization))?,
             requester_user_id: Uuid::parse_str(&document.requester_user_id)
