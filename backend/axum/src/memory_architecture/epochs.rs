@@ -394,7 +394,7 @@ impl MemoryEpochCoordinator {
     }
 
     pub async fn retrieve_progressive(
-        &self, workspace_id: Uuid, agent_id: Uuid, session_id: Uuid, request: ProgressiveRetrievalRequest,
+        &self, workspace_id: Uuid, agent_id: Uuid, session_id: Uuid, requester_user_id: Uuid, request: ProgressiveRetrievalRequest,
     ) -> Result<ProgressiveRetrieval, MemoryArchitectureError> {
         request.query.validate()?;
         let session = self.backend.collection::<SessionDocument>("agent_memory_sessions")
