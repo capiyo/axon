@@ -93,8 +93,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             let dimension = config
                 .qoin_algorithm_scoring
-                .dimension_for(crate::qoin_algorithm::MEMORY_MODEL_VERSION)
-                .unwrap_or(crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION);
+                .dimension_for(forum_api::qoin_algorithm::MEMORY_MODEL_VERSION)
+                .unwrap_or(forum_api::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION);
             Arc::new(LexicalMemoryVectorProvider::with_dimension(dimension)?)
         }
     };
