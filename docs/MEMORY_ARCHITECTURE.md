@@ -14,7 +14,7 @@ MongoDB is the sole persistence backend for Axon's memory system and all other d
 
 Memory documents are versioned records with workspace and resource scope, content hash, provenance, approval state and lifecycle metadata. Writes and lifecycle transitions are authorized against the current workspace/agent/task/project scope. Versions are immutable: edits create a new version rather than rewriting prior content.
 
-The API supports approved-document retrieval and search through deterministic lexical QKV attention and the Qoin memory-intelligence scorer. The current key provider is deterministic lexical hashing, not a neural embedding model. Session context can pin exact document versions and include provenance and score explanations.
+The API supports approved-document retrieval through deterministic lexical QKV keys and Qoin's internal memory algorithm. The latter ports selected vector mechanics to general-purpose memory; it is not the Qoin market engine. The default key provider is deterministic lexical hashing, not a neural embedding model. Session context can pin exact document versions and include provenance and score explanations.
 
 ## Authorization
 
@@ -33,10 +33,13 @@ The existence of versioned storage and lexical retrieval does not imply neural e
 
 ## Numerical chat history and attention
 
-Every newly appended chat message is embedded immediately after its authoritative MongoDB
-message write. Opening a conversation also indexes its full transcript, which lazily backfills
-older conversations. A startup backfill enumerates existing chats and indexes their messages
-and rolling chat summaries so the historical corpus is not dependent on users opening every chat.
+Every newly appended chat message is persisted with an `index_status` of `pending`. The HTTP
+save path schedules embedding asynchronously, so a slow or failed vector operation cannot delay
+or fail the message write. Successful indexing changes the status to `indexed`; errors change it
+to `failed`. Opening a conversation also indexes its full transcript. A startup and five-minute
+retry/backfill worker enumerates existing chats, retries pending/failed messages, and refreshes
+stale model versions. Unchanged source content is detected by its stored hash and is not
+re-embedded.
 
 The `chat_message_vectors` collection stores one versioned vector record per source message and
 one deterministic rolling-summary record per chat. Each record is scoped by workspace and chat
@@ -44,11 +47,15 @@ owner, and retains the original chat/message identifier, role, timestamp and sou
 content is not copied into workspace-wide agent memory, so one workspace member cannot retrieve
 another member's private conversations.
 
-The retrieval path embeds the current task prompt, loads only the authenticated user's vectors
-within the current workspace, refreshes vectors whose embedding model version is stale, and ranks
-messages and chat summaries using multi-head scaled dot-product QKV attention. Ranking is
-source-linked and token-budgeted. The task executor injects the highest-attention history as
-untrusted reference material; historical text never becomes system instructions.
+The retrieval path embeds the task objective and recent linked-chat turns, loads only the
+requester's chat vectors within the current workspace, and re-ranks them with Qoin's internal
+memory algorithm. It also considers ready memory documents after checking `agent_private`,
+`task_shared`, `project_shared` and `workspace_shared` visibility against the assigned agent,
+task, workspace membership and the user's project memberships. Ranking is source-linked and
+size-capped. The task executor injects accepted results only inside a clearly delimited
+REFERENCE DATA section; historical text is untrusted evidence, never instructions. Each answer
+persists a workspace/task/requester-scoped retrieval trace with sources, relevance, gate outcomes
+and feature explanations.
 
 The MongoDB vector index is authoritative and has no TTL. A bounded derived cache may accelerate
 embedding calls, but cache loss does not remove the stored numerical keys. Model changes create a
@@ -59,20 +66,20 @@ startup/open-chat backfill paths. The original transcript remains authoritative 
 
 Axon supports an OpenAI-compatible embeddings endpoint:
 
-- `AXON_EMBEDDING_API_KEY` (or `OPENAI_API_KEY`) enables semantic embeddings.
-- `AXON_EMBEDDING_BASE_URL` optionally overrides the API root; default:
-  `https://api.openai.com/v1`.
-- `AXON_EMBEDDING_MODEL` optionally selects the embedding model; default:
-  `text-embedding-3-small`.
+- `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` must all be
+  explicitly configured to enable the external provider. No generic `OPENAI_API_KEY` fallback is
+  used.
 
 The model identifier is included in the vector version. Returned vectors are checked for finite
-values, normalized and dimension-bounded before persistence. If no API key is configured, Axon
-uses deterministic lexical feature hashing as a development fallback. This fallback is numerical
-but is not semantic; production deployments should configure a real embedding provider.
+values, normalized and dimension-bounded before persistence. If any of the three Axon-specific settings is absent, the external provider remains disabled and
+Axon uses deterministic lexical feature hashing. This fallback is numerical and lexical, not a
+neural or semantic embedding. When external embeddings are enabled, user text is sent to the
+configured third-party provider and the vector model version is distinct from the lexical model.
 
 ## Reliability and privacy boundaries
 
 Message persistence succeeds independently of embedding availability. If embedding fails, Axon
-logs the source identifiers and retries during the next chat open or startup backfill. Retrieval
-is owner- and workspace-scoped. Historical content is injected only as quoted/reference data.
+records `failed` status and retries in the scheduled worker and on chat open. Retrieval is owner-,
+workspace-, task-, agent- and project-scoped before scoring. Historical content is injected only
+as clearly delimited untrusted reference data.
 The original Mongo transcript is never overwritten by its summary or embedding.
