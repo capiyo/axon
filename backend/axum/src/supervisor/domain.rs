@@ -500,13 +500,15 @@ impl SupervisorRun {
         if current_round_count == self.planned_nodes.len() {
             let draft = merge_discussion_round(&self.discussion_proposals, self.discussion_round);
             self.contract_draft = Some(draft.clone());
-            if draft.open_conflicts.is_empty() {
-                self.install_contract(Vec::new())?;
-            } else if self.discussion_round < self.max_discussion_rounds {
+            if self.discussion_round < self.max_discussion_rounds {
+                // Round one collects independent proposals. The next round
+                // receives the complete prior-round transcript for reconciliation.
                 self.discussion_round += 1;
+            } else if draft.open_conflicts.is_empty() {
+                self.install_contract(Vec::new())?;
             }
-            // At the cap, discussion stops. The only valid next operation is
-            // independent arbiter resolution; a third discussion round is rejected.
+            // At the cap, discussion stops. The only valid next operation when
+            // conflicts remain is independent arbiter resolution; round three is rejected.
         }
         self.touch();
         Ok(self.contract_draft.clone())
