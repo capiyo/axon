@@ -1,10 +1,10 @@
 # Local Quickstart
 
-This guide starts the current MongoDB-only Axon backend and the web/mobile clients.
+This guide starts the current MongoDB-only Future backend and the web/mobile clients.
 
 ## 1. Start MongoDB
 
-Use MongoDB Atlas or a local MongoDB replica set. Axon uses MongoDB transactions for coordinated entity and audit writes; a standalone MongoDB server without replica-set support is not sufficient.
+Use MongoDB Atlas or a local MongoDB replica set. Future uses MongoDB transactions for coordinated entity and audit writes; a standalone MongoDB server without replica-set support is not sufficient.
 
 For local development, start a single-node replica set and initialize it once:
 
@@ -61,11 +61,11 @@ npx expo start
 
 Set the `EXPO_PUBLIC_FIREBASE_*` values and the platform-specific Google OAuth client IDs in `frontend/apps/mobile/.env`. For an Android emulator, use `http://10.0.2.2:8080`; for a physical device, use the computer's LAN address or `adb reverse tcp:8080 tcp:8080`.
 
-## 5. Sign in and use Axon
+## 5. Sign in and use Future
 
-Axon uses Firebase Authentication with Google as the sign-in provider. The clients exchange the Google sign-in result with Firebase and send only a Firebase ID token to the API. The API validates its signature, issuer, audience, expiry and UID, then provisions the Axon user and personal workspace in MongoDB on first authenticated use. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md).
+Future uses Firebase Authentication with Google as the sign-in provider. The clients exchange the Google sign-in result with Firebase and send only a Firebase ID token to the API. The API validates its signature, issuer, audience, expiry and UID, then provisions the Future user and personal workspace in MongoDB on first authenticated use. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md).
 
-Enable Google in Firebase Authentication. Ensure the Android package and signing certificate fingerprints match the existing Firebase registration. Firebase project identity is configured through `FIREBASE_PROJECT_ID`; MongoDB remains Axon's independent persistence backend.
+Enable Google in Firebase Authentication. Ensure the Android package and signing certificate fingerprints match the existing Firebase registration. Firebase project identity is configured through `FIREBASE_PROJECT_ID`; MongoDB remains Future's independent persistence backend.
 
 ## 6. Persistence and production
 

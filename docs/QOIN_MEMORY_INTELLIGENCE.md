@@ -1,6 +1,6 @@
 # Qoin's Algorithm for Memory Intelligence
 
-Axon contains an internal port of selected Qoin vector mechanics, applied to general-purpose memory retrieval. This is **not** the Qoin market engine, does not consume market features, and is not claimed to behave identically to Qoin's trading algorithm. Axon owns memory authorization, provenance, persistence, retrieval and prompt-injection boundaries.
+Future contains an internal port of selected Qoin vector mechanics, applied to general-purpose memory retrieval. This is **not** the Qoin market engine, does not consume market features, and is not claimed to behave identically to Qoin's trading algorithm. Future owns memory authorization, provenance, persistence, retrieval and prompt-injection boundaries.
 
 ## Internal algorithm
 
@@ -33,11 +33,11 @@ Missing values remain missing and are excluded from the feature attention matrix
 
 The initial template is a hand-set prior, not learned or evaluated. Its weights are intentionally conservative and sum to 1.0: recency 0.22 rewards current context; evidence 0.20 favors traceable support; outcome 0.12 recognizes explicit confirmation/refutation without allowing it to dominate; connectivity 0.14 rewards useful relation structure; observed source reliability 0.16 discounts unsupported provenance; importance 0.10 preserves user/task salience; role 0.06 is a small contextual tie-breaker. Freeze `qoin-memory-template-v1` before any labelled evaluation. Learning is offline-only and outside this implementation.
 
-The reference mechanics are documented in the read-only Qoin repository at `docs/VECTOR_ENGINE_MATHEMATICS.md`. Axon ports the generic clipping, pairwise attention, directional scoring, cosine/angle/magnitude and gating sequence only. Market features, market interactions, trading decisions and market service calls are not part of this module.
+The reference mechanics are documented in the read-only Qoin repository at `docs/VECTOR_ENGINE_MATHEMATICS.md`. Future ports the generic clipping, pairwise attention, directional scoring, cosine/angle/magnitude and gating sequence only. Market features, market interactions, trading decisions and market service calls are not part of this module.
 
 ## Semantic representation and privacy
 
-The default semantic representation reuses Axon's deterministic lexical feature hashing. It is lexical hashing, **not a neural embedding**. If `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` are configured, Axon may use the configured external embedding provider under a distinct model version. External embeddings send user text to that third party; this path remains disabled unless configured. Model versions and dimensions are never mixed.
+The default semantic representation reuses Future's deterministic lexical feature hashing. It is lexical hashing, **not a neural embedding**. If `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` are configured, Future may use the configured external embedding provider under a distinct model version. External embeddings send user text to that third party; this path remains disabled unless configured. Model versions and dimensions are never mixed.
 
 ## Existing retrieval and persistence
 
