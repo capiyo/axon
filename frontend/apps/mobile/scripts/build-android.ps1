@@ -233,6 +233,45 @@ try {
     Set-Content -LiteralPath $gradlePropertiesPath -Value $gradleProperties -Encoding ASCII
     Write-Step "Configured Gradle heap, worker limits, AndroidX, minSdkVersion 24 and disabled redundant Jetifier transforms."
 
+    # Expo SDK 52 resolves Kotlin 1.9.25. expo-modules-core enables Compose,
+    # so pin its compiler extension to the matching 1.5.15 release.
+    $expoCoreGradle = Join-Path $MobileRoot "node_modules\expo-modules-core\android\build.gradle"
+    if (-not (Test-Path -LiteralPath $expoCoreGradle -PathType Leaf)) {
+        throw "Missing expo-modules-core Android Gradle file: $expoCoreGradle"
+    }
+    $expoCoreBuild = Get-Content -LiteralPath $expoCoreGradle -Raw
+    if ($expoCoreBuild -match "(?s)composeOptions\s*\{") {
+        $expoCoreBuild = [regex]::Replace(
+            $expoCoreBuild,
+            "(?s)composeOptions\s*\{[^}]*\}",
+            'composeOptions { kotlinCompilerExtensionVersion = "1.5.15" }',
+            1
+        )
+    } elseif ($expoCoreBuild -match "(?s)(buildFeatures\s*\{[^}]*compose\s+true[^}]*\})") {
+        $expoCoreBuild = [regex]::Replace(
+            $expoCoreBuild,
+            "(?s)(buildFeatures\s*\{[^}]*compose\s+true[^}]*\})",
+            '$1' + [Environment]::NewLine + '    composeOptions { kotlinCompilerExtensionVersion = "1.5.15" }',
+            1
+        )
+    } else {
+        throw "Could not locate Compose-enabled buildFeatures in expo-modules-core; refusing to suppress Kotlin compatibility checks."
+    }
+    Set-Content -LiteralPath $expoCoreGradle -Value $expoCoreBuild -NoNewline
+    Write-Step "Aligned expo-modules-core Compose Compiler 1.5.15 with Kotlin 1.9.25."
+
+    # Expo's generated adaptive icon references this drawable even when the
+    # app config supplies only a backgroundColor. Recreate it after every prebuild.
+    $launcherDrawableDirectory = Join-Path $MobileRoot "android\app\src\main\res\drawable"
+    Ensure-Directory $launcherDrawableDirectory
+    $launcherBackground = Join-Path $launcherDrawableDirectory "ic_launcher_background.xml"
+    @'
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#eaf1fc" />
+</shape>
+'@ | Set-Content -LiteralPath $launcherBackground -Encoding UTF8
+    Write-Step "Generated the missing adaptive launcher background drawable."
+
     if (-not $UseDebugSigning) {
     Write-Step "Configuring release signing for the Android build."
     $gradleFile = Join-Path $MobileRoot "android\\app\\build.gradle"
