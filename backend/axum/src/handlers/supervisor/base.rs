@@ -416,6 +416,7 @@ async fn persist_run(
     mut run: SupervisorRun,
     event_type: &'static str,
 ) -> ApiResult<SupervisorRun> {
+    persist_contract_memory(state, &mut run).await?;
     state
         .persist_entity(
             StoredEntity::SupervisorRun(run.clone()),
