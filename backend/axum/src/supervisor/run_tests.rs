@@ -1,7 +1,8 @@
 use crate::supervisor::{
     ChecklistItem, ChecklistProposal, ContractResolution, DeterministicCheck, DiscussionProposal,
-    EvidenceReference, SupervisionOutcome, SupervisorReview, SupervisorRun, SupervisorRunStatus,
-    SupervisorVerdict, WorkerResult,
+    EvidenceReference, ProviderCallFailure, ProviderCallStage, ProviderFailureKind,
+    SupervisionOutcome, SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict,
+    WorkerResult,
 };
 use crate::task_graph::{Deliverable, PlannerTaskNode, SpecialistRole};
 use uuid::Uuid;
@@ -383,5 +384,27 @@ fn installed_contract_cannot_be_replaced_after_workers_start() {
         crate::supervisor::SupervisorError::InvalidDiscussionPlan
     );
     assert_eq!(run.contract.as_ref().unwrap(), &original);
+}
+
+#[test]
+fn provider_failures_are_structured_and_do_not_store_prompt_text() {
+    let mut run = run_to_discussing();
+    run.record_provider_failure(ProviderCallFailure {
+        stage: ProviderCallStage::Discussion,
+        model_id: Uuid::new_v4(),
+        node_id: Some(Uuid::new_v4()),
+        attempts: 2,
+        failure_kind: ProviderFailureKind::Timeout,
+        retryable: true,
+        failed_at: chrono::Utc::now(),
+    });
+    let failure = run.provider_failures.last().unwrap();
+    assert_eq!(failure.stage, ProviderCallStage::Discussion);
+    assert_eq!(failure.attempts, 2);
+    assert_eq!(failure.failure_kind, ProviderFailureKind::Timeout);
+    assert!(failure.retryable);
+    let encoded = serde_json::to_string(failure).unwrap();
+    assert!(!encoded.contains("prompt"));
+    assert!(!encoded.contains("message_text"));
 }
 
