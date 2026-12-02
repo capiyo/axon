@@ -540,7 +540,7 @@ async fn execute_discussion_stage(
             continue;
         }
 
-        let Some(draft) = run.contract_draft.as_ref() else {
+        let Some(draft) = run.contract_draft.clone() else {
             return Err(api_error(StatusCode::CONFLICT, "Discussion ended without a contract draft."));
         };
         if draft.open_conflicts.is_empty() {
@@ -580,6 +580,16 @@ async fn execute_discussion_stage(
         let provider = providers.get(&arbiter.provider_id).ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "The selected contract arbiter provider is unavailable.")
         })?;
+        if arbiter.status != crate::model_registry::RegistryStatus::Approved
+            || !arbiter.healthy
+            || arbiter.flagged_for_review
+            || provider.status != "active"
+        {
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The selected contract arbiter is no longer approved and healthy.",
+            ));
+        }
         let runtime = AgentRuntime::from_registry(provider, arbiter).map_err(|_| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "The selected contract arbiter runtime is unavailable.")
         })?;
@@ -600,17 +610,38 @@ async fn execute_discussion_stage(
             reference_data.unwrap_or_default()
         );
         let system = "You are an independent contract arbiter. You did not author the proposals. Resolve conflicts conservatively and explain each decision. Return valid JSON only.";
-        let content = execute_structured_with_retry(
+        let content = match execute_structured_with_retry(
             &runtime,
             system,
             &prompt,
             &format!("future-contract-arbiter-{}", run.id),
-        ).await?;
-        let resolutions = serde_json::from_str::<ArbiterResolutionEnvelope>(&content)
+            &mut run,
+            crate::supervisor::ProviderCallStage::Arbiter,
+            arbiter_model_id,
+            None,
+        ).await {
+            Ok(content) => content,
+            Err(error) => {
+                run = persist_run(state, user, run, "supervisor_run.arbiter_provider_failed").await?;
+                return Err(error);
+            }
+        };
+        let resolutions = match serde_json::from_str::<ArbiterResolutionEnvelope>(&content)
             .map(|envelope| envelope.resolutions)
             .or_else(|_| serde_json::from_str::<Vec<ArbiterResolutionPayload>>(&content))
-            .map_err(|_| api_error(StatusCode::BAD_GATEWAY, "The independent arbiter returned invalid conflict resolutions."))?
-            .into_iter()
+        {
+            Ok(items) => items,
+            Err(_) => {
+                record_invalid_structured_output(
+                    &mut run,
+                    crate::supervisor::ProviderCallStage::Arbiter,
+                    arbiter_model_id,
+                    None,
+                );
+                run = persist_run(state, user, run, "supervisor_run.arbiter_invalid_output").await?;
+                return Err(api_error(StatusCode::BAD_GATEWAY, "The independent arbiter returned invalid conflict resolutions."));
+            }
+        }.into_iter()
             .map(|item| crate::supervisor::ContractResolution {
                 conflict_key: item.conflict_key,
                 resolution: item.resolution,
@@ -618,7 +649,16 @@ async fn execute_discussion_stage(
                 rationale: item.rationale,
             })
             .collect();
-        run.resolve_contract_conflicts(arbiter_model_id, resolutions).map_err(supervisor_error)?;
+        if run.resolve_contract_conflicts(arbiter_model_id, resolutions).is_err() {
+            record_invalid_structured_output(
+                &mut run,
+                crate::supervisor::ProviderCallStage::Arbiter,
+                arbiter_model_id,
+                None,
+            );
+            run = persist_run(state, user, run, "supervisor_run.arbiter_invalid_output").await?;
+            return Err(api_error(StatusCode::BAD_GATEWAY, "The arbiter did not resolve every contract conflict."));
+        }
         run = persist_run(state, user, run, "supervisor_run.contract_installed").await?;
     }
     Ok(run)
