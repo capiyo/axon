@@ -86,7 +86,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing::warn!(
                 "semantic embeddings are not configured; using deterministic lexical fallback"
             );
-            Arc::new(LexicalMemoryVectorProvider)
+            let dimension = config
+                .qoin_algorithm_scoring
+                .dimension_for(crate::qoin_algorithm::MEMORY_MODEL_VERSION)
+                .unwrap_or(crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION);
+            Arc::new(LexicalMemoryVectorProvider::with_dimension(dimension)?)
         }
     };
 
