@@ -74,6 +74,30 @@ pub struct ChatDetail {
     pub supervisor_runs: Vec<SupervisorRun>,
 }
 
+/// Per-answer audit record. It stores source identifiers and numerical
+/// explanations, never the raw prompt or private message text.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskMemoryRetrievalTrace {
+    pub trace_id: Uuid,
+    pub workspace_id: Uuid,
+    pub requester_user_id: Uuid,
+    pub task_id: Uuid,
+    pub source_chat_id: Option<Uuid>,
+    pub prompt_fingerprint: String,
+    pub created_at: DateTime<Utc>,
+    pub memories: Vec<TaskMemoryRetrievalHit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskMemoryRetrievalHit {
+    pub chat_id: Uuid,
+    pub message_id: Option<Uuid>,
+    pub source_kind: String,
+    pub role: String,
+    pub relevance: f64,
+    pub score: crate::qoin_algorithm::QoinVectorScore,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateChat {
     pub title: String,
@@ -776,6 +800,40 @@ impl ChatMemoryStore {
                 .await?;
             Ok(Some(true))
         }
+    }
+
+    pub async fn persist_task_memory_retrieval_trace(
+        &self,
+        trace: TaskMemoryRetrievalTrace,
+    ) -> Result<(), ChatMemoryError> {
+        self.backend
+            .insert_one("task_memory_retrieval_traces", trace)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn latest_task_memory_retrieval_trace(
+        &self,
+        workspace_id: Uuid,
+        task_id: Uuid,
+        requester_user_id: Uuid,
+    ) -> Result<Option<TaskMemoryRetrievalTrace>, ChatMemoryError> {
+        let mut cursor = self
+            .backend
+            .collection::<TaskMemoryRetrievalTrace>("task_memory_retrieval_traces")
+            .find(
+                doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "task_id": task_id.to_string(),
+                    "requester_user_id": requester_user_id.to_string(),
+                },
+                mongodb::options::FindOptions::builder()
+                    .sort(doc! { "created_at": -1 })
+                    .limit(Some(1))
+                    .build(),
+            )
+            .await?;
+        Ok(cursor.try_next().await?)
     }
 
     pub async fn archive_chat(
