@@ -14,7 +14,7 @@ This document distinguishes implemented foundations from capabilities that are s
 
 | Capability | Current state | Boundary / remaining work |
 |---|---|---|
-| External agent discovery | WRITTEN (partial) | Registry-scoped model discovery exists | Axon discovers models only from explicitly registered active providers and configured JSON catalog URLs. It does not discover arbitrary internet agents or private accounts. |
+| External agent discovery | WRITTEN (partial) | Registry-scoped model discovery exists | Future discovers models only from explicitly registered active providers and configured JSON catalog URLs. It does not discover arbitrary internet agents or private accounts. |
 | Live provider execution | WRITTEN (partial) | Real HTTP inference exists | `AgentRuntime` invokes Anthropic Messages and OpenAI Chat Completions-compatible endpoints using server-side credentials. Provider reachability, billing, usage accounting, retries and all vendor-specific semantics still require integration tests. |
 | Provider adapter system | WRITTEN (partial) | There is a provider-neutral `AiProvider` contract and an `AgentRuntime` implementation. The supervisor execution path currently invokes `AgentRuntime` directly; the contract is not yet the single runtime dispatch boundary for all adapters. |
 | Dynamic capability registry | WRITTEN (partial) | Model records carry abilities, categories, context, region and health metadata. Catalog refresh is provider-configured; no general agent skill manifest, signed capability attestation or runtime skill lifecycle exists. |

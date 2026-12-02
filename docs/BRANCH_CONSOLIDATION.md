@@ -1,4 +1,4 @@
-# Axon branch consolidation record
+# Future branch consolidation record
 
 **Authoritative branch:** `master`  
 **Repository:** `capiyo/axon`  
@@ -42,7 +42,7 @@ GitHub's default branch setting must be changed from `main` to `master` in repos
 
 ## Operating rule
 
-Every new Axon change goes directly to `master`. Do not open feature branches or leave completed implementation work stranded outside `master`.
+Every new Future change goes directly to `master`. Do not open feature branches or leave completed implementation work stranded outside `master`.
 
 
 ## File-level reconciliation of historical branch-only paths
@@ -57,7 +57,7 @@ A recursive Git tree comparison was performed for all 13 non-master branches aga
 | `backend/axum/migrations/0012_immutable_memory_document_epoch_items.sql` | Exact same Git blob is already present as `0017_immutable_memory_document_epoch_items.sql`. |
 | `backend/axum/migrations/0002_firebase_users_memberships.sql` | Superseded by the current `0002_users_and_memberships.sql` plus subsequent membership-integrity migrations; the old schema is not reintroduced. |
 | `backend/axum/src/auth.rs` | Superseded by the separated `firebase_auth.rs` and `auth_middleware.rs` implementation. |
-| `contracts/qep/v1/envelope.schema.json` | Renamed and updated as `contracts/axp/v1/envelope.schema.json`; the current schema identifies Axon and uses the current protocol namespace. |
+| `contracts/qep/v1/envelope.schema.json` | Renamed and updated as `contracts/axp/v1/envelope.schema.json`; the current schema identifies Future and uses the current protocol namespace. |
 
 The remaining branch-tree paths already exist on master. Their blob hashes differ in many cases because master contains later revisions; historical versions were not copied over newer code. This is the safe content-level consolidation result: no unique executable source file remains absent from the master tree, and migration history is not duplicated.
 
@@ -99,7 +99,7 @@ These are selective ports of branch behavior into the current master architectur
 
 - Ported the hosted-platform bind behavior from the social-workspace branch into the current `main.rs` without losing master’s worker lifecycle and graceful shutdown: `PORT` is honored unless `AXON_PORT` is explicitly set, and hosted runs bind `0.0.0.0` unless `AXON_HOST` is explicitly set. Documented the local-versus-hosted defaults in `backend/axum/README.md`.
 
-- Updated `connectors/python/README.md` to replace the obsolete Claude-only/local-only description with the implemented ChatGPT selection, authenticated Axon artifact import, optional DeepSeek response persistence, and the actual token/API security boundaries.
+- Updated `connectors/python/README.md` to replace the obsolete Claude-only/local-only description with the implemented ChatGPT selection, authenticated Future artifact import, optional DeepSeek response persistence, and the actual token/API security boundaries.
 
 
 ## Further behavior-level reconciliation
