@@ -297,7 +297,7 @@ mod tests {
 
     #[tokio::test]
     async fn unrelated_text_produces_different_keys() {
-        let provider = LexicalMemoryVectorProvider;
+        let provider = LexicalMemoryVectorProvider::default();
         let memory = provider
             .key_for_text("workspace memory document retrieval")
             .await
