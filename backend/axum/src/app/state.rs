@@ -8,6 +8,7 @@ use crate::{
     firebase_messaging::{FirebaseMessagingError, FirebaseMessagingSender},
     google_auth::GoogleVerifier,
     memory::MemoryRepository,
+    memory_architecture::MemoryEpochCoordinator,
     memory_documents::MemoryDocumentRepository,
     memory_intelligence::QoinScoringConfig,
     qoin_algorithm::QoinMemoryScoringConfig,
@@ -83,6 +84,8 @@ pub struct AppState {
     pub memory_documents: Option<Arc<dyn MemoryDocumentRepository>>,
     pub memory: Option<Arc<MemoryRepository>>,
     pub memory_outbox: Option<MemoryOutbox>,
+    /// MongoDB-backed immutable QKV memory epochs and progressive retrieval.
+    pub memory_epochs: Option<MemoryEpochCoordinator>,
     pub qoin_memory_scoring: QoinScoringConfig,
     pub qoin_algorithm_scoring: QoinMemoryScoringConfig,
     pub memory_vector_provider: Option<Arc<dyn MemoryVectorProvider>>,
@@ -290,6 +293,11 @@ impl AppState {
 
     pub fn with_memory_outbox(mut self, outbox: Option<MemoryOutbox>) -> Self {
         self.memory_outbox = outbox;
+        self
+    }
+
+    pub fn with_memory_epoch_coordinator(mut self, coordinator: Option<MemoryEpochCoordinator>) -> Self {
+        self.memory_epochs = coordinator;
         self
     }
 
