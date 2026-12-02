@@ -689,7 +689,7 @@ async fn execute_specialist_workers(
                 return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist returned invalid structured deliverable JSON."));
             }
         };
-        if !bounded_text(&payload.summary, 2_000)
+        if payload.summary.trim().is_empty() || payload.summary.chars().count() > 2_000
             || payload.content.trim().is_empty()
             || payload.content.len() > 512_000
             || payload.implemented_contract_items.is_empty()
@@ -712,7 +712,7 @@ async fn execute_specialist_workers(
             planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str()),
             truncate(&payload.summary, 180)
         );
-        let artifact = crate::model::Artifact {
+        let artifact = Artifact {
             id: Uuid::new_v4(),
             workspace_id: run.workspace_id,
             title: artifact_title,
