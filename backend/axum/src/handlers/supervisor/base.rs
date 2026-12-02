@@ -493,7 +493,7 @@ async fn persist_run_prompt_memory(state: &AppState, run: &SupervisorRun) -> Api
     let prompt_id = stable_run_memory_id(run.id, "prompt");
     persist_run_memory_document(
         repository.as_ref(), provider.as_ref(), run, prompt_id, 1,
-        "agent_private", Some(run.created_by), "supervisor_prompt",
+        "task_shared", None, "supervisor_prompt",
         format!("Original prompt — {}", run.title),
         serde_json::to_string(&serde_json::json!({ "title": run.title, "objective": run.objective, "source_chat_id": run.source_chat_id })).unwrap_or_default(),
         serde_json::json!({ "title": run.title, "objective": run.objective, "source_chat_id": run.source_chat_id }),
