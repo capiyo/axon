@@ -168,7 +168,7 @@ async fn execute_structured_with_retry(
     stage: crate::supervisor::ProviderCallStage,
     model_id: Uuid,
     node_id: Option<Uuid>,
-) -> ApiResult<String> {
+) -> ApiResult<crate::agent_runtime::AgentExecutionResult> {
     for attempt in 1..=2 {
         match runtime
             .execute_detailed_with_timeout(
