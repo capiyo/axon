@@ -1,6 +1,6 @@
 # Memory and persistence test plan
 
-Axon uses MongoDB as its only persistence backend. Tests must not create SQLite databases, run SQL migrations, or use a second persistence implementation as a fallback.
+Future uses MongoDB as its only persistence backend. Tests must not create SQLite databases, run SQL migrations, or use a second persistence implementation as a fallback.
 
 ## Unit and contract coverage
 

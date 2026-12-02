@@ -2,7 +2,7 @@
 
 ## Runtime services
 
-Axon currently uses:
+Future currently uses:
 - SQLite for transactional state and the durable outbox.
 - MongoDB for immutable memory document versions.
 - A background outbox worker started by the Axum process when MongoDB is configured.
@@ -13,7 +13,7 @@ Axon currently uses:
 1. Keep SQLite and MongoDB backups.
 2. Restore SQLite first so identity, version metadata, and pending outbox events are available.
 3. Restore MongoDB document versions.
-4. Start Axon with MongoDB required.
+4. Start Future with MongoDB required.
 5. Allow the outbox worker to resume pending and expired-lease events.
 6. Verify document hashes before enabling document retrieval.
 
@@ -52,14 +52,14 @@ The API signals both the memory outbox worker and the periodic epoch publisher d
 
 ## Project membership
 
-- `POST /api/v1/workspaces/{workspace_id}/members` adds an existing Axon user to a workspace. Only a workspace owner may perform this operation.
+- `POST /api/v1/workspaces/{workspace_id}/members` adds an existing Future user to a workspace. Only a workspace owner may perform this operation.
 - `DELETE /api/v1/workspaces/{workspace_id}/members/{target_user_id}` revokes a workspace member. Workspace owners cannot be removed by this operation.
 - `POST /api/v1/workspaces/{workspace_id}/projects` creates a project; only a workspace owner may create one.
 - `GET /api/v1/workspaces/{workspace_id}/projects` lists projects visible to the caller.
 - `POST /api/v1/workspaces/{workspace_id}/projects/{project_id}/members` grants a project role. Project owners/admins may grant member/viewer; only project owners may grant admin/owner.
 - `DELETE /api/v1/workspaces/{workspace_id}/projects/{project_id}/members/{target_user_id}` revokes non-owner project membership.
 
-The target user must already have an Axon account and be an active member of the workspace. Workspace revocation revokes non-owner project memberships and agent credentials for that workspace. Project-owner rows are retained for ownership continuity, but active workspace membership is required for all project access; re-adding the user restores the retained owner role.
+The target user must already have an Future account and be an active member of the workspace. Workspace revocation revokes non-owner project memberships and agent credentials for that workspace. Project-owner rows are retained for ownership continuity, but active workspace membership is required for all project access; re-adding the user restores the retained owner role.
 
 ## Memory lifecycle
 
@@ -77,7 +77,7 @@ Credential issuance, rotation, and revocation are human-owner operations:
 - `POST /api/v1/workspaces/{workspace_id}/agents/{agent_id}/credentials/{credential_id}/rotate`
 - `DELETE /api/v1/workspaces/{workspace_id}/agents/{agent_id}/credentials/{credential_id}`
 
-The issue/rotation response contains the bearer token once. Deliver it to the agent through a secure secret channel; do not put it in source control, logs, issue trackers, or ordinary telemetry. Axon stores only a SHA-256 hash. Credentials expire after 90 days. Rotation revokes the previous credential and creates its replacement atomically. A credential is accepted only on its bound agent's memory-document, memory-session, and memory-context routes; it cannot be used for another agent or for credential-management/workspace routes.
+The issue/rotation response contains the bearer token once. Deliver it to the agent through a secure secret channel; do not put it in source control, logs, issue trackers, or ordinary telemetry. Future stores only a SHA-256 hash. Credentials expire after 90 days. Rotation revokes the previous credential and creates its replacement atomically. A credential is accepted only on its bound agent's memory-document, memory-session, and memory-context routes; it cannot be used for another agent or for credential-management/workspace routes.
 
 
 ## Session retrieval feedback

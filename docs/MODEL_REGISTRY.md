@@ -1,8 +1,8 @@
-# Axon model registry and assignment
+# Future model registry and assignment
 
 ## Administration boundary
 
-Platform administration is separate from workspace ownership. Configure Firebase UIDs in the server-only `AXON_ADMIN_UIDS` environment variable (comma-separated). On the first authenticated request from an allowlisted UID, Axon creates a persistent `platform_admins` row and an audit event. An empty allowlist grants nobody admin access. Removing a UID from the environment immediately removes its effective admin access even if the historical row remains.
+Platform administration is separate from workspace ownership. Configure Firebase UIDs in the server-only `AXON_ADMIN_UIDS` environment variable (comma-separated). On the first authenticated request from an allowlisted UID, Future creates a persistent `platform_admins` row and an audit event. An empty allowlist grants nobody admin access. Removing a UID from the environment immediately removes its effective admin access even if the historical row remains.
 
 All `/api/v1/admin/*` handlers independently require the server-verified platform-admin flag. Do not expose this flag or registry payloads to ordinary clients.
 
@@ -67,7 +67,7 @@ Privacy defaults to no training and no retention unless a run supplies a stricte
 
 Quick runs use one worker and deterministic checks. Normal runs use one checklist writer, one worker and one supervisor. Important runs use two checklist writers, two workers and two supervisors. Budget/diversity downgrades are recorded on the run and included in its assignment notice.
 
-Daily budget reservations are per Firebase-backed Axon user and usage date, concurrency-safe, and audited in the same transaction. They are estimated reservations; actual provider execution/settlement must reconcile usage before billing is enabled.
+Daily budget reservations are per Firebase-backed Future user and usage date, concurrency-safe, and audited in the same transaction. They are estimated reservations; actual provider execution/settlement must reconcile usage before billing is enabled.
 
 ## Evaluation set review gate
 
