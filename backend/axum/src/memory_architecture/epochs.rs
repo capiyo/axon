@@ -12,6 +12,7 @@ use mongodb::{
     options::{FindOneAndUpdateOptions, ReturnDocument},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{collections::{BTreeSet, HashSet}, time::Duration};
 use thiserror::Error;
 use uuid::Uuid;
@@ -161,6 +162,21 @@ struct EpochCounter {
     sequence: i64,
 }
 
+/// Append-only provenance for every accepted index operation. Epochs retain the
+/// high-water sequence so a snapshot can be audited back to its source events.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MemoryIndexEvent {
+    #[serde(rename = "_id")]
+    id: String,
+    workspace_id: String,
+    sequence: i64,
+    memory_id: String,
+    source_kind: String,
+    actor_user_id: String,
+    event_type: String,
+    occurred_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SessionDocument {
     #[serde(rename = "_id")]
@@ -198,8 +214,9 @@ impl MemoryEpochCoordinator {
         use mongodb::IndexModel;
         let indexes = [
             ("memory_vector_index", doc! { "workspace_id": 1, "status": 1, "source_event_sequence": -1 }),
+            ("memory_index_events", doc! { "workspace_id": 1, "sequence": 1 }),
             ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": -1 }),
-            ("agent_memory_sessions", doc! { "workspace_id": 1, "agent_id": 1, "session_id": 1 }),
+            ("agent_memory_sessions", doc! { "workspace_id": 1, "agent_id": 1, "session_id": 1, "owner_user_id": 1 }),
         ];
         for (collection, keys) in indexes {
             self.backend.collection::<Document>(collection)
@@ -259,7 +276,17 @@ impl MemoryEpochCoordinator {
             source_kind: "memory_entry".into(),
             indexed_at: Utc::now(),
         };
-        self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record).await?;
+        self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record.clone()).await?;
+        self.backend.insert_one("memory_index_events", MemoryIndexEvent {
+            id: Uuid::new_v4().to_string(),
+            workspace_id: input.workspace_id.to_string(),
+            sequence,
+            memory_id: input.memory_id.to_string(),
+            source_kind: "memory_entry".into(),
+            actor_user_id: actor_user_id.to_string(),
+            event_type: "approved_memory_indexed".into(),
+            occurred_at: Utc::now(),
+        }).await?;
         Ok(())
     }
 
@@ -295,7 +322,17 @@ impl MemoryEpochCoordinator {
             evidence_score: input.evidence_score, source_event_sequence: sequence,
             source_kind: "chat_message".into(), indexed_at: Utc::now(),
         };
-        self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record).await?;
+        self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record.clone()).await?;
+        self.backend.insert_one("memory_index_events", MemoryIndexEvent {
+            id: Uuid::new_v4().to_string(),
+            workspace_id: input.workspace_id.to_string(),
+            sequence,
+            memory_id: input.message_id.to_string(),
+            source_kind: "chat_message".into(),
+            actor_user_id: actor_user_id.to_string(),
+            event_type: "chat_message_indexed".into(),
+            occurred_at: Utc::now(),
+        }).await?;
         Ok(())
     }
 
@@ -319,7 +356,9 @@ impl MemoryEpochCoordinator {
                 ).await?.ok_or(MemoryArchitectureError::InvalidMetadata)?;
             let max_sequence = items.iter().map(|item| item.source_event_sequence).max().unwrap_or(0);
             let id = Uuid::new_v4();
-            let digest = format!("workspace:{workspace_id};epoch:{};items:{}", counter.sequence, items.len());
+            let canonical_snapshot = serde_json::to_vec(&items)?;
+            let digest_bytes = Sha256::digest(&canonical_snapshot);
+            let digest = digest_bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
             let epoch = MemoryEpoch {
                 id, workspace_id, epoch_number: counter.sequence, published_at: Utc::now(),
                 source_event_sequence: max_sequence, indexed_memory_count: items.len() as i64,
