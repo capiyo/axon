@@ -310,7 +310,13 @@ fn supervisor_error(error: SupervisorError) -> (StatusCode, Json<ApiError>) {
     let status = match &error {
         SupervisorError::InvalidRunState
         | SupervisorError::DuplicateSubmission
-        | SupervisorError::RepairNotAvailable => StatusCode::CONFLICT,
+        | SupervisorError::DuplicateDiscussionProposal
+        | SupervisorError::RepairNotAvailable
+        | SupervisorError::DiscussionRoundLimit
+        | SupervisorError::MissingContract
+        | SupervisorError::ContractImmutable
+        | SupervisorError::ArbiterMustBeIndependent => StatusCode::CONFLICT,
+        SupervisorError::DiscussionBudgetExceeded => StatusCode::PAYLOAD_TOO_LARGE,
         _ => StatusCode::BAD_REQUEST,
     };
     api_error(status, error.to_string())
