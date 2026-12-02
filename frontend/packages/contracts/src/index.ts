@@ -365,6 +365,75 @@ export type ProjectMemoryEntry = {
   approved_at: string | null;
 };
 
+export type SpecialistRole = "frontend" | "backend" | "design" | "database_schema" | "security" | "generic";
+export type CriterionVerdictStatus = "met" | "not_met" | "unverifiable";
+export type SupervisorEvidenceReference = { check_id: string; source: string; observation: string };
+export type SupervisorCriterionVerdict = {
+  criterion: string;
+  status: CriterionVerdictStatus;
+  evidence: SupervisorEvidenceReference[];
+};
+export type SupervisorDeliverableVerdict = {
+  node_id: string;
+  deliverable_key: string;
+  artifact_id: string;
+  criteria: SupervisorCriterionVerdict[];
+};
+export type SupervisorContractEndpoint = {
+  key: string;
+  method: string;
+  path: string;
+  request_schema: unknown;
+  response_schema: unknown;
+  owner_role: SpecialistRole;
+};
+export type SupervisorContractSchema = {
+  name: string;
+  fields: { name: string; field_type: string; required: boolean }[];
+  owner_role: SpecialistRole;
+};
+export type SupervisorContract = {
+  id: string;
+  run_id: string;
+  version: number;
+  endpoints: SupervisorContractEndpoint[];
+  data_schema: SupervisorContractSchema[];
+  interfaces_exposed: string[];
+  interfaces_needed: string[];
+  auth_model: string | null;
+  naming_conventions: string[];
+  assumptions: string[];
+  open_conflicts: string[];
+  resolutions: { conflict_key: string; resolution: string; decided_by_model_id: string; rationale: string }[];
+  created_at: string;
+};
+export type SupervisorDiscussionProposal = {
+  round: number;
+  node_id: string;
+  specialist_role: SpecialistRole;
+  model_id: string;
+  interfaces_exposed: string[];
+  interfaces_needed: string[];
+  endpoints: SupervisorContractEndpoint[];
+  data_schema: SupervisorContractSchema[];
+  auth_model: string | null;
+  naming_conventions: string[];
+  assumptions: string[];
+  conflicts: string[];
+};
+export type SupervisorPlannedNode = {
+  id: string;
+  key: string;
+  objective: string;
+  role: string;
+  specialist_role: SpecialistRole;
+  deliverable: { key: string; summary: string; acceptance_criteria: string[]; owner_role: SpecialistRole } | null;
+  required_skills: string[];
+  min_context_tokens: number | null;
+  privacy: "private" | "public";
+  dependencies: string[];
+};
+
 export type SupervisorRun = {
   id: string;
   workspace_id: string;
@@ -374,15 +443,30 @@ export type SupervisorRun = {
   objective: string;
   status:
     | "collecting_checklists"
+    | "discussing"
     | "ready_for_workers"
     | "workers_running"
     | "awaiting_checks"
     | "awaiting_reviews"
     | "repair_required"
     | "accepted"
-    | "failed";
+    | "failed"
+    | "needs_human";
   version: number;
   repair_rounds_used: number;
+  planner_model_id?: string | null;
+  checker_model_id?: string | null;
+  planned_nodes?: SupervisorPlannedNode[];
+  discussion_round?: number;
+  max_discussion_rounds?: number;
+  discussion_proposals?: SupervisorDiscussionProposal[];
+  contract_draft?: unknown;
+  contract?: SupervisorContract | null;
+  contract_memory_id?: string | null;
+  specialist_assignments?: { node_id: string; specialist_role: SpecialistRole; model_id: string; provider_id: string }[];
+  deliverable_verdicts?: SupervisorDeliverableVerdict[];
+  repair_target_node_ids?: string[];
+  needs_human_report?: string | null;
   repair_feedback?: string[];
   previous_worker_results?: { worker_id: string; summary: string; artifact_ids: string[] }[];
   previous_deterministic_checks?: { id: string; passed: boolean; evidence_uri: string | null }[];
