@@ -131,6 +131,7 @@ struct IndexedMemory {
     task_id: Option<String>,
     project_id: Option<String>,
     owner_agent_id: Option<String>,
+    owner_user_id: String,
     visibility: String,
     status: String,
     vector: QoinVector,
@@ -166,6 +167,7 @@ struct SessionDocument {
     session_id: String,
     workspace_id: String,
     agent_id: String,
+    owner_user_id: String,
     task_id: Option<String>,
     project_id: Option<String>,
     epoch_id: String,
@@ -215,7 +217,7 @@ impl MemoryEpochCoordinator {
         Ok(counter.sequence)
     }
 
-    pub async fn index_approved_memory(&self, input: IndexMemoryInput) -> Result<(), MemoryArchitectureError> {
+    pub async fn index_approved_memory(&self, input: IndexMemoryInput, actor_user_id: Uuid) -> Result<(), MemoryArchitectureError> {
         input.vector.validate()?;
         if !["agent_private", "task_shared", "project_shared", "workspace_shared"].contains(&input.visibility.as_str())
             || !input.outcome_score.is_finite() || !(0.0..=1.0).contains(&input.outcome_score)
@@ -226,7 +228,7 @@ impl MemoryEpochCoordinator {
             return Err(MemoryArchitectureError::InvalidMetadata);
         }
         let chat = self.backend.collection::<Document>("chats").find_one(doc! {
-            "id": input.chat_id.to_string(), "workspace_id": input.workspace_id.to_string()
+            "id": input.chat_id.to_string(), "workspace_id": input.workspace_id.to_string(), "owner_id": actor_user_id.to_string()
         }, None).await?.ok_or(MemoryArchitectureError::UnauthorizedSource)?;
         let entry = self.backend.collection::<Document>("chat_memory_entries").find_one(doc! {
             "id": input.memory_id.to_string(), "chat_id": input.chat_id.to_string()
@@ -234,6 +236,7 @@ impl MemoryEpochCoordinator {
         if entry.get_str("status").ok() != Some("approved") { return Err(MemoryArchitectureError::UnauthorizedSource); }
         let sequence = self.next_sequence(input.workspace_id).await?;
         let payload_json = serde_json::to_string(&entry)?;
+        let owner_user_id = chat.get_str("owner_id").map_err(|_| MemoryArchitectureError::InvalidMetadata)?.to_owned();
         let record = IndexedMemory {
             id: format!("{}:memory_entry", input.memory_id),
             memory_id: input.memory_id.to_string(),
@@ -242,6 +245,7 @@ impl MemoryEpochCoordinator {
             task_id: input.task_id.map(|v| v.to_string()),
             project_id: input.project_id.map(|v| v.to_string()),
             owner_agent_id: input.owner_agent_id.map(|v| v.to_string()),
+            owner_user_id,
             visibility: input.visibility,
             status: "approved".into(),
             vector: input.vector,
@@ -254,18 +258,17 @@ impl MemoryEpochCoordinator {
             source_kind: "memory_entry".into(),
             indexed_at: Utc::now(),
         };
-        let _ = chat;
         self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record).await?;
         Ok(())
     }
 
-    pub async fn index_chat_message(&self, input: IndexChatMessageInput) -> Result<(), MemoryArchitectureError> {
+    pub async fn index_chat_message(&self, input: IndexChatMessageInput, actor_user_id: Uuid) -> Result<(), MemoryArchitectureError> {
         input.vector.validate()?;
         if !input.evidence_score.is_finite() || !(0.0..=1.0).contains(&input.evidence_score) {
             return Err(MemoryArchitectureError::InvalidMetadata);
         }
         let chat = self.backend.collection::<Document>("chats").find_one(doc! {
-            "id": input.chat_id.to_string(), "workspace_id": input.workspace_id.to_string()
+            "id": input.chat_id.to_string(), "workspace_id": input.workspace_id.to_string(), "owner_id": actor_user_id.to_string()
         }, None).await?.ok_or(MemoryArchitectureError::UnauthorizedSource)?;
         let message = self.backend.collection::<Document>("chat_messages").find_one(doc! {
             "id": input.message_id.to_string(), "chat_id": input.chat_id.to_string()
@@ -284,7 +287,7 @@ impl MemoryEpochCoordinator {
             memory_id: input.message_id.to_string(),
             workspace_id: input.workspace_id.to_string(),
             chat_id: input.chat_id.to_string(),
-            task_id: None, project_id: None, owner_agent_id: Some(owner),
+            task_id: None, project_id: None, owner_agent_id: None, owner_user_id: owner,
             visibility: "agent_private".into(), status: "approved".into(),
             vector: input.vector, payload_json, tags: input.tags,
             dependency_ids: input.dependency_ids, outcome_score: 0.5,
@@ -337,7 +340,7 @@ impl MemoryEpochCoordinator {
         Ok(latest.map(|document| document.epoch))
     }
 
-    pub async fn prepare_handover(&self, request: HandoverRequest) -> Result<HandoverContext, MemoryArchitectureError> {
+    pub async fn prepare_handover(&self, request: HandoverRequest, requester_user_id: Uuid) -> Result<HandoverContext, MemoryArchitectureError> {
         request.query.validate()?;
         let epoch_doc = self.backend.collection::<EpochDocument>("memory_epochs")
             .find_one(doc! { "epoch.workspace_id": request.workspace_id.to_string() },
@@ -348,7 +351,8 @@ impl MemoryEpochCoordinator {
         let mut payloads = std::collections::HashMap::new();
         for item in &epoch_doc.items {
             let visible = item.visibility == "workspace_shared"
-                || (item.visibility == "agent_private" && item.owner_agent_id.as_deref() == Some(agent_id_text.as_str()))
+                || (item.visibility == "agent_private" && item.owner_user_id == requester_user_id.to_string()
+                    && item.owner_agent_id.as_deref().is_none_or(|owner| owner == agent_id_text))
                 || (item.visibility == "task_shared" && item.task_id == request.task_id.map(|v| v.to_string()))
                 || (item.visibility == "project_shared" && item.project_id == request.project_id.map(|v| v.to_string()));
             if !visible || item.vector.model_version != request.query.model_version { continue; }
@@ -372,7 +376,7 @@ impl MemoryEpochCoordinator {
         self.backend.insert_one("agent_memory_sessions", SessionDocument {
             id: session_id.to_string(), session_id: session_id.to_string(),
             workspace_id: request.workspace_id.to_string(), agent_id: request.agent_id.to_string(),
-            task_id: request.task_id.map(|v| v.to_string()), project_id: request.project_id.map(|v| v.to_string()),
+            owner_user_id: requester_user_id.to_string(), task_id: request.task_id.map(|v| v.to_string()), project_id: request.project_id.map(|v| v.to_string()),
             epoch_id: epoch_doc.id.clone(), initial_memory_ids: initial_ids, deferred_memory_ids: deferred_ids,
             retrieved_memory_ids: Vec::new(), created_at: Utc::now(),
         }).await?;
@@ -394,7 +398,7 @@ impl MemoryEpochCoordinator {
     ) -> Result<ProgressiveRetrieval, MemoryArchitectureError> {
         request.query.validate()?;
         let session = self.backend.collection::<SessionDocument>("agent_memory_sessions")
-            .find_one(doc! { "_id": session_id.to_string(), "workspace_id": workspace_id.to_string(), "agent_id": agent_id.to_string() }, None)
+            .find_one(doc! { "_id": session_id.to_string(), "workspace_id": workspace_id.to_string(), "agent_id": agent_id.to_string(), "owner_user_id": requester_user_id.to_string() }, None)
             .await?.ok_or(MemoryArchitectureError::NotFound)?;
         let epoch = self.backend.collection::<EpochDocument>("memory_epochs")
             .find_one(doc! { "_id": &session.epoch_id }, None).await?.ok_or(MemoryArchitectureError::NotFound)?;
@@ -433,7 +437,7 @@ impl MemoryEpochCoordinator {
         }
         if !ids.is_empty() {
             self.backend.update_one("agent_memory_sessions",
-                doc! { "_id": session_id.to_string(), "workspace_id": workspace_id.to_string(), "agent_id": agent_id.to_string() },
+                doc! { "_id": session_id.to_string(), "workspace_id": workspace_id.to_string(), "agent_id": agent_id.to_string(), "owner_user_id": requester_user_id.to_string() },
                 doc! { "$addToSet": { "retrieved_memory_ids": { "$each": ids } } }, false).await?;
         }
         Ok(ProgressiveRetrieval { session_id, memories, remaining_candidates })
