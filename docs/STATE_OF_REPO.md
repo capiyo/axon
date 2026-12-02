@@ -92,3 +92,54 @@ Do not promote WRITTEN items to TESTED or VALIDATED until the exact commit's com
 - Port only reviewed, non-duplicate work from historical branches.
 - Keep Future's application and MongoDB data independent; Funspot Firebase is a temporary shared identity/services dependency.
 - Never commit secrets, OAuth credentials, MongoDB URIs or user data.
+
+## Future orchestration flow — Phase 0 reconnaissance (2026-12-02)
+
+**Working ref:** `feature/future-orchestration-flow`, created from `master` at `a363fc8ec6268cd6931678d9f41c8451b8dff486`. The branch and master were identical at reconnaissance start. While this work was in progress, master advanced to `a8e4b365ab08aaf610f0eb9330546e36fffba2ae`; the feature branch was synchronized to include that master commit without discarding the Phase 0 documentation.
+
+### Baseline execution
+
+The requested baseline commands are **NOT RUN** in the available execution environment:
+
+- `cargo build -p future-api`: not run; `cargo` and `rustc` are not installed.
+- `cargo test -p future-api`: not run; `cargo` and `rustc` are not installed.
+- A fresh clone was attempted and failed because this environment could not resolve `github.com`.
+- The master CI definition contains `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`; it does not run the requested `cargo build` command.
+- GitHub exposed no workflow run for the original base commit at reconnaissance time.
+
+**Baseline pass/fail counts: unavailable, not zero.** No compilation or test result is claimed. Run the exact baseline commands in a Rust-enabled environment or use a CI run on the base SHA before treating baseline health as established.
+
+### Existing orchestration boundaries
+
+- The persisted `SupervisorRun` state machine currently covers checklist collection, ready/running workers, deterministic checks, supervisor reviews, bounded repairs, accepted and failed outcomes. It has no discussion, contract, checking, reviewing or needs-human stage distinction.
+- The automatic supervisor path in `handlers/supervisor/execution.rs` assigns `ChecklistWriter`, `Worker` and `Supervisor` through `model_registry`, and creates provider runtimes with `AgentRuntime::from_registry`.
+- The separate task-graph API in `handlers/supervisor/task_graph.rs` asks for structured `PlannerTaskNode` JSON, but its current planner and `ProviderTaskNodeExecutor` select configured Agents through `provider_pool`, not `model_registry`. The task graph has its own MongoDB persistence, run lease and fencing checkpoints; it is not the automatic supervisor run's shared contract/discussion lifecycle.
+- `PlannerTaskNode.role` currently uses the legacy `TaskRole` enum (`planner`, `coder`, `reviewer`, `tester`, `researcher`, `general`). The role is structured, not inferred from objective text.
+- `AssignmentRole` currently contains `checklist_writer`, `worker`, and `supervisor`; `TaskLevel` contains `quick`, `normal`, and `important`. Model records expose approved status, abilities, categories, context length, regions, health and privacy-related provider terms.
+- The provider-neutral `AiProvider` trait exists, but the current supervisor execution path uses `AgentRuntime` directly. `AgentRuntime` has a 120-second default request timeout; retry/failover behavior differs between the supervisor and task-graph paths.
+
+### Existing memory and trust boundaries
+
+- Chat message indexing is scheduled with `tokio::spawn` after the authoritative message save. The indexed vectors are scoped by workspace, chat owner and model version. Index failure does not roll back or block the message save.
+- The chat-history retrieval path uses QKV ranking over indexed vectors. The internal `qoin_algorithm::map_session` builds a per-session relationship matrix, but there is no persisted `memory_links` collection or one-hop link traversal in retrieval.
+- Dependency identifiers exist in memory index records and QKV scoring, but the requested explicit link lifecycle is not implemented.
+- The memory-document visibility values are `agent_private`, `task_shared`, `project_shared`, and `workspace_shared`; visibility is checked against requester/owner and task/project scope. The separate agent-memory subsystem has its own workspace/task/agent/execution scope policy.
+- The internal Qoin implementation lives under `backend/axum/src/qoin_algorithm`. This flow must use that internal implementation only and must not call a market service.
+- `build_reference_data_section` already wraps retrieved history as explicitly untrusted REFERENCE DATA. Planner, discussion, worker, repair and checker prompts must preserve that separation. Existing audit records contain structured metadata; new audit metadata must not contain prompt/message bodies.
+
+### Contract and documentation findings
+
+- The requested `contracts/axp/v1/*` path could not be read: the candidate README/OpenAPI/schema paths returned 404 on the original base branch. The repository has shared TypeScript contracts under `frontend/packages/contracts`, but the language-neutral AXP v1 schema location needs to be verified before adding or moving public protocol files.
+- `docs/DECISIONS.md` retains a historical SQLite-first decision that conflicts with the current MongoDB-only runtime and state documentation. Preserve the historical entry; add an explicit superseding ADR rather than silently rewriting history.
+- `AGENTS.md` and `CONTRIBUTING.md` still prescribe master-only work. This task explicitly authorizes the named feature branch; that conflict is task-specific and must not be silently used to redirect this work.
+
+### Known baseline risks and subsequent master fix
+
+- At the original base SHA, `MongoBackend::ensure_index` called `create_index` directly and did not reconcile an existing same-key index whose uniqueness options differed. This matched the observed Atlas `IndexKeySpecsConflict` startup failure.
+- Master commit `a8e4b365ab08aaf610f0eb9330546e36fffba2ae` now adds a duplicate-key preflight and safe replacement for this index migration. The feature branch includes that commit; do not reimplement or regress it.
+- The automatic supervisor flow still has no discussion/contract stage and its checklist/worker/review outputs are not per-deliverable structured criterion verdicts.
+- The existing independent task-graph verifier prefers a different configured provider but is not assigned through the model registry and does not enforce the requested planner/checker model-ID exclusion rule.
+- No end-to-end ecommerce orchestration integration test or persisted cross-chat link workflow exists on the current base.
+
+This section is a reconnaissance record only. It does not claim that any new orchestration behavior has been implemented or tested.
+
