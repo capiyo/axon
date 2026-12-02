@@ -134,7 +134,7 @@ pub async fn create_memory_document(
         key_text.push(' ');
         key_text.push_str(tag);
     }
-    let fallback_provider = LexicalMemoryVectorProvider;
+    let fallback_provider = LexicalMemoryVectorProvider::default();
     let vector_provider: &dyn MemoryVectorProvider = state
         .memory_vector_provider
         .as_deref()
