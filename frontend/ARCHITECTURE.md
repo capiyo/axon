@@ -4,7 +4,7 @@
 
 The product's primary signed-in destination is named **Hub**. A Hub is the user's central operating surface; the API's existing `workspace` resource and `/api/v1/workspaces` routes remain unchanged for compatibility.
 
-Axon uses one product layout language across desktop web, mobile web and Android. Platform-specific components may differ, but the information architecture, navigation model, card metadata and interaction outcomes must remain consistent.
+Future uses one product layout language across desktop web, mobile web and Android. Platform-specific components may differ, but the information architecture, navigation model, card metadata and interaction outcomes must remain consistent.
 
 The application is organized by presentation responsibility:
 
@@ -84,4 +84,4 @@ The mobile profile experience is presented as a slide-up sheet over the active H
 
 ## Current status
 
-The first structural pass is committed on `refactor/axon-funspot-screen-architecture`. Entry points now delegate to screen modules, workspace shells are isolated under `views/`, and profile/notification surfaces have dedicated modal modules. The desktop Hub now follows the three-column Profile → Chats → Sessions composition, with Explore accessed from the menu. Android keeps its AppHeader with a working Hub menu and profile access, floating Chats/Explore navigation and a separate floating quick-chat action. The existing chat and explore data controllers still live in HubScreen and remain candidates for extraction. Visual QA remains outstanding. No merge or deployment is part of this refactor.
+The first structural pass is committed on `refactor/future-funspot-screen-architecture`. Entry points now delegate to screen modules, workspace shells are isolated under `views/`, and profile/notification surfaces have dedicated modal modules. The desktop Hub now follows the three-column Profile → Chats → Sessions composition, with Explore accessed from the menu. Android keeps its AppHeader with a working Hub menu and profile access, floating Chats/Explore navigation and a separate floating quick-chat action. The existing chat and explore data controllers still live in HubScreen and remain candidates for extraction. Visual QA remains outstanding. No merge or deployment is part of this refactor.

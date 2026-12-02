@@ -4,7 +4,7 @@
 
 ## Persistence decision — MongoDB only
 
-MongoDB is Axon's sole persistence backend. This is a hard architectural requirement, not an optional production profile.
+MongoDB is Future's sole persistence backend. This is a hard architectural requirement, not an optional production profile.
 
 - No SQLite runtime, dependency, adapter, test database, migration, local database file, or fallback is supported.
 - `AXON_MONGODB_URI` is required in every environment.
@@ -34,7 +34,7 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 
 ## Authentication
 
-The current backend entry point requires `FIREBASE_PROJECT_ID` and initializes Firebase ID-token verification. Firebase Authentication is configured against the temporary Funspot project. Web and mobile clients use Firebase Auth with Google as the provider; mobile sessions persist through AsyncStorage-backed Firebase Auth. Axon provisions Firebase-scoped user identities and personal workspaces in MongoDB. Existing direct-Google identity records are not automatically linked to Firebase UIDs; any account migration requires an explicit verified linking flow. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md) and [the Axum runtime guide](../backend/axum/README.md).
+The current backend entry point requires `FIREBASE_PROJECT_ID` and initializes Firebase ID-token verification. Firebase Authentication is configured against the temporary Funspot project. Web and mobile clients use Firebase Auth with Google as the provider; mobile sessions persist through AsyncStorage-backed Firebase Auth. Future provisions Firebase-scoped user identities and personal workspaces in MongoDB. Existing direct-Google identity records are not automatically linked to Firebase UIDs; any account migration requires an explicit verified linking flow. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md) and [the Axum runtime guide](../backend/axum/README.md).
 
 ## Hosting
 
@@ -90,5 +90,5 @@ Do not promote WRITTEN items to TESTED or VALIDATED until the exact commit's com
 - `master` is the sole authoritative branch.
 - Do not create development branches or force-push/reset `master`.
 - Port only reviewed, non-duplicate work from historical branches.
-- Keep Axon's application and MongoDB data independent; Funspot Firebase is a temporary shared identity/services dependency.
+- Keep Future's application and MongoDB data independent; Funspot Firebase is a temporary shared identity/services dependency.
 - Never commit secrets, OAuth credentials, MongoDB URIs or user data.

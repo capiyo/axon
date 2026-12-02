@@ -1,4 +1,4 @@
-# Axon deployment on Render
+# Future deployment on Render
 
 This guide deploys the current `master` runtime.
 
@@ -6,10 +6,10 @@ This guide deploys the current `master` runtime.
 
 The root `render.yaml` provisions:
 
-- `axon-api`: Docker-based Rust/Axum API, built from the repository root.
+- `future-api`: Docker-based Rust/Axum API, built from the repository root.
 - `axon`: static React/Vite web application, built from `frontend/apps/web`.
 
-The API binds to `0.0.0.0`, listens on Render's injected `PORT`, and exposes `/health` and `/ready`. Render uses `/ready` as the health check. The web application calls `https://axon-api.onrender.com`.
+The API binds to `0.0.0.0`, listens on Render's injected `PORT`, and exposes `/health` and `/ready`. Render uses `/ready` as the health check. The web application calls `https://future-api.onrender.com`.
 
 ## Persistence: MongoDB only
 
@@ -29,12 +29,12 @@ Set these values through Render's environment configuration; never commit creden
 | `AXON_MONGODB_DATABASE` | `axon` |
 | `AXON_MONGODB_COLLECTION` | `memory_documents` |
 | `FIREBASE_PROJECT_ID` | Firebase project ID used to verify Firebase ID tokens (`funzy-d56d7` temporarily) |
-| `AXON_ALLOWED_ORIGINS` | `https://axon.onrender.com` |
+| `AXON_ALLOWED_ORIGINS` | `https://future.onrender.com` |
 | `VITE_FIREBASE_*` | Public Firebase web app configuration from the Funspot registration |
 | `VITE_FIREBASE_VAPID_KEY` | Public Web Push certificate key from Firebase Console (optional until web push is enabled) |
-| `VITE_AXON_API_URL` | `https://axon-api.onrender.com` |
+| `VITE_AXON_API_URL` | `https://future-api.onrender.com` |
 
-The blueprint declares MongoDB and the Web Push VAPID key as unsupplied values. Enable Google as a sign-in provider in Firebase Authentication and add the deployed Axon domain to Firebase Authentication's authorized domains. Firebase client keys/app IDs are public configuration; never add service-account JSON or signing keys to client environment variables.
+The blueprint declares MongoDB and the Web Push VAPID key as unsupplied values. Enable Google as a sign-in provider in Firebase Authentication and add the deployed Future domain to Firebase Authentication's authorized domains. Firebase client keys/app IDs are public configuration; never add service-account JSON or signing keys to client environment variables.
 
 ## Deployment sequence
 
@@ -54,7 +54,7 @@ Provider labels and manual agent registration do not imply live provider executi
 
 
 Firebase is currently shared from Funspot as a temporary application-services
-dependency. Axon's MongoDB URI, database, workspace data, and API remain
+dependency. Future's MongoDB URI, database, workspace data, and API remain
 independent. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md) for the
 current Android/web app registrations, mobile environment values, push-token
 registration, and remaining FCM/APNs delivery requirements.
