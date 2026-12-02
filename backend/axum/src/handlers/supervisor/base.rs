@@ -205,6 +205,9 @@ async fn persist_created_run(
         .write()
         .await
         .insert(run.id, run.clone());
+    if let Err((status, _)) = persist_run_prompt_memory(state, &run).await {
+        tracing::warn!(%status, run_id = %run.id, "original prompt memory indexing failed; the source chat remains indexed independently");
+    }
 
     let session_status = match &run.status {
         SupervisorRunStatus::CollectingChecklists => {
@@ -480,7 +483,7 @@ async fn persist_run_memory_document(
     Ok(())
 }
 
-async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> ApiResult<()> {
+async fn persist_run_prompt_memory(state: &AppState, run: &SupervisorRun) -> ApiResult<()> {
     let repository = state.memory_documents.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Versioned supervisor memory storage is unavailable.")
     })?;
@@ -495,8 +498,15 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
         serde_json::json!({ "title": run.title, "objective": run.objective, "source_chat_id": run.source_chat_id }),
         vec!["supervisor".into(), "original_prompt".into()],
         vec![run.id],
-    ).await?;
+    ).await
+}
 
+async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> ApiResult<()> {
+    let repository = state.memory_documents.as_ref().ok_or_else(|| {
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "Versioned supervisor memory storage is unavailable.")
+    })?;
+    let provider: Arc<dyn MemoryVectorProvider> = state.memory_vector_provider.clone()
+        .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
     let verdict_id = stable_run_memory_id(run.id, "final-verdict");
     let verdict_content = serde_json::to_string_pretty(&serde_json::json!({
         "status": run.status,
