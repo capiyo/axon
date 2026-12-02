@@ -1733,5 +1733,61 @@ mod memory_link_tests {
         ).is_empty());
     }
 
+
+    #[tokio::test]
+    async fn mongodb_chat_links_are_workspace_owner_and_version_scoped_and_idempotent() {
+        let Ok(uri) = std::env::var("FUTURE_TEST_MONGODB_URI") else {
+            // Local developer runs may omit MongoDB; CI supplies a disposable service.
+            return;
+        };
+        let database_name = format!("future_memory_link_test_{}", Uuid::new_v4().simple());
+        let backend = crate::mongo_backend::MongoBackend::connect(
+            &uri,
+            &database_name,
+            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(5),
+            10,
+        ).await.unwrap();
+        let memory = MemoryStore::new(backend.clone());
+        let provider = crate::memory_vector_provider::LexicalMemoryVectorProvider::default();
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let other_owner = Uuid::new_v4();
+        let other_workspace = Uuid::new_v4();
+        let chat_a = Uuid::new_v4();
+        let chat_b = Uuid::new_v4();
+        let message_a = Uuid::new_v4();
+        let message_b = Uuid::new_v4();
+        let unrelated = Uuid::new_v4();
+        let cross_workspace = Uuid::new_v4();
+        let cross_owner = Uuid::new_v4();
+        let created_at = Utc::now();
+
+        let result = async {
+            let same = "ecommerce catalog product checkout shopping cart order payment";
+            memory.index_chat_message(workspace, owner, chat_a, message_a, "user", same, created_at, &provider).await.unwrap();
+            memory.index_chat_message(workspace, owner, chat_b, message_b, "user", same, created_at, &provider).await.unwrap();
+            memory.index_chat_message(workspace, owner, Uuid::new_v4(), unrelated, "user",
+                "weather rainfall wind temperature forecast climate", created_at, &provider).await.unwrap();
+            memory.index_chat_message(other_workspace, owner, Uuid::new_v4(), cross_workspace, "user", same, created_at, &provider).await.unwrap();
+            memory.index_chat_message(workspace, other_owner, Uuid::new_v4(), cross_owner, "user", same, created_at, &provider).await.unwrap();
+
+            let links = memory.links_for_entity(workspace, owner, message_b).await.unwrap();
+            assert_eq!(links.len(), 1);
+            assert_eq!(links[0].from_id, message_b);
+            assert_eq!(links[0].to_id, message_a);
+            assert_eq!(links[0].kind, MemoryLinkKind::Similar);
+            assert!(memory.links_for_entity(workspace, owner, unrelated).await.unwrap().is_empty());
+            assert!(memory.links_for_entity(other_workspace, owner, cross_workspace).await.unwrap().is_empty());
+            assert!(memory.links_for_entity(workspace, other_owner, cross_owner).await.unwrap().is_empty());
+
+            // The backfill path must regenerate the edge without creating a duplicate.
+            memory.index_chat_message(workspace, owner, chat_b, message_b, "user", same, created_at, &provider).await.unwrap();
+            assert_eq!(memory.links_for_entity(workspace, owner, message_b).await.unwrap().len(), 1);
+        }.await;
+        backend.database().drop(None).await.unwrap();
+        result;
+    }
+
 }
 
