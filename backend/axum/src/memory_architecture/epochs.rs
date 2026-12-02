@@ -395,6 +395,28 @@ impl MemoryEpochCoordinator {
         })
     }
 
+    pub async fn session_scopes(
+        &self,
+        workspace_id: Uuid,
+        agent_id: Uuid,
+        session_id: Uuid,
+        requester_user_id: Uuid,
+    ) -> Result<Option<(Option<Uuid>, Option<Uuid>)>, MemoryArchitectureError> {
+        let session = self.backend.collection::<SessionDocument>("agent_memory_sessions")
+            .find_one(doc! {
+                "_id": session_id.to_string(),
+                "workspace_id": workspace_id.to_string(),
+                "agent_id": agent_id.to_string(),
+                "owner_user_id": requester_user_id.to_string(),
+            }, None).await?;
+        let Some(session) = session else { return Ok(None); };
+        let task_id = session.task_id.as_deref().map(Uuid::parse_str).transpose()
+            .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
+        let project_id = session.project_id.as_deref().map(Uuid::parse_str).transpose()
+            .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
+        Ok(Some((task_id, project_id)))
+    }
+
     pub async fn retrieve_progressive(
         &self, workspace_id: Uuid, agent_id: Uuid, session_id: Uuid, requester_user_id: Uuid, request: ProgressiveRetrievalRequest,
     ) -> Result<ProgressiveRetrieval, MemoryArchitectureError> {
