@@ -17,6 +17,7 @@
     },
     "android": {
       "package": "com.tech.Funzy",
+      "minSdkVersion": 24,
       "adaptiveIcon": {
         "backgroundColor": "#eaf1fc"
       },
