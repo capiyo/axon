@@ -124,16 +124,20 @@ struct EmbeddingItem {
 
 impl OpenAiCompatibleMemoryVectorProvider {
     pub fn from_environment() -> Result<Option<Self>, MemoryVectorProviderError> {
-        let api_key = match std::env::var("AXON_EMBEDDING_API_KEY")
-            .or_else(|_| std::env::var("OPENAI_API_KEY"))
-        {
-            Ok(value) if !value.trim().is_empty() => value,
-            _ => return Ok(None),
+        let api_key = std::env::var("AXON_EMBEDDING_API_KEY").ok();
+        let base_url = std::env::var("AXON_EMBEDDING_BASE_URL").ok();
+        let model = std::env::var("AXON_EMBEDDING_MODEL").ok();
+        let (api_key, base_url, model) = match (api_key, base_url, model) {
+            (None, None, None) => return Ok(None),
+            (Some(key), Some(base), Some(model))
+                if !key.trim().is_empty()
+                    && !base.trim().is_empty()
+                    && !model.trim().is_empty() =>
+            {
+                (key, base, model)
+            }
+            _ => return Err(MemoryVectorProviderError::ProviderUnavailable),
         };
-        let base_url = std::env::var("AXON_EMBEDDING_BASE_URL")
-            .unwrap_or_else(|_| "https://api.openai.com/v1".to_owned());
-        let model = std::env::var("AXON_EMBEDDING_MODEL")
-            .unwrap_or_else(|_| "text-embedding-3-small".to_owned());
         let endpoint = format!("{}/embeddings", base_url.trim_end_matches('/'));
         let model_version = format!("openai-compatible:{}", model);
         let client = reqwest::Client::builder()
