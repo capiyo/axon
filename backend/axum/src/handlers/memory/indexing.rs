@@ -58,6 +58,11 @@ pub async fn prepare_handover(
         ));
     }
     require_agent_owner(&state, user.user_id, workspace_id, agent_id).await?;
+    if let Some(project_id) = input.project_id {
+        if !state.is_project_member(workspace_id, project_id, user.user_id).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership."))? {
+            return Err(error(StatusCode::FORBIDDEN, "Project membership is required for this handover."));
+        }
+    }
     if let Some(task_id) = input.task_id {
         let tasks = state.tasks.read().await;
         if !tasks.get(&task_id).is_some_and(|task| {
