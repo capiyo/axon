@@ -360,27 +360,40 @@ async fn execute_discussion_stage(
             run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
             return Err(api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."));
         }
-        let graph = match crate::task_graph::TaskGraph::from_planner(run.id, planned_nodes) {
-            Ok(graph) => graph,
-            Err(_) => {
-                record_invalid_structured_output(
-                    &mut run,
-                    crate::supervisor::ProviderCallStage::Planner,
-                    planner_model_id,
-                    None,
-                );
-                run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
-                return Err(api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."));
-            }
-        };
-        let store = state.task_graph_store.as_ref().ok_or_else(|| {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
-        })?;
+        if crate::task_graph::TaskGraph::from_planner(run.id, planned_nodes).is_err() {
+            record_invalid_structured_output(
+                &mut run,
+                crate::supervisor::ProviderCallStage::Planner,
+                planner_model_id,
+                None,
+            );
+            run = persist_run(state, user, run, "supervisor_run.planner_invalid_output").await?;
+            return Err(api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."));
+        }
+        run.planner_model_id = Some(planner_model_id);
+        // Persist planner ownership before creating the graph document. Startup
+        // recovery can then route this run only through the contract-gated flow.
+        run = persist_run(state, user, run, "supervisor_run.planned").await?;
+    }
+
+    let store = state.task_graph_store.as_ref().ok_or_else(|| {
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
+    })?;
+    let existing_graph = store.load(run.id).await.map_err(|_| {
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "The planned task graph could not be loaded.")
+    })?;
+    if let Some(graph) = existing_graph {
+        let expected = run.planned_nodes.iter().map(|node| node.id).collect::<std::collections::BTreeSet<_>>();
+        let actual = graph.nodes.keys().copied().collect::<std::collections::BTreeSet<_>>();
+        if expected != actual {
+            return Err(api_error(StatusCode::CONFLICT, "The persisted task graph does not match the planner graph stored on the run."));
+        }
+    } else {
+        let graph = crate::task_graph::TaskGraph::from_planner(run.id, run.planned_nodes.clone())
+            .map_err(|_| api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."))?;
         store.save(&graph).await.map_err(|_| {
             api_error(StatusCode::INTERNAL_SERVER_ERROR, "The planned task graph could not be persisted.")
         })?;
-        run.planner_model_id = Some(planner_model_id);
-        run = persist_run(state, user, run, "supervisor_run.planned").await?;
     }
 
     let provider_list = providers.values().cloned().collect::<Vec<_>>();
