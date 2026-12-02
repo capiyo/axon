@@ -91,6 +91,8 @@ pub struct QoinMemoryScoringConfig {
     pub minimum_alignment: f64,
     pub maximum_angle_radians: f64,
     pub minimum_magnitude: f64,
+    pub max_reference_chars: usize,
+    pub max_memories: usize,
     /// Dimensions are registered per model version; no global vector width.
     pub model_dimensions: BTreeMap<String, usize>,
 }
@@ -133,6 +135,8 @@ impl Default for QoinMemoryScoringConfig {
             minimum_alignment: 0.15,
             maximum_angle_radians: 1.42,
             minimum_magnitude: 0.05,
+            max_reference_chars: 12_000,
+            max_memories: 12,
             model_dimensions,
         }
     }
@@ -157,6 +161,8 @@ impl QoinMemoryScoringConfig {
             || !(0.0..=PI).contains(&self.maximum_angle_radians)
             || !self.minimum_magnitude.is_finite()
             || self.minimum_magnitude < 0.0
+            || !(256..=96_000).contains(&self.max_reference_chars)
+            || !(1..=100).contains(&self.max_memories)
             || self.model_dimensions.iter().any(|(version, dimension)| {
                 version.trim().is_empty() || *dimension == 0 || *dimension > 4096
             })
