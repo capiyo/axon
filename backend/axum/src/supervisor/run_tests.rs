@@ -470,7 +470,14 @@ fn ecommerce_nodes() -> Vec<PlannerTaskNode> {
         SpecialistRole::DatabaseSchema,
         SpecialistRole::Security,
     ].into_iter().map(|role| {
-        let key = role_name(role);
+        let key = match role {
+            SpecialistRole::Frontend => "frontend",
+            SpecialistRole::Backend => "backend",
+            SpecialistRole::Design => "design",
+            SpecialistRole::DatabaseSchema => "database_schema",
+            SpecialistRole::Security => "security",
+            SpecialistRole::Generic => "generic",
+        };
         let mut node = PlannerTaskNode::new(key, format!("Implement the {key} part of an ecommerce site"));
         node.specialist_role = role;
         node.deliverable = Some(Deliverable {
