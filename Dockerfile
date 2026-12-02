@@ -11,6 +11,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=builder /app/target/release/future-api /usr/local/bin/future-api
-ENV FORUM_HOST=0.0.0.0
+ENV FUTURE_HOST=0.0.0.0
 EXPOSE 10000
 CMD ["future-api"]
