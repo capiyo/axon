@@ -31,7 +31,7 @@ services:
     buildCommand: npm install && npm run build
     staticPublishPath: dist
     envVars:
-      - key: VITE_FORUM_API_URL
+      - key: VITE_FUTURE_API_URL
         value: https://future-api.onrender.com
       - key: VITE_FIREBASE_API_KEY
         value: AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY
