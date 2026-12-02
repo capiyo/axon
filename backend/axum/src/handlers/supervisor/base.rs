@@ -326,7 +326,7 @@ async fn persist_contract_memory(
     state: &AppState,
     run: &mut SupervisorRun,
 ) -> ApiResult<()> {
-    let Some(contract) = run.contract.as_ref() else {
+    let Some(contract) = run.contract.clone() else {
         return Ok(());
     };
     if run.contract_memory_id == Some(contract.id) {
@@ -342,13 +342,13 @@ async fn persist_contract_memory(
         .memory_vector_provider
         .clone()
         .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
-    let content = serde_json::to_string_pretty(contract).map_err(|_| {
+    let content = serde_json::to_string_pretty(&contract).map_err(|_| {
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The shared contract could not be serialized.",
         )
     })?;
-    let value_payload = serde_json::to_value(contract).map_err(|_| {
+    let value_payload = serde_json::to_value(&contract).map_err(|_| {
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The shared contract could not be serialized.",
