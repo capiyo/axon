@@ -3,7 +3,7 @@
 ## Task intake and discovery
 
 Both ordinary task creation and supervisor-run creation refresh every active provider whose
-registry record has `discovery_enabled: true`. Axon calls only the provider's explicitly
+registry record has `discovery_enabled: true`. Future calls only the provider's explicitly
 configured JSON catalog and optional pricing endpoint; it does not crawl arbitrary websites.
 
 Newly seen models are written to MongoDB as `Candidate` records with `healthy: false`.
@@ -19,7 +19,7 @@ a discovered candidate is treated as a storage failure.
 ## Assignment and execution
 
 A supervisor run persists its role-to-model assignment decisions before execution starts. When
-assignments exist, Axon starts the execution pipeline in the background:
+assignments exist, Future starts the execution pipeline in the background:
 
 1. Checklist writers produce independent proposals.
 2. Workers execute against the merged checklist.

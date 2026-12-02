@@ -4,9 +4,9 @@
 
 ## Identity and ownership
 
-- A Firebase UID maps to one Axon user through the unique (provider, subject) identity pair.
+- A Firebase UID maps to one Future user through the unique (provider, subject) identity pair.
 - The user owns workspaces through explicit membership records; the personal workspace is not inferred from the UID.
-- A deletion request must resolve the Firebase UID to the Axon user and enumerate every workspace membership before any data is removed.
+- A deletion request must resolve the Firebase UID to the Future user and enumerate every workspace membership before any data is removed.
 
 ## Proposed deletion workflow
 
@@ -20,9 +20,9 @@
 
 ## Audit-log and erasure policy
 
-The audit table is append-only. Audit metadata must not contain access tokens, message bodies, prompts, artifact contents, email addresses, or other pasted user text. Audit actor identifiers are Axon user IDs, not Firebase UIDs.
+The audit table is append-only. Audit metadata must not contain access tokens, message bodies, prompts, artifact contents, email addresses, or other pasted user text. Audit actor identifiers are Future user IDs, not Firebase UIDs.
 
-Before implementing deletion, decide and document the legal retention treatment for immutable audit rows. The current schema stores the Axon actor UUID in those rows, so deleting the users row does not erase that historical identifier. The preferred design is to retain only a non-reversible/pseudonymous actor reference where a documented security or legal retention basis requires it, while deleting the identity mapping and all operational user data. If strict erasure is required for a category of audit data, the audit architecture and immutability policy must be reconciled explicitly before launch; do not silently mutate the append-only log.
+Before implementing deletion, decide and document the legal retention treatment for immutable audit rows. The current schema stores the Future actor UUID in those rows, so deleting the users row does not erase that historical identifier. The preferred design is to retain only a non-reversible/pseudonymous actor reference where a documented security or legal retention basis requires it, while deleting the identity mapping and all operational user data. If strict erasure is required for a category of audit data, the audit architecture and immutability policy must be reconciled explicitly before launch; do not silently mutate the append-only log.
 
 ## Reliability and safety requirements
 

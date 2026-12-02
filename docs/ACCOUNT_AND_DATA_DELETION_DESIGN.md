@@ -4,7 +4,7 @@
 
 ## Goals
 
-- A user can request deletion of their Axon account and personal data.
+- A user can request deletion of their Future account and personal data.
 - A request is authenticated and requires recent Firebase reauthentication.
 - Firebase refresh tokens are revoked and the Firebase account is deleted through a trusted server-side Admin SDK integration.
 - Workspace ownership, invitations, audit integrity and legal retention are handled explicitly rather than by cascading blind deletes.
@@ -12,7 +12,7 @@
 ## Proposed lifecycle
 
 1. **Request:** authenticated user submits a deletion request after recent reauthentication. Create an idempotent deletion request with a request ID, requester user ID, timestamp and policy version.
-2. **Quarantine:** mark the Axon user as deletion_pending; block new sessions and mutations. Revoke Firebase refresh tokens. Never accept a client-supplied UID as the deletion target.
+2. **Quarantine:** mark the Future user as deletion_pending; block new sessions and mutations. Revoke Firebase refresh tokens. Never accept a client-supplied UID as the deletion target.
 3. **Workspace resolution:** for each workspace membership, determine whether the user is the sole owner, one of several owners, or a member. Require ownership transfer or an explicit workspace deletion policy before deleting a sole-owner workspace.
 4. **Data erasure:** delete or irreversibly anonymize user-owned profile data, chat content, approved memory, attachments and other personal content according to the retention policy. Remove invitations and memberships created solely by the user where appropriate. Preserve shared workspace content owned by other members.
 5. **Audit preservation:** audit rows remain append-only. Replace direct identity references with a non-reversible deletion subject/tombstone where retention law permits; retain only the minimum event metadata required for security and legal obligations. Never copy chat text into audit metadata.
