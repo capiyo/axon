@@ -34,7 +34,7 @@ The requested supervisor, task-graph, model-registry, provider, Qoin, memory, ch
 
 ## Phase 3 — independent verification
 
-**Implementation:** present; CI validation pending for the latest commit.
+**Implementation:** present; latest Rust validation is not yet green.
 
 - The checker is selected through the model registry and must differ by model ID from the planner and every reviewed worker. A distinct provider is preferred where available.
 - If no eligible checker or checker runtime exists, the run is persisted as `needs_human`; it is not silently assigned a participant model.
@@ -45,7 +45,7 @@ The requested supervisor, task-graph, model-registry, provider, Qoin, memory, ch
 
 ## Phase 4 — Qoin memory links
 
-**Implementation:** present; MongoDB-backed integration test added, CI validation pending.
+**Implementation:** present; MongoDB-backed integration test added. The prior CI run passed the link assertions but failed in test-database cleanup with MongoDB `NamespaceNotFound` for the absent legacy `entities` collection. Cleanup now treats that empty-database condition as best-effort; the corrected test has not yet been rerun.
 
 - `memory_links` is created and indexed through the existing MongoDB index-migration path. The unique key is `(from_id, to_id, kind)`; writes are upserts.
 - Similar-chat links are generated in the background only for the same workspace, owner and vector model version. Candidate vectors must pass the existing Qoin memory minimum-alignment, maximum-angle and minimum-magnitude policy. Results are top-K bounded.
@@ -57,7 +57,7 @@ The requested supervisor, task-graph, model-registry, provider, Qoin, memory, ch
 
 ## Phase 5 — API and clients
 
-**Implementation:** present; CI validation pending for the latest commit.
+**Implementation:** present; frontend and mobile checks passed in the last completed CI run; latest-head validation remains pending.
 
 - Authenticated workspace-member routes expose contract, discussion transcript, deliverable status and source-chat links under the supervisor run routes.
 - Run ownership and source-chat ownership are checked. Out-of-scope resources return 404.
@@ -66,13 +66,13 @@ The requested supervisor, task-graph, model-registry, provider, Qoin, memory, ch
 
 ## Phase 6 — documentation and proof
 
-**Implementation:** present; CI validation pending for the latest commit.
+**Implementation:** present; the mock-provider full-flow integration test passed in the last completed Rust test run. The run reported 177 passed and one failed (the MongoDB test cleanup issue described above). The cleanup fix is committed but has no subsequent CI result yet.
 
 - `docs/ARCHITECTURE.md` describes the executable MongoDB/Firebase/provider-neutral architecture and internal Qoin boundary.
 - `docs/decisions/ADR-0004` through `ADR-0007` record checker/repair, memory links, read API and integration-test scope decisions.
 - The mock-provider ecommerce flow test exercises five roles, discussion, contract, workers, an independent checker failure, targeted repair, final pass, accepted memory records and structural links.
 - That full-flow test uses a deterministic in-memory memory sink. It verifies orchestration state and the accepted-memory/link contract, but does not pretend to exercise the production MongoDB persistence adapter. The MongoDB-backed chat-link integration test separately exercises the real adapter in CI.
-- The final `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test`, web typecheck/lint and mobile typecheck/lint results must be read from the latest completed CI run. No passing result is claimed before then.
+- The CI workflow now runs `cargo fmt --all`, `cargo build --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and web/mobile checks. The last completed run was for an earlier head (`368e6ed9`) and failed only at MongoDB test-database cleanup after 177 tests passed; frontend, mobile, Tauri and Python jobs passed. The cleanup fix (`e59b975a`) and strict build/lint workflow update (`730e2645`) are newer than that run and remain unverified because no workflow run has been reported for the latest head. This environment has no Rust toolchain and no external network access, so local cargo validation is unavailable. No all-green result is claimed.
 
 ## Known gaps
 
