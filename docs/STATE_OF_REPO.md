@@ -156,3 +156,19 @@ This section is a reconnaissance record only. It does not claim that any new orc
 
 The tests are written but have not been executed. No Phase 1 behavior is marked TESTED or VALIDATED until Rust formatting, compilation, Clippy and tests run successfully on the exact phase commit.
 
+## Future orchestration flow — Phase 2 implementation status (2026-12-02)
+
+**Status: WRITTEN; execution checks not yet run.**
+
+- Added the persisted `Discussing` run status between checklist merge and worker execution. Quick, Normal and Important assignment levels now all include planner, worker and supervisor/checker slots.
+- The supervisor run stores its effective assignment profile, planner model ID, specialist assignments, planned nodes, discussion round/transcript, contract draft, immutable installed contract reference and structured provider failures. New fields default safely when reading legacy run documents.
+- The automatic run path now selects the planner from the existing model registry, asks for structured planner nodes, assigns each explicit specialist role through registry capabilities, and stores the task graph.
+- Discussion is bounded to two rounds by default and 16,000 serialized proposal characters per round. Round one gathers proposals; round two receives the other specialists' first-round proposals. Endpoint, schema, auth and naming disagreements are merged deterministically into stable conflict keys.
+- Remaining conflicts invoke a model-registry arbiter whose model ID is excluded from the planner and all discussion participants. Provider diversity is preferred when another provider is eligible. Each resolution stores the arbiter model ID and rationale.
+- The contract is installed before worker execution, versioned, persisted through the immutable `MemoryDocumentRepository` as `task_shared`, and indexed with the configured QKV provider or the lexical default. Worker submission is rejected without the contract.
+- Specialist workers execute dependency-ready task-graph nodes, receive the shared contract as untrusted REFERENCE DATA, and must return a structured deliverable declaring the exact contract item identifiers they implemented. Artifacts and graph checkpoints are persisted for recovery.
+- Planner, discussion, arbiter and worker provider calls use a 90-second timeout and at most one retry. Provider failures and invalid structured outputs are recorded as typed metadata without prompt or message text.
+- Added tests for the discussion round cap, arbiter independence/resolution, contract gating/immutability, provider failure metadata, and the two-round fixture used by existing supervisor run tests. Phase 1 tests remain in place.
+
+The Phase 2 code and tests are written but have not been executed. The existing supervisor review stage is still the legacy review path; per-deliverable independent checking, targeted repair, persisted chat links, new read routes, client status/contract UI, and the full mock-provider integration test remain for later phases.
+
