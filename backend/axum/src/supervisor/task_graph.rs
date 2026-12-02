@@ -494,6 +494,7 @@ impl TaskGraph {
         }
         node.last_error = Some(error.into().chars().take(2_000).collect());
         node.assigned_agent_id = None;
+        node.assigned_model_id = None;
         node.state = if node.attempts < node.max_attempts {
             NodeState::Pending
         } else {
