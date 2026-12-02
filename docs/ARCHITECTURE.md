@@ -102,5 +102,5 @@ Optional Firebase push-delivery credentials control FCM delivery; their absence 
 
 - The supervisor run coordinator still uses process-local coordination for planning/discussion. Task-graph worker execution is protected by its persisted lease/fencing protocol; planning/discussion do not yet have an equivalent distributed lease.
 - Semantic embeddings are optional. Lexical QKV is the default and has weaker semantic recall.
-- The full mock-provider integration test for the complete ecommerce -> five specialists -> discussion -> contract -> worker -> independent checker -> repair -> accepted memory/link flow remains outstanding.
+- A deterministic mock-provider ecommerce flow test now covers five specialists, discussion, contract, workers, an independent checker failure, targeted repair, final acceptance and the expected accepted-memory/link records. Its memory sink is in-memory; a separate MongoDB-backed test exercises actual chat-link persistence, owner/workspace isolation and idempotent backfill.
 - The implementation branch still requires `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test`, web typecheck/lint and mobile typecheck/lint to pass before merge/deployment. No passing result is claimed until CI reports it.
