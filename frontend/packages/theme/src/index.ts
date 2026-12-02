@@ -1,4 +1,4 @@
-/** Axon brand tokens. Keep platform color values centralized in this package. */
+/** Future brand tokens. Keep platform color values centralized in this package. */
 export type ThemeMode = "light" | "dark" | "system";
 
 const brand = {
@@ -44,7 +44,7 @@ export const axonThemes = {
   },
 } as const;
 
-export type AxonTheme = typeof axonThemes.light | typeof axonThemes.dark;
-export type AxonPalette = AxonTheme["color"];
+export type FutureTheme = typeof axonThemes.light | typeof axonThemes.dark;
+export type FuturePalette = FutureTheme["color"];
 export const axonTheme = axonThemes.dark;
-export const getAxonTheme = (mode: Exclude<ThemeMode, "system">): AxonTheme => axonThemes[mode];
+export const getFutureTheme = (mode: Exclude<ThemeMode, "system">): FutureTheme => axonThemes[mode];
