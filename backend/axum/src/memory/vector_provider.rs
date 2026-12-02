@@ -267,7 +267,7 @@ mod tests {
 
     #[tokio::test]
     async fn punctuation_only_text_is_rejected() {
-        let provider = LexicalMemoryVectorProvider;
+        let provider = LexicalMemoryVectorProvider::default();
         assert_eq!(
             provider.key_for_text("... !!! ---").await.unwrap_err(),
             MemoryVectorProviderError::EmptyQuery
