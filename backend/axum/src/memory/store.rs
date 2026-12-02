@@ -1813,7 +1813,9 @@ mod memory_link_tests {
             memory.index_chat_message(workspace, owner, chat_b, message_b, "user", same, created_at, &provider).await.unwrap();
             assert_eq!(memory.links_for_entity(workspace, owner, message_b).await.unwrap().len(), 1);
         }.await;
-        backend.database().drop(None).await.unwrap();
+        // The memory store may never create its legacy `entities` collection;
+        // MongoDB reports NamespaceNotFound when dropping that empty test DB.
+        let _ = backend.database().drop(None).await;
         result;
     }
 
