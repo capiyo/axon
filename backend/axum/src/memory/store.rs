@@ -130,9 +130,11 @@ fn rank_similar_chat_vectors(
     minimum_magnitude: f64,
     top_k: usize,
     excluded_message_id: Uuid,
+    excluded_chat_id: &str,
 ) -> Vec<(f64, MongoChatMessageVectorDocument)> {
     let mut ranked = candidates.into_iter().filter_map(|candidate| {
         if candidate.message_id == excluded_message_id.to_string()
+            || candidate.chat_id == excluded_chat_id
             || candidate.model_version != source.model_version
             || candidate.values.len() != source.values.len()
         {
@@ -968,7 +970,7 @@ impl MongoMemoryRepository {
             alignment_policy.minimum_alignment,
             alignment_policy.maximum_angle_radians,
             alignment_policy.minimum_magnitude,
-            top_k, message_id,
+            top_k, message_id, &source.chat_id,
         );
         for (score, candidate) in candidates {
             let to_id = Uuid::parse_str(&candidate.message_id).map_err(|_| MemoryStoreError::NotFound)?;
@@ -1660,7 +1662,7 @@ mod memory_link_tests {
         let unrelated = chat_message(Uuid::new_v4(), workspace, owner, &[0.0, 1.0, 0.0], "lexical-v1");
         let incompatible = chat_message(Uuid::new_v4(), workspace, owner, &[1.0, 0.0, 0.0], "semantic-v2");
         let ranked = rank_similar_chat_vectors(
-            &source, vec![similar.clone(), unrelated, incompatible], 0.15, 1.42, 0.05, 5, source_id,
+            &source, vec![similar.clone(), unrelated, incompatible], 0.15, 1.42, 0.05, 5, source_id, &Uuid::new_v4().to_string(),
         );
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].1.message_id, similar.message_id);
