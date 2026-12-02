@@ -162,6 +162,16 @@ pub fn qkv_attention(
     for weight in &mut attention {
         *weight /= query.heads as f64;
     }
+    // Candidate softmax probabilities are a distribution, so each probability
+    // shrinks as the corpus grows. Calibrate within this query before blending
+    // metadata, preserving relative attention while keeping the strongest hit
+    // at 1.0 regardless of candidate count.
+    let maximum_attention = attention.iter().copied().fold(0.0_f64, f64::max);
+    if maximum_attention > f64::EPSILON {
+        for weight in &mut attention {
+            *weight = (*weight / maximum_attention).clamp(0.0, 1.0);
+        }
+    }
 
     let mut scored = Vec::with_capacity(memories.len());
     for (index, memory) in memories.iter().enumerate() {
