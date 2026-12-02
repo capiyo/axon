@@ -289,6 +289,7 @@ pub async fn create_run(
         curated_model_ids,
     };
     run.assignment_category = Some(profile.category.clone());
+    run.assignment_profile = Some(profile.clone());
     let risk = task_risk_score(&run.title, &run.objective);
     let ambiguity = task_ambiguity(&run.title, &run.objective);
     let policy_escalated =
@@ -459,6 +460,11 @@ pub async fn create_run(
             } else {
                 Some(notices.join(" "))
             };
+            run.planner_model_id = plan
+                .decisions
+                .iter()
+                .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
+                .map(|decision| decision.chosen_model_id);
             run.assignment_decisions = plan.decisions;
         }
         Err(error) => {
