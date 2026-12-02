@@ -14,10 +14,10 @@ pub enum ConfigError {
     InvalidInteger(&'static str),
     #[error("{0} must not be empty")]
     EmptyValue(&'static str),
-    #[error("AXON_MONGODB_URI is required; MongoDB is the only supported backend")]
+    #[error("FORUM_MONGODB_URI is required; MongoDB is the only supported backend")]
     MissingMongoUri,
     #[error(
-        "AXON_QOIN_MEMORY_SCORING_CONFIG must contain a valid versioned Qoin scoring configuration"
+        "FORUM_QOIN_MEMORY_SCORING_CONFIG must contain a valid versioned Qoin scoring configuration"
     )]
     InvalidQoinScoringConfig,
 }
@@ -55,38 +55,38 @@ pub struct BackendConfig {
 
 impl BackendConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let environment = env::var("AXON_ENV").unwrap_or_default();
+        let environment = env::var("FORUM_ENV").unwrap_or_default();
         // MongoDB is the required persistence backend in every environment.
         let required = mongo_is_required(
             &environment,
-            env::var("AXON_MEMORY_DOCUMENTS_REQUIRED").ok().as_deref(),
+            env::var("FORUM_MEMORY_DOCUMENTS_REQUIRED").ok().as_deref(),
         )?;
-        let mongo_uri = env::var("AXON_MONGODB_URI").ok();
+        let mongo_uri = env::var("FORUM_MONGODB_URI").ok();
         let mongo = match mongo_uri {
             Some(uri) => {
                 if uri.trim().is_empty() {
-                    return Err(ConfigError::EmptyValue("AXON_MONGODB_URI"));
+                    return Err(ConfigError::EmptyValue("FORUM_MONGODB_URI"));
                 }
                 let database =
-                    env::var("AXON_MONGODB_DATABASE").unwrap_or_else(|_| "axon".to_owned());
-                let collection = env::var("AXON_MONGODB_COLLECTION")
+                    env::var("FORUM_MONGODB_DATABASE").unwrap_or_else(|_| "forum".to_owned());
+                let collection = env::var("FORUM_MONGODB_COLLECTION")
                     .unwrap_or_else(|_| "memory_documents".to_owned());
                 if database.trim().is_empty() {
-                    return Err(ConfigError::EmptyValue("AXON_MONGODB_DATABASE"));
+                    return Err(ConfigError::EmptyValue("FORUM_MONGODB_DATABASE"));
                 }
                 if collection.trim().is_empty() {
-                    return Err(ConfigError::EmptyValue("AXON_MONGODB_COLLECTION"));
+                    return Err(ConfigError::EmptyValue("FORUM_MONGODB_COLLECTION"));
                 }
                 Some(MongoSettings {
                     uri,
                     database,
                     collection,
-                    connect_timeout: duration_from_env("AXON_MONGODB_CONNECT_TIMEOUT_MS", 10_000)?,
+                    connect_timeout: duration_from_env("FORUM_MONGODB_CONNECT_TIMEOUT_MS", 10_000)?,
                     server_selection_timeout: duration_from_env(
-                        "AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS",
+                        "FORUM_MONGODB_SERVER_SELECTION_TIMEOUT_MS",
                         5_000,
                     )?,
-                    max_pool_size: integer_from_env("AXON_MONGODB_MAX_POOL_SIZE", 20, 1, 500)?,
+                    max_pool_size: integer_from_env("FORUM_MONGODB_MAX_POOL_SIZE", 20, 1, 500)?,
                 })
             }
             None if required => return Err(ConfigError::MissingMongoUri),
@@ -94,7 +94,7 @@ impl BackendConfig {
         };
 
         let (qoin_memory_scoring, qoin_algorithm_scoring) =
-            match env::var("AXON_QOIN_MEMORY_SCORING_CONFIG") {
+            match env::var("FORUM_QOIN_MEMORY_SCORING_CONFIG") {
                 Ok(serialized) => parse_qoin_memory_configs(&serialized)?,
                 Err(_) => (QoinScoringConfig::default(), QoinMemoryScoringConfig::default()),
             };
@@ -118,7 +118,7 @@ fn parse_bool(name: &'static str, value: &str) -> Result<bool, ConfigError> {
 fn mongo_is_required(environment: &str, override_value: Option<&str>) -> Result<bool, ConfigError> {
     if let Some(value) = override_value {
         // Validate the legacy setting, but never permit it to disable MongoDB.
-        let _ = parse_bool("AXON_MEMORY_DOCUMENTS_REQUIRED", value)?;
+        let _ = parse_bool("FORUM_MEMORY_DOCUMENTS_REQUIRED", value)?;
     }
     let _ = environment;
     Ok(true)
