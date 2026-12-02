@@ -21,7 +21,7 @@ const semantic = {
 export const agentRoleColors = { supervisor: "#1D4ED8", assistant: "#1D4ED8", memory: brand.violet, context: brand.violet, frontend: brand.cyan, design: brand.cyan, backend: brand.indigo, architecture: brand.indigo, qaPassing: semantic.success, qaFailing: semantic.error } as const;
 export const agentRoleTextColors = { supervisor: brand.blue, assistant: brand.blue, memory: "#6D28D9", context: "#6D28D9", frontend: brand.blue, design: brand.blue, backend: brand.indigo, architecture: brand.indigo, qaPassing: "#047857", qaFailing: "#B91C1C" } as const;
 
-export const axonThemes = {
+export const futureThemes = {
   light: {
     ...brand,
     effects: { shadow: "#000000", overlay: "rgba(0,0,0,0.52)" },
@@ -44,7 +44,7 @@ export const axonThemes = {
   },
 } as const;
 
-export type FutureTheme = typeof axonThemes.light | typeof axonThemes.dark;
+export type FutureTheme = typeof futureThemes.light | typeof futureThemes.dark;
 export type FuturePalette = FutureTheme["color"];
-export const axonTheme = axonThemes.dark;
-export const getFutureTheme = (mode: Exclude<ThemeMode, "system">): FutureTheme => axonThemes[mode];
+export const futureTheme = futureThemes.dark;
+export const getFutureTheme = (mode: Exclude<ThemeMode, "system">): FutureTheme => futureThemes[mode];
