@@ -125,7 +125,9 @@ fn verification_label(value: crate::memory_system::Verification) -> &'static str
 fn rank_similar_chat_vectors(
     source: &crate::memory_architecture::QoinVector,
     candidates: Vec<MongoChatMessageVectorDocument>,
-    threshold: f64,
+    minimum_alignment: f64,
+    maximum_angle_radians: f64,
+    minimum_magnitude: f64,
     top_k: usize,
     excluded_message_id: Uuid,
 ) -> Vec<(f64, MongoChatMessageVectorDocument)> {
@@ -136,8 +138,14 @@ fn rank_similar_chat_vectors(
         {
             return None;
         }
+        let source_magnitude = source.values.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+        let candidate_magnitude = candidate.values.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
         let score = cosine_similarity(&source.values, &candidate.values);
-        (score >= threshold).then_some((score, candidate))
+        let angle = score.clamp(-1.0, 1.0).acos();
+        (source_magnitude >= minimum_magnitude
+            && candidate_magnitude >= minimum_magnitude
+            && score >= minimum_alignment
+            && angle <= maximum_angle_radians).then_some((score, candidate))
     }).collect::<Vec<_>>();
     ranked.sort_by(|left, right| {
         right.0.total_cmp(&left.0).then_with(|| left.1.message_id.cmp(&right.1.message_id))
@@ -944,12 +952,18 @@ impl MongoMemoryRepository {
             scope,
             mongodb::options::FindOptions::builder().sort(mongodb::bson::doc! { "created_at": -1 }).limit(Some(5_000)).build(),
         ).await.map_err(Self::db_error)?;
-        let threshold = crate::memory_intelligence::QoinScoringConfig::default().strong_semantic_similarity_threshold;
+        let alignment_policy = crate::qoin_algorithm::QoinMemoryScoringConfig::default();
         let mut candidate_documents = Vec::new();
         while let Some(candidate) = cursor.try_next().await.map_err(Self::db_error)? {
             candidate_documents.push(candidate);
         }
-        let candidates = rank_similar_chat_vectors(&source_key, candidate_documents, threshold, top_k, message_id);
+        let candidates = rank_similar_chat_vectors(
+            &source_key, candidate_documents,
+            alignment_policy.minimum_alignment,
+            alignment_policy.maximum_angle_radians,
+            alignment_policy.minimum_magnitude,
+            top_k, message_id,
+        );
         for (score, candidate) in candidates {
             let to_id = Uuid::parse_str(&candidate.message_id).map_err(|_| MemoryStoreError::NotFound)?;
             self.upsert_link(MemoryLink {
@@ -1640,11 +1654,11 @@ mod memory_link_tests {
         let unrelated = chat_message(Uuid::new_v4(), workspace, owner, &[0.0, 1.0, 0.0], "lexical-v1");
         let incompatible = chat_message(Uuid::new_v4(), workspace, owner, &[1.0, 0.0, 0.0], "semantic-v2");
         let ranked = rank_similar_chat_vectors(
-            &source, vec![similar.clone(), unrelated, incompatible], 0.75, 5, source_id,
+            &source, vec![similar.clone(), unrelated, incompatible], 0.15, 1.42, 0.05, 5, source_id,
         );
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].1.message_id, similar.message_id);
-        assert!(ranked[0].0 >= 0.75);
+        assert!(ranked[0].0 >= 0.15);
     }
 
     #[test]
