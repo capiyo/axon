@@ -34,6 +34,7 @@ fn finish_discussion(run: &mut SupervisorRun) {
     }
     let node_ids = nodes.iter().map(|node| node.id).collect::<Vec<_>>();
     run.set_planned_nodes(nodes).unwrap();
+    assert_eq!(run.status, SupervisorRunStatus::Discussing);
     let model_ids = [Uuid::new_v4(), Uuid::new_v4()];
     for round in 1..=2 {
         for (index, node_id) in node_ids.iter().enumerate() {
@@ -96,7 +97,7 @@ fn supervisor_run_advances_only_after_each_independent_stage() {
     run.submit_checklist(proposal("writer-a")).unwrap();
     assert_eq!(run.status, SupervisorRunStatus::CollectingChecklists);
     run.submit_checklist(proposal("writer-b")).unwrap();
-    assert_eq!(run.status, SupervisorRunStatus::Discussing);
+    assert_eq!(run.status, SupervisorRunStatus::ReadyForWorkers);
     finish_discussion(&mut run);
     assert_eq!(run.status, SupervisorRunStatus::ReadyForWorkers);
 
