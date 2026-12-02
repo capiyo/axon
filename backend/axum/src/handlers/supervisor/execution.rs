@@ -408,7 +408,20 @@ async fn execute_discussion_stage(
             node.specialist_role,
             &excluded_model_ids,
             &std::collections::BTreeSet::new(),
-        ).ok_or_else(|| api_error(
+        ).or_else(|| {
+            // Prefer distinct specialist models, but allow a capable model to
+            // serve multiple roles when the registry has no separate candidate.
+            let planner_only = std::collections::BTreeSet::from([planner_model_id]);
+            crate::model_registry::assign_specialist_model(
+                &profile,
+                &provider_list,
+                &model_list,
+                &stats,
+                node.specialist_role,
+                &planner_only,
+                &std::collections::BTreeSet::new(),
+            )
+        }).ok_or_else(|| api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "No approved model has the explicit capability required by a planned specialist role.",
         ))?;
