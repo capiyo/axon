@@ -376,9 +376,7 @@ async fn execute_discussion_stage(
         let store = state.task_graph_store.as_ref().ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
         })?;
-        save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, "The planned task graph could not be persisted.")
-        })?;
+        save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
         run.planner_model_id = Some(planner_model_id);
         run = persist_run(state, user, run, "supervisor_run.planned").await?;
     }
@@ -814,9 +812,7 @@ async fn execute_specialist_workers_fenced(
         api_error(StatusCode::CONFLICT, "The planned task graph is missing.")
     })?;
     if graph.recover_interrupted_nodes() > 0 {
-        save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-            api_error(StatusCode::INTERNAL_SERVER_ERROR, "Interrupted specialist work could not be recovered.")
-        })?;
+        save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
     }
 
     let accepted_artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|_| {
@@ -910,9 +906,7 @@ async fn execute_specialist_workers_fenced(
             if let Some(stored_node) = graph.nodes.get_mut(&planned.id) {
                 stored_node.assigned_model_id = Some(assigned_model_id);
             }
-            save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-                api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist execution state could not be checkpointed.")
-            })?;
+            save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
 
             let checklist_reference = run.merged_checklist.iter().map(|item| {
                 format!(
@@ -957,9 +951,7 @@ async fn execute_specialist_workers_fenced(
                     graph.mark_failed(planned.id, "specialist_provider_failed_after_bounded_retries").map_err(|_| {
                         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist failure state could not be recorded.")
                     })?;
-                    save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-                        api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist failure state could not be persisted.")
-                    })?;
+                    save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
                     run = persist_run(state, user, run, "supervisor_run.worker_provider_failed").await?;
                     return Err(error);
                 }
@@ -970,9 +962,7 @@ async fn execute_specialist_workers_fenced(
                     graph.mark_failed(planned.id, "specialist_returned_invalid_structured_output").map_err(|_| {
                         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist validation failure could not be recorded.")
                     })?;
-                    save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-                        api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist validation failure could not be persisted.")
-                    })?;
+                    save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
                     record_invalid_structured_output(
                         &mut run,
                         crate::supervisor::ProviderCallStage::Worker,
@@ -996,9 +986,7 @@ async fn execute_specialist_workers_fenced(
                 graph.mark_failed(planned.id, "specialist_deliverable_failed_contract_validation").map_err(|_| {
                     api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist contract-validation failure could not be recorded.")
                 })?;
-                save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-                    api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist contract-validation failure could not be persisted.")
-                })?;
+                save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
                 record_invalid_structured_output(
                     &mut run,
                     crate::supervisor::ProviderCallStage::Worker,
@@ -1030,9 +1018,7 @@ async fn execute_specialist_workers_fenced(
                 graph.mark_failed(planned.id, "specialist_deliverable_exceeded_size_limit").map_err(|_| {
                     api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist size failure could not be recorded.")
                 })?;
-                save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-                    api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist size failure could not be persisted.")
-                })?;
+                save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
                 return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist deliverable exceeded the maximum artifact size."));
             }
             let artifact = crate::model::Artifact {
@@ -1077,9 +1063,7 @@ async fn execute_specialist_workers_fenced(
             graph.mark_succeeded(planned.id, vec![artifact.id]).map_err(|_| {
                 api_error(StatusCode::INTERNAL_SERVER_ERROR, "A specialist task checkpoint could not be completed.")
             })?;
-            save_task_graph_fenced(store, &graph, owner_id, fencing_token).await.map_err(|_| {
-                api_error(StatusCode::INTERNAL_SERVER_ERROR, "A completed specialist task could not be checkpointed.")
-            })?;
+            save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
             run.submit_worker_result(WorkerResult {
                 worker_id,
                 summary: payload.summary,
