@@ -1,11 +1,13 @@
 {
   "expo": {
-    "name": "Forum",
-    "slug": "forum",
+    "name": "Future",
+    "slug": "future",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/future-mark.png",
     "ios": {
+      "icon": "./assets/future-mark.png",
       "supportsTablet": true,
       "bundleIdentifier": "com.futa.clasha",
       "googleServicesFile": "./GoogleService-Info.plist",
@@ -13,23 +15,24 @@
         "UIBackgroundModes": [
           "remote-notification"
         ],
-        "CFBundleDisplayName": "Forum"
+        "CFBundleDisplayName": "Future"
       }
     },
     "android": {
       "package": "com.tech.Funzy",
       "minSdkVersion": 24,
       "adaptiveIcon": {
-        "backgroundColor": "#eaf1fc"
+        "foregroundImage": "./assets/future-foreground.png",
+        "backgroundColor": "#0E1612"
       },
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "POST_NOTIFICATIONS"
       ],
-      "label": "Forum"
+      "label": "Future"
     },
     "scheme": [
-      "forum",
+      "future",
       "com.tech.Funzy"
     ],
     "plugins": [
