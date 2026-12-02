@@ -607,6 +607,16 @@ impl MongoBackend {
             .await?;
         self.ensure_index("model_change_flags", doc! { "id": 1 }, true)
             .await?;
+        // Memory relationship edges are workspace scoped. The unique natural
+        // key makes both similarity backfills and supervisor retries idempotent.
+        self.ensure_index("memory_links", doc! { "from_id": 1, "to_id": 1, "kind": 1 }, true)
+            .await?;
+        self.ensure_index("memory_links", doc! { "workspace_id": 1, "owner_id": 1, "from_id": 1 }, false)
+            .await?;
+        self.ensure_index("memory_links", doc! { "workspace_id": 1, "owner_id": 1, "to_id": 1 }, false)
+            .await?;
+        self.ensure_index("memory_links", doc! { "workspace_id": 1, "model_version": 1, "kind": 1 }, false)
+            .await?;
         Ok(())
     }
 
