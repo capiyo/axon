@@ -48,6 +48,8 @@ pub struct ChatMessage {
     pub answered_by: Option<String>,
     #[serde(default)]
     pub source_run_id: Option<Uuid>,
+    #[serde(default = "default_index_status")]
+    pub index_status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -150,6 +152,8 @@ struct ChatMessageDocument {
     answered_by: Option<String>,
     #[serde(default)]
     source_run_id: Option<String>,
+    #[serde(default = "default_index_status")]
+    index_status: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -168,6 +172,10 @@ struct MemoryEntryDocument {
 #[derive(Clone)]
 pub struct ChatMemoryStore {
     backend: MongoBackend,
+}
+
+fn default_index_status() -> String {
+    "pending".to_owned()
 }
 
 fn actor_id(actor: &str) -> Option<Uuid> {
@@ -210,6 +218,7 @@ fn message_from_document(document: ChatMessageDocument) -> Option<ChatMessage> {
         source_run_id: document
             .source_run_id
             .and_then(|id| Uuid::parse_str(&id).ok()),
+        index_status: document.index_status,
     })
 }
 
@@ -553,6 +562,7 @@ impl ChatMemoryStore {
             created_at: now.clone(),
             answered_by: input.answered_by,
             source_run_id: None,
+            index_status: default_index_status(),
         };
         self.backend
             .insert_one(
@@ -565,6 +575,7 @@ impl ChatMemoryStore {
                     created_at: now.to_rfc3339(),
                     answered_by: message.answered_by.clone(),
                     source_run_id: None,
+                    index_status: message.index_status.clone(),
                 },
             )
             .await?;
@@ -579,6 +590,39 @@ impl ChatMemoryStore {
             false,
         ).await?;
         Ok(Some(message))
+    }
+
+    pub async fn set_message_index_status(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        owner_id: Uuid,
+        message_id: Uuid,
+        status: &str,
+    ) -> Result<bool, ChatMemoryError> {
+        if !["pending", "indexed", "failed"].contains(&status) {
+            return Ok(false);
+        }
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let result = self
+            .backend
+            .update_one(
+                "chat_messages",
+                doc! {
+                    "id": message_id.to_string(),
+                    "chat_id": chat_id.to_string(),
+                },
+                doc! { "$set": { "index_status": status } },
+                false,
+            )
+            .await?;
+        Ok(result.matched_count > 0)
     }
 
     /// Publish a terminal supervisor result into the originating Session. The run marker
@@ -652,6 +696,7 @@ impl ChatMemoryStore {
                 created_at: now,
                 answered_by: Some("Axon".into()),
                 source_run_id: Some(run_id),
+                index_status: default_index_status(),
             }));
         }
 
@@ -664,6 +709,7 @@ impl ChatMemoryStore {
             created_at: now.clone(),
             answered_by: Some("Axon".into()),
             source_run_id: Some(run_id),
+            index_status: default_index_status(),
         };
         self.backend
             .insert_one(
@@ -676,6 +722,7 @@ impl ChatMemoryStore {
                     created_at: now.to_rfc3339(),
                     answered_by: message.answered_by.clone(),
                     source_run_id: Some(run_id.to_string()),
+                    index_status: message.index_status.clone(),
                 },
             )
             .await?;
