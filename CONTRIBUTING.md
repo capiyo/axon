@@ -1,6 +1,6 @@
-# Contributing to Axon
+# Contributing to Future
 
-Thank you for contributing. Axon is an open collaboration infrastructure project; correctness, provenance, security boundaries, and inspectability matter more than adding integrations quickly.
+Thank you for contributing. Future is an open collaboration infrastructure project; correctness, provenance, security boundaries, and inspectability matter more than adding integrations quickly.
 
 ## Mandatory branch and commit policy
 

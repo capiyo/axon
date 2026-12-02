@@ -1,6 +1,6 @@
-# AXON Python connector
+# Future Python connector
 
-The Python connector provides explicit, inspectable context handoffs from user-authorized provider exports into DeepSeek and Axon's authenticated artifact API.
+The Python connector provides explicit, inspectable context handoffs from user-authorized provider exports into DeepSeek and Future's authenticated artifact API.
 
 ## Supported imports
 
@@ -54,7 +54,7 @@ axon-bridge ./conversations.json \
 
 Preview is the default. No provider request is made without `--approve-transfer`. The exact normalized AXP envelope can be inspected with `--print-context`; treat it as private conversation data.
 
-## Explicitly save source context to Axon
+## Explicitly save source context to Future
 
 Set the API origin and a Firebase ID token for a user who is authorized in the target workspace:
 
@@ -68,7 +68,7 @@ export AXON_API_URL="https://your-axon-api.example"
 export AXON_FIREBASE_ID_TOKEN="your-firebase-id-token"
 ```
 
-Then explicitly import the selected conversation as an Axon artifact:
+Then explicitly import the selected conversation as an Future artifact:
 
 ```bash
 axon-bridge ./conversations.json \
@@ -84,7 +84,7 @@ The API client requires HTTPS except for localhost development, sends the Fireba
 
 ## Approve a DeepSeek handoff and optionally persist its response
 
-Add `--approve-transfer` to make the provider request. To save the returned response as a separate Axon artifact, also add `--persist-response`:
+Add `--approve-transfer` to make the provider request. To save the returned response as a separate Future artifact, also add `--persist-response`:
 
 ```bash
 axon-bridge ./conversation.json \
@@ -101,7 +101,7 @@ Response persistence requires `AXON_FIREBASE_ID_TOKEN` (or `--axon-id-token`) an
 
 - `DEEPSEEK_API_KEY`: required for approved DeepSeek transfers.
 - `DEEPSEEK_MODEL`: optional model override; defaults to `deepseek-chat`.
-- `AXON_API_URL`: optional Axon API origin; defaults to `http://127.0.0.1:8080` for local development.
+- `AXON_API_URL`: optional Future API origin; defaults to `http://127.0.0.1:8080` for local development.
 - `AXON_FIREBASE_ID_TOKEN`: Firebase ID token for explicit artifact import or response persistence. Prefer the environment variable to avoid shell-history exposure.
 - `--max-context-chars`: bounds the serialized context; defaults to 120,000 characters.
 
@@ -109,7 +109,7 @@ Response persistence requires `AXON_FIREBASE_ID_TOKEN` (or `--axon-id-token`) an
 
 - Source exports are user-supplied and explicitly selected; no private browser session access or provider scraping.
 - Preview does not contact DeepSeek. `--approve-transfer` is required for provider execution.
-- Axon artifact writes require a verified Firebase ID token and server-side workspace authorization.
+- Future artifact writes require a verified Firebase ID token and server-side workspace authorization.
 - The AXP SHA-256 digest detects payload changes; it is not a signature or proof of origin.
 - Attachments, images, tool-use blocks and very large conversations are not transferred by this connector.
 - Never put provider API keys or Firebase ID tokens in source code, Vite/Expo client variables, or committed files.
@@ -117,7 +117,7 @@ Response persistence requires `AXON_FIREBASE_ID_TOKEN` (or `--axon-id-token`) an
 
 ## Persistent memory extraction (ChatGPT or Claude)
 
-The `axon-memory` command imports a user-authorized conversation export, asks DeepSeek to extract durable memory candidates, validates the output and source message references, and can persist the source import plus proposed memories in Axon's MongoDB-backed memory repository. Proposed memories remain inactive until reviewed.
+The `axon-memory` command imports a user-authorized conversation export, asks DeepSeek to extract durable memory candidates, validates the output and source message references, and can persist the source import plus proposed memories in Future's MongoDB-backed memory repository. Proposed memories remain inactive until reviewed.
 
 Configure the API origin and a Firebase ID token for a member of the target workspace:
 
@@ -151,7 +151,7 @@ Approve both provider transfer and persistence:
 axon-memory ./conversations.json --provider chatgpt --conversation-id CHAT_ID --workspace-id WORKSPACE_UUID --approve-provider-transfer --approve-persist
 ```
 
-Persistence requires `AXON_FIREBASE_ID_TOKEN` and workspace membership. The source export is stored as a conversation import; extracted records are stored with `proposed` status and are not active context until reviewed through Axon's memory review endpoint. The API rejects source-message IDs that do not belong to the imported conversation.
+Persistence requires `AXON_FIREBASE_ID_TOKEN` and workspace membership. The source export is stored as a conversation import; extracted records are stored with `proposed` status and are not active context until reviewed through Future's memory review endpoint. The API rejects source-message IDs that do not belong to the imported conversation.
 
 ## Multi-model capability majority routing
 
@@ -169,6 +169,6 @@ After reviewing the eligible voters, explicitly approve provider sharing:
 axon-route --task "Design a responsive dashboard" --capability visual_design --workspace-id WORKSPACE_UUID --models ./models.json --approve-provider-sharing
 ```
 
-Use `--max-cost-per-1k-tokens` to impose an estimated USD cost ceiling. Use `--include-memory` to retrieve active workspace memories relevant to the task; selected memory context is also shared with eligible voters after explicit approval. Provider keys remain in environment variables, while Axon API writes and reads use the Firebase bearer token and enforce workspace membership. A tie or plurality does not select a winner; only a strict majority dispatches the task to the selected model.
+Use `--max-cost-per-1k-tokens` to impose an estimated USD cost ceiling. Use `--include-memory` to retrieve active workspace memories relevant to the task; selected memory context is also shared with eligible voters after explicit approval. Provider keys remain in environment variables, while Future API writes and reads use the Firebase bearer token and enforce workspace membership. A tie or plurality does not select a winner; only a strict majority dispatches the task to the selected model.
 
 The backend requires MongoDB configuration for durable memory imports and capability polls. Keep provider credentials and Firebase ID tokens out of source files, shell history, and public logs.

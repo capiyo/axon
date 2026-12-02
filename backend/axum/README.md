@@ -1,4 +1,4 @@
-# Axon Rust/Axum API
+# Future Rust/Axum API
 
 The Axum service is Future's authoritative backend. MongoDB is the sole persistence backend.
 
@@ -28,7 +28,7 @@ The server requires MongoDB at startup. Use Atlas or a replica-set/sharded Mongo
 
 The current Axum entry point requires `FIREBASE_PROJECT_ID` and initializes the Firebase ID-token verifier. Web and mobile clients must send Firebase ID tokens as bearer tokens for this runtime. Push delivery is optional; configure `FIREBASE_SERVICE_ACCOUNT_JSON` to enable it. If push delivery is not configured, the API starts with push delivery disabled.
 
-The temporary shared Firebase project is an integration dependency, not Axon's persistence layer. MongoDB remains authoritative for Axon users, workspaces, tasks, agents, registry records, audit events and memory. Keep Firebase service-account material server-side; never place it in `VITE_*` or `EXPO_PUBLIC_*` variables.
+The temporary shared Firebase project is an integration dependency, not Future's persistence layer. MongoDB remains authoritative for Future users, workspaces, tasks, agents, registry records, audit events and memory. Keep Firebase service-account material server-side; never place it in `VITE_*` or `EXPO_PUBLIC_*` variables.
 
 Do not infer the active authentication contract from historical Google OAuth documentation. The entry point and authentication middleware are authoritative; any future move to standalone Google OAuth must be implemented and tested as an explicit migration.
 
