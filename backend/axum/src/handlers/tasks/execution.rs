@@ -528,7 +528,7 @@ async fn execute_task_claimed(
                                     .or_else(|| chat_id.map(|id| format!("chat {id}")))
                                     .unwrap_or_else(|| "unknown source".to_owned());
                                 reference_items.push(format!(
-                                    "\\n\\n[{} | {} | message {} | relevance {:.4}]\\n{}",
+                                    "\n\n[{} | {} | message {} | relevance {:.4}]\n{}",
                                     source_kind,
                                     source,
                                     message_id.map(|id| id.to_string()).unwrap_or_else(|| "n/a".to_owned()),
@@ -552,7 +552,7 @@ async fn execute_task_claimed(
                             trace_hits.truncate(included);
                             if let Some(section) = section {
                                 if system_context.chars().count() + section.chars().count() <= 96_000 {
-                                    system_context.push_str("\\n\\n");
+                                    system_context.push_str("\n\n");
                                     system_context.push_str(&section);
                                 }
                             }
