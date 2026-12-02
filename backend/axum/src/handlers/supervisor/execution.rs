@@ -732,26 +732,27 @@ async fn execute_specialist_workers(
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
     })?;
+    let run_id = run.id;
     let owner_id = Uuid::new_v4();
     let lease_duration = std::time::Duration::from_secs(120);
     let fencing_token = store
-        .claim_run_lease(run.id, owner_id, lease_duration)
+        .claim_run_lease(run_id, owner_id, lease_duration)
         .await
         .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "The specialist task graph lease could not be claimed."))?
         .ok_or_else(|| api_error(StatusCode::CONFLICT, "This specialist task graph is already being executed by another worker."))?;
 
-    let heartbeat_store = store.clone();
+    let heartbeat_store = Arc::clone(store);
     let heartbeat = tokio::spawn(async move {
         loop {
             tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await;
             match heartbeat_store
-                .renew_run_lease(run.id, owner_id, fencing_token, lease_duration)
+                .renew_run_lease(run_id, owner_id, fencing_token, lease_duration)
                 .await
             {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(error) => {
-                    tracing::error!(%error, run_id = %run.id, "specialist task graph lease heartbeat failed");
+                    tracing::error!(%error, run_id = %run_id, "specialist task graph lease heartbeat failed");
                     break;
                 }
             }
@@ -770,8 +771,8 @@ async fn execute_specialist_workers(
         fencing_token,
     ).await;
     heartbeat.abort();
-    if let Err(error) = store.release_run_lease(run.id, owner_id, fencing_token).await {
-        tracing::warn!(%error, run_id = %run.id, "specialist task graph lease release failed");
+    if let Err(error) = store.release_run_lease(run_id, owner_id, fencing_token).await {
+        tracing::warn!(%error, run_id = %run_id, "specialist task graph lease release failed");
     }
     result
 }
