@@ -712,11 +712,24 @@ async fn execute_specialist_workers(
             planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str()),
             truncate(&payload.summary, 180)
         );
+        let artifact_content = format!(
+            "{}{}{}{}{}",
+            payload.content,
+            if payload.assumptions.is_empty() { "" } else { "\n\nAssumptions:\n" },
+            payload.assumptions.join("\n"),
+            if payload.limitations.is_empty() { "" } else { "\n\nLimitations:\n" },
+            payload.limitations.join("\n")
+        );
+        if artifact_content.len() > 512_000 {
+            graph.mark_failed(planned.id, "specialist_deliverable_exceeded_size_limit").ok();
+            let _ = store.save(&graph).await;
+            return Err(api_error(StatusCode::BAD_GATEWAY, "A specialist deliverable exceeded the maximum artifact size."));
+        }
         let artifact = crate::model::Artifact {
             id: Uuid::new_v4(),
             workspace_id: run.workspace_id,
             title: artifact_title,
-            content: payload.content,
+            content: artifact_content,
             source_agent_id: None,
             captured_at: Utc::now(),
             run_id: run.id,
