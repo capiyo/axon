@@ -107,6 +107,40 @@ pub struct ContractResolution {
     pub rationale: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderCallStage {
+    Planner,
+    Discussion,
+    Arbiter,
+    Worker,
+    Checker,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderFailureKind {
+    Timeout,
+    RateLimited,
+    ServerError,
+    Authentication,
+    InvalidRequest,
+    ProviderError,
+    InvalidStructuredOutput,
+    RuntimeUnavailable,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProviderCallFailure {
+    pub stage: ProviderCallStage,
+    pub model_id: Uuid,
+    pub node_id: Option<Uuid>,
+    pub attempts: u8,
+    pub failure_kind: ProviderFailureKind,
+    pub retryable: bool,
+    pub failed_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpecialistAssignment {
     pub node_id: Uuid,
@@ -243,6 +277,8 @@ pub struct SupervisorRun {
     pub planner_model_id: Option<Uuid>,
     #[serde(default)]
     pub specialist_assignments: Vec<SpecialistAssignment>,
+    #[serde(default)]
+    pub provider_failures: Vec<ProviderCallFailure>,
     pub worker_results: Vec<WorkerResult>,
     pub deterministic_checks: Vec<DeterministicCheck>,
     pub reviews: Vec<SupervisorReview>,
@@ -365,6 +401,7 @@ impl SupervisorRun {
             assignment_profile: None,
             planner_model_id: None,
             specialist_assignments: Vec::new(),
+            provider_failures: Vec::new(),
             worker_results: Vec::new(),
             deterministic_checks: Vec::new(),
             reviews: Vec::new(),
@@ -433,6 +470,14 @@ impl SupervisorRun {
         }
         self.touch();
         Ok(())
+    }
+
+    pub fn record_provider_failure(&mut self, failure: ProviderCallFailure) {
+        self.provider_failures.push(failure);
+        if self.provider_failures.len() > 256 {
+            self.provider_failures.remove(0);
+        }
+        self.touch();
     }
 
     /// Attach the planner's explicit specialist graph before discussion starts.
