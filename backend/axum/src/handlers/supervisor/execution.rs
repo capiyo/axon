@@ -723,6 +723,19 @@ async fn execute_assigned_run(
         }
     }
 
+    if run.status == SupervisorRunStatus::Discussing {
+        run = execute_discussion_stage(
+            state,
+            &user,
+            run,
+            &decisions,
+            &providers,
+            &models,
+            &prior_work_context,
+        )
+        .await?;
+    }
+
     if matches!(
         &run.status,
         SupervisorRunStatus::ReadyForWorkers | SupervisorRunStatus::WorkersRunning
