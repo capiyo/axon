@@ -46,7 +46,7 @@ The older manual supervisor/review path remains available for compatibility when
 ### Stored records
 
 - Chat messages are indexed asynchronously in owner- and workspace-scoped vector records.
-- The original supervisor prompt is stored as `agent_private`.
+- The original supervisor prompt is stored as `task_shared` within its run scope; the source chat message remains owner-scoped.
 - The supervisor-approved shared contract is stored as `task_shared`.
 - Accepted deliverables and accepted final verdicts are stored as `task_shared`.
 - A `needs_human` final verdict remains private to its creator. Failed worker output is not promoted to shared context.

@@ -16,7 +16,7 @@ Similarity-only chat retrieval cannot explain or traverse explicit relationships
 - Use one-hop retrieval expansion from direct hits only. Never recursively follow a newly expanded node. Apply the existing result-count and token budgets and record followed edges in the retrieval trace.
 - Use real neighbor IDs in QKV dependency connectivity and the Qoin feature's dependency-link count.
 - Write structural `derived_from`, `contract_of`, `deliverable_of` and `repair_of` edges from supervisor lifecycle events.
-- Keep private chat edges owner-scoped. Shared accepted deliverables remain `task_shared`; original prompts remain `agent_private`; unresolved verdicts remain private to their creator.
+- Keep private chat edges owner-scoped. Shared accepted deliverables remain `task_shared`; original prompts remain `task_shared` within their run scope; unresolved verdicts remain private to their creator.
 
 ## Consequences
 
