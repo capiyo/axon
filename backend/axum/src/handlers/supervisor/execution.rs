@@ -164,6 +164,10 @@ async fn execute_structured_with_retry(
     system: &str,
     prompt: &str,
     idempotency_prefix: &str,
+    run: &mut SupervisorRun,
+    stage: crate::supervisor::ProviderCallStage,
+    model_id: Uuid,
+    node_id: Option<Uuid>,
 ) -> ApiResult<String> {
     for attempt in 1..=2 {
         match runtime
@@ -177,26 +181,59 @@ async fn execute_structured_with_retry(
         {
             Ok(result) => return Ok(result.content),
             Err(error) => {
-                let retryable = matches!(
-                    error,
-                    crate::agent_runtime::ProviderError::Timeout
-                        | crate::agent_runtime::ProviderError::RateLimited { .. }
-                        | crate::agent_runtime::ProviderError::ServerError
-                );
+                let (failure_kind, retryable) = match error {
+                    crate::agent_runtime::ProviderError::Timeout => (
+                        crate::supervisor::ProviderFailureKind::Timeout,
+                        true,
+                    ),
+                    crate::agent_runtime::ProviderError::RateLimited { .. } => (
+                        crate::supervisor::ProviderFailureKind::RateLimited,
+                        true,
+                    ),
+                    crate::agent_runtime::ProviderError::ServerError => (
+                        crate::supervisor::ProviderFailureKind::ServerError,
+                        true,
+                    ),
+                    crate::agent_runtime::ProviderError::Unauthorized => (
+                        crate::supervisor::ProviderFailureKind::Authentication,
+                        false,
+                    ),
+                    crate::agent_runtime::ProviderError::ContextTooLong => (
+                        crate::supervisor::ProviderFailureKind::InvalidRequest,
+                        false,
+                    ),
+                    crate::agent_runtime::ProviderError::Malformed => (
+                        crate::supervisor::ProviderFailureKind::InvalidStructuredOutput,
+                        true,
+                    ),
+                    crate::agent_runtime::ProviderError::Other(_) => (
+                        crate::supervisor::ProviderFailureKind::ProviderError,
+                        true,
+                    ),
+                };
                 if retryable && attempt == 1 {
                     tokio::time::sleep(std::time::Duration::from_millis(350)).await;
                     continue;
                 }
+                run.record_provider_failure(crate::supervisor::ProviderCallFailure {
+                    stage,
+                    model_id,
+                    node_id,
+                    attempts: attempt,
+                    failure_kind,
+                    retryable,
+                    failed_at: Utc::now(),
+                });
                 return Err(api_error(
                     StatusCode::BAD_GATEWAY,
-                    "A model call failed after bounded retries. The run is saved and can be resumed.",
+                    "A model call failed after bounded retries. The structured failure is saved and the run can be resumed.",
                 ));
             }
         }
     }
     Err(api_error(
         StatusCode::BAD_GATEWAY,
-        "A model call failed after bounded retries. The run is saved and can be resumed.",
+        "A model call failed after bounded retries. The structured failure is saved and the run can be resumed.",
     ))
 }
 
