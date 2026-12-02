@@ -28,6 +28,7 @@ A pass means formatting exits 0, clippy exits 0 with no warnings promoted to err
 | `b70af285bdb9fed5df09645493dd503cba45388f` | Complete lexical provider fixture migration to configurable dimensions | The three Rust commands above; no frontend check | **NOT RUN** |
 | `5a2d1ea80b2623c62c2e105cbd4b5d5486b9ced8` | Clarify that Axon owns local Qoin vector generation | The three Rust commands above; no frontend check | **NOT RUN** |
 | `3cdabf6d1d32d72a208942f863ee53213896b12f` | Record covered and outstanding Qoin regression tests | The three Rust commands above; no frontend check | **NOT RUN** |
+| `f297630d6ef94c1ec56493012344e9677e4c2ab9` | Record implementation follow-through and reference mechanics | The three Rust commands above; no frontend check | **NOT RUN** |
 | `5969741b400fb4ea783e5c1e3a33c8339d23cda8` | Wire configured lexical dimension at startup | The three Rust commands above; no frontend check | **NOT RUN** |
 | `bffed2dea720585e817cad9b0a8f2a192e2d5bf7` | Document chat indexing and retrieval trace | The three Rust commands above; no frontend check | **NOT RUN** |
 
