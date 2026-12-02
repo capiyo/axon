@@ -368,7 +368,7 @@ async fn execute_task_claimed(
                                     age_seconds: Some(age_seconds),
                                     evidence_score: None,
                                     outcome: Some(crate::qoin_algorithm::OutcomeState::Unknown),
-                                    dependency_links: None,
+                                    dependency_links: Some(hit.followed_links.len()),
                                     source_reliability: None,
                                     importance: None,
                                     message_role: role,

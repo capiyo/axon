@@ -146,6 +146,43 @@ fn rank_similar_chat_vectors(
     ranked
 }
 
+fn one_hop_link_candidates(
+    links: &[MemoryLink],
+    direct_ids: &std::collections::BTreeSet<Uuid>,
+    already_selected: &std::collections::BTreeSet<Uuid>,
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    model_version: &str,
+    maximum: usize,
+) -> Vec<(Uuid, Uuid, MemoryLink)> {
+    let mut candidates = Vec::new();
+    for link in links.iter().filter(|link| {
+        link.workspace_id == workspace_id
+            && link.owner_id == Some(owner_id)
+            && link.kind == MemoryLinkKind::Similar
+            && link.model_version == model_version
+    }) {
+        let pair = if direct_ids.contains(&link.from_id) {
+            Some((link.from_id, link.to_id))
+        } else if direct_ids.contains(&link.to_id) {
+            Some((link.to_id, link.from_id))
+        } else {
+            None
+        };
+        if let Some((source, neighbor)) = pair {
+            if !already_selected.contains(&neighbor) {
+                candidates.push((source, neighbor, link.clone()));
+            }
+        }
+    }
+    candidates.sort_by(|left, right| right.2.score.total_cmp(&left.2.score)
+        .then_with(|| left.1.as_bytes().cmp(right.1.as_bytes())));
+    let mut seen = std::collections::BTreeSet::new();
+    candidates.retain(|(_, neighbor, _)| seen.insert(*neighbor));
+    candidates.truncate(maximum);
+    candidates
+}
+
 fn parse_link_kind(value: &str) -> Option<MemoryLinkKind> {
     match value {
         "similar" => Some(MemoryLinkKind::Similar),
@@ -1172,40 +1209,35 @@ impl MongoMemoryRepository {
         // Expand exactly one hop from the direct result set. Neighbors are
         // reloaded only from the already owner/workspace/model-version-scoped
         // candidate set, and every followed edge is attached to the trace.
-        let direct_hits = hits.clone();
-        for direct in direct_hits {
-            let Some(source_id) = direct.message_id else { continue; };
-            let Some(neighbors) = link_neighbors.get(&source_id) else { continue; };
-            for neighbor_id in neighbors {
-                if selected_ids.contains(neighbor_id) || hits.len() >= 20 { continue; }
-                let Some((_, document, chat_id, message_id, created_at)) = by_id.get(neighbor_id) else { continue; };
-                let token_cost = document.content.len().saturating_add(3) / 4;
-                if allocated.saturating_add(token_cost) > token_budget { continue; }
-                let link = scoped_links.iter().find(|link| {
-                    (link.from_id == source_id && link.to_id == *neighbor_id)
-                        || (link.to_id == source_id && link.from_id == *neighbor_id)
-                });
-                let Some(link) = link else { continue; };
-                allocated += token_cost;
-                selected_ids.insert(*neighbor_id);
-                hits.push(ChatHistoryHit {
-                    workspace_id,
-                    chat_id: *chat_id,
-                    message_id: Some(*message_id),
-                    source_kind: "chat_message".into(),
-                    role: document.role.clone(),
-                    content: document.content.clone(),
-                    created_at: created_at.clone(),
-                    attention: link.score,
-                    followed_links: vec![MemoryLinkTrace {
-                        from_id: source_id,
-                        to_id: *neighbor_id,
-                        kind: link.kind,
-                        score: link.score,
-                        model_version: link.model_version.clone(),
-                    }],
-                });
-            }
+        let direct_ids = hits.iter().filter_map(|hit| hit.message_id).collect::<std::collections::BTreeSet<_>>();
+        let linked_candidates = one_hop_link_candidates(
+            &scoped_links, &direct_ids, &selected_ids, workspace_id, owner_id,
+            provider.model_version(), 20usize.saturating_sub(hits.len()),
+        );
+        for (source_id, neighbor_id, link) in linked_candidates {
+            if hits.len() >= 20 { break; }
+            let Some((_, document, chat_id, message_id, created_at)) = by_id.get(&neighbor_id) else { continue; };
+            let token_cost = document.content.len().saturating_add(3) / 4;
+            if allocated.saturating_add(token_cost) > token_budget { continue; }
+            allocated += token_cost;
+            selected_ids.insert(neighbor_id);
+            hits.push(ChatHistoryHit {
+                workspace_id,
+                chat_id: *chat_id,
+                message_id: Some(*message_id),
+                source_kind: "chat_message".into(),
+                role: document.role.clone(),
+                content: document.content.clone(),
+                created_at: created_at.clone(),
+                attention: link.score,
+                followed_links: vec![MemoryLinkTrace {
+                    from_id: source_id,
+                    to_id: neighbor_id,
+                    kind: link.kind,
+                    score: link.score,
+                    model_version: link.model_version,
+                }],
+            });
         }
         Ok(hits)
     }
@@ -1637,5 +1669,49 @@ mod memory_link_tests {
         };
         assert_eq!(key_a, key_b);
     }
+
+    #[test]
+    fn retrieval_expands_only_one_hop_and_respects_memory_limit() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let c = Uuid::new_v4();
+        let link = |from_id, to_id| MemoryLink {
+            workspace_id: workspace, owner_id: Some(owner), from_id, to_id,
+            kind: MemoryLinkKind::Similar, score: 0.9,
+            model_version: "lexical-v1".into(), created_at: Utc::now(),
+        };
+        let links = vec![link(a, b), link(b, c)];
+        let direct = std::collections::BTreeSet::from([a]);
+        let selected = std::collections::BTreeSet::from([a]);
+        let expanded = one_hop_link_candidates(&links, &direct, &selected, workspace, owner, "lexical-v1", 1);
+        assert_eq!(expanded.len(), 1);
+        assert_eq!(expanded[0].1, b);
+        assert_ne!(expanded[0].1, c);
+    }
+
+    #[test]
+    fn retrieval_never_follows_links_across_workspace_owner_or_vector_version() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let make = |workspace_id, owner_id, model_version: &str| MemoryLink {
+            workspace_id, owner_id: Some(owner_id), from_id: a, to_id: b,
+            kind: MemoryLinkKind::Similar, score: 0.9,
+            model_version: model_version.into(), created_at: Utc::now(),
+        };
+        let links = vec![
+            make(Uuid::new_v4(), owner, "lexical-v1"),
+            make(workspace, Uuid::new_v4(), "lexical-v1"),
+            make(workspace, owner, "semantic-v2"),
+        ];
+        assert!(one_hop_link_candidates(
+            &links, &std::collections::BTreeSet::from([a]),
+            &std::collections::BTreeSet::from([a]), workspace, owner, "lexical-v1", 10,
+        ).is_empty());
+    }
+
 }
 
