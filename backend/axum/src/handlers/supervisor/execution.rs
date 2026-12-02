@@ -376,7 +376,9 @@ async fn execute_discussion_stage(
         let store = state.task_graph_store.as_ref().ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
         })?;
-        save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
+        store.save(&graph).await.map_err(|_| {
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "The planned task graph could not be persisted.")
+        })?;
         run.planner_model_id = Some(planner_model_id);
         run = persist_run(state, user, run, "supervisor_run.planned").await?;
     }
