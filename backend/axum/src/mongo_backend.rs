@@ -20,6 +20,11 @@ pub enum MongoBackendError {
     InvalidConfiguration,
     #[error("MongoDB operation failed: {0}")]
     Mongo(#[from] mongodb::error::Error),
+    #[error("cannot upgrade index {index_name} on collection {collection} to unique: duplicate key values already exist; resolve duplicates before retrying")]
+    DuplicateValuesForUniqueIndex {
+        collection: &'static str,
+        index_name: String,
+    },
 }
 
 #[derive(Clone)]
@@ -598,9 +603,71 @@ impl MongoBackend {
         keys: Document,
         unique: bool,
     ) -> Result<(), MongoBackendError> {
+        let documents = self.database.collection::<Document>(collection);
+        let mut existing_indexes = documents.list_indexes(None).await?;
+
+        while let Some(index) = existing_indexes.try_next().await? {
+            let Some(existing_keys) = index.get_document("key").ok() else {
+                continue;
+            };
+            if existing_keys != &keys {
+                continue;
+            }
+
+            let existing_unique = index.get_bool("unique").unwrap_or(false);
+            if !unique || existing_unique {
+                // An existing unique index is stricter than a requested
+                // non-unique index, so never downgrade it.
+                return Ok(());
+            }
+
+            let index_name = index
+                .get_str("name")
+                .unwrap_or("unnamed_index")
+                .to_owned();
+
+            // Check the data before replacing a non-unique index. This avoids
+            // dropping a working index when legacy rows would violate the
+            // new uniqueness constraint.
+            let mut grouped_fields = Document::new();
+            for field in keys.keys() {
+                grouped_fields.insert(field, format!("$\u{7b}", field));
+            }
+            let duplicates = documents
+                .aggregate(
+                    vec![
+                        doc! {
+                            "$group": {
+                                "_id": grouped_fields,
+                                "count": { "$sum": 1_i32 }
+                            }
+                        },
+                        doc! { "$match": { "count": { "$gt": 1_i32 } } },
+                        doc! { "$limit": 1_i32 },
+                    ],
+                    None,
+                )
+                .await?
+                .try_next()
+                .await?
+                .is_some();
+
+            if duplicates {
+                return Err(MongoBackendError::DuplicateValuesForUniqueIndex {
+                    collection,
+                    index_name,
+                });
+            }
+
+            // The same key pattern cannot coexist with a different unique
+            // option. Drop only the verified non-unique index, preserving all
+            // documents, then recreate it with the required constraint.
+            documents.drop_index(&index_name, None).await?;
+            break;
+        }
+
         let options = IndexOptions::builder().unique(unique).build();
-        self.database
-            .collection::<Document>(collection)
+        documents
             .create_index(
                 IndexModel::builder().keys(keys).options(options).build(),
                 None,
@@ -608,7 +675,6 @@ impl MongoBackend {
             .await?;
         Ok(())
     }
-
     #[allow(dead_code)]
     pub(crate) fn client(&self) -> &Client {
         &self.client
