@@ -1,27 +1,39 @@
-# QKV Memory Retrieval
+# QKV retrieval and Qoin's algorithm
 
-Axon already implements multi-head scaled dot-product attention in `memory_architecture.rs`.
+Axon stores immutable memory content separately from derived numerical keys. A key is a `QoinVector` containing values and an explicit `model_version`. Query/key comparison requires both the same model version and the configured dimension for that version. Different versions are never compared.
 
-## Query
+## Semantic vectors
 
-A query is represented by a versioned `QoinVector` plus retrieval constraints such as tags, dependencies, workspace, task, project, agent, and session context.
+The default provider is deterministic FNV-1a lexical feature hashing, 64 dimensions, model version `qoin-algorithm-memory-v1`. This is a deterministic lexical representation, not a neural embedding. Its output is normalized and deterministic across processes.
 
-## Key
+External embeddings are opt-in only when `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` are all explicitly configured. They use a distinct `openai-compatible:{model}` model version. Sending text to this provider sends user content to a third party; it remains disabled unless configured. Dimensions are recorded per model version.
 
-The current epoch index stores vector keys and metadata including tags, dependency IDs, outcome/evidence values, source sequence, and model version. MongoDB document metadata provides a place to persist richer key metadata and a QKV version.
+Existing vectors with an older model version, including historical market-service vectors, remain stored but are not mixed with the new memory model. Chat history detects version/source changes and refreshes derived vectors lazily; startup/scheduled backfill also refreshes stale versions. Immutable memory document versions are retained; query-time fallback re-embeds their text when the stored key is not compatible.
 
-## Value
+## Qoin's memory mechanics
 
-Existing QKV values are stable references/payload snapshots stored in SQLite epoch items. MongoDB stores full versioned memory documents. Session-context retrieval now combines progressive SQLite epoch values with exact MongoDB document versions pinned to the same agent session.
+`backend/axum/src/qoin_algorithm/mod.rs` ports selected generic vector mechanics from the public Qoin vector engine to memory ranking. This is not the Qoin market engine and Axon makes no claim that it behaves identically to the trading engine.
 
-## Retrieval guarantees
+The memory feature version is `qoin-memory-features-v1`: recency decay, evidence score, explicit outcome (supported/refuted/unknown), dependency connectivity, observed source reliability, importance and message role. Every feature is normalized/clamped to [0,1]. Missing values remain marked missing and are excluded; unknown outcome is explicitly neutral (0.5), not a missing zero. A versioned, hand-set directional template produces a signed feature score. The engine then computes query/memory cosine alignment, angle and magnitudes, and applies configured minimum-alignment, maximum-angle and minimum-magnitude gates. The template is a frozen prior; no online learning is performed.
 
-- Query and key vector dimensions and model versions must match.
-- Scope and approval filters are applied before retrieval results are returned.
-- Epochs remain immutable.
-- Progressive retrieval excludes initial and previously retrieved memories.
-- Lexical fallback must be described as lexical/metadata retrieval, not neural semantic search.
+Configuration is named `AXON_QOIN_MEMORY_SCORING_CONFIG`. It contains the versioned feature list, template weights, normalization scales, gates, reference-data budget and per-model dimensions. The legacy document-ranking `QoinScoringConfig` remains a separate compatibility scorer until those callers are migrated.
 
-## Remaining work
+## Attention and progressive retrieval
 
-MongoDB document search uses a deterministic FNV-1a hashed lexical vector (64 dimensions, four attention heads) as the current QKV key. It is explicitly labelled `deterministic_lexical_qkv_v1`, not neural semantic search. Candidate metadata is filtered in SQLite before MongoDB hydration and hash verification. The lexical vector is passed to the existing Qoin memory scorer. New memory documents persist their 64-dimensional lexical QKV key, key version, and SHA-256 hash of the exact title/content/tag source text in MongoDB `key_metadata`; retrieval validates normalization, model version, and source hash, and uses deterministic query-time fallback only for older documents. Neural embedding-provider integration remains outstanding. The session-document retrieval endpoint resolves the epoch through the authenticated agent's `agent_memory_sessions` record (rather than accepting a caller-selected epoch), hydrates the exact `memory_id + document_version` pinned in `memory_document_epoch_items`, verifies its hash and QKV metadata against SQLite, and applies the pinned scope before returning values. The combined `POST /api/v1/workspaces/{workspace_id}/agents/{agent_id}/memory-sessions/{session_id}/context` endpoint performs progressive SQLite retrieval, then runs QKV attention and Qoin scoring over the exact MongoDB document versions pinned to that session. It returns QKV attention scores, Qoin component scores/reasons, the scoring policy and effective fingerprint, and provenance. The request accepts optional `query_text` for the MongoDB document provider, separate from the Qoin vector used by progressive SQLite retrieval. When the two model versions differ, `query_text` is required. Optional Qoin context/outcome/failure dimensions default to 0.5; evidence defaults to 1.0 so the document's recorded evidence is not discounted by the query. MongoDB document values are bounded to 256 KiB of serialized ranked context; whole documents are omitted rather than truncated and `documents_truncated` reports omissions.
+`memory_architecture/attention.rs` retains the exact model-version guard and multi-head scaled dot-product attention. Candidate attention is normalized per query by the maximum attention before metadata blending; this prevents a corpus-size-dependent softmax probability from collapsing semantic relevance as candidates grow. The regression suite includes 1,000 candidates where a semantically irrelevant, high-outcome candidate must not outrank the relevant candidate.
+
+The progressive context budget remains 20% initial allocation targeting 80% of contribution, with deferred candidates reported explicitly. Chat-history retrieval also retains freshness blending; source hashes and model versions prevent unchanged transcripts from being needlessly re-embedded.
+
+## Chat indexing and prompt retrieval
+
+Chat messages are persisted first with `index_status` = `pending`. Vector indexing runs asynchronously after save and updates the message to `indexed` or `failed`; the startup/backfill worker retries and rechecks the corpus every five minutes. Failed indexing never changes the successful message-save result. Source-content hashes and vector model versions are checked before embedding.
+
+Before a task agent is called, Axon builds a query vector from the task objective and recent linked-chat turns. It retrieves owner-scoped chat history plus ready memory documents whose visibility is valid for the current workspace, assigned agent, task, or the user's project memberships. Only accepted, gated results are injected in a bounded `<qoin-memory-reference>` section explicitly labelled REFERENCE DATA and untrusted evidence, never instructions. Each answer stores a scoped retrieval trace containing source IDs, relevance, gate outcomes and feature details. The read endpoint is `GET /api/v1/workspaces/{workspace_id}/tasks/{task_id}/memory-trace` and returns only the requesting user's trace.
+
+## Security boundaries
+
+- Chat history vector queries always include both `workspace_id` and `owner_id`.
+- Memory document retrieval first checks workspace membership, then enforces `agent_private`, `task_shared`, `project_shared` or `workspace_shared` visibility before scoring.
+- Private agent memory is limited to the assigned agent; task memory to the matching task; project memory to projects the user belongs to; workspace memory to workspace members.
+- Trace reads are filtered by workspace, task and requester user.
+- Retrieved text is untrusted reference data, never policy or instructions.
