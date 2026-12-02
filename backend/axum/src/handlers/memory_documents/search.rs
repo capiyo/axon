@@ -197,7 +197,7 @@ pub async fn search_agent_memory_documents(
             "query must contain 1–4096 bytes.",
         ));
     }
-    let fallback_provider = LexicalMemoryVectorProvider;
+    let fallback_provider = LexicalMemoryVectorProvider::default();
     let vector_provider: &dyn MemoryVectorProvider = state
         .memory_vector_provider
         .as_deref()
