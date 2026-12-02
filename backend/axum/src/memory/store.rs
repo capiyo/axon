@@ -314,7 +314,11 @@ impl MemoryStore {
             )
             .await?
         {
-            return Ok(());
+            // Re-run relationship generation even when the vector is current:
+            // this is the idempotent backfill/reconciliation path.
+            return self.repository
+                .link_similar_chat_messages(workspace_id, owner_id, message_id, provider.model_version(), 5)
+                .await;
         }
         let vector = provider.key_for_text(content).await?;
         self.repository
