@@ -367,7 +367,7 @@ fn registry_eligibility_sets(
         {
             continue;
         }
-        if matches!(model.status, RegistryStatus::Candidate | RegistryStatus::Approved) {
+        if matches!(&model.status, RegistryStatus::Candidate | RegistryStatus::Approved) {
             canary_eligible.insert(model.id);
         }
         if model.status == RegistryStatus::Approved && model.healthy {
