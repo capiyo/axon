@@ -467,7 +467,13 @@ async fn upsert_provider_agents(
     loaded: &LoadedProviderFile,
     discovered_models: &HashSet<(String, String)>,
 ) -> Result<(), String> {
-    let (registry_providers, mut registry_models) = load_registry_catalog(state).await?;
+    let (registry_providers, mut registry_models) = match load_registry_catalog(state).await {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            tracing::warn!(%error, "model registry unavailable; discovered provider agents remain candidates");
+            (Vec::new(), Vec::new())
+        }
+    };
     let mut configured_ids = HashSet::new();
 
     for provider in &loaded.providers {
