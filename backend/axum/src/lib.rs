@@ -15,6 +15,7 @@ pub mod cache;
 #[path = "capabilities/domain.rs"]
 pub mod capability;
 pub mod chat_memory;
+pub mod chat_geometry;
 #[path = "config/mod.rs"]
 pub mod config;
 pub mod explore;
