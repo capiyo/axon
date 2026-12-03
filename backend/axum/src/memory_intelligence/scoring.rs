@@ -20,6 +20,14 @@ fn default_qkv_attention_weight() -> f64 {
     0.20
 }
 
+fn default_geometry_neighbour_weight() -> f64 {
+    0.10
+}
+
+fn default_geometry_neighbour_max_boost() -> f64 {
+    0.08
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct QoinScoringWeights {
     pub semantic: f64,
@@ -95,6 +103,12 @@ pub struct QoinScoringConfig {
     /// Share of the final retrieval score contributed by normalized QKV rank.
     #[serde(default = "default_qkv_attention_weight")]
     pub qkv_attention_weight: f64,
+    /// Weight applied to similarity-weighted neighbouring-chat relevance.
+    #[serde(default = "default_geometry_neighbour_weight")]
+    pub geometry_neighbour_weight: f64,
+    /// Hard upper bound for the additive neighbouring-chat boost.
+    #[serde(default = "default_geometry_neighbour_max_boost")]
+    pub geometry_neighbour_max_boost: f64,
 }
 
 impl Default for QoinScoringConfig {
@@ -110,6 +124,8 @@ impl Default for QoinScoringConfig {
             weak_evidence_threshold: 0.25,
             feedback_weight: default_feedback_weight(),
             qkv_attention_weight: default_qkv_attention_weight(),
+            geometry_neighbour_weight: default_geometry_neighbour_weight(),
+            geometry_neighbour_max_boost: default_geometry_neighbour_max_boost(),
         }
     }
 }
@@ -145,6 +161,11 @@ impl QoinScoringConfig {
             self.feedback_weight.to_bits(),
             self.qkv_attention_weight.to_bits(),
         );
+        let material = format!(
+            "{material}|{:016x}|{:016x}",
+            self.geometry_neighbour_weight.to_bits(),
+            self.geometry_neighbour_max_boost.to_bits(),
+        );
         let digest = Sha256::digest(material.as_bytes());
         format!("{}:{digest:x}", self.version)
     }
@@ -158,6 +179,8 @@ impl QoinScoringConfig {
             self.weak_evidence_threshold,
             self.feedback_weight,
             self.qkv_attention_weight,
+            self.geometry_neighbour_weight,
+            self.geometry_neighbour_max_boost,
         ];
         if self.version.trim().is_empty()
             || self.version.len() > 80
@@ -172,6 +195,29 @@ impl QoinScoringConfig {
             return Err(VectorError::InvalidScoringConfig);
         }
         Ok(())
+    }
+
+    /// Load the two geometry-scoring controls without changing other policy defaults.
+    /// Invalid values fail closed instead of silently changing the ranking policy.
+    pub fn from_environment() -> Result<Self, VectorError> {
+        fn read_weight(name: &str) -> Result<Option<f64>, VectorError> {
+            match std::env::var(name) {
+                Ok(value) => value.parse::<f64>().map(Some)
+                    .map_err(|_| VectorError::InvalidScoringConfig),
+                Err(std::env::VarError::NotPresent) => Ok(None),
+                Err(std::env::VarError::NotUnicode(_)) => Err(VectorError::InvalidScoringConfig),
+            }
+        }
+
+        let mut config = Self::default();
+        if let Some(value) = read_weight("AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT")? {
+            config.geometry_neighbour_weight = value;
+        }
+        if let Some(value) = read_weight("AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST")? {
+            config.geometry_neighbour_max_boost = value;
+        }
+        config.validate()?;
+        Ok(config)
     }
 }
 
@@ -385,6 +431,74 @@ pub fn retrieve_memories_with_config(
         scoring_config: config.clone(),
         ranked,
     })
+}
+
+/// One directed projection of an undirected chat-geometry edge. All scope fields
+/// are checked again at ranking time; a caller cannot accidentally mix partitions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GeometryNeighbourEdge {
+    pub workspace_id: Uuid,
+    pub owner_id: Uuid,
+    pub model_version: String,
+    pub source_chat_id: Uuid,
+    pub target_chat_id: Uuid,
+    pub similarity: f64,
+}
+
+/// Compute bounded relevance boosts from already-ranked neighbouring chats.
+/// Lexical feature-hashing spaces are explicitly excluded from graph propagation.
+pub fn geometry_neighbour_boosts(
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    model_version: &str,
+    candidate_chat_scores: &BTreeMap<Uuid, f64>,
+    edges: &[GeometryNeighbourEdge],
+    config: &QoinScoringConfig,
+) -> Result<BTreeMap<Uuid, f64>, VectorError> {
+    config.validate()?;
+    if model_version == crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION
+        || model_version.starts_with("lexical:")
+        || model_version.starts_with("qoin-algorithm-memory-")
+    {
+        return Ok(BTreeMap::new());
+    }
+    if candidate_chat_scores.values().any(|score| !score.is_finite() || !(0.0..=1.0).contains(score)) {
+        return Err(VectorError::DimensionOutOfRange);
+    }
+
+    let mut weighted = BTreeMap::<Uuid, (f64, f64)>::new();
+    for edge in edges {
+        if edge.workspace_id != workspace_id
+            || edge.owner_id != owner_id
+            || edge.model_version != model_version
+        {
+            continue;
+        }
+        if !edge.similarity.is_finite() || !(0.0..=1.0).contains(&edge.similarity) {
+            return Err(VectorError::DimensionOutOfRange);
+        }
+        if edge.source_chat_id == edge.target_chat_id {
+            continue;
+        }
+        if let Some(source_score) = candidate_chat_scores.get(&edge.source_chat_id) {
+            let entry = weighted.entry(edge.target_chat_id).or_insert((0.0, 0.0));
+            entry.0 += edge.similarity * source_score;
+            entry.1 += edge.similarity;
+        }
+        if let Some(target_score) = candidate_chat_scores.get(&edge.target_chat_id) {
+            let entry = weighted.entry(edge.source_chat_id).or_insert((0.0, 0.0));
+            entry.0 += edge.similarity * target_score;
+            entry.1 += edge.similarity;
+        }
+    }
+
+    Ok(weighted.into_iter().filter_map(|(chat_id, (sum, weight))| {
+        (weight > 0.0).then_some((
+            chat_id,
+            (config.geometry_neighbour_weight * (sum / weight))
+                .clamp(0.0, config.geometry_neighbour_max_boost),
+        ))
+    }).collect())
 }
 
 /// Blend normalized multi-head QKV relevance into Qoin's weighted memory score.
