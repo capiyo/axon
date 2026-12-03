@@ -667,6 +667,7 @@ async fn upsert_provider_agents(
     Ok(())
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ProviderReloadSummary {
     pub configured_agents: usize,
     pub active_runtimes: usize,
