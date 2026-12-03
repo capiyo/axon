@@ -340,6 +340,21 @@ struct MongoChatMessageVectorDocument {
     created_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoChatCentroidScopeDocument {
+    chat_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoChatEdgeScopeDocument {
+    workspace_id: String,
+    owner_id: String,
+    model_version: String,
+    source_chat_id: String,
+    target_chat_id: String,
+    similarity: f64,
+}
+
 /// Read-only snapshot of derived chat geometry for one exact workspace,
 /// owner, and embedding-model version partition.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -803,6 +818,86 @@ impl MongoMemoryRepository {
         })
     }
 
+    async fn geometry_neighbour_boosts(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        model_version: &str,
+        candidate_chat_scores: &std::collections::BTreeMap<Uuid, f64>,
+    ) -> Result<std::collections::BTreeMap<Uuid, f64>, MemoryStoreError> {
+        if model_version == crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION
+            || model_version.starts_with("lexical:")
+            || model_version.starts_with("qoin-algorithm-memory-")
+        {
+            return Ok(std::collections::BTreeMap::new());
+        }
+
+        let filter = chat_vector_scope_filter(workspace_id, owner_id, model_version);
+        let stats = self.backend.collection::<mongodb::bson::Document>("embedding_stats")
+            .find_one(filter.clone(), None)
+            .await
+            .map_err(Self::db_error)?;
+        if !stats.as_ref().and_then(|document| document.get_bool("neural_eligible").ok()).unwrap_or(false) {
+            return Ok(std::collections::BTreeMap::new());
+        }
+
+        let mut centroid_cursor = self.backend
+            .collection::<MongoChatCentroidScopeDocument>("chat_centroids")
+            .find(filter.clone(), None)
+            .await
+            .map_err(Self::db_error)?;
+        let mut centroid_ids = std::collections::HashSet::new();
+        while let Some(document) = centroid_cursor.try_next().await.map_err(Self::db_error)? {
+            if let Ok(chat_id) = Uuid::parse_str(&document.chat_id) {
+                centroid_ids.insert(chat_id);
+            }
+        }
+
+        let mut edge_cursor = self.backend
+            .collection::<MongoChatEdgeScopeDocument>("chat_edges")
+            .find(filter, None)
+            .await
+            .map_err(Self::db_error)?;
+        let mut edges = Vec::new();
+        while let Some(edge) = edge_cursor.try_next().await.map_err(Self::db_error)? {
+            let (Ok(edge_workspace), Ok(edge_owner), Ok(source), Ok(target)) = (
+                Uuid::parse_str(&edge.workspace_id),
+                Uuid::parse_str(&edge.owner_id),
+                Uuid::parse_str(&edge.source_chat_id),
+                Uuid::parse_str(&edge.target_chat_id),
+            ) else {
+                continue;
+            };
+            if !centroid_ids.contains(&source) || !centroid_ids.contains(&target) {
+                continue;
+            }
+            edges.push(crate::memory_intelligence::GeometryNeighbourEdge {
+                workspace_id: edge_workspace,
+                owner_id: edge_owner,
+                model_version: edge.model_version,
+                source_chat_id: source,
+                target_chat_id: target,
+                similarity: edge.similarity,
+            });
+        }
+
+        let config = crate::memory_intelligence::QoinScoringConfig::from_environment()
+            .map_err(|_| MemoryStoreError::Database(
+                "invalid Qoin geometry-neighbour scoring configuration".to_owned()
+            ))?;
+        crate::memory_intelligence::geometry_neighbour_boosts(
+            workspace_id,
+            owner_id,
+            model_version,
+            candidate_chat_scores,
+            &edges,
+            &config,
+        )
+        .map_err(|_| MemoryStoreError::Database(
+            "Qoin geometry-neighbour scoring rejected invalid inputs".to_owned()
+        ))
+    }
+
     async fn retrieve_chat_history(
         &self,
         workspace_id: Uuid,
@@ -901,6 +996,20 @@ impl MongoMemoryRepository {
             .into_iter()
             .map(|item| (item.3, item))
             .collect::<std::collections::HashMap<_, _>>();
+        let mut candidate_chat_scores = std::collections::BTreeMap::new();
+        for score in &scores {
+            if let Some((_, _, chat_id, _, _)) = by_id.get(&score.memory_id) {
+                candidate_chat_scores.entry(*chat_id)
+                    .and_modify(|current: &mut f64| *current = current.max(score.total))
+                    .or_insert(score.total);
+            }
+        }
+        let neighbour_boosts = self.geometry_neighbour_boosts(
+            workspace_id,
+            owner_id,
+            provider.model_version(),
+            &candidate_chat_scores,
+        ).await?;
         let mut ranked = Vec::new();
         for score in scores {
             let Some((_, document, chat_id, message_id, created_at)) =
@@ -913,7 +1022,9 @@ impl MongoMemoryRepository {
                 .num_seconds()
                 .max(0) as f64;
             let freshness = 1.0 / (1.0 + age_seconds / (30.0 * 24.0 * 60.0 * 60.0));
-            let attention = 0.90 * score.total + 0.10 * freshness;
+            let geometry_boost = neighbour_boosts.get(chat_id).copied().unwrap_or(0.0);
+            let attention = (0.90 * score.total + 0.10 * freshness + geometry_boost)
+                .clamp(0.0, 1.0);
             let is_summary = document.role == "chat_summary";
             ranked.push((
                 attention,
