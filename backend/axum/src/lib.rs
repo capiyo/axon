@@ -83,14 +83,33 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                     let executor = std::sync::Arc::new(
                         crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone())
                     );
-                    if let Err(error) = store.execute_ready(
+                    match store.execute_ready(
                         run_id,
                         Uuid::new_v4(),
                         std::time::Duration::from_secs(120),
                         4,
                         executor,
                     ).await {
-                        tracing::warn!(%error, %run_id, "persisted provider task graph could not resume");
+                        Ok(graph) => match state.list_entities(
+                            crate::storage::EntityKind::SupervisorRun,
+                            None,
+                        ).await {
+                            Ok(entities) => {
+                                if let Some(crate::storage::StoredEntity::SupervisorRun(run)) =
+                                    entities.into_iter().find(|entity| {
+                                        matches!(entity, crate::storage::StoredEntity::SupervisorRun(run) if run.id == run_id)
+                                    })
+                                {
+                                    handlers::supervisor::publish_task_graph_memory(
+                                        &state, run.workspace_id, run_id, &graph
+                                    ).await;
+                                } else {
+                                    tracing::warn!(%run_id, "resumed task graph has no persisted supervisor run");
+                                }
+                            }
+                            Err(error) => tracing::warn!(%error, %run_id, "resumed task graph run could not be loaded for memory indexing"),
+                        },
+                        Err(error) => tracing::warn!(%error, %run_id, "persisted provider task graph could not resume"),
                     }
                 });
             }
