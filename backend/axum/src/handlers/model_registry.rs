@@ -1,6 +1,7 @@
 use crate::{
     audit::AuditEvent,
     auth_middleware::AuthenticatedUser,
+    model::Agent,
     model_registry::{
         AssignmentDecision, ModelChangeFlag, ModelEvaluation, ModelProvider, ModelRecord,
         ModelStat, ProviderDataTerms, RegistryStatus,
@@ -516,6 +517,23 @@ pub async fn review_candidate(
             "Only candidate models can be reviewed.",
         ));
     }
+    let linked_agents: Vec<Agent> = state
+        .list_entities(EntityKind::Agent, None)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Linked provider agents could not be loaded."))?
+        .into_iter()
+        .filter_map(|entity| match entity {
+            StoredEntity::Agent(agent)
+                if agent.discovered && agent.registry_model_id == Some(model_id) => Some(agent),
+            _ => None,
+        })
+        .collect();
+    if input.action == "approve" && linked_agents.iter().any(|agent| !agent.canary_passed) {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "Every linked discovered agent must pass its provider canary before model approval.",
+        ));
+    }
     if input.action == "approve" {
         let providers = state
             .list_entities(EntityKind::Provider, None)
@@ -572,20 +590,35 @@ pub async fn review_candidate(
     }
     model.updated_at = Utc::now();
     let updated = model.clone();
-    persist(
-        &state,
-        &user,
+    let mut related_agents = Vec::new();
+    let mut updated_agents = Vec::new();
+    for mut agent in linked_agents {
+        agent.status = if input.action == "approve" { "active" } else { "disabled" }.into();
+        related_agents.push(StoredEntity::Agent(agent.clone()));
+        updated_agents.push(agent);
+    }
+    let actor = format!("user:{}", user.user_id);
+    state.persist_entity(
         StoredEntity::Model(updated.clone()),
-        if input.action == "approve" {
-            "model.approved"
-        } else {
-            "model.rejected"
-        },
-        "model",
-        model_id,
-        json!({"action": input.action, "note": input.note.trim(), "reviewed_by": user.user_id}),
-    )
-    .await?;
+        related_agents,
+        AuditEvent::attributed(
+            actor,
+            Some(user.user_id),
+            if input.action == "approve" { "model.approved" } else { "model.rejected" },
+            "model",
+            model_id.to_string(),
+            json!({
+                "action": input.action,
+                "note": input.note.trim(),
+                "reviewed_by": user.user_id,
+                "linked_agent_ids": updated_agents.iter().map(|agent| agent.id).collect::<Vec<_>>()
+            }),
+        ),
+    ).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Model and linked Agent eligibility could not be persisted."))?;
+    let mut agents = state.agents.write().await;
+    for agent in updated_agents {
+        agents.insert(agent.id, agent);
+    }
     Ok(Json(updated))
 }
 
