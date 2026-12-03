@@ -98,7 +98,7 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
 
     if accepted {
         let artifacts = state.artifacts.read().await.values()
-            .filter(|artifact| artifact.run_id == run.id && artifact.kind == crate::model::ArtifactKind::Output)
+            .filter(|artifact| artifact.workspace_id == run.workspace_id && artifact.run_id == run.id && artifact.kind == crate::model::ArtifactKind::Output)
             .cloned()
             .map(|artifact| (artifact.id, artifact))
             .collect::<std::collections::HashMap<_, _>>();
