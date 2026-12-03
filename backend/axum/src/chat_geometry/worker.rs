@@ -22,7 +22,6 @@ use std::{
 };
 use thiserror::Error;
 
-pub const DEFAULT_DENSE_EIGEN_LIMIT: usize = 512;
 const EDGE_SIMILARITY_THRESHOLD: f64 = 0.72;
 const MAX_GRAPH_CHATS: usize = 512;
 const MAX_NEIGHBORS_PER_CHAT: usize = 8;
@@ -138,7 +137,7 @@ impl ChatGeometryWorker {
         Self {
             backend,
             neural_model_versions: Arc::new(neural_model_versions),
-            dense_limit: DEFAULT_DENSE_EIGEN_LIMIT,
+            dense_limit: super::DEFAULT_DENSE_EIGEN_LIMIT,
         }
     }
 
