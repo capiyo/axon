@@ -318,12 +318,20 @@ impl ChatGeometryWorker {
         let neural_eligible = is_neural_model_version(&partition.model_version, &self.neural_model_versions);
         let source_digest = digest_partition(&source_chats);
         let stats_collection = self.backend.collection::<EmbeddingStatsDocument>("embedding_stats");
+        let model_registry_collection = self
+            .backend
+            .collection::<DiscoveredEmbeddingModelDocument>("embedding_model_registry");
+        let model_is_registered = model_registry_collection
+            .find_one(doc! { "model_version": &partition.model_version }, None)
+            .await?
+            .is_some();
         if let Some(existing) = stats_collection
             .find_one(scope.clone(), None)
             .await?
         {
             if existing.source_digest == source_digest
                 && existing.neural_eligible == neural_eligible
+                && model_is_registered
             {
                 return Ok(());
             }
@@ -488,8 +496,7 @@ impl ChatGeometryWorker {
         }
 
         let (provider_kind, model_name) = model_identity(&partition.model_version);
-        self.backend
-            .collection::<DiscoveredEmbeddingModelDocument>("embedding_model_registry")
+        model_registry_collection
             .update_one(
                 doc! { "model_version": &partition.model_version },
                 doc! {
