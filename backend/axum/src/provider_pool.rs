@@ -3,7 +3,8 @@
 use crate::{
     audit::AuditEvent,
     model::{Agent, ConnectionMode},
-    storage::StoredEntity,
+    model_registry::{ModelProvider, ModelRecord, RegistryStatus},
+    storage::{EntityKind, StoredEntity},
     task_graph::{TaskNode, TaskPrivacy, TaskRole},
     AppState,
 };
@@ -314,10 +315,162 @@ fn default_base_url(provider_id: &str) -> Option<&'static str> {
 
 /// Synchronize configured provider/model pairs into the existing Agent entity store.
 /// Stable UUIDv5 identities make this an upsert; credentials never enter Agent records.
-pub async fn upsert_provider_agents(
+pub fn normalized_provider_base_url(value: &str) -> String {
+    value.trim_end_matches('/').to_ascii_lowercase()
+}
+
+async fn load_registry_catalog(
+    state: &AppState,
+) -> Result<(Vec<ModelProvider>, Vec<ModelRecord>), String> {
+    let providers = state.list_entities(EntityKind::Provider, None).await
+        .map_err(|_| "registered model providers could not be loaded".to_owned())?
+        .into_iter()
+        .filter_map(|entity| match entity {
+            StoredEntity::Provider(provider) => Some(provider),
+            _ => None,
+        })
+        .collect();
+    let models = state.list_entities(EntityKind::Model, None).await
+        .map_err(|_| "model registry records could not be loaded".to_owned())?
+        .into_iter()
+        .filter_map(|entity| match entity {
+            StoredEntity::Model(model) => Some(model),
+            _ => None,
+        })
+        .collect();
+    Ok((providers, models))
+}
+
+fn registry_eligibility_sets(
+    providers: &[ModelProvider],
+    models: &[ModelRecord],
+) -> (HashSet<Uuid>, HashSet<Uuid>) {
+    let mut approved = HashSet::new();
+    let mut canary_eligible = HashSet::new();
+    for model in models {
+        let Some(provider) = providers.iter().find(|provider| provider.id == model.provider_id) else {
+            continue;
+        };
+        if provider.status != "active"
+            || !provider.discovery_enabled
+            || provider.terms_reviewed_at.is_none()
+            || provider.reviewed_by.is_none()
+            || model.flagged_for_review
+        {
+            continue;
+        }
+        if matches!(model.status, RegistryStatus::Candidate | RegistryStatus::Approved) {
+            canary_eligible.insert(model.id);
+        }
+        if model.status == RegistryStatus::Approved && model.healthy {
+            approved.insert(model.id);
+        }
+    }
+    (approved, canary_eligible)
+}
+
+async fn approved_registry_model_ids(state: &AppState) -> Result<HashSet<Uuid>, String> {
+    let (providers, models) = load_registry_catalog(state).await?;
+    Ok(registry_eligibility_sets(&providers, &models).0)
+}
+
+fn agent_is_eligible(agent: &Agent, approved_model_ids: &HashSet<Uuid>) -> bool {
+    !agent.discovered
+        || (agent.canary_passed
+            && agent.registry_model_id.is_some_and(|model_id| approved_model_ids.contains(&model_id)))
+}
+
+pub(crate) fn task_role_name(role: TaskRole) -> &'static str {
+    match role {
+        TaskRole::Planner => "planner",
+        TaskRole::Coder => "coder",
+        TaskRole::Reviewer => "reviewer",
+        TaskRole::Tester => "tester",
+        TaskRole::Researcher => "researcher",
+        TaskRole::General => "general",
+    }
+}
+
+pub fn apply_verified_agent_capability(
+    agent: &mut Agent,
+    role: &str,
+    skills: &[String],
+    output_artifact_id: Uuid,
+    verdict_artifact_id: Uuid,
+) -> bool {
+    if !agent.discovered
+        || (agent.capability_evidence.contains(&output_artifact_id)
+            && agent.capability_evidence.contains(&verdict_artifact_id))
+    {
+        return false;
+    }
+    if !agent.roles.iter().any(|existing| existing.eq_ignore_ascii_case(role)) {
+        agent.roles.push(role.to_owned());
+    }
+    for skill in skills {
+        if !agent.skills.iter().any(|existing| existing.eq_ignore_ascii_case(skill)) {
+            agent.skills.push(skill.clone());
+        }
+    }
+    for evidence_id in [output_artifact_id, verdict_artifact_id] {
+        if !agent.capability_evidence.contains(&evidence_id) {
+            agent.capability_evidence.push(evidence_id);
+        }
+    }
+    if agent.capability_evidence.len() > 512 {
+        let excess = agent.capability_evidence.len() - 512;
+        agent.capability_evidence.drain(..excess);
+    }
+    let previous_runs = agent.verified_runs as f64;
+    agent.verified_runs = agent.verified_runs.saturating_add(1);
+    agent.success_rate = ((agent.success_rate * previous_runs) + 1.0)
+        / (previous_runs + 1.0);
+    true
+}
+
+async fn persist_agent_canary_result(
+    state: &AppState,
+    agent_id: Uuid,
+    passed: bool,
+    approved_model_ids: &HashSet<Uuid>,
+) -> Result<(), String> {
+    let Some(mut agent) = state.agents.read().await.get(&agent_id).cloned() else {
+        return Err("provider Agent disappeared during canary".to_owned());
+    };
+    agent.canary_passed = passed;
+    agent.canary_checked_at = Some(Utc::now());
+    if agent.discovered {
+        let approved = agent.registry_model_id.is_some_and(|id| approved_model_ids.contains(&id));
+        agent.status = if passed && approved { "active" } else { "candidate" }.to_owned();
+    } else {
+        agent.status = if passed { "active" } else { "inactive" }.to_owned();
+    }
+    state.persist_entity(
+        StoredEntity::Agent(agent.clone()),
+        Vec::new(),
+        AuditEvent::attributed(
+            "system:provider-canary",
+            None,
+            if passed { "provider_agent.canary_passed" } else { "provider_agent.canary_failed" },
+            "agent",
+            agent.id.to_string(),
+            serde_json::json!({
+                "discovered": agent.discovered,
+                "registry_model_id": agent.registry_model_id,
+                "canary_passed": passed
+            }),
+        ),
+    ).await.map_err(|_| "provider canary result could not be persisted".to_owned())?;
+    state.agents.write().await.insert(agent_id, agent);
+    Ok(())
+}
+
+async fn upsert_provider_agents(
     state: &AppState,
     loaded: &LoadedProviderFile,
+    discovered_models: &HashSet<(String, String)>,
 ) -> Result<(), String> {
+    let (registry_providers, mut registry_models) = load_registry_catalog(state).await?;
     let mut configured_ids = HashSet::new();
 
     for provider in &loaded.providers {
@@ -334,6 +487,103 @@ pub async fn upsert_provider_agents(
                 ));
             }
 
+            let discovered = discovered_models.contains(&(provider.config.id.clone(), model.id.clone()))
+                || existing.as_ref().is_some_and(|agent| agent.discovered);
+            let registry_provider = if discovered {
+                registry_providers.iter().find(|registry_provider| {
+                    registry_provider.status == "active"
+                        && registry_provider.discovery_enabled
+                        && normalized_provider_base_url(&registry_provider.base_url)
+                            == normalized_provider_base_url(&provider.config.base_url)
+                }).cloned()
+            } else {
+                None
+            };
+            let mut registry_model = registry_provider.as_ref().and_then(|registry_provider| {
+                registry_models.iter().find(|record| {
+                    record.provider_id == registry_provider.id && record.model_name == model.id
+                }).cloned()
+            });
+
+            if discovered && registry_model.is_none() {
+                if let Some(registry_provider) = registry_provider.as_ref() {
+                    let now = Utc::now();
+                    let candidate = ModelRecord {
+                        id: Uuid::new_v5(&registry_provider.id, model.id.as_bytes()),
+                        provider_id: registry_provider.id,
+                        model_name: model.id.clone(),
+                        status: RegistryStatus::Candidate,
+                        abilities: Default::default(),
+                        categories: ["general".to_owned()].into_iter().collect(),
+                        context_length: 0,
+                        input_cost_per_million: 0,
+                        output_cost_per_million: 0,
+                        typical_latency_ms: 0,
+                        regions: Default::default(),
+                        version: None,
+                        last_seen_at: now,
+                        notes: "Provider-catalog candidate; capabilities are unverified and require evaluation, canary and explicit approval.".into(),
+                        curated_rank: Default::default(),
+                        healthy: false,
+                        flagged_for_review: false,
+                        created_at: now,
+                        updated_at: now,
+                    };
+                    state.persist_entity(
+                        StoredEntity::Model(candidate.clone()),
+                        Vec::new(),
+                        AuditEvent::attributed(
+                            "system:provider-model-discovery",
+                            None,
+                            "model.catalog_candidate_created",
+                            "model",
+                            candidate.id.to_string(),
+                            serde_json::json!({
+                                "provider_id": registry_provider.id,
+                                "model_name": model.id
+                            }),
+                        ),
+                    ).await.map_err(|_| "discovered model candidate could not be persisted".to_owned())?;
+                    registry_models.push(candidate.clone());
+                    registry_model = Some(candidate);
+                }
+            }
+
+            let registry_model_id = registry_model.as_ref().map(|record| record.id);
+            let registry_approved = registry_model.as_ref().is_some_and(|record| {
+                record.status == RegistryStatus::Approved
+                    && record.healthy
+                    && !record.flagged_for_review
+            }) && registry_provider.as_ref().is_some_and(|record| {
+                record.status == "active"
+                    && record.discovery_enabled
+                    && record.terms_reviewed_at.is_some()
+                    && record.reviewed_by.is_some()
+            });
+            let canary_passed = existing.as_ref().is_some_and(|agent| agent.canary_passed);
+            let roles = if discovered {
+                existing.as_ref().filter(|agent| agent.discovered)
+                    .map(|agent| agent.roles.clone()).unwrap_or_default()
+            } else {
+                model.roles.clone()
+            };
+            let skills = if discovered {
+                existing.as_ref().filter(|agent| agent.discovered)
+                    .map(|agent| agent.skills.clone()).unwrap_or_default()
+            } else {
+                model.skills.clone()
+            };
+            let status = if discovered {
+                if registry_approved && canary_passed { "active" } else { "candidate" }.to_owned()
+            } else {
+                existing.as_ref()
+                    .map(|agent| if agent.status.is_empty() { "active".into() } else { agent.status.clone() })
+                    .unwrap_or_else(|| "active".into())
+            };
+            let data_may_be_trained_on = registry_provider.as_ref()
+                .and_then(|record| record.data_terms.trains_on_api_inputs)
+                .unwrap_or(provider.config.data_may_be_trained_on);
+
             let agent = Agent {
                 id,
                 workspace_id: Uuid::nil(),
@@ -341,11 +591,11 @@ pub async fn upsert_provider_agents(
                 display_name: model.id.clone(),
                 provider: provider.config.kind.clone(),
                 connection_mode: ConnectionMode::Configured,
-                created_at: existing.as_ref().map(|agent| agent.created_at.clone()).unwrap_or_else(Utc::now),
+                created_at: existing.as_ref().map(|agent| agent.created_at).unwrap_or_else(Utc::now),
                 external_provider_id: provider.config.id.clone(),
                 model_id: model.id.clone(),
-                roles: model.roles.clone(),
-                skills: model.skills.clone(),
+                roles,
+                skills,
                 context_length: model.context,
                 rate_limit_per_minute: model.rpm,
                 rate_limit_per_day: model.rpd,
@@ -354,9 +604,14 @@ pub async fn upsert_provider_agents(
                 success_rate: existing.as_ref().map(|agent| agent.success_rate).unwrap_or(0.0),
                 verified_runs: existing.as_ref().map(|agent| agent.verified_runs).unwrap_or(0),
                 average_latency_ms: existing.as_ref().map(|agent| agent.average_latency_ms).unwrap_or(0),
-                status: existing.as_ref().map(|agent| if agent.status.is_empty() { "active".into() } else { agent.status.clone() }).unwrap_or_else(|| "active".into()),
+                status,
+                discovered,
+                registry_model_id,
+                canary_passed,
+                canary_checked_at: existing.as_ref().and_then(|agent| agent.canary_checked_at),
+                capability_evidence: existing.as_ref().map(|agent| agent.capability_evidence.clone()).unwrap_or_default(),
                 local: provider.config.local,
-                data_may_be_trained_on: provider.config.data_may_be_trained_on,
+                data_may_be_trained_on,
             };
 
             state.persist_entity(
@@ -370,7 +625,10 @@ pub async fn upsert_provider_agents(
                     id.to_string(),
                     serde_json::json!({
                         "provider_id": provider.config.id,
-                        "model_id": model.id
+                        "model_id": model.id,
+                        "discovered": agent.discovered,
+                        "registry_model_id": agent.registry_model_id,
+                        "status": agent.status
                     }),
                 ),
             ).await.map_err(|_| "provider agent could not be persisted".to_owned())?;
@@ -398,68 +656,12 @@ pub async fn upsert_provider_agents(
                 "provider_agent.disabled",
                 "agent",
                 agent.id.to_string(),
-                serde_json::json!({
-                    "provider_id": agent.external_provider_id,
-                    "model_id": agent.model_id
-                }),
+                serde_json::json!({"reason": "model removed from providers.json or provider catalog"}),
             ),
         ).await.map_err(|_| "vanished provider agent could not be disabled".to_owned())?;
         state.agents.write().await.insert(agent.id, agent);
     }
-
     Ok(())
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct ProviderReloadSummary {
-    pub configured_agents: usize,
-    pub active_runtimes: usize,
-    pub warnings: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DiscoveredModelList {
-    data: Option<Vec<DiscoveredModel>>,
-    models: Option<Vec<DiscoveredModel>>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DiscoveredModel {
-    id: Option<String>,
-    name: Option<String>,
-}
-
-async fn discover_openai_compatible_models(
-    provider: &LoadedProvider,
-) -> Result<Vec<String>, &'static str> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|_| "discovery client unavailable")?;
-    let url = format!("{}/models", provider.config.base_url.trim_end_matches('/'));
-    let mut request = client.get(url);
-    if provider.config.kind.to_ascii_lowercase().contains("anthropic") {
-        request = request.header("anthropic-version", "2023-06-01");
-        if let Some(key) = &provider.api_key {
-            request = request.header("x-api-key", key);
-        }
-    } else if let Some(key) = &provider.api_key {
-        request = request.bearer_auth(key);
-    }
-    let response = request.send().await.map_err(|_| "discovery request failed")?;
-    if !response.status().is_success() {
-        return Err("discovery endpoint returned a non-success status");
-    }
-    let list: DiscoveredModelList = response.json().await.map_err(|_| "discovery response was invalid")?;
-    let entries = list.data.or(list.models).unwrap_or_default();
-    let mut ids = entries.into_iter().filter_map(|model| {
-        model.id.or(model.name).map(|name| {
-            name.strip_prefix("models/").unwrap_or(&name).to_owned()
-        })
-    }).filter(|id| !id.trim().is_empty()).collect::<Vec<_>>();
-    ids.sort();
-    ids.dedup();
-    Ok(ids)
 }
 
 async fn canary_with_backoff(
