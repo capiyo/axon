@@ -327,13 +327,12 @@ impl ChatGeometryWorker {
                 model_version: vector.model_version.clone(),
             };
             if active_partition.as_ref().is_some_and(|active| active != &key) {
-                let completed = active_partition
-                    .take()
-                    .expect("active partition was checked above");
-                self.process_partition(&completed, std::mem::take(&mut active_chats))
-                    .await?;
-                seen_partitions.insert(completed);
-                processed += 1;
+                if let Some(completed) = active_partition.take() {
+                    self.process_partition(&completed, std::mem::take(&mut active_chats))
+                        .await?;
+                    seen_partitions.insert(completed);
+                    processed += 1;
+                }
             }
             if active_partition.is_none() {
                 active_partition = Some(key.clone());
