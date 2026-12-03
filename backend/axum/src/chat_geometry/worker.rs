@@ -40,7 +40,6 @@ struct SourceChatVector {
     owner_id: String,
     chat_id: String,
     message_id: String,
-    role: String,
     model_version: String,
     values: Vec<f32>,
     created_at: String,
