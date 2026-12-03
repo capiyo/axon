@@ -39,6 +39,20 @@ pub struct Agent {
     pub average_latency_ms: u64,
     #[serde(default)]
     pub status: String,
+    /// True only when this Agent originated from a provider model catalog.
+    #[serde(default)]
+    pub discovered: bool,
+    /// Exact ModelRecord created by the registered model-discovery pipeline.
+    #[serde(default)]
+    pub registry_model_id: Option<Uuid>,
+    /// Result of the existing bounded provider canary; not a substitute for registry approval.
+    #[serde(default)]
+    pub canary_passed: bool,
+    #[serde(default)]
+    pub canary_checked_at: Option<DateTime<Utc>>,
+    /// Output/verdict artifact IDs that prove discovered-agent role and skill capabilities.
+    #[serde(default)]
+    pub capability_evidence: Vec<Uuid>,
     /// Provider is safe for private task data only when local or explicitly non-training.
     #[serde(default)]
     pub local: bool,
