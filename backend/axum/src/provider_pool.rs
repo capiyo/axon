@@ -416,7 +416,7 @@ pub fn apply_verified_agent_capability(
     }
     if agent.capability_evidence.len() > 512 {
         let excess = agent.capability_evidence.len() - 512;
-        agent.capability_evidence.drain(..excess);
+        agent.capability_evidence = agent.capability_evidence.split_off(excess);
     }
     let previous_runs = agent.verified_runs as f64;
     agent.verified_runs = agent.verified_runs.saturating_add(1);
