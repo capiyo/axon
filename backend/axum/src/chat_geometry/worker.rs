@@ -170,7 +170,7 @@ impl ChatGeometryWorker {
             )
             .await?;
         self.backend
-            .collection::<Document>("chat_coordinates")
+            .collection::<Document>("chat_coords")
             .create_index(
                 IndexModel::builder()
                     .keys(doc! {
@@ -294,8 +294,7 @@ impl ChatGeometryWorker {
     ) -> Result<(), ChatGeometryError> {
         let scope = partition_filter(partition);
         let now = Utc::now().to_rfc3339();
-        let neural_eligible = self.neural_model_versions.contains(&partition.model_version)
-            && is_neural_model_version(&partition.model_version, &self.neural_model_versions);
+        let neural_eligible = is_neural_model_version(&partition.model_version, &self.neural_model_versions);
 
         let mut chat_ids = Vec::new();
         let mut centroids = Vec::new();
