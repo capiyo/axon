@@ -1,0 +1,653 @@
+//! Background derivation of workspace-scoped chat geometry.
+//!
+//! Source vectors in `chat_message_vectors` remain authoritative. Every
+//! geometry collection is a disposable projection partitioned by workspace,
+//! owner, and exact embedding model version.
+
+use super::math::{cosine_similarity, normalized_centroid, pca_2d_adaptive, GeometryMathError};
+use crate::mongo_backend::MongoBackend;
+use chrono::Utc;
+use futures_util::TryStreamExt;
+use mongodb::{
+    bson::{doc, Document},
+    options::{FindOptions, IndexOptions, ReplaceOptions},
+    IndexModel,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
+use thiserror::Error;
+
+pub const DEFAULT_DENSE_EIGEN_LIMIT: usize = 512;
+const EDGE_SIMILARITY_THRESHOLD: f64 = 0.72;
+const MAX_GRAPH_CHATS: usize = 512;
+const MAX_NEIGHBORS_PER_CHAT: usize = 8;
+const SOURCE_PAGE_SIZE: i64 = 5_000;
+
+#[derive(Debug, Error)]
+pub enum ChatGeometryError {
+    #[error("MongoDB operation failed: {0}")]
+    Mongo(#[from] mongodb::error::Error),
+    #[error("geometry math failed: {0}")]
+    Math(#[from] GeometryMathError),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SourceChatVector {
+    workspace_id: String,
+    owner_id: String,
+    chat_id: String,
+    message_id: String,
+    role: String,
+    model_version: String,
+    values: Vec<f32>,
+    created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct PartitionKey {
+    workspace_id: String,
+    owner_id: String,
+    model_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChatCentroidDocument {
+    id: String,
+    workspace_id: String,
+    owner_id: String,
+    chat_id: String,
+    model_version: String,
+    values: Vec<f32>,
+    message_count: i64,
+    source_digest: String,
+    drift: Option<f64>,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChatCoordinateDocument {
+    id: String,
+    workspace_id: String,
+    owner_id: String,
+    chat_id: String,
+    model_version: String,
+    x: f64,
+    y: f64,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChatEdgeDocument {
+    id: String,
+    workspace_id: String,
+    owner_id: String,
+    model_version: String,
+    source_chat_id: String,
+    target_chat_id: String,
+    similarity: f64,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ChatClusterDocument {
+    id: String,
+    workspace_id: String,
+    owner_id: String,
+    model_version: String,
+    chat_ids: Vec<String>,
+    centroid: Vec<f32>,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct EmbeddingStatsDocument {
+    id: String,
+    workspace_id: String,
+    owner_id: String,
+    model_version: String,
+    chat_count: i64,
+    vector_count: i64,
+    dimension: i64,
+    neural_eligible: bool,
+    coordinate_status: String,
+    edge_status: String,
+    updated_at: String,
+}
+
+/// Computes disposable geometry from persisted message embeddings.
+#[derive(Clone)]
+pub struct ChatGeometryWorker {
+    backend: MongoBackend,
+    neural_model_versions: Arc<HashSet<String>>,
+    dense_limit: usize,
+}
+
+impl ChatGeometryWorker {
+    pub fn from_environment(backend: MongoBackend) -> Self {
+        let neural_model_versions = std::env::var("AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .collect::<HashSet<_>>();
+        Self {
+            backend,
+            neural_model_versions: Arc::new(neural_model_versions),
+            dense_limit: DEFAULT_DENSE_EIGEN_LIMIT,
+        }
+    }
+
+    pub fn with_neural_model_versions(
+        backend: MongoBackend,
+        versions: impl IntoIterator<Item = String>,
+    ) -> Self {
+        Self {
+            backend,
+            neural_model_versions: Arc::new(versions.into_iter().collect()),
+            dense_limit: DEFAULT_DENSE_EIGEN_LIMIT,
+        }
+    }
+
+    pub async fn ensure_indexes(&self) -> Result<(), ChatGeometryError> {
+        self.backend
+            .collection::<Document>("chat_centroids")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {
+                        "workspace_id": 1,
+                        "owner_id": 1,
+                        "model_version": 1,
+                        "chat_id": 1
+                    })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        self.backend
+            .collection::<Document>("chat_coordinates")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {
+                        "workspace_id": 1,
+                        "owner_id": 1,
+                        "model_version": 1,
+                        "chat_id": 1
+                    })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        self.backend
+            .collection::<Document>("chat_edges")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {
+                        "workspace_id": 1,
+                        "owner_id": 1,
+                        "model_version": 1,
+                        "source_chat_id": 1,
+                        "target_chat_id": 1
+                    })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        self.backend
+            .collection::<Document>("chat_clusters")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {
+                        "workspace_id": 1,
+                        "owner_id": 1,
+                        "model_version": 1,
+                        "id": 1
+                    })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        self.backend
+            .collection::<Document>("embedding_stats")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {
+                        "workspace_id": 1,
+                        "owner_id": 1,
+                        "model_version": 1
+                    })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// One bounded derivation pass. The worker is idempotent and safe to retry.
+    pub async fn process_once(&self) -> Result<usize, ChatGeometryError> {
+        let mut cursor = self
+            .backend
+            .collection::<SourceChatVector>("chat_message_vectors")
+            .find(
+                doc! {},
+                FindOptions::builder()
+                    .sort(doc! {
+                        "workspace_id": 1,
+                        "owner_id": 1,
+                        "model_version": 1,
+                        "chat_id": 1,
+                        "message_id": 1
+                    })
+                    .limit(Some(SOURCE_PAGE_SIZE))
+                    .build(),
+            )
+            .await?;
+        let mut partitions: BTreeMap<PartitionKey, BTreeMap<String, Vec<SourceChatVector>>> =
+            BTreeMap::new();
+        while let Some(vector) = cursor.try_next().await? {
+            let key = PartitionKey {
+                workspace_id: vector.workspace_id.clone(),
+                owner_id: vector.owner_id.clone(),
+                model_version: vector.model_version.clone(),
+            };
+            partitions
+                .entry(key)
+                .or_default()
+                .entry(vector.chat_id.clone())
+                .or_default()
+                .push(vector);
+        }
+
+        let mut processed = 0;
+        for (partition, chats) in partitions {
+            self.process_partition(&partition, chats).await?;
+            processed += 1;
+        }
+        Ok(processed)
+    }
+
+    pub async fn run(self) {
+        loop {
+            match self.process_once().await {
+                Ok(partitions) => tracing::info!(
+                    partitions,
+                    "chat geometry derivation pass completed"
+                ),
+                Err(error) => tracing::error!(%error, "chat geometry derivation pass failed"),
+            }
+            tokio::time::sleep(Duration::from_secs(300)).await;
+        }
+    }
+
+    async fn process_partition(
+        &self,
+        partition: &PartitionKey,
+        source_chats: BTreeMap<String, Vec<SourceChatVector>>,
+    ) -> Result<(), ChatGeometryError> {
+        let scope = partition_filter(partition);
+        let now = Utc::now().to_rfc3339();
+        let neural_eligible = self.neural_model_versions.contains(&partition.model_version)
+            && partition.model_version != crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION
+            && !partition.model_version.starts_with("lexical:")
+            && !partition.model_version.starts_with("qoin-algorithm-memory-");
+
+        let mut chat_ids = Vec::new();
+        let mut centroids = Vec::new();
+        let mut vector_count = 0_i64;
+        let mut dimension = 0_i64;
+        let centroid_collection = self.backend.collection::<ChatCentroidDocument>("chat_centroids");
+
+        for (chat_id, vectors) in source_chats {
+            let usable = vectors
+                .iter()
+                .filter(|vector| vector.values.iter().all(|value| value.is_finite()))
+                .map(|vector| vector.values.clone())
+                .collect::<Vec<_>>();
+            if usable.is_empty() || usable.iter().any(|values| values.len() != usable[0].len()) {
+                continue;
+            }
+            let centroid = normalized_centroid(&usable)?;
+            dimension = centroid.len() as i64;
+            vector_count += usable.len() as i64;
+            let source_digest = digest_vectors(&vectors);
+            let id = geometry_id(partition, &chat_id);
+            let previous = centroid_collection
+                .find_one(
+                    doc! {
+                        "workspace_id": &partition.workspace_id,
+                        "owner_id": &partition.owner_id,
+                        "model_version": &partition.model_version,
+                        "chat_id": &chat_id
+                    },
+                    None,
+                )
+                .await?;
+            let drift = previous
+                .and_then(|document| cosine_similarity(&document.values, &centroid))
+                .map(|similarity| 1.0 - similarity);
+            let document = ChatCentroidDocument {
+                id,
+                workspace_id: partition.workspace_id.clone(),
+                owner_id: partition.owner_id.clone(),
+                chat_id: chat_id.clone(),
+                model_version: partition.model_version.clone(),
+                values: centroid.clone(),
+                message_count: usable.len() as i64,
+                source_digest,
+                drift,
+                updated_at: now.clone(),
+            };
+            centroid_collection
+                .replace_one(
+                    doc! {
+                        "workspace_id": &partition.workspace_id,
+                        "owner_id": &partition.owner_id,
+                        "model_version": &partition.model_version,
+                        "chat_id": &chat_id
+                    },
+                    document,
+                    ReplaceOptions::builder().upsert(true).build(),
+                )
+                .await?;
+            chat_ids.push(chat_id);
+            centroids.push(centroid);
+        }
+
+        let chat_count = chat_ids.len();
+        let mut coordinate_status = "disabled_for_non_neural_embeddings".to_owned();
+        let mut edge_status = "disabled_for_non_neural_embeddings".to_owned();
+
+        self.backend
+            .collection::<Document>("chat_coordinates")
+            .delete_many(scope.clone(), None)
+            .await?;
+        self.backend
+            .collection::<Document>("chat_edges")
+            .delete_many(scope.clone(), None)
+            .await?;
+        self.backend
+            .collection::<Document>("chat_clusters")
+            .delete_many(scope.clone(), None)
+            .await?;
+
+        if neural_eligible && chat_count > 0 {
+            let coordinates = pca_2d_adaptive(&centroids, self.dense_limit)?;
+            let coordinate_collection =
+                self.backend.collection::<ChatCoordinateDocument>("chat_coordinates");
+            for (chat_id, [x, y]) in chat_ids.iter().zip(coordinates) {
+                coordinate_collection
+                    .replace_one(
+                        doc! {
+                            "workspace_id": &partition.workspace_id,
+                            "owner_id": &partition.owner_id,
+                            "model_version": &partition.model_version,
+                            "chat_id": chat_id
+                        },
+                        ChatCoordinateDocument {
+                            id: geometry_id(partition, chat_id),
+                            workspace_id: partition.workspace_id.clone(),
+                            owner_id: partition.owner_id.clone(),
+                            chat_id: chat_id.clone(),
+                            model_version: partition.model_version.clone(),
+                            x,
+                            y,
+                            updated_at: now.clone(),
+                        },
+                        ReplaceOptions::builder().upsert(true).build(),
+                    )
+                    .await?;
+            }
+            coordinate_status = "ready".to_owned();
+
+            if chat_count <= MAX_GRAPH_CHATS {
+                let (edges, components) = build_graph(
+                    partition,
+                    &chat_ids,
+                    &centroids,
+                    &now,
+                );
+                let edge_collection = self.backend.collection::<ChatEdgeDocument>("chat_edges");
+                if !edges.is_empty() {
+                    edge_collection.insert_many(edges, None).await?;
+                }
+                let cluster_collection =
+                    self.backend.collection::<ChatClusterDocument>("chat_clusters");
+                if !components.is_empty() {
+                    let documents = components
+                        .into_iter()
+                        .map(|component| {
+                            let indexes = component.iter().copied().collect::<Vec<_>>();
+                            let component_ids = indexes
+                                .iter()
+                                .map(|index| chat_ids[*index].clone())
+                                .collect::<Vec<_>>();
+                            let component_vectors = indexes
+                                .iter()
+                                .map(|index| centroids[*index].clone())
+                                .collect::<Vec<_>>();
+                            ChatClusterDocument {
+                                id: cluster_id(partition, &component_ids),
+                                workspace_id: partition.workspace_id.clone(),
+                                owner_id: partition.owner_id.clone(),
+                                model_version: partition.model_version.clone(),
+                                chat_ids: component_ids,
+                                centroid: normalized_centroid(&component_vectors)
+                                    .unwrap_or_default(),
+                                updated_at: now.clone(),
+                            }
+                        })
+                        .collect::<Vec<_>>();
+                    cluster_collection.insert_many(documents, None).await?;
+                }
+                edge_status = "ready".to_owned();
+            } else {
+                edge_status = "skipped_graph_limit".to_owned();
+            }
+        }
+
+        self.backend
+            .collection::<EmbeddingStatsDocument>("embedding_stats")
+            .replace_one(
+                doc! {
+                    "workspace_id": &partition.workspace_id,
+                    "owner_id": &partition.owner_id,
+                    "model_version": &partition.model_version
+                },
+                EmbeddingStatsDocument {
+                    id: format!(
+                        "{}:{}:{}",
+                        partition.workspace_id, partition.owner_id, partition.model_version
+                    ),
+                    workspace_id: partition.workspace_id.clone(),
+                    owner_id: partition.owner_id.clone(),
+                    model_version: partition.model_version.clone(),
+                    chat_count: chat_count as i64,
+                    vector_count,
+                    dimension,
+                    neural_eligible,
+                    coordinate_status,
+                    edge_status,
+                    updated_at: now,
+                },
+                ReplaceOptions::builder().upsert(true).build(),
+            )
+            .await?;
+        Ok(())
+    }
+}
+
+fn partition_filter(partition: &PartitionKey) -> Document {
+    doc! {
+        "workspace_id": &partition.workspace_id,
+        "owner_id": &partition.owner_id,
+        "model_version": &partition.model_version
+    }
+}
+
+fn geometry_id(partition: &PartitionKey, chat_id: &str) -> String {
+    format!(
+        "{}:{}:{}:{}",
+        partition.workspace_id, partition.owner_id, partition.model_version, chat_id
+    )
+}
+
+fn digest_vectors(vectors: &[SourceChatVector]) -> String {
+    let mut sorted = vectors.iter().collect::<Vec<_>>();
+    sorted.sort_by(|left, right| left.message_id.cmp(&right.message_id));
+    let mut hasher = Sha256::new();
+    for vector in sorted {
+        hasher.update(vector.message_id.as_bytes());
+        hasher.update(vector.created_at.as_bytes());
+        for value in &vector.values {
+            hasher.update(value.to_le_bytes());
+        }
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn cluster_id(partition: &PartitionKey, chat_ids: &[String]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(partition.workspace_id.as_bytes());
+    hasher.update(partition.owner_id.as_bytes());
+    hasher.update(partition.model_version.as_bytes());
+    for chat_id in chat_ids {
+        hasher.update(chat_id.as_bytes());
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+fn build_graph(
+    partition: &PartitionKey,
+    chat_ids: &[String],
+    centroids: &[Vec<f32>],
+    now: &str,
+) -> (Vec<ChatEdgeDocument>, Vec<Vec<usize>>) {
+    let mut candidates: Vec<Vec<(usize, f64)>> = vec![Vec::new(); chat_ids.len()];
+    for left in 0..chat_ids.len() {
+        for right in (left + 1)..chat_ids.len() {
+            let Some(similarity) = cosine_similarity(&centroids[left], &centroids[right]) else {
+                continue;
+            };
+            if similarity >= EDGE_SIMILARITY_THRESHOLD {
+                candidates[left].push((right, similarity));
+                candidates[right].push((left, similarity));
+            }
+        }
+    }
+    for neighbors in &mut candidates {
+        neighbors.sort_by(|left, right| {
+            right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+        });
+        neighbors.truncate(MAX_NEIGHBORS_PER_CHAT);
+    }
+
+    let mut edge_map: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    for (source, neighbors) in candidates.iter().enumerate() {
+        for (target, similarity) in neighbors {
+            let key = (source.min(*target), source.max(*target));
+            edge_map
+                .entry(key)
+                .and_modify(|existing| *existing = existing.max(*similarity))
+                .or_insert(*similarity);
+        }
+    }
+    let edges = edge_map
+        .iter()
+        .map(|((source, target), similarity)| ChatEdgeDocument {
+            id: format!(
+                "{}:{}",
+                geometry_id(partition, &chat_ids[*source]),
+                chat_ids[*target]
+            ),
+            workspace_id: partition.workspace_id.clone(),
+            owner_id: partition.owner_id.clone(),
+            model_version: partition.model_version.clone(),
+            source_chat_id: chat_ids[*source].clone(),
+            target_chat_id: chat_ids[*target].clone(),
+            similarity: *similarity,
+            updated_at: now.to_owned(),
+        })
+        .collect::<Vec<_>>();
+
+    let mut visited = vec![false; chat_ids.len()];
+    let mut components = Vec::new();
+    for start in 0..chat_ids.len() {
+        if visited[start] {
+            continue;
+        }
+        let mut queue = VecDeque::from([start]);
+        let mut component = Vec::new();
+        visited[start] = true;
+        while let Some(node) = queue.pop_front() {
+            component.push(node);
+            for (neighbor, _) in &candidates[node] {
+                if !visited[*neighbor] {
+                    visited[*neighbor] = true;
+                    queue.push_back(*neighbor);
+                }
+            }
+        }
+        component.sort_unstable();
+        components.push(component);
+    }
+    (edges, components)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn partition() -> PartitionKey {
+        PartitionKey {
+            workspace_id: "workspace-a".into(),
+            owner_id: "owner-a".into(),
+            model_version: "neural:test-v1".into(),
+        }
+    }
+
+    #[test]
+    fn geometry_keys_include_workspace_owner_and_model_version() {
+        let key = partition();
+        let id = geometry_id(&key, "chat-a");
+        assert!(id.contains("workspace-a"));
+        assert!(id.contains("owner-a"));
+        assert!(id.contains("neural:test-v1"));
+        assert!(id.ends_with("chat-a"));
+    }
+
+    #[test]
+    fn graph_is_deterministic_and_emits_only_thresholded_neighbors() {
+        let key = partition();
+        let ids = vec!["a".into(), "b".into(), "c".into()];
+        let vectors = vec![
+            vec![1.0, 0.0],
+            vec![0.99, 0.1],
+            vec![0.0, 1.0],
+        ];
+        let first = build_graph(&key, &ids, &vectors, "2026-01-01T00:00:00Z");
+        let second = build_graph(&key, &ids, &vectors, "2026-01-01T00:00:00Z");
+        assert_eq!(first.0.len(), 1);
+        assert_eq!(first.0[0].source_chat_id, "a");
+        assert_eq!(first.0[0].target_chat_id, "b");
+        assert_eq!(first.0, second.0);
+        assert_eq!(first.1, vec![vec![0, 1], vec![2]]);
+    }
+
+    #[test]
+    fn graph_scope_is_not_shared_between_partitions() {
+        let a = partition();
+        let mut b = partition();
+        b.workspace_id = "workspace-b".into();
+        assert_ne!(geometry_id(&a, "chat-a"), geometry_id(&b, "chat-a"));
+    }
+}
