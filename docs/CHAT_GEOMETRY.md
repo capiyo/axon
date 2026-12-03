@@ -53,3 +53,13 @@ The worker starts with the Axon API process, creates its compound indexes, then 
 2. Never infer semantic cross-chat similarity from lexical feature hashing.
 3. Treat all geometry collections as derived caches, not canonical chat or memory data.
 4. Never change existing public provider traits or chat APIs to support geometry.
+
+## Read API
+
+Authenticated workspace members can read their own geometry partition:
+
+```http
+GET /api/v1/workspaces/{workspace_id}/chats/geometry
+```
+
+The handler defaults to the currently configured vector provider's exact model version. A caller may request a specific version with `?model_version={exact-version}`. The query is always scoped to the authenticated user's owner ID and workspace ID; it never combines model versions or other members' private chats. The response contains `stats`, `centroids`, `coordinates`, `edges`, and `clusters`.
