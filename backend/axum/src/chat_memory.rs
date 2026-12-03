@@ -572,9 +572,11 @@ impl ChatMemoryStore {
             .collection::<ChatMessageDocument>("chat_messages")
             .find(
                 doc! { "chat_id": chat_id.to_string() },
+                // Do not cap transcript history here: the embedding backfill
+                // and chat-detail path must see every persisted message so
+                // centroids represent the complete conversation.
                 mongodb::options::FindOptions::builder()
                     .sort(doc! { "created_at": 1, "id": 1 })
-                    .limit(Some(20_000))
                     .build(),
             )
             .await?;
