@@ -116,6 +116,19 @@ struct EmbeddingStatsDocument {
     updated_at: String,
 }
 
+/// Global model-space catalog discovered from actual persisted embedding vectors.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DiscoveredEmbeddingModelDocument {
+    model_version: String,
+    provider_kind: String,
+    model_name: String,
+    dimension: i64,
+    semantic: bool,
+    discovery_source: String,
+    first_seen_at: String,
+    last_seen_at: String,
+}
+
 /// Computes disposable geometry from persisted message embeddings.
 #[derive(Clone)]
 pub struct ChatGeometryWorker {
@@ -222,6 +235,16 @@ impl ChatGeometryWorker {
                         "owner_id": 1,
                         "model_version": 1
                     })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        self.backend
+            .collection::<Document>("embedding_model_registry")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! { "model_version": 1 })
                     .options(IndexOptions::builder().unique(true).build())
                     .build(),
                 None,
@@ -464,6 +487,29 @@ impl ChatGeometryWorker {
             edge_status = "ready".to_owned();
         }
 
+        let (provider_kind, model_name) = model_identity(&partition.model_version);
+        self.backend
+            .collection::<DiscoveredEmbeddingModelDocument>("embedding_model_registry")
+            .update_one(
+                doc! { "model_version": &partition.model_version },
+                doc! {
+                    "$setOnInsert": {
+                        "model_version": &partition.model_version,
+                        "provider_kind": provider_kind,
+                        "model_name": model_name,
+                        "semantic": neural_eligible,
+                        "discovery_source": "persisted_chat_vectors",
+                        "first_seen_at": &now
+                    },
+                    "$set": {
+                        "dimension": dimension,
+                        "last_seen_at": &now
+                    }
+                },
+                mongodb::options::UpdateOptions::builder().upsert(true).build(),
+            )
+            .await?;
+
         stats_collection
             .replace_one(
                 doc! {
@@ -495,11 +541,22 @@ impl ChatGeometryWorker {
     }
 }
 
+/// OpenAI-compatible versions are automatically recognized as semantic spaces.
+/// Custom provider namespaces require an exact opt-in version allowlist.
 fn is_neural_model_version(model_version: &str, allowlist: &HashSet<String>) -> bool {
-    allowlist.contains(model_version)
-        && model_version != crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION
-        && !model_version.starts_with("lexical:")
-        && !model_version.starts_with("qoin-algorithm-memory-")
+    let excluded = model_version == crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION
+        || model_version.starts_with("lexical:")
+        || model_version.starts_with("qoin-algorithm-memory-");
+    !excluded
+        && (model_version.starts_with("openai-compatible:")
+            || allowlist.contains(model_version))
+}
+
+fn model_identity(model_version: &str) -> (&str, &str) {
+    model_version
+        .split_once(':')
+        .map(|(provider, model)| (provider, model))
+        .unwrap_or(("custom", model_version))
 }
 
 fn partition_filter(partition: &PartitionKey) -> Document {
@@ -654,6 +711,23 @@ mod tests {
         assert!(!is_neural_model_version("qoin-algorithm-memory-v2", &allowlist));
         assert!(is_neural_model_version("neural:approved-v1", &allowlist));
         assert!(!is_neural_model_version("neural:not-approved", &allowlist));
+    }
+
+    #[test]
+    fn embedding_model_versions_are_discovered_into_isolated_spaces() {
+        assert!(is_neural_model_version(
+            "openai-compatible:text-embedding-3-small",
+            &HashSet::new()
+        ));
+        assert!(!is_neural_model_version("local:custom-embedder", &HashSet::new()));
+        assert!(is_neural_model_version(
+            "local:custom-embedder",
+            &HashSet::from(["local:custom-embedder".to_owned()])
+        ));
+        assert_eq!(
+            model_identity("openai-compatible:text-embedding-3-small"),
+            ("openai-compatible", "text-embedding-3-small")
+        );
     }
 
     #[test]
