@@ -385,7 +385,7 @@ impl ChatGeometryWorker {
         let mut edge_status = "disabled_for_non_neural_embeddings".to_owned();
 
         self.backend
-            .collection::<Document>("chat_coordinates")
+            .collection::<Document>("chat_coords")
             .delete_many(scope.clone(), None)
             .await?;
         self.backend
@@ -400,7 +400,7 @@ impl ChatGeometryWorker {
         if neural_eligible && chat_count > 0 {
             let coordinates = pca_2d_adaptive(&centroids, self.dense_limit)?;
             let coordinate_collection =
-                self.backend.collection::<ChatCoordinateDocument>("chat_coordinates");
+                self.backend.collection::<ChatCoordinateDocument>("chat_coords");
             for (chat_id, [x, y]) in chat_ids.iter().zip(coordinates) {
                 coordinate_collection
                     .replace_one(
