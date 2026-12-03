@@ -112,6 +112,7 @@ struct EmbeddingStatsDocument {
     neural_eligible: bool,
     coordinate_status: String,
     edge_status: String,
+    source_digest: String,
     updated_at: String,
 }
 
@@ -292,6 +293,18 @@ impl ChatGeometryWorker {
         let scope = partition_filter(partition);
         let now = Utc::now().to_rfc3339();
         let neural_eligible = is_neural_model_version(&partition.model_version, &self.neural_model_versions);
+        let source_digest = digest_partition(&source_chats);
+        let stats_collection = self.backend.collection::<EmbeddingStatsDocument>("embedding_stats");
+        if let Some(existing) = stats_collection
+            .find_one(scope.clone(), None)
+            .await?
+        {
+            if existing.source_digest == source_digest
+                && existing.neural_eligible == neural_eligible
+            {
+                return Ok(());
+            }
+        }
 
         let mut chat_ids = Vec::new();
         let mut centroids = Vec::new();
@@ -451,8 +464,7 @@ impl ChatGeometryWorker {
             edge_status = "ready".to_owned();
         }
 
-        self.backend
-            .collection::<EmbeddingStatsDocument>("embedding_stats")
+        stats_collection
             .replace_one(
                 doc! {
                     "workspace_id": &partition.workspace_id,
@@ -473,6 +485,7 @@ impl ChatGeometryWorker {
                     neural_eligible,
                     coordinate_status,
                     edge_status,
+                    source_digest,
                     updated_at: now,
                 },
                 ReplaceOptions::builder().upsert(true).build(),
@@ -502,6 +515,15 @@ fn geometry_id(partition: &PartitionKey, chat_id: &str) -> String {
         "{}:{}:{}:{}",
         partition.workspace_id, partition.owner_id, partition.model_version, chat_id
     )
+}
+
+fn digest_partition(chats: &BTreeMap<String, Vec<SourceChatVector>>) -> String {
+    let mut hasher = Sha256::new();
+    for (chat_id, vectors) in chats {
+        hasher.update(chat_id.as_bytes());
+        hasher.update(digest_vectors(vectors).as_bytes());
+    }
+    format!("{:x}", hasher.finalize())
 }
 
 fn digest_vectors(vectors: &[SourceChatVector]) -> String {
