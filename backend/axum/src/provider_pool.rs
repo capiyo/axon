@@ -960,6 +960,11 @@ mod routing_policy_tests {
             verified_runs: 0,
             average_latency_ms: 0,
             status: "active".into(),
+            discovered: false,
+            registry_model_id: None,
+            canary_passed: false,
+            canary_checked_at: None,
+            capability_evidence: Vec::new(),
             local,
             data_may_be_trained_on: training,
         }
@@ -987,6 +992,51 @@ mod routing_policy_tests {
         assert!(!agent_matches_node(&wrong_role, &node));
         assert!(!agent_matches_node(&missing_skill, &node));
         assert!(agent_matches_node(&eligible, &node));
+    }
+
+    #[test]
+    fn discovered_agent_requires_canary_and_explicit_registry_approval() {
+        let model_id = Uuid::new_v4();
+        let mut agent = configured_agent(vec![], vec![], false, false, 32_000);
+        agent.discovered = true;
+        agent.registry_model_id = Some(model_id);
+        let mut approved = HashSet::new();
+        assert!(!agent_is_eligible(&agent, &approved));
+        agent.canary_passed = true;
+        assert!(!agent_is_eligible(&agent, &approved));
+        approved.insert(model_id);
+        assert!(agent_is_eligible(&agent, &approved));
+
+        let configured = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
+        assert!(agent_is_eligible(&configured, &HashSet::new()));
+    }
+
+    #[test]
+    fn discovered_agent_capabilities_require_new_verified_output_and_verdict() {
+        let mut agent = configured_agent(vec![], vec![], false, false, 32_000);
+        agent.discovered = true;
+        let output_id = Uuid::new_v4();
+        let verdict_id = Uuid::new_v4();
+        let skills = vec!["rust".to_owned(), "testing".to_owned()];
+
+        assert!(apply_verified_agent_capability(
+            &mut agent, "coder", &skills, output_id, verdict_id
+        ));
+        assert_eq!(agent.roles, vec!["coder"]);
+        assert_eq!(agent.skills, skills);
+        assert_eq!(agent.capability_evidence, vec![output_id, verdict_id]);
+        assert_eq!(agent.verified_runs, 1);
+        assert_eq!(agent.success_rate, 1.0);
+
+        assert!(!apply_verified_agent_capability(
+            &mut agent, "coder", &skills, output_id, verdict_id
+        ));
+        assert_eq!(agent.verified_runs, 1);
+
+        let mut manually_configured = configured_agent(vec![], vec![], true, false, 32_000);
+        assert!(!apply_verified_agent_capability(
+            &mut manually_configured, "coder", &skills, Uuid::new_v4(), Uuid::new_v4()
+        ));
     }
 
     #[test]
