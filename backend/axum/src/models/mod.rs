@@ -52,12 +52,24 @@ mod agent_ownership_tests {
             data_may_be_trained_on: true,
         };
         let mut serialized = serde_json::to_value(agent).unwrap();
-        serialized
-            .as_object_mut()
-            .unwrap()
-            .remove("created_by_user_id");
+        let object = serialized.as_object_mut().unwrap();
+        for field in [
+            "created_by_user_id",
+            "discovered",
+            "registry_model_id",
+            "canary_passed",
+            "canary_checked_at",
+            "capability_evidence",
+        ] {
+            object.remove(field);
+        }
         let legacy: Agent = serde_json::from_value(serialized).unwrap();
         assert_eq!(legacy.created_by_user_id, None);
+        assert!(!legacy.discovered);
+        assert_eq!(legacy.registry_model_id, None);
+        assert!(!legacy.canary_passed);
+        assert!(legacy.canary_checked_at.is_none());
+        assert!(legacy.capability_evidence.is_empty());
     }
 
     #[test]
