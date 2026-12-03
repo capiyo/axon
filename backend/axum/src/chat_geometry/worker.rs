@@ -312,28 +312,44 @@ impl ChatGeometryWorker {
                     .build(),
             )
             .await?;
-        let mut partitions: BTreeMap<PartitionKey, BTreeMap<String, Vec<SourceChatVector>>> =
-            BTreeMap::new();
+        // The source cursor is sorted by the complete partition key. Stream
+        // one workspace/owner/model partition at a time instead of retaining
+        // every tenant's message vectors in memory during a full rebuild.
+        let mut seen_partitions = BTreeSet::new();
+        let mut active_partition: Option<PartitionKey> = None;
+        let mut active_chats: BTreeMap<String, Vec<SourceChatVector>> = BTreeMap::new();
+        let mut processed = 0usize;
+
         while let Some(vector) = cursor.try_next().await? {
             let key = PartitionKey {
                 workspace_id: vector.workspace_id.clone(),
                 owner_id: vector.owner_id.clone(),
                 model_version: vector.model_version.clone(),
             };
-            partitions
-                .entry(key)
-                .or_default()
+            if active_partition.as_ref().is_some_and(|active| active != &key) {
+                let completed = active_partition
+                    .take()
+                    .expect("active partition was checked above");
+                self.process_partition(&completed, std::mem::take(&mut active_chats))
+                    .await?;
+                seen_partitions.insert(completed);
+                processed += 1;
+            }
+            if active_partition.is_none() {
+                active_partition = Some(key.clone());
+            }
+            active_chats
                 .entry(vector.chat_id.clone())
                 .or_default()
                 .push(vector);
         }
 
-        let seen_partitions = partitions.keys().cloned().collect::<BTreeSet<_>>();
-        let mut processed = 0;
-        for (partition, chats) in partitions {
-            self.process_partition(&partition, chats).await?;
+        if let Some(completed) = active_partition {
+            self.process_partition(&completed, active_chats).await?;
+            seen_partitions.insert(completed);
             processed += 1;
         }
+        drop(cursor);
         self.prune_missing_partitions(&seen_partitions).await?;
         Ok(processed)
     }
