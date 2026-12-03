@@ -181,6 +181,13 @@ pub async fn select_provider_agent_excluding(
         .cloned()
         .collect();
     let runtime_ids: HashSet<Uuid> = state.provider_runtimes.read().await.keys().copied().collect();
+    let approved_model_ids = match approved_registry_model_ids(state).await {
+        Ok(ids) => ids,
+        Err(error) => {
+            tracing::warn!(%error, "model registry unavailable; discovered agents fail closed");
+            HashSet::new()
+        }
+    };
     let cooldowns = state.provider_cooldowns.read().await.clone();
     let provider_counts = state.provider_selection_counts.read().await.clone();
     let now = Utc::now();
@@ -192,6 +199,7 @@ pub async fn select_provider_agent_excluding(
     for agent in agents {
         if agent.status != "active" || !runtime_ids.contains(&agent.id)
             || excluded_agents.contains(&agent.id)
+            || !agent_is_eligible(&agent, &approved_model_ids)
             || !agent_matches_node(&agent, node)
         {
             continue;
@@ -707,6 +715,7 @@ pub async fn reload_providers(
         }
     };
     let mut warnings = loaded.warnings.clone();
+    let mut discovered_models = HashSet::new();
     for provider in &mut loaded.providers {
         if provider.config.discover_models && provider.config.free_only {
             warnings.push(format!(
@@ -719,9 +728,10 @@ pub async fn reload_providers(
                     let mut known: HashSet<String> = provider.config.models.iter().map(|model| model.id.clone()).collect();
                     for model_id in discovered {
                         if known.insert(model_id.clone()) {
+                            discovered_models.insert((provider.config.id.clone(), model_id.clone()));
                             provider.config.models.push(ProviderModelConfig {
                                 id: model_id,
-                                roles: vec!["general".into()],
+                                roles: Vec::new(),
                                 skills: Vec::new(),
                                 context: 0,
                                 rpm: None,
@@ -737,10 +747,17 @@ pub async fn reload_providers(
             }
         }
     }
-    if let Err(error) = upsert_provider_agents(state, &loaded).await {
+    if let Err(error) = upsert_provider_agents(state, &loaded, &discovered_models).await {
         *state.provider_reload_warnings.write().await = vec![error.clone()];
         return Err(error);
     }
+    let (approved_model_ids, canary_eligible_model_ids) = match load_registry_catalog(state).await {
+        Ok((providers, models)) => registry_eligibility_sets(&providers, &models),
+        Err(reason) => {
+            warnings.push(format!("model registry unavailable; discovered models remain ineligible: {reason}"));
+            (HashSet::new(), HashSet::new())
+        }
+    };
 
     let mut runtimes = std::collections::HashMap::new();
     let configured_agents = loaded.providers.iter().map(|provider| provider.config.models.len()).sum();
@@ -748,6 +765,17 @@ pub async fn reload_providers(
     for provider in &loaded.providers {
         for model in &provider.config.models {
             let agent_id = stable_agent_id(&provider.config.id, &model.id);
+            let agent = state.agents.read().await.get(&agent_id).cloned();
+            if agent.as_ref().is_some_and(|agent| {
+                agent.discovered
+                    && !agent.registry_model_id.is_some_and(|id| canary_eligible_model_ids.contains(&id))
+            }) {
+                warnings.push(format!(
+                    "provider '{}' model '{}' canary skipped: registered provider terms and discovery eligibility are required",
+                    provider.config.id, model.id
+                ));
+                continue;
+            }
             match crate::agent_runtime::AgentRuntime::from_credentials_with_kind(
                 &provider.config.id,
                 &provider.config.kind,
@@ -757,19 +785,39 @@ pub async fn reload_providers(
             ) {
                 Ok(runtime) => {
                     match canary_with_backoff(&runtime, agent_id).await {
-                        Ok(()) => { runtimes.insert(agent_id, runtime); }
-                        Err(reason) => warnings.push(format!("provider '{}' model '{}' failed canary: {}", provider.config.id, model.id, reason)),
+                        Ok(()) => {
+                            match persist_agent_canary_result(state, agent_id, true, &approved_model_ids).await {
+                                Ok(()) => { runtimes.insert(agent_id, runtime); }
+                                Err(error) => warnings.push(format!(
+                                    "provider '{}' model '{}' canary passed but Agent eligibility could not be persisted: {}",
+                                    provider.config.id, model.id, error
+                                )),
+                            }
+                        }
+                        Err(reason) => {
+                            if let Err(error) = persist_agent_canary_result(state, agent_id, false, &approved_model_ids).await {
+                                warnings.push(format!("provider '{}' model '{}' canary failure state could not be persisted: {}", provider.config.id, model.id, error));
+                            }
+                            warnings.push(format!("provider '{}' model '{}' failed canary: {}", provider.config.id, model.id, reason));
+                        }
                     }
                 }
-                Err(error) => warnings.push(format!(
-                    "provider '{}' model '{}' runtime unavailable: {}",
-                    provider.config.id, model.id, error
-                )),
+                Err(error) => {
+                    if let Err(persist_error) = persist_agent_canary_result(state, agent_id, false, &approved_model_ids).await {
+                        warnings.push(format!("provider '{}' model '{}' runtime failure state could not be persisted: {}", provider.config.id, model.id, persist_error));
+                    }
+                    warnings.push(format!(
+                        "provider '{}' model '{}' runtime unavailable: {}",
+                        provider.config.id, model.id, error
+                    ));
+                },
             }
         }
     }
 
-    let active_runtimes = runtimes.len();
+    let active_runtimes = state.agents.read().await.values()
+        .filter(|agent| agent.status == "active" && runtimes.contains_key(&agent.id))
+        .count();
     *state.provider_runtimes.write().await = runtimes;
     *state.provider_reload_warnings.write().await = warnings.clone();
     *state.provider_cooldown_seconds.write().await = loaded.defaults.cooldown_seconds_on_429;
