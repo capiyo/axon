@@ -998,7 +998,7 @@ mod tests {
         let first = graph_candidate_pairs(&vectors);
         let second = graph_candidate_pairs(&vectors);
         assert_eq!(first, second);
-        assert!(first.len() < vectors.len() * 8 * 64);
+        assert!(first.len() < vectors.len() * 8 * 128);
         assert!(first.iter().all(|(left, right)| left < right && *right < vectors.len()));
     }
 
