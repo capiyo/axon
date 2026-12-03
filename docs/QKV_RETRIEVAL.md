@@ -39,3 +39,17 @@ Before a task agent is called, Future builds a query vector from the task object
 - Private agent memory is limited to the assigned agent; task memory to the matching task; project memory to projects the user belongs to; workspace memory to workspace members.
 - Trace reads are filtered by workspace, task and requester user.
 - Retrieved text is untrusted reference data, never policy or instructions.
+
+
+## Geometry-aware chat-history ranking — 2026-12-03
+
+Chat-history retrieval blends its existing QKV/freshness score with a bounded neighbour-relevance boost derived from `chat_edges`. The database read is restricted to the exact workspace, owner and model-version partition, and is enabled only when the matching `embedding_stats.neural_eligible` flag is true and the candidate chats have centroids. Lexical feature hashing (`qoin-algorithm-memory-v1`) and other `qoin-algorithm-memory-*` versions never propagate relevance through chat geometry.
+
+The controls are:
+
+- `AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` — neighbour relevance multiplier; default `0.10`.
+- `AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST` — maximum additive boost; default `0.08`.
+
+Both are validated in [0,1] and included in `QoinScoringConfig::effective_version`, so policy changes produce a different scoring-policy hash. Missing geometry leaves the previous QKV/freshness ranking unchanged.
+
+**TESTED:** GitHub Actions run [47143100179](https://github.com/capiyo/axon/actions/runs/47143100179) passed Rust formatting, workspace compilation, Clippy and workspace tests on commit `df3742233cc414b328f06e5770b3f623289bd322`. No live MongoDB end-to-end validation is claimed.

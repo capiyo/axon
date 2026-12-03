@@ -92,3 +92,15 @@ Do not promote WRITTEN items to TESTED or VALIDATED until the exact commit's com
 - Port only reviewed, non-duplicate work from historical branches.
 - Keep Future's application and MongoDB data independent; Funspot Firebase is a temporary shared identity/services dependency.
 - Never commit secrets, OAuth credentials, MongoDB URIs or user data.
+
+
+## Verification snapshot — 2026-12-03
+
+The earlier 2026-12-01 snapshot above is historical and is superseded for the baseline by this current-master CI evidence.
+
+- **TESTED — Slice 0 baseline:** commit `7d177dd7319a87f586ab752b912ab975610a221d`, GitHub Actions run [47085144024](https://github.com/capiyo/axon/actions/runs/47085144024), all jobs succeeded. The Rust job ran `cargo fmt --all`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`; web build, mobile typecheck, Python tests and Tauri desktop build also succeeded.
+- **TESTED — Slice 1 geometry-to-chat-retrieval:** commit `df3742233cc414b328f06e5770b3f623289bd322`, GitHub Actions run [47143100179](https://github.com/capiyo/axon/actions/runs/47143100179). Rust formatting, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`, web build, mobile typecheck and Python tests succeeded. The Tauri desktop build was still running at the time of this record.
+- **WRITTEN:** Geometry neighbour relevance is integrated into chat-history retrieval with exact workspace/owner/model-version partition filters, lexical exclusion, centroid validation, bounded configurable boost, and scoring-policy hash coverage.
+- **VALIDATED:** No live MongoDB geometry-retrieval exercise has been run. The end-to-end prompt/run/second-prompt retrieval flow remains unvalidated.
+- **Local execution limitation:** this environment cannot resolve `github.com` and has no local `cargo`/ `rustc`; the TESTED labels above refer to the named GitHub Actions runs, not local shell commands.
+- **Verification workflow:** CI now uses `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` to match the strict verification contract.

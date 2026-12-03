@@ -69,3 +69,12 @@ GET /api/v1/workspaces/{workspace_id}/chats/geometry
 ```
 
 The handler defaults to the currently configured vector provider's exact model version. A caller may request a specific version with `?model_version={exact-version}`. The query is always scoped to the authenticated user's owner ID and workspace ID; it never combines model versions or other members' private chats. The response contains `stats`, `centroids`, `coordinates`, `edges`, and `clusters`.
+
+
+## Retrieval integration — 2026-12-03
+
+**TESTED:** Chat-history retrieval now reads the exact `workspace_id` + `owner_id` + `model_version` partition from `embedding_stats`, `chat_centroids`, and `chat_edges`. It applies similarity-weighted neighbour relevance only when that partition is marked `neural_eligible`, and only for edge endpoints with a persisted centroid. Lexical feature-hashing model versions bypass geometry propagation. Missing stats, centroids, or edges preserve the existing QKV/freshness ranking.
+
+The boost is bounded by `AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` (default `0.10`) and `AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST` (default `0.08`). Both values are part of the Qoin scoring-policy hash. The exact source partition is enforced both by the MongoDB query and by the pure scoring helper.
+
+**TESTED command evidence:** GitHub Actions run [47143100179](https://github.com/capiyo/axon/actions/runs/47143100179), commit `df3742233cc414b328f06e5770b3f623289bd322): Rust format, workspace check, Clippy and workspace tests passed. This is not a live MongoDB validation.

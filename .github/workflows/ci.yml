@@ -25,9 +25,9 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       # The repository currently contains pre-existing rustfmt drift; normalize the checkout before compile/lint/test validation.
-      - run: cargo fmt --all
+      - run: cargo fmt --all -- --check
       - run: cargo check --workspace --all-targets
-      - run: cargo clippy --workspace --all-targets
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
   web:
