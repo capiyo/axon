@@ -124,6 +124,7 @@ struct DiscoveredEmbeddingModelDocument {
     model_name: String,
     dimension: i64,
     semantic: bool,
+    #[serde(default)]
     discovery_state: String,
     discovery_source: String,
     first_seen_at: String,
@@ -364,7 +365,10 @@ impl ChatGeometryWorker {
         let model_is_registered = model_registry_collection
             .find_one(doc! { "model_version": &partition.model_version }, None)
             .await?
-            .is_some();
+            .is_some_and(|model| {
+                model.discovery_state == "observed_vectors"
+                    && model.semantic == neural_eligible
+            });
         if let Some(existing) = stats_collection
             .find_one(scope.clone(), None)
             .await?
