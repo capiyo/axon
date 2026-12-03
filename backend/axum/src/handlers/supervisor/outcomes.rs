@@ -187,6 +187,7 @@ pub async fn submit_review(
         }
         _ => {}
     }
+    publish_run_result(&state, &persisted).await;
     Ok(Json(persisted))
 }
 
