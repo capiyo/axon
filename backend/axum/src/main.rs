@@ -134,6 +134,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|value| value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
+    let chat_store = ChatMemoryStore::new(backend.clone());
+    chat_store.ensure_supervisor_memory_indexes().await?;
+
     let state = AppState::default();
     let state = if let Some(store) = task_graph_store.as_ref() {
         state.with_task_graph_store(store.clone())
@@ -144,7 +147,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_cache(cache.clone())
         .with_mongo_entity_repository(Some(entity_repository))
         .await?
-        .with_chat_memory_store(Some(ChatMemoryStore::new(backend.clone())))
+        .with_chat_memory_store(Some(chat_store))
         .with_agent_memory_store(Some(agent_memory))
         .with_memory_document_repository(Some(memory_documents.clone()))
         .with_memory_outbox(Some(MemoryOutbox::new(
@@ -292,7 +295,66 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                tracing::info!(indexed_messages, "chat vector retry/backfill pass completed");
+                let mut memory_offset = 0u64;
+                loop {
+                    let items = match chat_store
+                        .list_supervisor_memory_index_items_page(memory_offset, 500)
+                        .await
+                    {
+                        Ok(items) => items,
+                        Err(error) => {
+                            tracing::error!(%error, memory_offset, "supervisor memory vector retry page failed");
+                            break;
+                        }
+                    };
+                    if items.is_empty() {
+                        break;
+                    }
+                    memory_offset += items.len() as u64;
+                    for item in items {
+                        let status = match memory_store
+                            .index_chat_message(
+                                item.workspace_id,
+                                item.owner_id,
+                                item.chat_id,
+                                item.id,
+                                &item.source_kind,
+                                &item.content,
+                                item.created_at,
+                                vector_provider.as_ref(),
+                            )
+                            .await
+                        {
+                            Ok(()) => {
+                                indexed_messages += 1;
+                                "indexed"
+                            }
+                            Err(error) => {
+                                tracing::warn!(
+                                    %error,
+                                    run_id = %item.run_id,
+                                    item_id = %item.id,
+                                    "supervisor run evidence embedding failed; retry retained"
+                                );
+                                "failed"
+                            }
+                        };
+                        if let Err(status_error) = chat_store
+                            .set_supervisor_memory_index_status(
+                                item.workspace_id,
+                                item.chat_id,
+                                item.owner_id,
+                                item.run_id,
+                                item.id,
+                                status,
+                            )
+                            .await
+                        {
+                            tracing::warn!(%status_error, item_id = %item.id, "supervisor memory index status update failed");
+                        }
+                    }
+                }
+                tracing::info!(indexed_messages, "chat and supervisor memory vector retry/backfill pass completed");
                 tokio::time::sleep(std::time::Duration::from_secs(300)).await;
             }
         });
