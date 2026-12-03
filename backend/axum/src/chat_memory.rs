@@ -5,7 +5,7 @@ use crate::mongo_backend::{MongoBackend, MongoBackendError};
 use crate::supervisor::SupervisorRun;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
-use mongodb::bson::doc;
+use mongodb::{bson::doc, options::IndexOptions, IndexModel};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,6 +19,8 @@ pub enum ChatMemoryError {
     Serialization(#[from] serde_json::Error),
     #[error("stored retrieval trace contains an invalid identifier")]
     InvalidTrace,
+    #[error("supervisor memory item is invalid")]
+    InvalidSupervisorMemoryItem,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +56,84 @@ pub struct ChatMessage {
     pub source_run_id: Option<Uuid>,
     #[serde(default = "default_index_status")]
     pub index_status: String,
+}
+
+/// Private, durable outbox item for indexing supervisor run evidence into the
+/// chat vector space. It is not exposed as a visible transcript message.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupervisorMemoryIndexItem {
+    pub id: Uuid,
+    pub workspace_id: Uuid,
+    pub owner_id: Uuid,
+    pub chat_id: Uuid,
+    pub run_id: Uuid,
+    pub source_id: Uuid,
+    pub source_kind: String,
+    pub content: String,
+    pub content_hash: String,
+    pub created_at: DateTime<Utc>,
+    pub index_status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SupervisorMemoryIndexDocument {
+    id: String,
+    workspace_id: String,
+    owner_id: String,
+    chat_id: String,
+    run_id: String,
+    source_id: String,
+    source_kind: String,
+    content: String,
+    content_hash: String,
+    created_at: String,
+    index_status: String,
+}
+
+fn supervisor_memory_content_hash(content: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(content.as_bytes()))
+}
+
+fn supervisor_memory_item_id(run_id: Uuid, source_kind: &str, source_id: Uuid) -> Uuid {
+    Uuid::new_v5(&run_id, format!("{source_kind}:{source_id}").as_bytes())
+}
+
+fn supervisor_memory_item_is_current(
+    document: &SupervisorMemoryIndexDocument,
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    chat_id: Uuid,
+    run_id: Uuid,
+    source_id: Uuid,
+    source_kind: &str,
+    content_hash: &str,
+) -> bool {
+    document.workspace_id == workspace_id.to_string()
+        && document.owner_id == owner_id.to_string()
+        && document.chat_id == chat_id.to_string()
+        && document.run_id == run_id.to_string()
+        && document.source_id == source_id.to_string()
+        && document.source_kind == source_kind
+        && document.content_hash == content_hash
+}
+
+fn supervisor_memory_item_from_document(
+    document: SupervisorMemoryIndexDocument,
+) -> Option<SupervisorMemoryIndexItem> {
+    Some(SupervisorMemoryIndexItem {
+        id: Uuid::parse_str(&document.id).ok()?,
+        workspace_id: Uuid::parse_str(&document.workspace_id).ok()?,
+        owner_id: Uuid::parse_str(&document.owner_id).ok()?,
+        chat_id: Uuid::parse_str(&document.chat_id).ok()?,
+        run_id: Uuid::parse_str(&document.run_id).ok()?,
+        source_id: Uuid::parse_str(&document.source_id).ok()?,
+        source_kind: document.source_kind,
+        content: document.content,
+        content_hash: document.content_hash,
+        created_at: parse_time(&document.created_at),
+        index_status: document.index_status,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -284,6 +364,163 @@ fn memory_document(entry: &MemoryEntry) -> MemoryEntryDocument {
 impl ChatMemoryStore {
     pub fn new(backend: MongoBackend) -> Self {
         Self { backend }
+    }
+
+    pub async fn ensure_supervisor_memory_indexes(&self) -> Result<(), ChatMemoryError> {
+        let collection = self.backend.collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items");
+        collection.create_index(
+            IndexModel::builder()
+                .keys(doc! { "id": 1 })
+                .options(IndexOptions::builder().unique(true).build())
+                .build(),
+            None,
+        ).await?;
+        collection.create_index(
+            IndexModel::builder()
+                .keys(doc! { "created_at": 1, "id": 1 })
+                .build(),
+            None,
+        ).await?;
+        Ok(())
+    }
+
+    /// Upsert one immutable run-evidence item. The deterministic identifier and
+    /// content hash make repeated completion/recovery calls idempotent.
+    pub async fn enqueue_supervisor_memory_item(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        owner_id: Uuid,
+        run_id: Uuid,
+        source_id: Uuid,
+        source_kind: &str,
+        content: String,
+    ) -> Result<Option<SupervisorMemoryIndexItem>, ChatMemoryError> {
+        const ALLOWED_KINDS: &[&str] = &[
+            "supervisor_prompt",
+            "supervisor_output",
+            "supervisor_decision",
+            "supervisor_verdict",
+            "supervisor_discussion",
+        ];
+        if !ALLOWED_KINDS.contains(&source_kind)
+            || content.trim().is_empty()
+            || content.len() > 128_000
+        {
+            return Err(ChatMemoryError::InvalidSupervisorMemoryItem);
+        }
+        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+            return Ok(None);
+        }
+
+        let id = supervisor_memory_item_id(run_id, source_kind, source_id);
+        let content_hash = supervisor_memory_content_hash(&content);
+        let collection = self.backend.collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items");
+        if let Some(existing) = collection.find_one(doc! { "id": id.to_string() }, None).await? {
+            if supervisor_memory_item_is_current(
+                &existing, workspace_id, owner_id, chat_id, run_id, source_id, source_kind, &content_hash
+            ) {
+                return Ok(supervisor_memory_item_from_document(existing));
+            }
+            if existing.workspace_id != workspace_id.to_string()
+                || existing.owner_id != owner_id.to_string()
+                || existing.chat_id != chat_id.to_string()
+                || existing.run_id != run_id.to_string()
+                || existing.source_id != source_id.to_string()
+                || existing.source_kind != source_kind
+            {
+                return Ok(None);
+            }
+            let now = Utc::now();
+            collection.update_one(
+                doc! { "id": id.to_string() },
+                doc! { "$set": {
+                    "content": &content,
+                    "content_hash": &content_hash,
+                    "created_at": now.to_rfc3339(),
+                    "index_status": "pending"
+                }},
+                None,
+            ).await?;
+            return Ok(collection.find_one(doc! { "id": id.to_string() }, None).await?
+                .and_then(supervisor_memory_item_from_document));
+        }
+
+        let now = Utc::now();
+        let document = SupervisorMemoryIndexDocument {
+            id: id.to_string(),
+            workspace_id: workspace_id.to_string(),
+            owner_id: owner_id.to_string(),
+            chat_id: chat_id.to_string(),
+            run_id: run_id.to_string(),
+            source_id: source_id.to_string(),
+            source_kind: source_kind.to_owned(),
+            content,
+            content_hash,
+            created_at: now.to_rfc3339(),
+            index_status: "pending".to_owned(),
+        };
+        collection.replace_one(
+            doc! { "id": id.to_string() },
+            document,
+            mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+        ).await?;
+        Ok(collection.find_one(doc! { "id": id.to_string() }, None).await?
+            .and_then(supervisor_memory_item_from_document))
+    }
+
+    pub async fn list_supervisor_memory_index_items_page(
+        &self,
+        offset: u64,
+        limit: i64,
+    ) -> Result<Vec<SupervisorMemoryIndexItem>, ChatMemoryError> {
+        let mut cursor = self.backend
+            .collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items")
+            .find(
+                doc! {},
+                mongodb::options::FindOptions::builder()
+                    .sort(doc! { "created_at": 1, "id": 1 })
+                    .skip(Some(offset))
+                    .limit(Some(limit.clamp(1, 500)))
+                    .build(),
+            ).await?;
+        let mut items = Vec::new();
+        while let Some(document) = cursor.try_next().await? {
+            if let Some(item) = supervisor_memory_item_from_document(document) {
+                items.push(item);
+            }
+        }
+        Ok(items)
+    }
+
+    pub async fn set_supervisor_memory_index_status(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        owner_id: Uuid,
+        run_id: Uuid,
+        item_id: Uuid,
+        status: &str,
+    ) -> Result<bool, ChatMemoryError> {
+        if !["pending", "indexed", "failed"].contains(&status) {
+            return Ok(false);
+        }
+        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+            return Ok(false);
+        }
+        let result = self.backend.update_one(
+            "supervisor_memory_items",
+            doc! {
+                "id": item_id.to_string(),
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+                "chat_id": chat_id.to_string(),
+                "run_id": run_id.to_string(),
+            },
+            doc! { "$set": { "index_status": status } },
+            false,
+        ).await?;
+        Ok(result.matched_count > 0)
     }
 
     async fn chat_for_owner(
