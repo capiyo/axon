@@ -657,6 +657,27 @@ mod tests {
     }
 
     #[test]
+    fn partition_digest_is_stable_and_changes_with_source_vectors() {
+        let first = SourceChatVector {
+            workspace_id: "workspace-a".into(),
+            owner_id: "owner-a".into(),
+            chat_id: "chat-a".into(),
+            message_id: "message-a".into(),
+            model_version: "neural:test-v1".into(),
+            values: vec![0.6, 0.8],
+            created_at: "2026-01-01T00:00:00Z".into(),
+        };
+        let mut chats = BTreeMap::new();
+        chats.insert("chat-a".to_owned(), vec![first.clone()]);
+        let original = digest_partition(&chats);
+        assert_eq!(original, digest_partition(&chats));
+        let mut changed = first;
+        changed.values = vec![0.8, 0.6];
+        chats.insert("chat-a".to_owned(), vec![changed]);
+        assert_ne!(original, digest_partition(&chats));
+    }
+
+    #[test]
     fn geometry_keys_include_workspace_owner_and_model_version() {
         let key = partition();
         let id = geometry_id(&key, "chat-a");
