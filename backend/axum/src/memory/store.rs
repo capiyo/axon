@@ -268,6 +268,19 @@ impl MemoryStore {
             .await
     }
 
+    /// Read a single model-version geometry partition. No cross-version
+    /// fallback or merging is performed.
+    pub async fn chat_geometry_snapshot(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        model_version: &str,
+    ) -> Result<ChatGeometrySnapshot, MemoryStoreError> {
+        self.repository
+            .chat_geometry_snapshot(workspace_id, owner_id, model_version)
+            .await
+    }
+
     /// Create and persist a versioned numerical key for a durable memory record.
     pub async fn index_record(
         &self,
@@ -325,6 +338,18 @@ struct MongoChatMessageVectorDocument {
     model_version: String,
     values: Vec<f32>,
     created_at: String,
+}
+
+/// Read-only snapshot of derived chat geometry for one exact workspace,
+/// owner, and embedding-model version partition.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatGeometrySnapshot {
+    pub model_version: String,
+    pub stats: Option<serde_json::Value>,
+    pub centroids: Vec<serde_json::Value>,
+    pub coordinates: Vec<serde_json::Value>,
+    pub edges: Vec<serde_json::Value>,
+    pub clusters: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -724,6 +749,53 @@ impl MongoMemoryRepository {
             .await
             .map_err(Self::db_error)?;
         Ok(())
+    }
+
+    async fn chat_geometry_snapshot(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        model_version: &str,
+    ) -> Result<ChatGeometrySnapshot, MemoryStoreError> {
+        use mongodb::bson::Document;
+        let filter = chat_vector_scope_filter(workspace_id, owner_id, model_version);
+        let stats = self.backend
+            .collection::<Document>("embedding_stats")
+            .find_one(filter.clone(), None)
+            .await
+            .map_err(Self::db_error)?
+            .map(serde_json::to_value)
+            .transpose()?;
+        let read_collection = |collection: &'static str| async move {
+            let mut cursor = self.backend
+                .collection::<Document>(collection)
+                .find(
+                    filter.clone(),
+                    mongodb::options::FindOptions::builder()
+                        .sort(mongodb::bson::doc! { "chat_id": 1, "source_chat_id": 1 })
+                        .limit(Some(10_000))
+                        .build(),
+                )
+                .await
+                .map_err(Self::db_error)?;
+            let mut values = Vec::new();
+            while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+                values.push(serde_json::to_value(document)?);
+            }
+            Ok::<Vec<serde_json::Value>, MemoryStoreError>(values)
+        };
+        let centroids = read_collection("chat_centroids").await?;
+        let coordinates = read_collection("chat_coords").await?;
+        let edges = read_collection("chat_edges").await?;
+        let clusters = read_collection("chat_clusters").await?;
+        Ok(ChatGeometrySnapshot {
+            model_version: model_version.to_owned(),
+            stats,
+            centroids,
+            coordinates,
+            edges,
+            clusters,
+        })
     }
 
     async fn retrieve_chat_history(
