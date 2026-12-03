@@ -1329,3 +1329,56 @@ mod retrieval_trace_scope_tests {
         assert_ne!(expected, task_trace_scope_filter(workspace, task, Uuid::new_v4()));
     }
 }
+
+
+#[cfg(test)]
+mod supervisor_memory_index_tests {
+    use super::*;
+
+    #[test]
+    fn supervisor_memory_item_ids_are_stable_per_run_kind_and_source() {
+        let run_id = Uuid::new_v4();
+        let source_id = Uuid::new_v4();
+        let first = supervisor_memory_item_id(run_id, "supervisor_output", source_id);
+        let repeated = supervisor_memory_item_id(run_id, "supervisor_output", source_id);
+        let other_kind = supervisor_memory_item_id(run_id, "supervisor_verdict", source_id);
+        assert_eq!(first, repeated);
+        assert_ne!(first, other_kind);
+    }
+
+    #[test]
+    fn unchanged_run_evidence_is_idempotent_and_changed_content_is_reindexed() {
+        let workspace_id = Uuid::new_v4();
+        let owner_id = Uuid::new_v4();
+        let chat_id = Uuid::new_v4();
+        let run_id = Uuid::new_v4();
+        let source_id = Uuid::new_v4();
+        let content_hash = supervisor_memory_content_hash("accepted output");
+        let document = SupervisorMemoryIndexDocument {
+            id: supervisor_memory_item_id(run_id, "supervisor_output", source_id).to_string(),
+            workspace_id: workspace_id.to_string(),
+            owner_id: owner_id.to_string(),
+            chat_id: chat_id.to_string(),
+            run_id: run_id.to_string(),
+            source_id: source_id.to_string(),
+            source_kind: "supervisor_output".into(),
+            content: "accepted output".into(),
+            content_hash: content_hash.clone(),
+            created_at: Utc::now().to_rfc3339(),
+            index_status: "indexed".into(),
+        };
+
+        assert!(supervisor_memory_item_is_current(
+            &document, workspace_id, owner_id, chat_id, run_id, source_id,
+            "supervisor_output", &content_hash
+        ));
+        assert!(!supervisor_memory_item_is_current(
+            &document, workspace_id, owner_id, chat_id, run_id, source_id,
+            "supervisor_output", &supervisor_memory_content_hash("corrected output")
+        ));
+        assert!(!supervisor_memory_item_is_current(
+            &document, workspace_id, Uuid::new_v4(), chat_id, run_id, source_id,
+            "supervisor_output", &content_hash
+        ));
+    }
+}
