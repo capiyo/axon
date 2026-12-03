@@ -75,7 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(memory_epochs.clone().run_hourly());
     let chat_geometry = ChatGeometryWorker::from_environment(backend.clone());
     chat_geometry.ensure_indexes().await?;
-    tokio::spawn(chat_geometry.run());
+    tokio::spawn(chat_geometry.clone().run());
     let task_graph_store = if backend.transactions_supported() {
         Some(Arc::new(MongoTaskGraphStore::new(backend.clone()).await?))
     } else {
@@ -90,6 +90,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(MemoryRepository::connect(&settings.uri, &settings.database).await?);
     let agent_memory = MemoryStore::new(backend.clone());
     let semantic_embeddings = OpenAiCompatibleMemoryVectorProvider::from_environment()?;
+    if let Some(provider) = semantic_embeddings.as_ref() {
+        let provider = provider.clone();
+        let geometry = chat_geometry.clone();
+        tokio::spawn(async move {
+            loop {
+                match provider.discover_models().await {
+                    Ok(models) => {
+                        let discovered = models.len();
+                        if let Err(error) = geometry
+                            .register_discovered_models("openai-compatible", &models)
+                            .await
+                        {
+                            tracing::warn!(%error, "embedding model catalog persistence failed");
+                        } else {
+                            tracing::info!(discovered, "embedding model catalog discovery completed");
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "embedding model catalog discovery unavailable"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
+            }
+        });
+    }
     let memory_vector_provider: Arc<dyn MemoryVectorProvider> = match semantic_embeddings {
         Some(provider) => {
             tracing::info!(model_version = %provider.model_version(), "semantic chat embeddings enabled");
