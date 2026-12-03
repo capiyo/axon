@@ -356,6 +356,18 @@ impl ChatGeometryWorker {
             centroids.push(centroid);
         }
 
+        centroid_collection
+            .delete_many(
+                doc! {
+                    "workspace_id": &partition.workspace_id,
+                    "owner_id": &partition.owner_id,
+                    "model_version": &partition.model_version,
+                    "chat_id": { "$nin": &chat_ids }
+                },
+                None,
+            )
+            .await?;
+
         let chat_count = chat_ids.len();
         let mut coordinate_status = "disabled_for_non_neural_embeddings".to_owned();
         let mut edge_status = "disabled_for_non_neural_embeddings".to_owned();
