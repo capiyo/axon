@@ -237,7 +237,7 @@ async fn publish_task_graph_memory(
     let mut memory_items = vec![(
         run.id,
         "supervisor_prompt",
-        format!("Supervisor task-graph prompt\nTitle: {}\nObjective: {}", run.title, run.objective),
+        format!("Supervisor run prompt\nTitle: {}\nObjective: {}", run.title, run.objective),
     )];
     memory_items.push((
         Uuid::new_v5(&run.id, b"task-graph-final-decision"),
