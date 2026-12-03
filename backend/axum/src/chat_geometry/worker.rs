@@ -362,15 +362,19 @@ impl ChatGeometryWorker {
             .collection::<EmbeddingStatsDocument>("embedding_stats")
             .find(doc! {}, None)
             .await?;
+        let mut stale_partitions = Vec::new();
         while let Some(stats) = cursor.try_next().await? {
             let partition = PartitionKey {
                 workspace_id: stats.workspace_id,
                 owner_id: stats.owner_id,
                 model_version: stats.model_version,
             };
-            if seen_partitions.contains(&partition) {
-                continue;
+            if !seen_partitions.contains(&partition) {
+                stale_partitions.push(partition);
             }
+        }
+        drop(cursor);
+        for partition in stale_partitions {
             let filter = partition_filter(&partition);
             for collection_name in [
                 "chat_centroids",
