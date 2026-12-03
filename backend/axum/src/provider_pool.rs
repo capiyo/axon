@@ -162,7 +162,7 @@ fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
         && node.required_skills.iter().all(|required| {
             agent.skills.iter().any(|skill| skill.eq_ignore_ascii_case(required))
         })
-        && node.min_context_tokens.is_none_or(|minimum| agent.context_length >= u64::from(minimum))
+        && node.min_context_tokens.map_or(true, |minimum| agent.context_length >= u64::from(minimum))
 }
 
 /// Select a live configured Agent without inferring policy from task text.
@@ -221,11 +221,11 @@ pub async fn select_provider_agent_excluding(
         }
 
         let window = minute_usage.entry(agent.id).or_insert(ProviderMinuteUsage {
-            window_started_at: now.clone(),
+            window_started_at: now,
             requests: 0,
             tokens: 0,
         });
-        if now.signed_duration_since(window.window_started_at.clone()) >= ChronoDuration::seconds(60) {
+        if now.signed_duration_since(window.window_started_at) >= ChronoDuration::seconds(60) {
             window.window_started_at = now.clone();
             window.requests = 0;
             window.tokens = 0;
