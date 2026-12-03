@@ -788,12 +788,16 @@ fn graph_candidate_pairs(centroids: &[Vec<f32>]) -> BTreeSet<(usize, usize)> {
             let mut signature = 0_u16;
             for bit in 0..BITS {
                 let mut projection = 0.0_f64;
-                for (dimension, value) in vector.iter().enumerate() {
+                // Sparse hyperplanes keep signature generation linear with a
+                // small fixed constant even for high-dimensional embeddings.
+                for sample in 0..64_u64 {
                     let seed = ((table as u64) << 56)
                         ^ ((bit as u64) << 48)
-                        ^ (dimension as u64);
-                    projection += f64::from(*value)
-                        * if splitmix64(seed) & 1 == 0 { 1.0 } else { -1.0 };
+                        ^ sample;
+                    let random = splitmix64(seed);
+                    let dimension = (random as usize) % vector.len();
+                    projection += f64::from(vector[dimension])
+                        * if random >> 63 == 0 { 1.0 } else { -1.0 };
                 }
                 if projection >= 0.0 {
                     signature |= 1_u16 << bit;
