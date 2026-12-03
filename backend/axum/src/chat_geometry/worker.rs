@@ -16,7 +16,7 @@ use mongodb::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
     sync::Arc,
     time::Duration,
 };
@@ -328,11 +328,13 @@ impl ChatGeometryWorker {
                 .push(vector);
         }
 
+        let seen_partitions = partitions.keys().cloned().collect::<BTreeSet<_>>();
         let mut processed = 0;
         for (partition, chats) in partitions {
             self.process_partition(&partition, chats).await?;
             processed += 1;
         }
+        self.prune_missing_partitions(&seen_partitions).await?;
         Ok(processed)
     }
 
@@ -347,6 +349,43 @@ impl ChatGeometryWorker {
             }
             tokio::time::sleep(Duration::from_secs(300)).await;
         }
+    }
+
+    /// Remove derived topology for model/workspace partitions whose source
+    /// vectors have all disappeared. A failed source scan never reaches here.
+    async fn prune_missing_partitions(
+        &self,
+        seen_partitions: &BTreeSet<PartitionKey>,
+    ) -> Result<(), ChatGeometryError> {
+        let mut cursor = self
+            .backend
+            .collection::<EmbeddingStatsDocument>("embedding_stats")
+            .find(doc! {}, None)
+            .await?;
+        while let Some(stats) = cursor.try_next().await? {
+            let partition = PartitionKey {
+                workspace_id: stats.workspace_id,
+                owner_id: stats.owner_id,
+                model_version: stats.model_version,
+            };
+            if seen_partitions.contains(&partition) {
+                continue;
+            }
+            let filter = partition_filter(&partition);
+            for collection_name in [
+                "chat_centroids",
+                "chat_coords",
+                "chat_edges",
+                "chat_clusters",
+                "embedding_stats",
+            ] {
+                self.backend
+                    .collection::<Document>(collection_name)
+                    .delete_many(filter.clone(), None)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     async fn process_partition(
