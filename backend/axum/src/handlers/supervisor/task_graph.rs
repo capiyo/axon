@@ -290,13 +290,13 @@ pub(crate) async fn publish_task_graph_memory(
         }
 
         if node.state == crate::task_graph::NodeState::Succeeded {
-            let accepted_attempt = artifacts.iter().any(|verdict| {
+            let accepted_verdict = artifacts.iter().find(|verdict| {
                 verdict.node_id == node.id
                     && verdict.attempt_number == node.attempts
                     && verdict.kind == crate::model::ArtifactKind::Verdict
                     && verdict.verdict_passed == Some(true)
             });
-            if accepted_attempt {
+            if let Some(verdict) = accepted_verdict {
                 for output_id in &node.output_artifact_ids {
                     if let Some(output) = artifacts.iter().find(|artifact| {
                         artifact.id == *output_id
@@ -304,6 +304,49 @@ pub(crate) async fn publish_task_graph_memory(
                             && artifact.attempt_number == node.attempts
                             && artifact.kind == crate::model::ArtifactKind::Output
                     }) {
+                        if let Some(agent_id) = node.assigned_agent_id {
+                            if let Some(mut agent) = state.agents.read().await.get(&agent_id).cloned() {
+                                let role = crate::provider_pool::task_role_name(node.role);
+                                if crate::provider_pool::apply_verified_agent_capability(
+                                    &mut agent,
+                                    role,
+                                    &node.required_skills,
+                                    output.id,
+                                    verdict.id,
+                                ) {
+                                    let event = crate::audit::AuditEvent::attributed(
+                                        "system:supervisor-verifier",
+                                        None,
+                                        "agent.capability_verified",
+                                        "agent",
+                                        agent.id.to_string(),
+                                        serde_json::json!({
+                                            "run_id": run.id,
+                                            "node_id": node.id,
+                                            "role": role,
+                                            "skills": node.required_skills,
+                                            "output_artifact_id": output.id,
+                                            "verdict_artifact_id": verdict.id
+                                        }),
+                                    );
+                                    match state.persist_entity(
+                                        crate::storage::StoredEntity::Agent(agent.clone()),
+                                        Vec::new(),
+                                        event,
+                                    ).await {
+                                        Ok(()) => {
+                                            state.agents.write().await.insert(agent.id, agent);
+                                        }
+                                        Err(error) => tracing::warn!(
+                                            %error,
+                                            %agent_id,
+                                            %run_id,
+                                            "verified agent capability evidence could not be persisted"
+                                        ),
+                                    }
+                                }
+                            }
+                        }
                         memory_items.push((
                             output.id,
                             "supervisor_output",
