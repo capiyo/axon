@@ -38,6 +38,11 @@ pub struct MemoryStore {
     repository: Arc<MongoMemoryRepository>,
 }
 
+fn chat_message_content_hash(content: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(content.as_bytes()))
+}
+
 fn chat_vector_scope_filter(
     workspace_id: Uuid,
     owner_id: Uuid,
@@ -335,6 +340,8 @@ struct MongoChatMessageVectorDocument {
     message_id: String,
     role: String,
     content: String,
+    #[serde(default)]
+    content_hash: String,
     model_version: String,
     values: Vec<f32>,
     created_at: String,
@@ -715,6 +722,7 @@ impl MongoMemoryRepository {
                     "message_id": message_id.to_string(),
                     "created_at": created_at.to_rfc3339(),
                     "content": content,
+                    "content_hash": chat_message_content_hash(content),
                     "model_version": model_version,
                 },
                 None,
@@ -743,6 +751,7 @@ impl MongoMemoryRepository {
             message_id: message_id.to_string(),
             role: role.to_owned(),
             content: content.to_owned(),
+            content_hash: chat_message_content_hash(content),
             model_version: vector.model_version,
             values: vector.values,
             created_at: created_at.to_rfc3339(),
