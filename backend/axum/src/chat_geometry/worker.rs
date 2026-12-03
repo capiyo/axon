@@ -450,6 +450,7 @@ impl ChatGeometryWorker {
         {
             if existing.source_digest == source_digest
                 && existing.neural_eligible == neural_eligible
+                && existing.geometry_version == 2
                 && model_is_registered
             {
                 return Ok(());
@@ -538,6 +539,20 @@ impl ChatGeometryWorker {
                 },
                 None,
             )
+            .await?;
+
+        // Remove derived centroids for chats whose source vectors were deleted
+        // or became invalid. Without this reconciliation, old chats would
+        // remain visible in topology after their final message vector vanished.
+        let stale_centroid_filter = if chat_ids.is_empty() {
+            scope.clone()
+        } else {
+            let mut filter = scope.clone();
+            filter.insert("chat_id", doc! { "$nin": &chat_ids });
+            filter
+        };
+        centroid_collection
+            .delete_many(stale_centroid_filter, None)
             .await?;
 
         let chat_count = chat_ids.len();
@@ -669,6 +684,7 @@ impl ChatGeometryWorker {
                     coordinate_status,
                     edge_status,
                     source_digest,
+                    geometry_version: 2,
                     updated_at: now,
                 },
                 ReplaceOptions::builder().upsert(true).build(),
