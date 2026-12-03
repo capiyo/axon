@@ -751,6 +751,29 @@ impl MongoMemoryRepository {
         Ok(())
     }
 
+    async fn read_geometry_collection(
+        &self,
+        collection: &'static str,
+        filter: mongodb::bson::Document,
+    ) -> Result<Vec<serde_json::Value>, MemoryStoreError> {
+        let mut cursor = self.backend
+            .collection::<mongodb::bson::Document>(collection)
+            .find(
+                filter,
+                mongodb::options::FindOptions::builder()
+                    .sort(mongodb::bson::doc! { "chat_id": 1, "source_chat_id": 1 })
+                    .limit(Some(10_000))
+                    .build(),
+            )
+            .await
+            .map_err(Self::db_error)?;
+        let mut values = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            values.push(serde_json::to_value(document)?);
+        }
+        Ok(values)
+    }
+
     async fn chat_geometry_snapshot(
         &self,
         workspace_id: Uuid,
@@ -766,28 +789,10 @@ impl MongoMemoryRepository {
             .map_err(Self::db_error)?
             .map(serde_json::to_value)
             .transpose()?;
-        let read_collection = |collection: &'static str| async move {
-            let mut cursor = self.backend
-                .collection::<Document>(collection)
-                .find(
-                    filter.clone(),
-                    mongodb::options::FindOptions::builder()
-                        .sort(mongodb::bson::doc! { "chat_id": 1, "source_chat_id": 1 })
-                        .limit(Some(10_000))
-                        .build(),
-                )
-                .await
-                .map_err(Self::db_error)?;
-            let mut values = Vec::new();
-            while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
-                values.push(serde_json::to_value(document)?);
-            }
-            Ok::<Vec<serde_json::Value>, MemoryStoreError>(values)
-        };
-        let centroids = read_collection("chat_centroids").await?;
-        let coordinates = read_collection("chat_coords").await?;
-        let edges = read_collection("chat_edges").await?;
-        let clusters = read_collection("chat_clusters").await?;
+        let centroids = self.read_geometry_collection("chat_centroids", filter.clone()).await?;
+        let coordinates = self.read_geometry_collection("chat_coords", filter.clone()).await?;
+        let edges = self.read_geometry_collection("chat_edges", filter.clone()).await?;
+        let clusters = self.read_geometry_collection("chat_clusters", filter).await?;
         Ok(ChatGeometrySnapshot {
             model_version: model_version.to_owned(),
             stats,
