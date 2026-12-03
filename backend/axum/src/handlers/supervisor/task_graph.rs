@@ -304,8 +304,9 @@ pub(crate) async fn publish_task_graph_memory(
                             && artifact.attempt_number == node.attempts
                             && artifact.kind == crate::model::ArtifactKind::Output
                     }) {
-                        if let Some(agent_id) = node.assigned_agent_id {
-                            if let Some(mut agent) = state.agents.read().await.get(&agent_id).cloned() {
+                        if node.privacy == crate::task_graph::TaskPrivacy::Public {
+                            if let Some(agent_id) = node.assigned_agent_id {
+                                if let Some(mut agent) = state.agents.read().await.get(&agent_id).cloned() {
                                 let role = crate::provider_pool::task_role_name(node.role);
                                 if crate::provider_pool::apply_verified_agent_capability(
                                     &mut agent,
@@ -346,6 +347,7 @@ pub(crate) async fn publish_task_graph_memory(
                                     }
                                 }
                             }
+                        }
                         }
                         memory_items.push((
                             output.id,
