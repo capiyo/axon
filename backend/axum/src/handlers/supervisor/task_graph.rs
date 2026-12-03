@@ -208,7 +208,7 @@ pub async fn execute_task_graph(
 
 /// Persist the completed task-graph prompt, routing decisions, accepted outputs
 /// and verifier verdicts as private, asynchronously indexed Qoin memory items.
-async fn publish_task_graph_memory(
+pub(crate) async fn publish_task_graph_memory(
     state: &AppState,
     workspace_id: Uuid,
     run_id: Uuid,
