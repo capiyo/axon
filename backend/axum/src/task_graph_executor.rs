@@ -572,6 +572,11 @@ mod verifier_selection_tests {
             verified_runs: 0,
             average_latency_ms: 0,
             status: "active".into(),
+            discovered: false,
+            registry_model_id: None,
+            canary_passed: false,
+            canary_checked_at: None,
+            capability_evidence: Vec::new(),
             local: true,
             data_may_be_trained_on: true,
         }
