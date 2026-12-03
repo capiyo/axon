@@ -164,15 +164,16 @@ pub async fn create_task_graph(
     let background_state = state.clone();
     let owner_id = user.user_id;
     tokio::spawn(async move {
-        let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state));
-        if let Err(error) = background_store.execute_ready(
+        let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state.clone()));
+        match background_store.execute_ready(
             run_id,
             owner_id,
             std::time::Duration::from_secs(120),
             4,
             executor,
         ).await {
-            tracing::warn!(%error, %run_id, "new provider task graph could not start automatically");
+            Ok(graph) => publish_task_graph_memory(&background_state, workspace_id, run_id, &graph).await,
+            Err(error) => tracing::warn!(%error, %run_id, "new provider task graph could not start automatically"),
         }
     });
     Ok((StatusCode::CREATED, Json(graph)))
@@ -200,5 +201,135 @@ pub async fn execute_task_graph(
     ).await.map_err(|error| {
         api_error(StatusCode::BAD_GATEWAY, format!("Task graph execution could not complete: {error}"))
     })?;
+    publish_task_graph_memory(&state, workspace_id, run_id, &graph).await;
     Ok(Json(graph))
+}
+
+
+/// Persist the completed task-graph prompt, routing decisions, accepted outputs
+/// and verifier verdicts as private, asynchronously indexed Qoin memory items.
+async fn publish_task_graph_memory(
+    state: &AppState,
+    workspace_id: Uuid,
+    run_id: Uuid,
+    graph: &crate::task_graph::TaskGraph,
+) {
+    let terminal = graph.nodes.values().all(|node| matches!(
+        node.state,
+        crate::task_graph::NodeState::Succeeded
+            | crate::task_graph::NodeState::Failed
+            | crate::task_graph::NodeState::Cancelled
+    ));
+    if !terminal || graph.run_id != run_id {
+        return;
+    }
+    let run = match find_run(state, workspace_id, run_id).await {
+        Ok(run) => run,
+        Err(error) => {
+            tracing::warn!(?error, %run_id, "completed task graph run could not be loaded for memory indexing");
+            return;
+        }
+    };
+    let (Some(chat_id), Some(chat_store)) = (run.source_chat_id, state.chat_memory.as_ref()) else {
+        return;
+    };
+
+    let mut memory_items = vec![(
+        run.id,
+        "supervisor_prompt",
+        format!("Supervisor task-graph prompt\nTitle: {}\nObjective: {}", run.title, run.objective),
+    )];
+    memory_items.push((
+        Uuid::new_v5(&run.id, b"task-graph-final-decision"),
+        "supervisor_decision",
+        serde_json::json!({
+            "run_id": run.id,
+            "graph_id": graph.id,
+            "version": graph.version,
+            "nodes": graph.nodes.len(),
+            "succeeded": graph.nodes.values().filter(|node| node.state == crate::task_graph::NodeState::Succeeded).count(),
+            "failed": graph.nodes.values().filter(|node| node.state == crate::task_graph::NodeState::Failed).count(),
+            "cancelled": graph.nodes.values().filter(|node| node.state == crate::task_graph::NodeState::Cancelled).count()
+        }).to_string(),
+    ));
+
+    let artifacts = state.artifacts.read().await.values()
+        .filter(|artifact| artifact.run_id == run_id && artifact.workspace_id == workspace_id)
+        .cloned()
+        .collect::<Vec<_>>();
+    for node in graph.nodes.values() {
+        memory_items.push((
+            node.id,
+            "supervisor_decision",
+            serde_json::json!({
+                "node_id": node.id,
+                "key": node.key,
+                "role": node.role,
+                "required_skills": node.required_skills,
+                "privacy": node.privacy,
+                "assigned_agent_id": node.assigned_agent_id,
+                "state": node.state,
+                "attempts": node.attempts,
+                "last_error": node.last_error
+            }).to_string(),
+        ));
+
+        for verdict in artifacts.iter().filter(|artifact| {
+            artifact.node_id == node.id && artifact.kind == crate::model::ArtifactKind::Verdict
+        }) {
+            memory_items.push((
+                verdict.id,
+                "supervisor_verdict",
+                format!(
+                    "{}\nPassed: {:?}\n{}",
+                    verdict.title,
+                    verdict.verdict_passed,
+                    verdict.content.chars().take(20_000).collect::<String>()
+                ),
+            ));
+        }
+
+        if node.state == crate::task_graph::NodeState::Succeeded {
+            let accepted_attempt = artifacts.iter().any(|verdict| {
+                verdict.node_id == node.id
+                    && verdict.attempt_number == node.attempts
+                    && verdict.kind == crate::model::ArtifactKind::Verdict
+                    && verdict.verdict_passed == Some(true)
+            });
+            if accepted_attempt {
+                for output_id in &node.output_artifact_ids {
+                    if let Some(output) = artifacts.iter().find(|artifact| {
+                        artifact.id == *output_id
+                            && artifact.node_id == node.id
+                            && artifact.attempt_number == node.attempts
+                            && artifact.kind == crate::model::ArtifactKind::Output
+                    }) {
+                        memory_items.push((
+                            output.id,
+                            "supervisor_output",
+                            format!(
+                                "{}\n{}",
+                                output.title,
+                                output.content.chars().take(20_000).collect::<String>()
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    for (source_id, source_kind, content) in memory_items {
+        if let Err(error) = chat_store.enqueue_supervisor_memory_item(
+            run.workspace_id,
+            chat_id,
+            run.created_by,
+            run.id,
+            source_id,
+            source_kind,
+            content,
+        ).await {
+            tracing::warn!(%error, %run_id, %source_kind, "task-graph evidence could not be queued for Qoin indexing");
+        }
+    }
 }
