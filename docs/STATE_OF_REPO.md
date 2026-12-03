@@ -110,3 +110,16 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **TESTED — Slice 2 supervisor-run memory indexing:** commit 173474fa51797efda674b1549f0244a0f2d45c69, GitHub Actions run 47147271805. cargo fmt --all, cargo check --workspace --all-targets, cargo clippy --workspace --all-targets, cargo test --workspace, web build, mobile typecheck and Python tests succeeded. Tauri desktop build was still running at the time of this record.
 - **WRITTEN — Slice 2:** MongoDB supervisor evidence outbox, stable IDs/content hashes, async vector indexing, legacy supervisor completion/manual review hooks, task-graph completion and restart-recovery hooks.
 - **VALIDATED:** No real MongoDB outbox → Qoin vector → geometry round-trip has been exercised; this remains unvalidated.
+
+
+## Verification snapshot — 2026-12-03
+
+- **WRITTEN — Slice 0 baseline attempt:** The execution environment had no cargo/rustc and could not resolve github.com for a local clone. Therefore a pristine pre-change local baseline was not run.
+- **TESTED — Slices 1–3 source commit:** GitHub Actions run 47152607092 on d68d021a07683c28e10e1c41c955e8fc5a47f151 passed cargo fmt --all, cargo check --workspace --all-targets, cargo clippy --workspace --all-targets and cargo test --workspace. Web build, mobile typecheck and Python connector tests passed. Tauri desktop build was still in progress when this snapshot was written.
+- **TESTED — Slice 1:** Geometry-neighbour retrieval is wired through the QKV-ranked chat-history path, exact scope/model partitioning, lexical exclusion, configurable bounded boost and scoring-policy hash. Disabled-feature ranking test compares sorted results.
+- **TESTED — Slice 2:** Supervisor prompts, decisions, accepted outputs and verdicts are queued for asynchronous Qoin vector indexing with deterministic IDs, content hashes and idempotent status transitions.
+- **TESTED — Slice 3:** Discovered Agent candidates are linked to registered model records, gated by persisted canary and explicit approval, and learn role/skill capabilities only from passed public task-graph outcomes.
+- **VALIDATED:** No live MongoDB outbox-to-vector-to-geometry round-trip, no real provider canary/inference request, and no end-to-end second-prompt retrieval test have been performed.
+- **Not yet implemented:** bounded pre-split discussion, deliverables completion gate, full QKV+Qoin+geometry context injection/trace, MongoDB end-to-end test, and web/mobile geometry view.
+
+The CI workflow still normalizes pre-existing rustfmt drift with cargo fmt --all before running its format check. The strict Clippy command with -D warnings is being added separately and is not claimed passed by this snapshot.

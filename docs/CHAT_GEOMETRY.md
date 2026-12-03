@@ -87,3 +87,12 @@ The boost is bounded by `AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` (default `0.10`) a
 Queue items are scoped to the source workspace, chat owner and chat; enqueue rechecks chat ownership. Accepted outputs are included only when the run or task node is accepted by its verifier. Failed/rejected verdicts remain evidence, but rejected outputs are not promoted as accepted outputs. No transcript messages are created for these internal evidence records.
 
 **WRITTEN, not VALIDATED:** MongoDB idempotence is covered by deterministic-ID/content-hash unit tests. No live MongoDB outbox/indexer/geometry round-trip has been exercised.
+
+
+## Geometry-aware chat retrieval — 2026-12-03
+
+**TESTED on master:** MemoryStore::retrieve_chat_history builds query-scored chat candidates from QKV attention and applies the bounded geometry-neighbour relevance boost before final hit ranking. The geometry reader first checks embedding_stats.neural_eligible, then reads chat_centroids and chat_edges with the exact workspace_id, owner_id and model_version partition. Edges only contribute when both endpoint chats have centroids in that same partition. Similarity-weighted scores from chats that already matched the query contribute a bounded boost to related candidates.
+
+Lexical model versions return no geometry boost. The configured weight and maximum boost are part of the Qoin scoring-policy hash and are controlled by AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT (default 0.10) and AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST (default 0.08). Setting either to zero now returns an empty boost map before geometry collection reads. Cluster-membership scoring remains optional and is not enabled.
+
+Tests cover neural-edge boost, lexical exclusion, workspace/owner/model-version isolation, disabled-feature ranking stability and scoring-policy hash changes. No frontend geometry view is claimed here; that remains Slice 8.

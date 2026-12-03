@@ -64,3 +64,17 @@ The outbox is private to the originating chat owner and is not exposed as visibl
 **TESTED:** GitHub Actions run 47147271805, commit 173474fa51797efda674b1549f0244a0f2d45c69, passed cargo fmt --all, cargo check --workspace --all-targets, cargo clippy --workspace --all-targets, and cargo test --workspace; web build, mobile typecheck and Python tests also passed.
 
 **VALIDATED:** No live MongoDB test has exercised the outbox-to-vector-to-geometry flow.
+
+
+## Geometry-neighbour relevance in retrieval — 2026-12-03
+
+MemoryStore::retrieve_chat_history calculates per-chat query relevance from the QKV-ranked message candidates, then adds the bounded geometry-neighbour boost to each hit's attention component. The geometry lookup is restricted to the exact workspace, owner and embedding model version and requires a semantic-eligible embedding_stats record plus centroid membership for both edge endpoints. This prevents lexical feature-hashing vectors and unrelated private/model partitions from propagating relevance.
+
+Configuration:
+
+- AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT (default 0.10)
+- AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST (default 0.08)
+
+Both values participate in the effective scoring-policy hash. A zero value disables the feature; the store returns before reading geometry collections. Cluster membership is not currently blended.
+
+**TESTED:** memory_intelligence/scoring_tests.rs covers bounded neural-edge propagation, lexical no-boost, cross-workspace/owner/model-version isolation, unchanged ranking when disabled and policy-hash sensitivity. GitHub Actions run 47152607092 on commit d68d021a07683c28e10e1c41c955e8fc5a47f151 passed the Rust workspace checks and tests.

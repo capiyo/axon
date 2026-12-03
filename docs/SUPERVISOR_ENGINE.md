@@ -175,3 +175,16 @@ The MongoDB outbox uses deterministic UUIDv5 identifiers, SHA-256 content hashes
 **WRITTEN:** Unit tests cover stable IDs, unchanged-content idempotence, changed-content reindexing and owner-scope isolation.
 
 **VALIDATED:** No MongoDB replica-set integration or live supervisor run has exercised the full persistence and geometry path. No provider canary or real inference request was executed during this implementation.
+
+
+## Governed discovery and evidence-backed Agent routing — 2026-12-03
+
+**WRITTEN:** Provider-catalog models are represented as discovered Agent candidates and linked to the model registry by the exact registered provider endpoint and model name. A registry ModelProvider must be active and discovery-enabled. Missing model records are created as Candidate records with no claimed abilities and a general evaluation category. Provider terms must be reviewed before a discovered candidate can enter the existing bounded canary path.
+
+Canary outcomes are persisted on Agent records. A discovered Agent is not selectable until its linked ModelRecord is approved, healthy and unflagged, the provider remains active with reviewed terms, the Agent canary passed, and a runtime is available. The model review handler rejects approval when any linked discovered Agent has not passed canary and updates the model and linked Agent statuses together. The router rechecks registry eligibility and fails closed if the registry cannot be read.
+
+Discovered Agents start with no claimed roles or skills. A passed task-graph verdict can add the node role and required skills only when the task node is Public; the Agent stores the corresponding output/verdict artifact IDs as capability evidence. Private task outputs do not update global Agent capabilities. Existing private-data routing checks remain in place: private nodes require local execution or data_may_be_trained_on=false. Credentials are not copied into Agent evidence or audit metadata.
+
+**TESTED:** GitHub Actions run 47152607092 on commit d68d021a07683c28e10e1c41c955e8fc5a47f151 passed Rust format, check, standard Clippy and workspace tests. Unit tests cover candidate canary/approval gating and idempotent verified-capability updates.
+
+**VALIDATED:** No provider canary, live inference call, MongoDB-backed registry approval or multi-workspace routing test was executed during this work.
