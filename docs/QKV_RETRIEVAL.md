@@ -53,3 +53,14 @@ The controls are:
 Both are validated in [0,1] and included in `QoinScoringConfig::effective_version`, so policy changes produce a different scoring-policy hash. Missing geometry leaves the previous QKV/freshness ranking unchanged.
 
 **TESTED:** GitHub Actions run [47143100179](https://github.com/capiyo/axon/actions/runs/47143100179) passed Rust formatting, workspace compilation, Clippy and workspace tests on commit `df3742233cc414b328f06e5770b3f623289bd322`. No live MongoDB end-to-end validation is claimed.
+
+
+## Supervisor run evidence indexing — 2026-12-03
+
+Supervisor completion now enqueues prompt, accepted output, assignment/planner decisions and deterministic/independent verdicts into a MongoDB outbox. The background worker calls the existing chat-vector indexing path with stable item IDs and source-kind roles. Both the outbox and vector document store SHA-256 content hashes; unchanged content is not re-embedded, while changed content resets the outbox status to pending. Model-version changes are still detected by the vector store and cause re-indexing on the next pass.
+
+The outbox is private to the originating chat owner and is not exposed as visible transcript messages. It is processed asynchronously by the existing retry/backfill loop. The geometry worker consumes the resulting chat vectors.
+
+**TESTED:** GitHub Actions run 47147271805, commit 173474fa51797efda674b1549f0244a0f2d45c69, passed cargo fmt --all, cargo check --workspace --all-targets, cargo clippy --workspace --all-targets, and cargo test --workspace; web build, mobile typecheck and Python tests also passed.
+
+**VALIDATED:** No live MongoDB test has exercised the outbox-to-vector-to-geometry flow.

@@ -78,3 +78,12 @@ The handler defaults to the currently configured vector provider's exact model v
 The boost is bounded by `AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` (default `0.10`) and `AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST` (default `0.08`). Both values are part of the Qoin scoring-policy hash. The exact source partition is enforced both by the MongoDB query and by the pure scoring helper.
 
 **TESTED command evidence:** GitHub Actions run [47143100179](https://github.com/capiyo/axon/actions/runs/47143100179), commit `df3742233cc414b328f06e5770b3f623289bd322): Rust format, workspace check, Clippy and workspace tests passed. This is not a live MongoDB validation.
+
+
+## Supervisor run evidence vectors — 2026-12-03
+
+**TESTED:** Completed chat-linked supervisor runs enqueue private prompt, accepted-output, decision and verifier-evidence records in the MongoDB supervisor_memory_items collection. The outbox records carry deterministic IDs, content hashes and pending/indexed/failed status. The existing background chat-vector worker asynchronously indexes them through the configured Qoin vector provider. The geometry worker then includes those vectors in the same chat centroid and topology calculations.
+
+Queue items are scoped to the source workspace, chat owner and chat; enqueue rechecks chat ownership. Accepted outputs are included only when the run or task node is accepted by its verifier. Failed/rejected verdicts remain evidence, but rejected outputs are not promoted as accepted outputs. No transcript messages are created for these internal evidence records.
+
+**WRITTEN, not VALIDATED:** MongoDB idempotence is covered by deterministic-ID/content-hash unit tests. No live MongoDB outbox/indexer/geometry round-trip has been exercised.

@@ -164,3 +164,14 @@ Producer success rate, verified-run count and average latency are updated only a
 
 
 The admin status response also includes a redacted per-model Agent inventory (provider/model IDs, role and skill capabilities, context limit, privacy flags, quotas, runtime availability and verified capability metrics). API keys and request content are not included. This is **implemented (unbuilt)**.
+
+
+## Run evidence indexing — 2026-12-03
+
+**TESTED:** Terminal supervisor runs now enqueue their prompt, assignment decisions, deterministic checks, review verdicts and accepted worker outputs as private memory-index items. Task-graph execution and restart recovery also enqueue graph decisions, verifier verdicts and only those outputs whose matching attempt has a passed verdict. The index items are not visible transcript messages.
+
+The MongoDB outbox uses deterministic UUIDv5 identifiers, SHA-256 content hashes and explicit pending/indexed/failed states. The existing asynchronous chat-vector worker indexes each item through MemoryStore::index_chat_message; the chat geometry worker can then include those vectors in the originating chat's centroid and graph.
+
+**WRITTEN:** Unit tests cover stable IDs, unchanged-content idempotence, changed-content reindexing and owner-scope isolation.
+
+**VALIDATED:** No MongoDB replica-set integration or live supervisor run has exercised the full persistence and geometry path. No provider canary or real inference request was executed during this implementation.
