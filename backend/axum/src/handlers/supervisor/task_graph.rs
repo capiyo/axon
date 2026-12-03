@@ -321,13 +321,15 @@ async fn publish_task_graph_memory(
 
     for (source_id, source_kind, content) in memory_items {
         if let Err(error) = chat_store.enqueue_supervisor_memory_item(
-            run.workspace_id,
-            chat_id,
-            run.created_by,
-            run.id,
-            source_id,
-            source_kind,
-            content,
+            crate::chat_memory::SupervisorMemoryItemInput {
+                workspace_id: run.workspace_id,
+                owner_id: run.created_by,
+                chat_id,
+                run_id: run.id,
+                source_id,
+                source_kind: source_kind.to_owned(),
+                content,
+            },
         ).await {
             tracing::warn!(%error, %run_id, %source_kind, "task-graph evidence could not be queued for Qoin indexing");
         }
