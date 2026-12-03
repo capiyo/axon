@@ -462,6 +462,9 @@ pub fn geometry_neighbour_boosts(
     {
         return Ok(BTreeMap::new());
     }
+    if config.geometry_neighbour_weight == 0.0 || config.geometry_neighbour_max_boost == 0.0 {
+        return Ok(BTreeMap::new());
+    }
     if candidate_chat_scores.values().any(|score| !score.is_finite() || !(0.0..=1.0).contains(score)) {
         return Err(VectorError::DimensionOutOfRange);
     }
