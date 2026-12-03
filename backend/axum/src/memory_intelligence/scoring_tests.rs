@@ -117,9 +117,11 @@ mod geometry_neighbour_scoring_tests {
             target_chat_id: neighbour,
             similarity: 0.8,
         }];
-        let mut config = QoinScoringConfig::default();
-        config.geometry_neighbour_weight = 0.5;
-        config.geometry_neighbour_max_boost = 0.08;
+        let config = QoinScoringConfig {
+            geometry_neighbour_weight: 0.5,
+            geometry_neighbour_max_boost: 0.08,
+            ..QoinScoringConfig::default()
+        };
         let boosts = geometry_neighbour_boosts(
             workspace, owner, "openai-compatible:embed-v1", &scores, &edges, &config
         ).unwrap();
@@ -193,9 +195,11 @@ mod geometry_neighbour_scoring_tests {
             target_chat_id: neighbour,
             similarity: 0.95,
         }];
-        let mut config = QoinScoringConfig::default();
-        config.geometry_neighbour_weight = 0.0;
-        config.geometry_neighbour_max_boost = 0.0;
+        let config = QoinScoringConfig {
+            geometry_neighbour_weight: 0.0,
+            geometry_neighbour_max_boost: 0.0,
+            ..QoinScoringConfig::default()
+        };
         let boosts = geometry_neighbour_boosts(
             workspace, owner, "neural:v1", &scores, &edges, &config
         ).unwrap();
