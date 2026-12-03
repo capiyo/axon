@@ -203,8 +203,20 @@ mod geometry_neighbour_scoring_tests {
         let boosts = geometry_neighbour_boosts(
             workspace, owner, "neural:v1", &scores, &edges, &config
         ).unwrap();
-        assert_eq!(boosts.get(&neighbour), Some(&0.0));
-        assert_eq!(0.42 + boosts.get(&neighbour).copied().unwrap_or(0.0), 0.42);
+        assert!(boosts.is_empty());
+
+        let mut baseline = vec![(source, 0.42), (neighbour, 0.35)];
+        let mut with_geometry = baseline.iter().map(|(chat_id, score)| {
+            (*chat_id, *score + boosts.get(chat_id).copied().unwrap_or(0.0))
+        }).collect::<Vec<_>>();
+        let rank = |items: &mut Vec<(Uuid, f64)>| {
+            items.sort_by(|left, right| {
+                right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+            });
+        };
+        rank(&mut baseline);
+        rank(&mut with_geometry);
+        assert_eq!(with_geometry, baseline);
     }
 
     #[test]
