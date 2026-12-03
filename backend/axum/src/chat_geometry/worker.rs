@@ -113,6 +113,8 @@ struct EmbeddingStatsDocument {
     coordinate_status: String,
     edge_status: String,
     source_digest: String,
+    #[serde(default)]
+    geometry_version: i32,
     updated_at: String,
 }
 
