@@ -16,7 +16,8 @@ No pairwise similarity, edge, cluster, or coordinate is calculated across partit
 
 | Collection | Purpose |
 |---|---|
-| `embedding_model_registry` | Automatically discovered model versions and their observed vector dimensions |\n| `embedding_stats` | Per-partition counts, dimensions, eligibility, and projection status |
+| `embedding_model_registry` | Automatically discovered model versions and their observed vector dimensions |
+| `embedding_stats` | Per-partition counts, dimensions, eligibility, and projection status |
 | `chat_centroids` | Normalized chat-level centroid and source digest |
 | `chat_edges` | Similarity links between eligible neural-embedding chats |
 | `chat_clusters` | Connected components of the similarity graph |
@@ -51,7 +52,7 @@ Each exact model version owns an independent vector space. Different model versi
 
 ## Operations
 
-The worker starts with the Axon API process, creates its compound indexes, then rebuilds geometry every five minutes. It reads source vectors only and upserts derived documents, so interrupted passes are safe to retry. It also removes centroids, coordinates, edges, clusters, and stats for partitions whose source vectors have all disappeared, preventing deleted chats or emptied model spaces from leaving stale topology. A future administrative rebuild command can reuse the same `process_once` operation.
+The worker starts with the Axon API process, creates its compound indexes, then rebuilds geometry every five minutes. It reads source vectors only and upserts derived documents, so interrupted passes are safe to retry. It reconciles deleted chats inside surviving partitions as well as removing all derived projections for partitions whose source vectors have disappeared. This prevents deleted chats, moved chats, or emptied model spaces from leaving stale topology. A future administrative rebuild command can reuse the same `process_once` operation.
 
 ## Safety invariants
 
