@@ -75,6 +75,27 @@ pub struct SupervisorMemoryIndexItem {
     pub index_status: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct SupervisorMemoryItemInput {
+    pub workspace_id: Uuid,
+    pub owner_id: Uuid,
+    pub chat_id: Uuid,
+    pub run_id: Uuid,
+    pub source_id: Uuid,
+    pub source_kind: String,
+    pub content: String,
+}
+
+struct SupervisorMemoryIndexScope<'a> {
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    chat_id: Uuid,
+    run_id: Uuid,
+    source_id: Uuid,
+    source_kind: &'a str,
+    content_hash: &'a str,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SupervisorMemoryIndexDocument {
     id: String,
@@ -101,21 +122,15 @@ fn supervisor_memory_item_id(run_id: Uuid, source_kind: &str, source_id: Uuid) -
 
 fn supervisor_memory_item_is_current(
     document: &SupervisorMemoryIndexDocument,
-    workspace_id: Uuid,
-    owner_id: Uuid,
-    chat_id: Uuid,
-    run_id: Uuid,
-    source_id: Uuid,
-    source_kind: &str,
-    content_hash: &str,
+    scope: &SupervisorMemoryIndexScope<'_>,
 ) -> bool {
-    document.workspace_id == workspace_id.to_string()
-        && document.owner_id == owner_id.to_string()
-        && document.chat_id == chat_id.to_string()
-        && document.run_id == run_id.to_string()
-        && document.source_id == source_id.to_string()
-        && document.source_kind == source_kind
-        && document.content_hash == content_hash
+    document.workspace_id == scope.workspace_id.to_string()
+        && document.owner_id == scope.owner_id.to_string()
+        && document.chat_id == scope.chat_id.to_string()
+        && document.run_id == scope.run_id.to_string()
+        && document.source_id == scope.source_id.to_string()
+        && document.source_kind == scope.source_kind
+        && document.content_hash == scope.content_hash
 }
 
 fn supervisor_memory_item_from_document(
@@ -388,14 +403,18 @@ impl ChatMemoryStore {
     /// content hash make repeated completion/recovery calls idempotent.
     pub async fn enqueue_supervisor_memory_item(
         &self,
-        workspace_id: Uuid,
-        chat_id: Uuid,
-        owner_id: Uuid,
-        run_id: Uuid,
-        source_id: Uuid,
-        source_kind: &str,
-        content: String,
+        input: SupervisorMemoryItemInput,
     ) -> Result<Option<SupervisorMemoryIndexItem>, ChatMemoryError> {
+        let SupervisorMemoryItemInput {
+            workspace_id,
+            owner_id,
+            chat_id,
+            run_id,
+            source_id,
+            source_kind,
+            content,
+        } = input;
+        let source_kind = source_kind.as_str();
         const ALLOWED_KINDS: &[&str] = &[
             "supervisor_prompt",
             "supervisor_output",
@@ -417,9 +436,11 @@ impl ChatMemoryStore {
         let content_hash = supervisor_memory_content_hash(&content);
         let collection = self.backend.collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items");
         if let Some(existing) = collection.find_one(doc! { "id": id.to_string() }, None).await? {
-            if supervisor_memory_item_is_current(
-                &existing, workspace_id, owner_id, chat_id, run_id, source_id, source_kind, &content_hash
-            ) {
+            let scope = SupervisorMemoryIndexScope {
+                workspace_id, owner_id, chat_id, run_id, source_id, source_kind,
+                content_hash: &content_hash,
+            };
+            if supervisor_memory_item_is_current(&existing, &scope) {
                 return Ok(supervisor_memory_item_from_document(existing));
             }
             if existing.workspace_id != workspace_id.to_string()
@@ -1368,17 +1389,20 @@ mod supervisor_memory_index_tests {
             index_status: "indexed".into(),
         };
 
-        assert!(supervisor_memory_item_is_current(
-            &document, workspace_id, owner_id, chat_id, run_id, source_id,
-            "supervisor_output", &content_hash
-        ));
-        assert!(!supervisor_memory_item_is_current(
-            &document, workspace_id, owner_id, chat_id, run_id, source_id,
-            "supervisor_output", &supervisor_memory_content_hash("corrected output")
-        ));
-        assert!(!supervisor_memory_item_is_current(
-            &document, workspace_id, Uuid::new_v4(), chat_id, run_id, source_id,
-            "supervisor_output", &content_hash
-        ));
+        let scope = SupervisorMemoryIndexScope {
+            workspace_id, owner_id, chat_id, run_id, source_id,
+            source_kind: "supervisor_output", content_hash: &content_hash,
+        };
+        assert!(supervisor_memory_item_is_current(&document, &scope));
+        let changed_scope = SupervisorMemoryIndexScope {
+            content_hash: &supervisor_memory_content_hash("corrected output"),
+            ..scope
+        };
+        assert!(!supervisor_memory_item_is_current(&document, &changed_scope));
+        let other_owner_scope = SupervisorMemoryIndexScope {
+            owner_id: Uuid::new_v4(),
+            ..scope
+        };
+        assert!(!supervisor_memory_item_is_current(&document, &other_owner_scope));
     }
 }
