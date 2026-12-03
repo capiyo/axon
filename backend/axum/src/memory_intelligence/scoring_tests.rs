@@ -54,6 +54,8 @@ mod scoring_config_tests {
         let parsed: QoinScoringConfig = serde_json::from_value(value).unwrap();
         assert_eq!(parsed.feedback_weight, 0.25);
         assert_eq!(parsed.qkv_attention_weight, 0.20);
+        assert_eq!(parsed.geometry_neighbour_weight, 0.10);
+        assert_eq!(parsed.geometry_neighbour_max_boost, 0.08);
         assert!(parsed.validate().is_ok());
     }
 
@@ -174,6 +176,31 @@ mod geometry_neighbour_scoring_tests {
             workspace, owner, "neural:v1", &scores, &edges, &QoinScoringConfig::default()
         ).unwrap();
         assert!(boosts.is_empty());
+    }
+
+    #[test]
+    fn disabled_geometry_feature_preserves_the_base_ranking() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let source = Uuid::new_v4();
+        let neighbour = Uuid::new_v4();
+        let scores = BTreeMap::from([(source, 0.7)]);
+        let edges = vec![GeometryNeighbourEdge {
+            workspace_id: workspace,
+            owner_id: owner,
+            model_version: "neural:v1".into(),
+            source_chat_id: source,
+            target_chat_id: neighbour,
+            similarity: 0.95,
+        }];
+        let mut config = QoinScoringConfig::default();
+        config.geometry_neighbour_weight = 0.0;
+        config.geometry_neighbour_max_boost = 0.0;
+        let boosts = geometry_neighbour_boosts(
+            workspace, owner, "neural:v1", &scores, &edges, &config
+        ).unwrap();
+        assert_eq!(boosts.get(&neighbour), Some(&0.0));
+        assert_eq!(0.42 + boosts.get(&neighbour).copied().unwrap_or(0.0), 0.42);
     }
 
     #[test]
