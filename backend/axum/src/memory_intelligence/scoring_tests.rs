@@ -94,3 +94,96 @@ mod scoring_config_tests {
     }
 }
 
+
+
+#[cfg(test)]
+mod geometry_neighbour_scoring_tests {
+    use super::*;
+
+    #[test]
+    fn similarity_weighted_neighbours_receive_only_a_bounded_boost() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let source = Uuid::new_v4();
+        let neighbour = Uuid::new_v4();
+        let scores = BTreeMap::from([(source, 0.9)]);
+        let edges = vec![GeometryNeighbourEdge {
+            workspace_id: workspace,
+            owner_id: owner,
+            model_version: "openai-compatible:embed-v1".into(),
+            source_chat_id: source,
+            target_chat_id: neighbour,
+            similarity: 0.8,
+        }];
+        let mut config = QoinScoringConfig::default();
+        config.geometry_neighbour_weight = 0.5;
+        config.geometry_neighbour_max_boost = 0.08;
+        let boosts = geometry_neighbour_boosts(
+            workspace, owner, "openai-compatible:embed-v1", &scores, &edges, &config
+        ).unwrap();
+        assert_eq!(boosts.get(&neighbour), Some(&0.08));
+    }
+
+    #[test]
+    fn lexical_vectors_never_propagate_neighbour_relevance() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let source = Uuid::new_v4();
+        let neighbour = Uuid::new_v4();
+        let scores = BTreeMap::from([(source, 1.0)]);
+        let edges = vec![GeometryNeighbourEdge {
+            workspace_id: workspace,
+            owner_id: owner,
+            model_version: crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION.into(),
+            source_chat_id: source,
+            target_chat_id: neighbour,
+            similarity: 0.99,
+        }];
+        let boosts = geometry_neighbour_boosts(
+            workspace, owner, crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION,
+            &scores, &edges, &QoinScoringConfig::default()
+        ).unwrap();
+        assert!(boosts.is_empty());
+    }
+
+    #[test]
+    fn neighbour_edges_cannot_cross_workspace_owner_or_model_version() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let source = Uuid::new_v4();
+        let neighbour = Uuid::new_v4();
+        let scores = BTreeMap::from([(source, 1.0)]);
+        let edges = vec![
+            GeometryNeighbourEdge {
+                workspace_id: Uuid::new_v4(), owner_id: owner,
+                model_version: "neural:v1".into(), source_chat_id: source,
+                target_chat_id: neighbour, similarity: 1.0,
+            },
+            GeometryNeighbourEdge {
+                workspace_id: workspace, owner_id: Uuid::new_v4(),
+                model_version: "neural:v1".into(), source_chat_id: source,
+                target_chat_id: neighbour, similarity: 1.0,
+            },
+            GeometryNeighbourEdge {
+                workspace_id: workspace, owner_id: owner,
+                model_version: "neural:v2".into(), source_chat_id: source,
+                target_chat_id: neighbour, similarity: 1.0,
+            },
+        ];
+        let boosts = geometry_neighbour_boosts(
+            workspace, owner, "neural:v1", &scores, &edges, &QoinScoringConfig::default()
+        ).unwrap();
+        assert!(boosts.is_empty());
+    }
+
+    #[test]
+    fn geometry_policy_values_are_part_of_the_scoring_hash() {
+        let baseline = QoinScoringConfig::default();
+        let mut changed = baseline.clone();
+        changed.geometry_neighbour_weight += 0.01;
+        assert_ne!(baseline.effective_version(), changed.effective_version());
+        let mut changed = baseline.clone();
+        changed.geometry_neighbour_max_boost += 0.01;
+        assert_ne!(baseline.effective_version(), changed.effective_version());
+    }
+}
