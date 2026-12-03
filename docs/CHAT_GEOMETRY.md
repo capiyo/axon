@@ -41,7 +41,7 @@ The list is opt-in and defaults to empty. A model version must match exactly. Le
 - Above 512 chats, PCA uses deterministic matrix-free iterative principal components; it does not allocate an n-by-n dense matrix.
 - Neural similarity edges use a cosine threshold of 0.72 and retain up to eight nearest qualifying neighbors per chat.
 - Graph clustering uses deterministic connected components.
-- Graph generation is currently capped at 512 chats per partition. Larger neural partitions still receive coordinates and stats; their edge status is recorded as `skipped_graph_limit`.
+- Graph generation compares chat centroids in the background and keeps up to eight qualifying neighbors per chat. Its pairwise candidate pass is quadratic in chat count; it does not change the 512-chat dense eigendecomposition limit.
 
 ## Operations
 
