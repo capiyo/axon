@@ -773,3 +773,46 @@ body {
 
 .auth-error { color: var(--future-color-error-text); background: color-mix(in srgb, var(--future-color-error) 14%, var(--future-color-surface)); }
 .topbar-brand .brand-mark { background: var(--future-gradient); color: var(--future-color-primary-text); }
+
+/* Desktop home: persistent Profile | Chats | Session workspace. */
+@media (min-width: 761px) {
+  .shell:has(.chat-panel) {
+    min-height: 100vh;
+    align-items: stretch;
+  }
+  .shell:has(.chat-panel) > .content {
+    flex: 1 1 auto;
+    width: 0;
+    max-width: none;
+    min-width: 0;
+    padding: 24px clamp(16px, 2vw, 32px) 28px;
+  }
+  .shell:has(.chat-panel) .chat-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100vh - 132px);
+    margin: 16px 0 24px;
+  }
+  .shell:has(.chat-panel) .chat-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: minmax(250px, 0.34fr) minmax(0, 1fr);
+    gap: 20px;
+  }
+  .shell:has(.chat-panel) .chat-sidebar {
+    min-height: 0;
+    max-height: calc(100vh - 250px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .shell:has(.chat-panel) .chat-main {
+    min-height: 0;
+    max-height: calc(100vh - 235px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+  .shell:has(.chat-panel) .chat-mobile-back {
+    display: none;
+  }
+}
