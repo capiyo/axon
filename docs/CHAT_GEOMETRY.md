@@ -16,7 +16,7 @@ No pairwise similarity, edge, cluster, or coordinate is calculated across partit
 
 | Collection | Purpose |
 |---|---|
-| `embedding_stats` | Per-partition counts, dimensions, eligibility, and projection status |
+| `embedding_model_registry` | Automatically discovered model versions and their observed vector dimensions |\n| `embedding_stats` | Per-partition counts, dimensions, eligibility, and projection status |
 | `chat_centroids` | Normalized chat-level centroid and source digest |
 | `chat_edges` | Similarity links between eligible neural-embedding chats |
 | `chat_clusters` | Connected components of the similarity graph |
@@ -24,15 +24,19 @@ No pairwise similarity, edge, cluster, or coordinate is calculated across partit
 
 Centroids include a drift score (one minus cosine similarity against the previous centroid) when a previous projection exists.
 
-## Neural model-version allowlist
+## Model discovery and vector spaces
 
-Set `AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS` to a comma-separated list of exact model-version identifiers, for example:
+The geometry worker discovers exact model-version namespaces from persisted `chat_message_vectors`. It upserts each observed version into the global `embedding_model_registry` catalog with provider namespace, model name, observed dimension, semantic eligibility, and first/last-seen timestamps. Existing vector partitions are also registered on the first worker pass after this catalog is introduced.
+
+The configured OpenAI-compatible embedding provider uses the `openai-compatible:{model}` version namespace and is automatically recognized as a semantic embedding space. This means a newly configured embedding model becomes a separate vector space as soon as its vectors are indexed; it does not need a manually maintained geometry allowlist. Other provider namespaces require an exact opt-in entry in `AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS`:
 
 ```env
-AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS=openai-compatible:text-embedding-3-small,openai-compatible:my-approved-model
+AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS=local:approved-embedder,custom-provider:approved-model
 ```
 
-The list is opt-in and defaults to empty. A model version must match exactly. Lexical feature-hashing versions are always excluded, even if accidentally listed. Lexical vectors may produce per-chat centroids, but they never produce cross-chat edges, clusters, or coordinates.
+The allowlist defaults to empty for unknown providers. Lexical feature-hashing versions are always excluded, even if accidentally listed. Lexical vectors may produce per-chat centroids, but they never produce cross-chat edges, clusters, or coordinates.
+
+Each exact model version owns an independent vector space. Different model versions and dimensions are never compared, averaged, or projected together. Cross-model alignment is intentionally not inferred; it would require an explicit validated alignment model.
 
 ## Geometry
 
