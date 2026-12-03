@@ -602,7 +602,7 @@ pub async fn review_candidate(
         StoredEntity::Model(updated.clone()),
         related_agents,
         AuditEvent::attributed(
-            actor,
+            actor.as_str(),
             Some(user.user_id),
             if input.action == "approve" { "model.approved" } else { "model.rejected" },
             "model",
