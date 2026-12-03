@@ -23,7 +23,6 @@ use std::{
 use thiserror::Error;
 
 const EDGE_SIMILARITY_THRESHOLD: f64 = 0.72;
-const MAX_GRAPH_CHATS: usize = 512;
 const MAX_NEIGHBORS_PER_CHAT: usize = 8;
 
 #[derive(Debug, Error)]
@@ -414,50 +413,42 @@ impl ChatGeometryWorker {
             }
             coordinate_status = "ready".to_owned();
 
-            if chat_count <= MAX_GRAPH_CHATS {
-                let (edges, components) = build_graph(
-                    partition,
-                    &chat_ids,
-                    &centroids,
-                    &now,
-                );
-                let edge_collection = self.backend.collection::<ChatEdgeDocument>("chat_edges");
-                if !edges.is_empty() {
-                    edge_collection.insert_many(edges, None).await?;
-                }
-                let cluster_collection =
-                    self.backend.collection::<ChatClusterDocument>("chat_clusters");
-                if !components.is_empty() {
-                    let documents = components
-                        .into_iter()
-                        .map(|component| {
-                            let indexes = component.iter().copied().collect::<Vec<_>>();
-                            let component_ids = indexes
-                                .iter()
-                                .map(|index| chat_ids[*index].clone())
-                                .collect::<Vec<_>>();
-                            let component_vectors = indexes
-                                .iter()
-                                .map(|index| centroids[*index].clone())
-                                .collect::<Vec<_>>();
-                            ChatClusterDocument {
-                                id: cluster_id(partition, &component_ids),
-                                workspace_id: partition.workspace_id.clone(),
-                                owner_id: partition.owner_id.clone(),
-                                model_version: partition.model_version.clone(),
-                                chat_ids: component_ids,
-                                centroid: normalized_centroid(&component_vectors)
-                                    .unwrap_or_default(),
-                                updated_at: now.clone(),
-                            }
-                        })
-                        .collect::<Vec<_>>();
-                    cluster_collection.insert_many(documents, None).await?;
-                }
-                edge_status = "ready".to_owned();
-            } else {
-                edge_status = "skipped_graph_limit".to_owned();
+            let (edges, components) =
+                build_graph(partition, &chat_ids, &centroids, &now);
+            let edge_collection = self.backend.collection::<ChatEdgeDocument>("chat_edges");
+            if !edges.is_empty() {
+                edge_collection.insert_many(edges, None).await?;
             }
+            let cluster_collection =
+                self.backend.collection::<ChatClusterDocument>("chat_clusters");
+            if !components.is_empty() {
+                let documents = components
+                    .into_iter()
+                    .map(|component| {
+                        let indexes = component.iter().copied().collect::<Vec<_>>();
+                        let component_ids = indexes
+                            .iter()
+                            .map(|index| chat_ids[*index].clone())
+                            .collect::<Vec<_>>();
+                        let component_vectors = indexes
+                            .iter()
+                            .map(|index| centroids[*index].clone())
+                            .collect::<Vec<_>>();
+                        ChatClusterDocument {
+                            id: cluster_id(partition, &component_ids),
+                            workspace_id: partition.workspace_id.clone(),
+                            owner_id: partition.owner_id.clone(),
+                            model_version: partition.model_version.clone(),
+                            chat_ids: component_ids,
+                            centroid: normalized_centroid(&component_vectors)
+                                .unwrap_or_default(),
+                            updated_at: now.clone(),
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                cluster_collection.insert_many(documents, None).await?;
+            }
+            edge_status = "ready".to_owned();
         }
 
         self.backend
