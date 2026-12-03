@@ -26,7 +26,6 @@ pub const DEFAULT_DENSE_EIGEN_LIMIT: usize = 512;
 const EDGE_SIMILARITY_THRESHOLD: f64 = 0.72;
 const MAX_GRAPH_CHATS: usize = 512;
 const MAX_NEIGHBORS_PER_CHAT: usize = 8;
-const SOURCE_PAGE_SIZE: i64 = 5_000;
 
 #[derive(Debug, Error)]
 pub enum ChatGeometryError {
@@ -248,7 +247,6 @@ impl ChatGeometryWorker {
                         "chat_id": 1,
                         "message_id": 1
                     })
-                    .limit(Some(SOURCE_PAGE_SIZE))
                     .build(),
             )
             .await?;
@@ -297,9 +295,7 @@ impl ChatGeometryWorker {
         let scope = partition_filter(partition);
         let now = Utc::now().to_rfc3339();
         let neural_eligible = self.neural_model_versions.contains(&partition.model_version)
-            && partition.model_version != crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION
-            && !partition.model_version.starts_with("lexical:")
-            && !partition.model_version.starts_with("qoin-algorithm-memory-");
+            && is_neural_model_version(&partition.model_version, &self.neural_model_versions);
 
         let mut chat_ids = Vec::new();
         let mut centroids = Vec::new();
@@ -486,6 +482,13 @@ impl ChatGeometryWorker {
     }
 }
 
+fn is_neural_model_version(model_version: &str, allowlist: &HashSet<String>) -> bool {
+    allowlist.contains(model_version)
+        && model_version != crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION
+        && !model_version.starts_with("lexical:")
+        && !model_version.starts_with("qoin-algorithm-memory-")
+}
+
 fn partition_filter(partition: &PartitionKey) -> Document {
     doc! {
         "workspace_id": &partition.workspace_id,
@@ -613,6 +616,22 @@ mod tests {
             owner_id: "owner-a".into(),
             model_version: "neural:test-v1".into(),
         }
+    }
+
+    #[test]
+    fn lexical_models_are_never_neural_eligible_even_if_allowlisted() {
+        let allowlist = HashSet::from([
+            crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION.to_owned(),
+            "qoin-algorithm-memory-v2".to_owned(),
+            "neural:approved-v1".to_owned(),
+        ]);
+        assert!(!is_neural_model_version(
+            crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION,
+            &allowlist
+        ));
+        assert!(!is_neural_model_version("qoin-algorithm-memory-v2", &allowlist));
+        assert!(is_neural_model_version("neural:approved-v1", &allowlist));
+        assert!(!is_neural_model_version("neural:not-approved", &allowlist));
     }
 
     #[test]
