@@ -137,7 +137,7 @@ pub struct ProviderMinuteUsage {
     pub tokens: u64,
 }
 
-fn task_role_name(role: TaskRole) -> &'static str {
+pub(crate) fn task_role_name(role: TaskRole) -> &'static str {
     match role {
         TaskRole::Planner => "planner",
         TaskRole::Coder => "coder",
@@ -386,17 +386,6 @@ fn agent_is_eligible(agent: &Agent, approved_model_ids: &HashSet<Uuid>) -> bool 
     !agent.discovered
         || (agent.canary_passed
             && agent.registry_model_id.is_some_and(|model_id| approved_model_ids.contains(&model_id)))
-}
-
-pub(crate) fn task_role_name(role: TaskRole) -> &'static str {
-    match role {
-        TaskRole::Planner => "planner",
-        TaskRole::Coder => "coder",
-        TaskRole::Reviewer => "reviewer",
-        TaskRole::Tester => "tester",
-        TaskRole::Researcher => "researcher",
-        TaskRole::General => "general",
-    }
 }
 
 pub fn apply_verified_agent_capability(
