@@ -33,6 +33,10 @@ pub(super) fn router() -> Router<AppState> {
             routing::post(handlers::memory::index_chat_message),
         )
         .route(
+            "/api/v1/workspaces/:workspace_id/chats/geometry",
+            routing::get(handlers::memory::get_chat_geometry),
+        )
+        .route(
             "/api/v1/workspaces/:workspace_id/memory/imports",
             routing::post(handlers::memory_imports::import_conversation),
         )
