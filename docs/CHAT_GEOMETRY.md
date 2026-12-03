@@ -51,7 +51,7 @@ Each exact model version owns an independent vector space. Different model versi
 
 ## Operations
 
-The worker starts with the Axon API process, creates its compound indexes, then rebuilds geometry every five minutes. It reads source vectors only and upserts derived documents, so interrupted passes are safe to retry. A future administrative rebuild command can reuse the same `process_once` operation.
+The worker starts with the Axon API process, creates its compound indexes, then rebuilds geometry every five minutes. It reads source vectors only and upserts derived documents, so interrupted passes are safe to retry. It also removes centroids, coordinates, edges, clusters, and stats for partitions whose source vectors have all disappeared, preventing deleted chats or emptied model spaces from leaving stale topology. A future administrative rebuild command can reuse the same `process_once` operation.
 
 ## Safety invariants
 
