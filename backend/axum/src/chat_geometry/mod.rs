@@ -6,7 +6,7 @@
 pub mod math;
 
 pub use math::{
-    cosine_similarity, normalized_centroid, pca_2d, GeometryMathError,
+    cosine_similarity, normalized_centroid, pca_2d, pca_2d_adaptive, GeometryMathError,
 };
 
 /// Dense symmetric eigendecomposition is intentionally capped at 512 chats
