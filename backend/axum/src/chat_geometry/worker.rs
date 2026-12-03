@@ -167,6 +167,23 @@ impl ChatGeometryWorker {
     }
 
     pub async fn ensure_indexes(&self) -> Result<(), ChatGeometryError> {
+        // Match the full-rebuild cursor's ordering so MongoDB can stream
+        // vectors in partition order without an in-memory blocking sort.
+        self.backend
+            .collection::<Document>("chat_message_vectors")
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! {
+                        "workspace_id": 1,
+                        "owner_id": 1,
+                        "model_version": 1,
+                        "chat_id": 1,
+                        "message_id": 1
+                    })
+                    .build(),
+                None,
+            )
+            .await?;
         self.backend
             .collection::<Document>("chat_centroids")
             .create_index(
