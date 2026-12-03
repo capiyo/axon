@@ -761,6 +761,77 @@ fn cluster_id(partition: &PartitionKey, chat_ids: &[String]) -> String {
     format!("{:x}", hasher.finalize())
 }
 
+/// Exact pair generation for small spaces; deterministic random-hyperplane
+/// LSH for larger spaces. Similarity is still checked exactly before an edge
+/// is emitted. Oversized buckets use bounded local windows to cap work.
+fn graph_candidate_pairs(centroids: &[Vec<f32>]) -> BTreeSet<(usize, usize)> {
+    const EXACT_LIMIT: usize = 512;
+    const TABLES: u8 = 8;
+    const BITS: u32 = 12;
+    const MAX_BUCKET: usize = 256;
+    const OVERSIZED_WINDOW: usize = 64;
+
+    let count = centroids.len();
+    let mut pairs = BTreeSet::new();
+    if count <= EXACT_LIMIT {
+        for left in 0..count {
+            for right in (left + 1)..count {
+                pairs.insert((left, right));
+            }
+        }
+        return pairs;
+    }
+
+    let mut buckets: BTreeMap<(u8, u16), Vec<usize>> = BTreeMap::new();
+    for (index, vector) in centroids.iter().enumerate() {
+        for table in 0..TABLES {
+            let mut signature = 0_u16;
+            for bit in 0..BITS {
+                let mut projection = 0.0_f64;
+                for (dimension, value) in vector.iter().enumerate() {
+                    let seed = ((table as u64) << 56)
+                        ^ ((bit as u64) << 48)
+                        ^ (dimension as u64);
+                    projection += f64::from(*value)
+                        * if splitmix64(seed) & 1 == 0 { 1.0 } else { -1.0 };
+                }
+                if projection >= 0.0 {
+                    signature |= 1_u16 << bit;
+                }
+            }
+            buckets.entry((table, signature)).or_default().push(index);
+        }
+    }
+
+    for indexes in buckets.values() {
+        if indexes.len() <= MAX_BUCKET {
+            for left in 0..indexes.len() {
+                for right in (left + 1)..indexes.len() {
+                    pairs.insert((indexes[left], indexes[right]));
+                }
+            }
+        } else {
+            for position in 0..indexes.len() {
+                let source = indexes[position];
+                for offset in 1..=OVERSIZED_WINDOW {
+                    let target = indexes[(position + offset) % indexes.len()];
+                    if source != target {
+                        pairs.insert((source.min(target), source.max(target)));
+                    }
+                }
+            }
+        }
+    }
+    pairs
+}
+
+fn splitmix64(mut value: u64) -> u64 {
+    value = value.wrapping_add(0x9e3779b97f4a7c15);
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d049bb133111eb);
+    value ^ (value >> 31)
+}
+
 fn build_graph(
     partition: &PartitionKey,
     chat_ids: &[String],
@@ -768,15 +839,13 @@ fn build_graph(
     now: &str,
 ) -> (Vec<ChatEdgeDocument>, Vec<Vec<usize>>) {
     let mut candidates: Vec<Vec<(usize, f64)>> = vec![Vec::new(); chat_ids.len()];
-    for left in 0..chat_ids.len() {
-        for right in (left + 1)..chat_ids.len() {
-            let Some(similarity) = cosine_similarity(&centroids[left], &centroids[right]) else {
-                continue;
-            };
-            if similarity >= EDGE_SIMILARITY_THRESHOLD {
-                candidates[left].push((right, similarity));
-                candidates[right].push((left, similarity));
-            }
+    for (left, right) in graph_candidate_pairs(centroids) {
+        let Some(similarity) = cosine_similarity(&centroids[left], &centroids[right]) else {
+            continue;
+        };
+        if similarity >= EDGE_SIMILARITY_THRESHOLD {
+            candidates[left].push((right, similarity));
+            candidates[right].push((left, similarity));
         }
     }
     for neighbors in &mut candidates {
@@ -912,6 +981,21 @@ mod tests {
         assert!(id.contains("owner-a"));
         assert!(id.contains("neural:test-v1"));
         assert!(id.ends_with("chat-a"));
+    }
+
+    #[test]
+    fn large_graph_candidate_search_is_deterministic_and_bounded() {
+        let vectors = (0..2_000)
+            .map(|index| {
+                let angle = index as f32 * 0.013;
+                vec![angle.cos(), angle.sin(), (angle * 0.7).cos()]
+            })
+            .collect::<Vec<_>>();
+        let first = graph_candidate_pairs(&vectors);
+        let second = graph_candidate_pairs(&vectors);
+        assert_eq!(first, second);
+        assert!(first.len() < vectors.len() * 8 * 64);
+        assert!(first.iter().all(|(left, right)| left < right && *right < vectors.len()));
     }
 
     #[test]
