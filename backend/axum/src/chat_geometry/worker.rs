@@ -124,6 +124,7 @@ struct DiscoveredEmbeddingModelDocument {
     model_name: String,
     dimension: i64,
     semantic: bool,
+    discovery_state: String,
     discovery_source: String,
     first_seen_at: String,
     last_seen_at: String,
@@ -250,6 +251,45 @@ impl ChatGeometryWorker {
                 None,
             )
             .await?;
+        Ok(())
+    }
+
+    /// Persist provider-catalog discoveries as candidates. Discovery does not
+    /// assert that a model supports embeddings; observed vectors promote it.
+    pub async fn register_discovered_models(
+        &self,
+        provider_kind: &str,
+        model_ids: &[String],
+    ) -> Result<(), ChatGeometryError> {
+        let now = Utc::now().to_rfc3339();
+        let collection = self
+            .backend
+            .collection::<DiscoveredEmbeddingModelDocument>("embedding_model_registry");
+        for model_id in model_ids {
+            if model_id.trim().is_empty() {
+                continue;
+            }
+            let model_version = format!("{provider_kind}:{model_id}");
+            collection
+                .update_one(
+                    doc! { "model_version": &model_version },
+                    doc! {
+                        "$setOnInsert": {
+                            "model_version": &model_version,
+                            "provider_kind": provider_kind,
+                            "model_name": model_id,
+                            "dimension": 0_i64,
+                            "semantic": false,
+                            "discovery_state": "discovered_candidate",
+                            "discovery_source": "provider_model_catalog",
+                            "first_seen_at": &now
+                        },
+                        "$set": { "last_seen_at": &now }
+                    },
+                    mongodb::options::UpdateOptions::builder().upsert(true).build(),
+                )
+                .await?;
+        }
         Ok(())
     }
 
@@ -505,11 +545,14 @@ impl ChatGeometryWorker {
                         "provider_kind": provider_kind,
                         "model_name": model_name,
                         "semantic": neural_eligible,
+                        "discovery_state": "observed_vectors",
                         "discovery_source": "persisted_chat_vectors",
                         "first_seen_at": &now
                     },
                     "$set": {
                         "dimension": dimension,
+                        "semantic": neural_eligible,
+                        "discovery_state": "observed_vectors",
                         "last_seen_at": &now
                     }
                 },
