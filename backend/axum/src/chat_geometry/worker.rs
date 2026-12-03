@@ -147,7 +147,7 @@ impl ChatGeometryWorker {
         Self {
             backend,
             neural_model_versions: Arc::new(versions.into_iter().collect()),
-            dense_limit: DEFAULT_DENSE_EIGEN_LIMIT,
+            dense_limit: super::DEFAULT_DENSE_EIGEN_LIMIT,
         }
     }
 
