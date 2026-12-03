@@ -138,6 +138,18 @@ struct EmbeddingItem {
     embedding: Vec<f32>,
 }
 
+#[derive(Deserialize)]
+struct ModelCatalogResponse {
+    data: Option<Vec<ModelCatalogItem>>,
+    models: Option<Vec<ModelCatalogItem>>,
+}
+
+#[derive(Deserialize)]
+struct ModelCatalogItem {
+    id: Option<String>,
+    name: Option<String>,
+}
+
 impl OpenAiCompatibleMemoryVectorProvider {
     pub fn from_environment() -> Result<Option<Self>, MemoryVectorProviderError> {
         let api_key = std::env::var("AXON_EMBEDDING_API_KEY").ok();
@@ -167,6 +179,43 @@ impl OpenAiCompatibleMemoryVectorProvider {
             model,
             model_version,
         }))
+    }
+
+    /// Discover model identifiers exposed by the configured OpenAI-compatible
+    /// provider. Discovery is informational: a model becomes an active vector
+    /// space only after it is explicitly configured and produces persisted vectors.
+    pub async fn discover_models(&self) -> Result<Vec<String>, MemoryVectorProviderError> {
+        let catalog_url = self
+            .endpoint
+            .strip_suffix("/embeddings")
+            .map(|base| format!("{base}/models"))
+            .ok_or(MemoryVectorProviderError::ProviderUnavailable)?;
+        let response = self
+            .client
+            .get(catalog_url)
+            .bearer_auth(&self.api_key)
+            .send()
+            .await
+            .map_err(|_| MemoryVectorProviderError::ProviderUnavailable)?;
+        if !response.status().is_success() {
+            return Err(MemoryVectorProviderError::ProviderUnavailable);
+        }
+        let catalog: ModelCatalogResponse = response
+            .json()
+            .await
+            .map_err(|_| MemoryVectorProviderError::InvalidVector)?;
+        let mut models = catalog
+            .data
+            .or(catalog.models)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|item| item.id.or(item.name))
+            .map(|name| name.strip_prefix("models/").unwrap_or(&name).to_owned())
+            .filter(|name| !name.trim().is_empty())
+            .collect::<Vec<_>>();
+        models.sort();
+        models.dedup();
+        Ok(models)
     }
 }
 
