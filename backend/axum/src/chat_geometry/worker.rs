@@ -548,8 +548,6 @@ impl ChatGeometryWorker {
                         "model_version": &partition.model_version,
                         "provider_kind": provider_kind,
                         "model_name": model_name,
-                        "semantic": neural_eligible,
-                        "discovery_state": "observed_vectors",
                         "discovery_source": "persisted_chat_vectors",
                         "first_seen_at": &now
                     },
