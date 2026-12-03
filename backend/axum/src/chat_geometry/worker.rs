@@ -440,7 +440,17 @@ impl ChatGeometryWorker {
                 continue;
             }
             let centroid = normalized_centroid(&usable)?;
-            dimension = centroid.len() as i64;
+            let centroid_dimension = centroid.len() as i64;
+            if dimension != 0 && centroid_dimension != dimension {
+                tracing::warn!(
+                    chat_id,
+                    expected_dimension = dimension,
+                    observed_dimension = centroid_dimension,
+                    "chat vectors with inconsistent model dimensions excluded from topology"
+                );
+                continue;
+            }
+            dimension = centroid_dimension;
             vector_count += usable.len() as i64;
             let source_digest = digest_vectors(&vectors);
             let id = geometry_id(partition, &chat_id);
