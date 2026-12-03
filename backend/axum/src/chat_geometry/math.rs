@@ -228,6 +228,88 @@ fn symmetric_jacobi(mut matrix: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
     ((0..size).map(|i| matrix[i][i]).collect(), eigenvectors)
 }
 
+
+/// Adaptive deterministic PCA. Uses dense Jacobi eigendecomposition up to
+/// dense_limit chats and a matrix-free iterative solver above that threshold.
+pub fn pca_2d_adaptive(
+    vectors: &[Vec<f32>],
+    dense_limit: usize,
+) -> Result<Vec<[f64; 2]>, GeometryMathError> {
+    if dense_limit == 0 {
+        return Err(GeometryMathError::InvalidDenseLimit);
+    }
+    if vectors.len() <= dense_limit {
+        pca_2d(vectors, dense_limit)
+    } else {
+        pca_2d_iterative(vectors)
+    }
+}
+
+/// Matrix-free principal-component projection. The covariance operator is
+/// applied as Xᵀ(Xv), avoiding an n×n dense matrix for large chat collections.
+fn pca_2d_iterative(vectors: &[Vec<f32>]) -> Result<Vec<[f64; 2]>, GeometryMathError> {
+    let dimension = validate_vectors(vectors)?;
+    let count = vectors.len();
+    if count == 1 {
+        return Ok(vec![[0.0, 0.0]]);
+    }
+    let means = (0..dimension)
+        .map(|column| vectors.iter().map(|row| f64::from(row[column])).sum::<f64>() / count as f64)
+        .collect::<Vec<_>>();
+    let centered = vectors.iter().map(|row| row.iter().zip(&means)
+        .map(|(&value, mean)| f64::from(value) - mean).collect::<Vec<_>>()).collect::<Vec<_>>();
+
+    let apply_covariance = |axis: &[f64]| -> Vec<f64> {
+        let projections = centered.iter().map(|row|
+            row.iter().zip(axis).map(|(a, b)| a * b).sum::<f64>()
+        ).collect::<Vec<_>>();
+        (0..dimension).map(|column| centered.iter().zip(&projections)
+            .map(|(row, projection)| row[column] * projection).sum::<f64>()).collect()
+    };
+    let normalize = |values: &mut [f64]| -> bool {
+        let norm = values.iter().map(|value| value * value).sum::<f64>().sqrt();
+        if norm <= 1e-12 || !norm.is_finite() { return false; }
+        for value in values { *value /= norm; }
+        true
+    };
+    let mut axes: Vec<Vec<f64>> = Vec::new();
+    for component in 0..2 {
+        let mut axis = (0..dimension).map(|index| {
+            let seed = (index + 1) as f64;
+            if component == 0 { seed.sin() + 0.5 } else { seed.cos() - 0.25 }
+        }).collect::<Vec<_>>();
+        for existing in &axes {
+            let projection = axis.iter().zip(existing).map(|(a, b)| a * b).sum::<f64>();
+            for (value, basis) in axis.iter_mut().zip(existing) { *value -= projection * basis; }
+        }
+        if !normalize(&mut axis) { continue; }
+        for _ in 0..96 {
+            let mut next = apply_covariance(&axis);
+            for existing in &axes {
+                let projection = next.iter().zip(existing).map(|(a, b)| a * b).sum::<f64>();
+                for (value, basis) in next.iter_mut().zip(existing) { *value -= projection * basis; }
+            }
+            if !normalize(&mut next) { break; }
+            let alignment = axis.iter().zip(&next).map(|(a, b)| a * b).sum::<f64>();
+            axis = next;
+            if alignment.abs() > 1.0 - 1e-10 { break; }
+        }
+        let pivot = axis.iter().enumerate().max_by(|(ia, a), (ib, b)|
+            a.abs().total_cmp(&b.abs()).then_with(|| ib.cmp(ia)))
+            .map(|(_, value)| *value).unwrap_or(1.0);
+        if pivot < 0.0 { for value in &mut axis { *value = -*value; } }
+        axes.push(axis);
+    }
+    let mut coordinates = vec![[0.0_f64; 2]; count];
+    for (row_index, row) in centered.iter().enumerate() {
+        for (axis_index, axis) in axes.iter().enumerate().take(2) {
+            coordinates[row_index][axis_index] =
+                row.iter().zip(axis).map(|(a, b)| a * b).sum::<f64>();
+        }
+    }
+    Ok(coordinates)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,6 +364,16 @@ mod tests {
             Err(GeometryMathError::DenseLimitExceeded { limit: 1, actual: 2 })
         );
         assert_eq!(pca_2d(&[vec![1.0]], 0), Err(GeometryMathError::InvalidDenseLimit));
+    }
+
+    #[test]
+    fn adaptive_pca_uses_iterative_solver_above_dense_limit() {
+        let vectors = (0..520)
+            .map(|index| vec![index as f32, (index % 7) as f32, (index % 13) as f32])
+            .collect::<Vec<_>>();
+        let coordinates = pca_2d_adaptive(&vectors, 512).unwrap();
+        assert_eq!(coordinates.len(), 520);
+        assert!(coordinates.iter().flatten().all(|value| value.is_finite()));
     }
 
     #[test]
