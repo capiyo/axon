@@ -1,0 +1,112 @@
+use uuid::Uuid;
+
+#[path = "agents/runtime.rs"]
+pub mod agent_runtime;
+#[path = "providers/ai.rs"]
+pub mod ai_provider;
+#[path = "observability/audit.rs"]
+pub mod audit;
+#[path = "auth/middleware.rs"]
+pub mod auth_middleware;
+#[cfg(test)]
+#[path = "auth/middleware_tests.rs"]
+mod auth_middleware_tests;
+pub mod cache;
+#[path = "capabilities/domain.rs"]
+pub mod capability;
+pub mod chat_memory;
+pub mod chat_geometry;
+#[path = "config/mod.rs"]
+pub mod config;
+pub mod explore;
+#[path = "auth/firebase.rs"]
+pub mod firebase_auth;
+pub mod firebase_messaging;
+#[path = "auth/google.rs"]
+pub mod google_auth;
+pub(crate) mod handlers;
+#[path = "auth/identity.rs"]
+pub mod identity;
+#[path = "memory/repository.rs"]
+pub mod memory;
+pub mod memory_architecture;
+pub mod memory_documents;
+pub mod memory_intelligence;
+pub mod memory_outbox;
+#[path = "memory/store.rs"]
+pub mod memory_store;
+#[path = "memory/system.rs"]
+pub mod memory_system;
+#[path = "memory/vector_provider.rs"]
+pub mod memory_vector_provider;
+pub mod model_discovery;
+pub mod model_registry;
+pub mod models;
+pub mod mongo_backend;
+pub mod provider_pool;
+pub mod qoin_algorithm;
+pub mod robotics;
+pub mod routes;
+pub mod storage;
+#[path = "supervisor/domain.rs"]
+pub mod supervisor;
+#[path = "supervisor/roles.rs"]
+pub mod supervisor_roles;
+#[path = "supervisor/task_graph.rs"]
+pub mod task_graph;
+pub mod task_graph_executor;
+#[path = "supervisor/task_graph_store.rs"]
+pub mod task_graph_store;
+#[path = "vectors/decision.rs"]
+pub mod vector_decision;
+
+#[cfg(test)]
+#[path = "supervisor/run_tests.rs"]
+mod supervisor_run_tests;
+
+pub use routes::app;
+pub use state::AppState;
+
+/// Restart recovery for supervisor runs that were durably checkpointed before
+/// the previous API process stopped.
+pub async fn resume_pending_task_graphs(state: AppState) {
+    let Some(store) = state.task_graph_store.clone() else {
+        return;
+    };
+    match store.load_incomplete(100).await {
+        Ok(graphs) => {
+            for graph in graphs {
+                let state = state.clone();
+                let store = store.clone();
+                let run_id = graph.run_id;
+                tokio::spawn(async move {
+                    let executor = std::sync::Arc::new(
+                        crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone())
+                    );
+                    if let Err(error) = store.execute_ready(
+                        run_id,
+                        Uuid::new_v4(),
+                        std::time::Duration::from_secs(120),
+                        4,
+                        executor,
+                    ).await {
+                        tracing::warn!(%error, %run_id, "persisted provider task graph could not resume");
+                    }
+                });
+            }
+        }
+        Err(error) => tracing::error!(%error, "persisted provider task graphs could not be loaded for recovery"),
+    }
+}
+
+/// Resume assigned supervisor runs and all incomplete provider task graphs.
+pub async fn resume_pending_supervisor_runs(state: AppState) {
+    handlers::supervisor::resume_pending_runs(state.clone()).await;
+    resume_pending_task_graphs(state).await;
+}
+
+#[path = "app/state.rs"]
+mod state;
+pub mod model {
+    pub use crate::models::*;
+}
