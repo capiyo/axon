@@ -26,9 +26,11 @@ Centroids include a drift score (one minus cosine similarity against the previou
 
 ## Model discovery and vector spaces
 
-The geometry worker discovers exact model-version namespaces from persisted `chat_message_vectors`. It upserts each observed version into the global `embedding_model_registry` catalog with provider namespace, model name, observed dimension, semantic eligibility, and first/last-seen timestamps. Existing vector partitions are also registered on the first worker pass after this catalog is introduced.
+The configured OpenAI-compatible embedding provider polls its `/models` catalog at startup and every six hours. Discovered model IDs are recorded in the global `embedding_model_registry` as `discovered_candidate` entries. Catalog discovery is informational and does not assume every listed model supports embeddings.
 
-The configured OpenAI-compatible embedding provider uses the `openai-compatible:{model}` version namespace and is automatically recognized as a semantic embedding space. This means a newly configured embedding model becomes a separate vector space as soon as its vectors are indexed; it does not need a manually maintained geometry allowlist. Other provider namespaces require an exact opt-in entry in `AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS`:
+When vectors are actually persisted, the geometry worker discovers their exact model-version namespace and promotes that entry to `observed_vectors`, recording provider namespace, model name, observed vector dimension, semantic eligibility, and first/last-seen timestamps. Existing vector partitions are also registered on the first worker pass after this catalog is introduced.
+
+The configured OpenAI-compatible embedding provider uses the `openai-compatible:{model}` version namespace and is automatically recognized as a semantic embedding space. A model becomes an active vector space only when explicitly selected by `AXON_EMBEDDING_MODEL` and its vectors are indexed; each model version then receives its own independent chat centroids and topology. It does not need a manually maintained geometry allowlist. Other provider namespaces require an exact opt-in entry in `AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS`:
 
 ```env
 AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS=local:approved-embedder,custom-provider:approved-model
