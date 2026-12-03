@@ -667,6 +667,57 @@ async fn upsert_provider_agents(
     Ok(())
 }
 
+pub struct ProviderReloadSummary {
+    pub configured_agents: usize,
+    pub active_runtimes: usize,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DiscoveredModelList {
+    data: Option<Vec<DiscoveredModel>>,
+    models: Option<Vec<DiscoveredModel>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DiscoveredModel {
+    id: Option<String>,
+    name: Option<String>,
+}
+
+async fn discover_openai_compatible_models(
+    provider: &LoadedProvider,
+) -> Result<Vec<String>, &'static str> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|_| "discovery client unavailable")?;
+    let url = format!("{}/models", provider.config.base_url.trim_end_matches('/'));
+    let mut request = client.get(url);
+    if provider.config.kind.to_ascii_lowercase().contains("anthropic") {
+        request = request.header("anthropic-version", "2023-06-01");
+        if let Some(key) = &provider.api_key {
+            request = request.header("x-api-key", key);
+        }
+    } else if let Some(key) = &provider.api_key {
+        request = request.bearer_auth(key);
+    }
+    let response = request.send().await.map_err(|_| "discovery request failed")?;
+    if !response.status().is_success() {
+        return Err("discovery endpoint returned a non-success status");
+    }
+    let list: DiscoveredModelList = response.json().await.map_err(|_| "discovery response was invalid")?;
+    let entries = list.data.or(list.models).unwrap_or_default();
+    let mut ids = entries.into_iter().filter_map(|model| {
+        model.id.or(model.name).map(|name| {
+            name.strip_prefix("models/").unwrap_or(&name).to_owned()
+        })
+    }).filter(|id| !id.trim().is_empty()).collect::<Vec<_>>();
+    ids.sort();
+    ids.dedup();
+    Ok(ids)
+}
+
 async fn canary_with_backoff(
     runtime: &crate::agent_runtime::AgentRuntime,
     agent_id: Uuid,
