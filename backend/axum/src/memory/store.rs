@@ -840,6 +840,13 @@ impl MongoMemoryRepository {
         {
             return Ok(std::collections::BTreeMap::new());
         }
+        let config = crate::memory_intelligence::QoinScoringConfig::from_environment()
+            .map_err(|_| MemoryStoreError::Database(
+                "invalid Qoin geometry-neighbour scoring configuration".to_owned()
+            ))?;
+        if config.geometry_neighbour_weight == 0.0 || config.geometry_neighbour_max_boost == 0.0 {
+            return Ok(std::collections::BTreeMap::new());
+        }
 
         let filter = chat_vector_scope_filter(workspace_id, owner_id, model_version);
         let stats = self.backend.collection::<mongodb::bson::Document>("embedding_stats")
@@ -890,10 +897,6 @@ impl MongoMemoryRepository {
             });
         }
 
-        let config = crate::memory_intelligence::QoinScoringConfig::from_environment()
-            .map_err(|_| MemoryStoreError::Database(
-                "invalid Qoin geometry-neighbour scoring configuration".to_owned()
-            ))?;
         crate::memory_intelligence::geometry_neighbour_boosts(
             workspace_id,
             owner_id,
