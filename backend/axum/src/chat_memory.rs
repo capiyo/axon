@@ -86,6 +86,7 @@ pub struct SupervisorMemoryItemInput {
     pub content: String,
 }
 
+#[derive(Clone, Copy)]
 struct SupervisorMemoryIndexScope<'a> {
     workspace_id: Uuid,
     owner_id: Uuid,
