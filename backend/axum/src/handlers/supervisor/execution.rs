@@ -49,8 +49,98 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
         .await
     {
         tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "terminal supervisor result could not be delivered to its source Session");
-        return;
     }
+
+    let mut memory_items = vec![(
+        run.id,
+        "supervisor_prompt",
+        format!("Supervisor run prompt\nTitle: {}\nObjective: {}", run.title, run.objective),
+    )];
+    if let Some(decision) = &run.decision {
+        memory_items.push((
+            run.id,
+            "supervisor_decision",
+            serde_json::to_string(decision).unwrap_or_else(|_| format!("{decision:?}")),
+        ));
+    }
+    for check in &run.deterministic_checks {
+        let source_id = Uuid::new_v5(&run.id, check.id.as_bytes());
+        memory_items.push((
+            source_id,
+            "supervisor_verdict",
+            serde_json::to_string(check).unwrap_or_else(|_| format!("{check:?}")),
+        ));
+    }
+    for review in &run.reviews {
+        let source_id = Uuid::new_v5(&run.id, review.supervisor_id.as_bytes());
+        memory_items.push((
+            source_id,
+            "supervisor_verdict",
+            serde_json::to_string(review).unwrap_or_else(|_| format!("{review:?}")),
+        ));
+    }
+
+    match state.list_entities(EntityKind::AssignmentDecision, None).await {
+        Ok(entities) => {
+            for decision in entities.into_iter().filter_map(|entity| match entity {
+                StoredEntity::AssignmentDecision(item) if item.run_id == run.id => Some(item),
+                _ => None,
+            }) {
+                memory_items.push((
+                    decision.id,
+                    "supervisor_decision",
+                    serde_json::to_string(&decision).unwrap_or_else(|_| format!("{decision:?}")),
+                ));
+            }
+        }
+        Err(error) => tracing::warn!(%error, run_id = %run.id, "assignment decisions could not be loaded for memory indexing"),
+    }
+
+    if accepted {
+        let artifacts = state.artifacts.read().await.values()
+            .filter(|artifact| artifact.run_id == run.id && artifact.kind == crate::model::ArtifactKind::Output)
+            .cloned()
+            .map(|artifact| (artifact.id, artifact))
+            .collect::<std::collections::HashMap<_, _>>();
+        for worker in &run.worker_results {
+            let mut indexed_output = false;
+            for artifact_id in &worker.artifact_ids {
+                let Ok(artifact_id) = Uuid::parse_str(artifact_id) else {
+                    continue;
+                };
+                let Some(artifact) = artifacts.get(&artifact_id) else {
+                    continue;
+                };
+                let artifact_content = format!("{}\n{}", artifact.title, artifact.content)
+                    .chars().take(20_000).collect::<String>();
+                memory_items.push((artifact.id, "supervisor_output", artifact_content));
+                indexed_output = true;
+            }
+            if !indexed_output {
+                let source_id = Uuid::new_v5(&run.id, worker.worker_id.as_bytes());
+                memory_items.push((
+                    source_id,
+                    "supervisor_output",
+                    worker.summary.chars().take(20_000).collect(),
+                ));
+            }
+        }
+    }
+
+    for (source_id, source_kind, content) in memory_items {
+        if let Err(error) = chat_store.enqueue_supervisor_memory_item(
+            run.workspace_id,
+            chat_id,
+            run.created_by,
+            run.id,
+            source_id,
+            source_kind,
+            content,
+        ).await {
+            tracing::warn!(%error, run_id = %run.id, %source_kind, "supervisor run memory item could not be queued for vector indexing");
+        }
+    }
+
     if let Some(cache) = &state.cache {
         let namespace = format!("chat-detail:{}:{}", run.workspace_id, run.created_by);
         if let Err(error) = cache.invalidate_namespace(&namespace).await {
