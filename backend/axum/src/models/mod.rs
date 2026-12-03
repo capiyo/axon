@@ -61,7 +61,7 @@ mod agent_ownership_tests {
             "canary_checked_at",
             "capability_evidence",
         ] {
-            object.remove(field);
+            let _ = object.remove(field);
         }
         let legacy: Agent = serde_json::from_value(serialized).unwrap();
         assert_eq!(legacy.created_by_user_id, None);
