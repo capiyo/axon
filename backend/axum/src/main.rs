@@ -1,6 +1,7 @@
 use future_api::{
     app,
     cache::{CacheLayer, CachingMemoryVectorProvider},
+    chat_geometry::ChatGeometryWorker,
     chat_memory::ChatMemoryStore,
     config::BackendConfig,
     memory::MemoryRepository,
@@ -72,6 +73,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
     memory_epochs.ensure_indexes().await?;
     tokio::spawn(memory_epochs.clone().run_hourly());
+    let chat_geometry = ChatGeometryWorker::from_environment(backend.clone());
+    chat_geometry.ensure_indexes().await?;
+    tokio::spawn(chat_geometry.run());
     let task_graph_store = if backend.transactions_supported() {
         Some(Arc::new(MongoTaskGraphStore::new(backend.clone()).await?))
     } else {
