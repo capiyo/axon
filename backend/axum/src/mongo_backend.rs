@@ -91,7 +91,13 @@ impl MongoBackend {
             database,
             transactions_supported,
         };
-        backend.ensure_indexes().await?;
+        // The schema bootstrap contains a large sequence of MongoDB index
+        // operations. Keep that future on the heap as well as the top-level
+        // startup future; otherwise Windows' main-thread stack can overflow
+        // while constructing/polling the bootstrap state machine.
+        tracing::info!("MongoDB connected; starting schema index bootstrap");
+        Box::pin(backend.ensure_indexes()).await?;
+        tracing::info!("MongoDB schema index bootstrap completed");
         Ok(backend)
     }
 
