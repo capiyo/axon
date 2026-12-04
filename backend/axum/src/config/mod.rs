@@ -55,21 +55,21 @@ pub struct BackendConfig {
 
 impl BackendConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let environment = env_value("FUTURE_ENV", "FORUM_ENV").unwrap_or_default();
+        let environment = env::var("FUTURE_ENV").ok().unwrap_or_default();
         // MongoDB is the required persistence backend in every environment.
         let required = mongo_is_required(
             &environment,
-            env_value("FUTURE_MEMORY_DOCUMENTS_REQUIRED", "FORUM_MEMORY_DOCUMENTS_REQUIRED").as_deref(),
+            env::var("FUTURE_MEMORY_DOCUMENTS_REQUIRED").ok().as_deref(),
         )?;
-        let mongo_uri = env_value("FUTURE_MONGODB_URI", "FORUM_MONGODB_URI");
+        let mongo_uri = env::var("FUTURE_MONGODB_URI").ok();
         let mongo = match mongo_uri {
             Some(uri) => {
                 if uri.trim().is_empty() {
                     return Err(ConfigError::EmptyValue("FUTURE_MONGODB_URI"));
                 }
                 let database =
-                    env_value("FUTURE_MONGODB_DATABASE", "FORUM_MONGODB_DATABASE").unwrap_or_else(|| "future".to_owned());
-                let collection = env_value("FUTURE_MONGODB_COLLECTION", "FORUM_MONGODB_COLLECTION")
+                    env::var("FUTURE_MONGODB_DATABASE").ok().unwrap_or_else(|| "future".to_owned());
+                let collection = env::var("FUTURE_MONGODB_COLLECTION").ok()
                     .unwrap_or_else(|| "memory_documents".to_owned());
                 if database.trim().is_empty() {
                     return Err(ConfigError::EmptyValue("FUTURE_MONGODB_DATABASE"));
@@ -81,13 +81,12 @@ impl BackendConfig {
                     uri,
                     database,
                     collection,
-                    connect_timeout: duration_from_env("FUTURE_MONGODB_CONNECT_TIMEOUT_MS", "FORUM_MONGODB_CONNECT_TIMEOUT_MS", 10_000)?,
+                    connect_timeout: duration_from_env("FUTURE_MONGODB_CONNECT_TIMEOUT_MS", 10_000)?,
                     server_selection_timeout: duration_from_env(
                         "FUTURE_MONGODB_SERVER_SELECTION_TIMEOUT_MS",
-                        "FORUM_MONGODB_SERVER_SELECTION_TIMEOUT_MS",
                         5_000,
                     )?,
-                    max_pool_size: integer_from_env("FUTURE_MONGODB_MAX_POOL_SIZE", "FORUM_MONGODB_MAX_POOL_SIZE", 20, 1, 500)?,
+                    max_pool_size: integer_from_env("FUTURE_MONGODB_MAX_POOL_SIZE", 20, 1, 500)?,
                 })
             }
             None if required => return Err(ConfigError::MissingMongoUri),
@@ -125,20 +124,17 @@ fn mongo_is_required(environment: &str, override_value: Option<&str>) -> Result<
     Ok(true)
 }
 
-fn env_value(name: &'static str, legacy_name: &'static str) -> Option<String> {
-    env::var(name).ok().or_else(|| env::var(legacy_name).ok())
-}
+
 
 fn integer_from_env(
     name: &'static str,
-    legacy_name: &'static str,
     default: u32,
     minimum: u32,
     maximum: u32,
 ) -> Result<u32, ConfigError> {
-    match env_value(name, legacy_name) {
-        Some(value) => parse_bounded_integer(name, &value, minimum, maximum),
-        None => Ok(default),
+    match env::var(name) {
+        Ok(value) => parse_bounded_integer(name, &value, minimum, maximum),
+        Err(_) => Ok(default),
     }
 }
 
@@ -157,10 +153,10 @@ fn parse_bounded_integer(
     Ok(parsed)
 }
 
-fn duration_from_env(name: &'static str, legacy_name: &'static str, default_ms: u64) -> Result<Duration, ConfigError> {
-    match env_value(name, legacy_name) {
-        Some(value) => parse_duration_ms(name, &value),
-        None => Ok(Duration::from_millis(default_ms)),
+fn duration_from_env(name: &'static str, default_ms: u64) -> Result<Duration, ConfigError> {
+    match env::var(name) {
+        Ok(value) => parse_duration_ms(name, &value),
+        Err(_) => Ok(Duration::from_millis(default_ms)),
     }
 }
 
