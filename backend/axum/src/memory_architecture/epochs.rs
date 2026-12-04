@@ -33,6 +33,8 @@ pub enum MemoryArchitectureError {
     UnauthorizedSource,
     #[error("memory index metadata is invalid")]
     InvalidMetadata,
+    #[error("memory index contains duplicate workspace sequence values; unique index migration was stopped")]
+    DuplicateWorkspaceSequences,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -239,7 +241,6 @@ impl MemoryEpochCoordinator {
         use mongodb::IndexModel;
         let indexes = [
             ("memory_vector_index", doc! { "workspace_id": 1, "status": 1, "source_event_sequence": -1 }),
-            ("memory_index_events", doc! { "workspace_id": 1, "sequence": 1 }),
             ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": -1 }),
             ("memory_epoch_items", doc! { "epoch_id": 1, "workspace_id": 1, "item.memory_id": 1 }),
             ("agent_memory_sessions", doc! { "workspace_id": 1, "agent_id": 1, "session_id": 1, "owner_user_id": 1 }),
@@ -257,14 +258,52 @@ impl MemoryEpochCoordinator {
             ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": 1 }),
         ];
         for (collection, keys) in unique_indexes {
-            self.backend.collection::<Document>(collection)
-                .create_index(
-                    IndexModel::builder()
-                        .keys(keys)
-                        .options(mongodb::options::IndexOptions::builder().unique(true).build())
-                        .build(),
-                    None,
-                ).await?;
+            let documents = self.backend.collection::<Document>(collection);
+            let mut existing_indexes = documents.list_indexes(None).await?;
+            let mut matching_non_unique_name = None;
+
+            while let Some(existing) = existing_indexes.try_next().await? {
+                if existing.keys != keys {
+                    continue;
+                }
+                let is_unique = existing.options.as_ref()
+                    .and_then(|options| options.unique)
+                    .unwrap_or(false);
+                if is_unique {
+                    matching_non_unique_name = None;
+                    break;
+                }
+                matching_non_unique_name = existing.options.and_then(|options| options.name);
+                break;
+            }
+
+            if let Some(index_name) = matching_non_unique_name {
+                // A non-unique index may be upgraded only if the existing data
+                // already satisfies the intended workspace sequence constraint.
+                let mut duplicates = documents.aggregate(vec![
+                    doc! { "$group": {
+                        "_id": {
+                            "workspace_id": "$workspace_id",
+                            "sequence": "$sequence"
+                        },
+                        "count": { "$sum": 1 }
+                    }},
+                    doc! { "$match": { "count": { "$gt": 1 } } },
+                    doc! { "$limit": 1 },
+                ], None).await?;
+                if duplicates.try_next().await?.is_some() {
+                    return Err(MemoryArchitectureError::DuplicateWorkspaceSequences);
+                }
+                documents.drop_index(index_name.as_str(), None).await?;
+            }
+
+            documents.create_index(
+                IndexModel::builder()
+                    .keys(keys)
+                    .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            ).await?;
         }
         Ok(())
     }
