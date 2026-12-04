@@ -660,11 +660,10 @@ impl MongoBackend {
             .await?;
         self.ensure_index("memory_links", doc! { "workspace_id": 1, "model_version": 1, "kind": 1 }, false)
             .await?;
-        Ok(())
-    }
         tracing::info!(phase = "ensure_model_registry_indexes", "MongoDB index bootstrap phase completed");
         Ok(())
     }
+
     async fn ensure_index(
         &self,
         collection: &'static str,
