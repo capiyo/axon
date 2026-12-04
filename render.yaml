@@ -19,6 +19,22 @@ services:
         value: memory_documents
       - key: FUTURE_MONGODB_URI
         sync: false
+      - key: FUTURE_PROVIDERS_FILE
+        value: config/providers.json
+      - key: FUTURE_AGENT_OPENAI_API_KEY
+        sync: false
+      - key: FUTURE_AGENT_DEEPSEEK_API_KEY
+        sync: false
+      - key: FUTURE_AGENT_GEMINI_API_KEY
+        sync: false
+      - key: FUTURE_AGENT_GROQ_API_KEY
+        sync: false
+      - key: FUTURE_AGENT_KIMI_API_KEY
+        sync: false
+      - key: FUTURE_AGENT_MISTRAL_API_KEY
+        sync: false
+      - key: FUTURE_AGENT_OPENROUTER_API_KEY
+        sync: false
       - key: FIREBASE_PROJECT_ID
         value: funzy-d56d7
       - key: FUTURE_ALLOWED_ORIGINS
