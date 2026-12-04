@@ -1851,7 +1851,9 @@ mod memory_link_tests {
         MongoChatMessageVectorDocument {
             workspace_id: workspace.to_string(), owner_id: owner.to_string(),
             chat_id: Uuid::new_v4().to_string(), message_id: id.to_string(),
-            role: "user".into(), content: "test message".into(), model_version: version.into(),
+            role: "user".into(), content: "test message".into(),
+            content_hash: chat_message_content_hash("test message"),
+            model_version: version.into(),
             values: values.to_vec(), created_at: Utc::now().to_rfc3339(),
         }
     }
