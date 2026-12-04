@@ -163,7 +163,7 @@ struct AnthropicContent {
 }
 
 impl AgentRuntime {
-    /// Load a provider's credentials from AXON_AGENT_<PROVIDER>_*.
+    /// Load a provider's credentials from FUTURE_AGENT_<PROVIDER>_*.
     /// Provider names are normalized to uppercase ASCII alphanumeric slugs.
     pub fn from_environment(provider: &str) -> Result<Self, AgentRuntimeError> {
         let slug = provider
@@ -174,7 +174,7 @@ impl AgentRuntime {
         if slug.is_empty() {
             return Err(AgentRuntimeError::MissingConfiguration(provider.into()));
         }
-        let prefix = format!("AXON_AGENT_{slug}");
+        let prefix = format!("FUTURE_AGENT_{slug}");
         let base_url = env::var(format!("{prefix}_BASE_URL"))
             .map_err(|_| AgentRuntimeError::MissingConfiguration(provider.into()))?;
         let api_key = env::var(format!("{prefix}_API_KEY"))
@@ -300,7 +300,7 @@ impl AgentRuntime {
             .api_key_env
             .as_deref()
             .map(str::to_owned)
-            .unwrap_or_else(|| format!("AXON_AGENT_{slug}_API_KEY"));
+            .unwrap_or_else(|| format!("FUTURE_AGENT_{slug}_API_KEY"));
         let api_key = env::var(&key_name)
             .map_err(|_| AgentRuntimeError::MissingConfiguration(provider.name.clone()))?;
         if api_key.trim().is_empty() || model.model_name.trim().is_empty() {
