@@ -1986,6 +1986,63 @@ mod centroid_traversal_tests {
         assert!(!connected.contains(&weak));
         assert!(!connected.contains(&foreign));
     }
+
+
+    #[test]
+    fn chat_twenty_centroid_link_changes_qkv_relevance_for_chat_one() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let chat_twenty = Uuid::new_v4();
+        let chat_one = Uuid::new_v4();
+        let unrelated_chat = Uuid::new_v4();
+        let edges = vec![edge(
+            workspace, owner, "semantic-v1", chat_twenty, chat_one, 0.88,
+        )];
+        let connected = centroid_connected_chat_ids(
+            chat_twenty, &edges, workspace, owner, "semantic-v1", 64,
+        );
+        let vector = crate::memory_architecture::QoinVector {
+            values: vec![1.0, 0.0],
+            model_version: "semantic-v1".to_owned(),
+        };
+        let query = AttentionQuery {
+            query: vector.clone(),
+            heads: 1,
+            tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
+            dependency_ids: connected,
+        };
+        let historical_message_id = Uuid::new_v4();
+        let unrelated_message_id = Uuid::new_v4();
+        let memories = vec![
+            AttentionMemory {
+                memory_id: unrelated_message_id,
+                source_kind: "chat_message".to_owned(),
+                key: vector.clone(),
+                value: unrelated_message_id.to_string(),
+                outcome_score: 0.5,
+                evidence_score: 1.0,
+                source_event_sequence: 1,
+                tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
+                dependency_ids: std::collections::BTreeSet::from([unrelated_chat]),
+            },
+            AttentionMemory {
+                memory_id: historical_message_id,
+                source_kind: "chat_message".to_owned(),
+                key: vector,
+                value: historical_message_id.to_string(),
+                outcome_score: 0.5,
+                evidence_score: 1.0,
+                source_event_sequence: 1,
+                tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
+                dependency_ids: std::collections::BTreeSet::from([chat_one]),
+            },
+        ];
+
+        let ranked = qkv_attention(&query, &memories).unwrap();
+
+        assert_eq!(ranked[0].memory_id, historical_message_id);
+        assert!(ranked[0].dependency_overlap > ranked[1].dependency_overlap);
+    }
 }
 
 #[cfg(test)]
