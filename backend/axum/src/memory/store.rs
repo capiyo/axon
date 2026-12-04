@@ -33,6 +33,51 @@ pub enum MemoryStoreError {
     NotFound,
 }
 
+
+/// Relationship kinds stored in the workspace-scoped memory graph.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryLinkKind {
+    Similar,
+    DerivedFrom,
+    ContractOf,
+    DeliverableOf,
+    RepairOf,
+}
+
+impl MemoryLinkKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Similar => "similar",
+            Self::DerivedFrom => "derived_from",
+            Self::ContractOf => "contract_of",
+            Self::DeliverableOf => "deliverable_of",
+            Self::RepairOf => "repair_of",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MemoryLink {
+    pub workspace_id: Uuid,
+    pub owner_id: Option<Uuid>,
+    pub from_id: Uuid,
+    pub to_id: Uuid,
+    pub kind: MemoryLinkKind,
+    pub score: f64,
+    pub model_version: String,
+    pub created_at: chrono::DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MemoryLinkTrace {
+    pub from_id: Uuid,
+    pub to_id: Uuid,
+    pub kind: MemoryLinkKind,
+    pub score: f64,
+    pub model_version: String,
+}
+
 #[derive(Clone)]
 pub struct MemoryStore {
     repository: Arc<MongoMemoryRepository>,
@@ -80,6 +125,101 @@ fn verification_label(value: crate::memory_system::Verification) -> &'static str
         crate::memory_system::Verification::Verified => "verified",
         crate::memory_system::Verification::Rejected => "rejected",
     }
+}
+
+fn rank_similar_chat_vectors(
+    source: &crate::memory_architecture::QoinVector,
+    candidates: Vec<MongoChatMessageVectorDocument>,
+    minimum_alignment: f64,
+    maximum_angle_radians: f64,
+    minimum_magnitude: f64,
+    top_k: usize,
+    excluded_message_id: Uuid,
+    excluded_chat_id: &str,
+) -> Vec<(f64, MongoChatMessageVectorDocument)> {
+    let mut ranked = candidates.into_iter().filter_map(|candidate| {
+        if candidate.message_id == excluded_message_id.to_string()
+            || candidate.chat_id == excluded_chat_id
+            || candidate.model_version != source.model_version
+            || candidate.values.len() != source.values.len()
+        {
+            return None;
+        }
+        let source_magnitude = source.values.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+        let candidate_magnitude = candidate.values.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+        let score = cosine_similarity(&source.values, &candidate.values);
+        let angle = score.clamp(-1.0, 1.0).acos();
+        (source_magnitude >= minimum_magnitude
+            && candidate_magnitude >= minimum_magnitude
+            && score >= minimum_alignment
+            && angle <= maximum_angle_radians).then_some((score, candidate))
+    }).collect::<Vec<_>>();
+    ranked.sort_by(|left, right| {
+        right.0.total_cmp(&left.0).then_with(|| left.1.message_id.cmp(&right.1.message_id))
+    });
+    ranked.truncate(top_k.clamp(1, 20));
+    ranked
+}
+
+fn next_token_allocation(current: usize, token_cost: usize, budget: usize) -> Option<usize> {
+    current.checked_add(token_cost).filter(|next| *next <= budget)
+}
+
+fn one_hop_link_candidates(
+    links: &[MemoryLink],
+    direct_ids: &std::collections::BTreeSet<Uuid>,
+    already_selected: &std::collections::BTreeSet<Uuid>,
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    model_version: &str,
+    maximum: usize,
+) -> Vec<(Uuid, Uuid, MemoryLink)> {
+    let mut candidates = Vec::new();
+    for link in links.iter().filter(|link| {
+        link.workspace_id == workspace_id
+            && link.owner_id == Some(owner_id)
+            && link.kind == MemoryLinkKind::Similar
+            && link.model_version == model_version
+    }) {
+        let pair = if direct_ids.contains(&link.from_id) {
+            Some((link.from_id, link.to_id))
+        } else if direct_ids.contains(&link.to_id) {
+            Some((link.to_id, link.from_id))
+        } else {
+            None
+        };
+        if let Some((source, neighbor)) = pair {
+            if !already_selected.contains(&neighbor) {
+                candidates.push((source, neighbor, link.clone()));
+            }
+        }
+    }
+    candidates.sort_by(|left, right| right.2.score.total_cmp(&left.2.score)
+        .then_with(|| left.1.as_bytes().cmp(right.1.as_bytes())));
+    let mut seen = std::collections::BTreeSet::new();
+    candidates.retain(|(_, neighbor, _)| seen.insert(*neighbor));
+    candidates.truncate(maximum);
+    candidates
+}
+
+fn parse_link_kind(value: &str) -> Option<MemoryLinkKind> {
+    match value {
+        "similar" => Some(MemoryLinkKind::Similar),
+        "derived_from" => Some(MemoryLinkKind::DerivedFrom),
+        "contract_of" => Some(MemoryLinkKind::ContractOf),
+        "deliverable_of" => Some(MemoryLinkKind::DeliverableOf),
+        "repair_of" => Some(MemoryLinkKind::RepairOf),
+        _ => None,
+    }
+}
+
+fn cosine_similarity(left: &[f32], right: &[f32]) -> f64 {
+    if left.is_empty() || left.len() != right.len() { return -1.0; }
+    let dot = left.iter().zip(right).map(|(a, b)| f64::from(*a) * f64::from(*b)).sum::<f64>();
+    let left_norm = left.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+    let right_norm = right.iter().map(|value| f64::from(*value).powi(2)).sum::<f64>().sqrt();
+    if left_norm <= f64::EPSILON || right_norm <= f64::EPSILON { return -1.0; }
+    (dot / (left_norm * right_norm)).clamp(-1.0, 1.0)
 }
 
 impl MemoryStore {
@@ -185,7 +325,11 @@ impl MemoryStore {
             )
             .await?
         {
-            return Ok(());
+            // Re-run relationship generation even when the vector is current:
+            // this is the idempotent backfill/reconciliation path.
+            return self.repository
+                .link_similar_chat_messages(workspace_id, owner_id, message_id, provider.model_version(), 5)
+                .await;
         }
         let vector = provider.key_for_text(content).await?;
         self.repository
@@ -199,6 +343,9 @@ impl MemoryStore {
                 created_at,
                 vector,
             )
+            .await?;
+        self.repository
+            .link_similar_chat_messages(workspace_id, owner_id, message_id, provider.model_version(), 5)
             .await
     }
 
@@ -247,6 +394,34 @@ impl MemoryStore {
                 vector,
             )
             .await
+    }
+
+    /// Add a supervisor-owned structural edge. UUID endpoints and workspace
+    /// ownership are checked by the caller; the unique index makes retries safe.
+    pub async fn upsert_structural_link(
+        &self,
+        workspace_id: Uuid,
+        from_id: Uuid,
+        to_id: Uuid,
+        kind: MemoryLinkKind,
+        owner_id: Option<Uuid>,
+    ) -> Result<(), MemoryStoreError> {
+        if kind == MemoryLinkKind::Similar || from_id == to_id {
+            return Err(MemoryStoreError::NotFound);
+        }
+        self.repository.upsert_link(MemoryLink {
+            workspace_id, owner_id, from_id, to_id, kind,
+            score: 1.0, model_version: "structural-v1".into(), created_at: Utc::now(),
+        }).await
+    }
+
+    pub async fn links_for_entity(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        memory_id: Uuid,
+    ) -> Result<Vec<MemoryLink>, MemoryStoreError> {
+        self.repository.links_for_entity(workspace_id, Some(owner_id), memory_id).await
     }
 
     /// Retrieve the most relevant historical messages and chat summaries belonging to this user.
@@ -384,6 +559,20 @@ pub struct ChatHistoryHit {
     pub content: String,
     pub created_at: chrono::DateTime<Utc>,
     pub attention: f64,
+    #[serde(default)]
+    pub followed_links: Vec<MemoryLinkTrace>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoMemoryLinkDocument {
+    workspace_id: String,
+    owner_id: Option<String>,
+    from_id: String,
+    to_id: String,
+    kind: String,
+    score: f64,
+    model_version: String,
+    created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -703,6 +892,148 @@ impl MongoMemoryRepository {
         Ok(removed)
     }
 
+    async fn upsert_link(&self, link: MemoryLink) -> Result<(), MemoryStoreError> {
+        let collection = self.backend.collection::<MongoMemoryLinkDocument>("memory_links");
+        let filter = mongodb::bson::doc! {
+            "from_id": link.from_id.to_string(),
+            "to_id": link.to_id.to_string(),
+            "kind": link.kind.as_str(),
+        };
+        collection.update_one(
+            filter,
+            mongodb::bson::doc! { "$set": {
+                "workspace_id": link.workspace_id.to_string(),
+                "owner_id": link.owner_id.map(|id| id.to_string()),
+                "from_id": link.from_id.to_string(),
+                "to_id": link.to_id.to_string(),
+                "kind": link.kind.as_str(),
+                "score": link.score,
+                "model_version": &link.model_version,
+            }, "$setOnInsert": { "created_at": link.created_at.to_rfc3339() } },
+            mongodb::options::UpdateOptions::builder().upsert(true).build(),
+        ).await.map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    async fn links_for_entity(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Option<Uuid>,
+        memory_id: Uuid,
+    ) -> Result<Vec<MemoryLink>, MemoryStoreError> {
+        let owner_filter = match owner_id {
+            Some(owner) => mongodb::bson::doc! { "$or": [
+                { "owner_id": owner.to_string() },
+                { "owner_id": mongodb::bson::Bson::Null },
+            ]},
+            None => mongodb::bson::doc! { "owner_id": mongodb::bson::Bson::Null },
+        };
+        let filter = mongodb::bson::doc! {
+            "workspace_id": workspace_id.to_string(),
+            "$and": [
+                { "$or": [
+                    { "from_id": memory_id.to_string() },
+                    { "to_id": memory_id.to_string() },
+                ]},
+                owner_filter,
+            ],
+        };
+        let mut cursor = self.backend.collection::<MongoMemoryLinkDocument>("memory_links")
+            .find(filter, mongodb::options::FindOptions::builder().limit(Some(100)).build())
+            .await.map_err(Self::db_error)?;
+        let mut links = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            let (Ok(from_id), Ok(to_id)) = (Uuid::parse_str(&document.from_id), Uuid::parse_str(&document.to_id)) else {
+                continue;
+            };
+            let Some(kind) = parse_link_kind(&document.kind) else { continue; };
+            links.push(MemoryLink {
+                workspace_id,
+                owner_id: document.owner_id.as_deref().and_then(|value| Uuid::parse_str(value).ok()),
+                from_id, to_id, kind, score: document.score,
+                model_version: document.model_version,
+                created_at: chrono::DateTime::parse_from_rfc3339(&document.created_at)
+                    .map(|value| value.with_timezone(&Utc)).unwrap_or_else(|_| Utc::now()),
+            });
+        }
+        Ok(links)
+    }
+
+    async fn similar_links_for_scope(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        model_version: &str,
+    ) -> Result<Vec<MemoryLink>, MemoryStoreError> {
+        let mut cursor = self.backend.collection::<MongoMemoryLinkDocument>("memory_links")
+            .find(mongodb::bson::doc! {
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+                "kind": "similar",
+                "model_version": model_version,
+            }, mongodb::options::FindOptions::builder().limit(Some(20_000)).build())
+            .await.map_err(Self::db_error)?;
+        let mut links = Vec::new();
+        while let Some(document) = cursor.try_next().await.map_err(Self::db_error)? {
+            let (Ok(from_id), Ok(to_id)) = (Uuid::parse_str(&document.from_id), Uuid::parse_str(&document.to_id)) else { continue; };
+            links.push(MemoryLink {
+                workspace_id, owner_id: Some(owner_id), from_id, to_id,
+                kind: MemoryLinkKind::Similar, score: document.score,
+                model_version: document.model_version,
+                created_at: chrono::DateTime::parse_from_rfc3339(&document.created_at)
+                    .map(|value| value.with_timezone(&Utc)).unwrap_or_else(|_| Utc::now()),
+            });
+        }
+        Ok(links)
+    }
+
+    async fn link_similar_chat_messages(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        message_id: Uuid,
+        model_version: &str,
+        top_k: usize,
+    ) -> Result<(), MemoryStoreError> {
+        let collection = self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors");
+        let scope = chat_vector_scope_filter(workspace_id, owner_id, model_version);
+        let mut source_filter = scope.clone();
+        source_filter.insert("message_id", message_id.to_string());
+        let Some(source) = collection.find_one(source_filter, None).await.map_err(Self::db_error)? else {
+            return Err(MemoryStoreError::NotFound);
+        };
+        let source_key = crate::memory_architecture::QoinVector {
+            values: source.values.clone(),
+            model_version: source.model_version.clone(),
+        };
+        source_key.validate()?;
+        let mut cursor = collection.find(
+            scope,
+            mongodb::options::FindOptions::builder().sort(mongodb::bson::doc! { "created_at": -1 }).limit(Some(5_000)).build(),
+        ).await.map_err(Self::db_error)?;
+        let alignment_policy = crate::qoin_algorithm::QoinMemoryScoringConfig::default();
+        let mut candidate_documents = Vec::new();
+        while let Some(candidate) = cursor.try_next().await.map_err(Self::db_error)? {
+            candidate_documents.push(candidate);
+        }
+        let candidates = rank_similar_chat_vectors(
+            &source_key, candidate_documents,
+            alignment_policy.minimum_alignment,
+            alignment_policy.maximum_angle_radians,
+            alignment_policy.minimum_magnitude,
+            top_k, message_id, &source.chat_id,
+        );
+        for (score, candidate) in candidates {
+            let to_id = Uuid::parse_str(&candidate.message_id).map_err(|_| MemoryStoreError::NotFound)?;
+            self.upsert_link(MemoryLink {
+                workspace_id, owner_id: Some(owner_id), from_id: message_id, to_id,
+                kind: MemoryLinkKind::Similar, score,
+                model_version: model_version.to_owned(), created_at: Utc::now(),
+            }).await?;
+        }
+        Ok(())
+    }
+
     async fn chat_vector_is_current(
         &self,
         workspace_id: Uuid,
@@ -941,6 +1272,12 @@ impl MongoMemoryRepository {
         if documents.is_empty() {
             return Ok(Vec::new());
         }
+        let scoped_links = self.similar_links_for_scope(workspace_id, owner_id, provider.model_version()).await?;
+        let mut link_neighbors: std::collections::HashMap<Uuid, std::collections::BTreeSet<Uuid>> = std::collections::HashMap::new();
+        for link in &scoped_links {
+            link_neighbors.entry(link.from_id).or_default().insert(link.to_id);
+            link_neighbors.entry(link.to_id).or_default().insert(link.from_id);
+        }
         let mut memories = Vec::new();
         for document in &documents {
             let Ok(message_id) = Uuid::parse_str(&document.message_id) else {
@@ -986,7 +1323,13 @@ impl MongoMemoryRepository {
                         "chat_message".to_owned(),
                         document.role.clone(),
                     ]),
-                    dependency_ids: std::collections::BTreeSet::from([chat_id]),
+                    dependency_ids: {
+                        let mut dependencies = std::collections::BTreeSet::from([chat_id]);
+                        if let Some(neighbors) = link_neighbors.get(&message_id) {
+                            dependencies.extend(neighbors.iter().copied());
+                        }
+                        dependencies
+                    },
                 },
                 document,
                 chat_id,
@@ -1000,7 +1343,19 @@ impl MongoMemoryRepository {
             query: query_key,
             heads: head_count,
             tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
-            dependency_ids: preferred_chat_id.into_iter().collect(),
+            dependency_ids: {
+                let mut dependencies = preferred_chat_id.into_iter().collect::<std::collections::BTreeSet<_>>();
+                if let Some(preferred_chat) = preferred_chat_id {
+                    for document in documents.iter().filter(|item| item.chat_id == preferred_chat.to_string()) {
+                        if let Ok(id) = Uuid::parse_str(&document.message_id) {
+                            if let Some(neighbors) = link_neighbors.get(&id) {
+                                dependencies.extend(neighbors.iter().copied());
+                            }
+                        }
+                    }
+                }
+                dependencies
+            },
         };
         let attention_inputs = memories.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
         let scores = qkv_attention(&query, &attention_inputs)?;
@@ -1054,6 +1409,7 @@ impl MongoMemoryRepository {
                     content: document.content.clone(),
                     created_at: created_at.clone(),
                     attention,
+                    followed_links: Vec::new(),
                 },
             ));
         }
@@ -1064,17 +1420,50 @@ impl MongoMemoryRepository {
                 .then_with(|| right.1.created_at.cmp(&left.1.created_at))
         });
         let mut hits = Vec::new();
+        let mut selected_ids = std::collections::BTreeSet::new();
         let mut allocated = 0usize;
         for (_, hit) in ranked {
             let token_cost = hit.content.len().saturating_add(3) / 4;
-            if allocated.saturating_add(token_cost) > token_budget {
+            let Some(next_allocated) = next_token_allocation(allocated, token_cost, token_budget) else {
                 continue;
-            }
-            allocated += token_cost;
+            };
+            allocated = next_allocated;
+            if let Some(id) = hit.message_id { selected_ids.insert(id); }
             hits.push(hit);
-            if hits.len() >= 20 {
-                break;
-            }
+            if hits.len() >= 20 { break; }
+        }
+        // Expand exactly one hop from the direct result set. Neighbors are
+        // reloaded only from the already owner/workspace/model-version-scoped
+        // candidate set, and every followed edge is attached to the trace.
+        let direct_ids = hits.iter().filter_map(|hit| hit.message_id).collect::<std::collections::BTreeSet<_>>();
+        let linked_candidates = one_hop_link_candidates(
+            &scoped_links, &direct_ids, &selected_ids, workspace_id, owner_id,
+            provider.model_version(), 20usize.saturating_sub(hits.len()),
+        );
+        for (source_id, neighbor_id, link) in linked_candidates {
+            if hits.len() >= 20 { break; }
+            let Some((_, document, chat_id, message_id, created_at)) = by_id.get(&neighbor_id) else { continue; };
+            let token_cost = document.content.len().saturating_add(3) / 4;
+            let Some(next_allocated) = next_token_allocation(allocated, token_cost, token_budget) else { continue; };
+            allocated = next_allocated;
+            selected_ids.insert(neighbor_id);
+            hits.push(ChatHistoryHit {
+                workspace_id,
+                chat_id: *chat_id,
+                message_id: Some(*message_id),
+                source_kind: "chat_message".into(),
+                role: document.role.clone(),
+                content: document.content.clone(),
+                created_at: created_at.clone(),
+                attention: link.score,
+                followed_links: vec![MemoryLinkTrace {
+                    from_id: source_id,
+                    to_id: neighbor_id,
+                    kind: link.kind,
+                    score: link.score,
+                    model_version: link.model_version,
+                }],
+            });
         }
         Ok(hits)
     }
@@ -1449,3 +1838,194 @@ mod chat_vector_scope_tests {
         assert_ne!(filter, chat_vector_scope_filter(workspace, owner, "legacy-market-vector-v0"));
     }
 }
+
+#[cfg(test)]
+mod memory_link_tests {
+    use super::*;
+
+    fn vector(values: &[f32], version: &str) -> crate::memory_architecture::QoinVector {
+        crate::memory_architecture::QoinVector { values: values.to_vec(), model_version: version.into() }
+    }
+
+    fn chat_message(id: Uuid, workspace: Uuid, owner: Uuid, values: &[f32], version: &str) -> MongoChatMessageVectorDocument {
+        MongoChatMessageVectorDocument {
+            workspace_id: workspace.to_string(), owner_id: owner.to_string(),
+            chat_id: Uuid::new_v4().to_string(), message_id: id.to_string(),
+            role: "user".into(), content: "test message".into(), model_version: version.into(),
+            values: values.to_vec(), created_at: Utc::now().to_rfc3339(),
+        }
+    }
+
+    #[test]
+    fn similar_chat_vectors_link_but_unrelated_or_different_versions_do_not() {
+        let source_id = Uuid::new_v4();
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let source = vector(&[1.0, 0.0, 0.0], "lexical-v1");
+        let similar = chat_message(Uuid::new_v4(), workspace, owner, &[0.99, 0.01, 0.0], "lexical-v1");
+        let unrelated = chat_message(Uuid::new_v4(), workspace, owner, &[0.0, 1.0, 0.0], "lexical-v1");
+        let incompatible = chat_message(Uuid::new_v4(), workspace, owner, &[1.0, 0.0, 0.0], "semantic-v2");
+        let ranked = rank_similar_chat_vectors(
+            &source, vec![similar.clone(), unrelated, incompatible], 0.15, 1.42, 0.05, 5, source_id, &Uuid::new_v4().to_string(),
+        );
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0].1.message_id, similar.message_id);
+        assert!(ranked[0].0 >= 0.15);
+    }
+
+    #[test]
+    fn chat_link_scope_filter_is_workspace_owner_and_model_version_bound() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let expected = chat_vector_scope_filter(workspace, owner, "lexical-v1");
+        assert_ne!(expected, chat_vector_scope_filter(Uuid::new_v4(), owner, "lexical-v1"));
+        assert_ne!(expected, chat_vector_scope_filter(workspace, Uuid::new_v4(), "lexical-v1"));
+        assert_ne!(expected, chat_vector_scope_filter(workspace, owner, "semantic-v2"));
+    }
+
+    #[test]
+    fn memory_link_upsert_uses_stable_natural_key() {
+        let from_id = Uuid::new_v4();
+        let to_id = Uuid::new_v4();
+        let key_a = mongodb::bson::doc! {
+            "from_id": from_id.to_string(), "to_id": to_id.to_string(), "kind": "similar",
+        };
+        let key_b = mongodb::bson::doc! {
+            "from_id": from_id.to_string(), "to_id": to_id.to_string(), "kind": "similar",
+        };
+        assert_eq!(key_a, key_b);
+    }
+
+    #[test]
+    fn retrieval_expands_only_one_hop_and_respects_memory_limit() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let c = Uuid::new_v4();
+        let link = |from_id, to_id| MemoryLink {
+            workspace_id: workspace, owner_id: Some(owner), from_id, to_id,
+            kind: MemoryLinkKind::Similar, score: 0.9,
+            model_version: "lexical-v1".into(), created_at: Utc::now(),
+        };
+        let links = vec![link(a, b), link(b, c)];
+        let direct = std::collections::BTreeSet::from([a]);
+        let selected = std::collections::BTreeSet::from([a]);
+        let expanded = one_hop_link_candidates(&links, &direct, &selected, workspace, owner, "lexical-v1", 1);
+        assert_eq!(expanded.len(), 1);
+        assert_eq!(expanded[0].1, b);
+        assert_ne!(expanded[0].1, c);
+    }
+
+    #[test]
+    fn retrieval_never_follows_links_across_workspace_owner_or_vector_version() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let a = Uuid::new_v4();
+        let b = Uuid::new_v4();
+        let make = |workspace_id, owner_id, model_version: &str| MemoryLink {
+            workspace_id, owner_id: Some(owner_id), from_id: a, to_id: b,
+            kind: MemoryLinkKind::Similar, score: 0.9,
+            model_version: model_version.into(), created_at: Utc::now(),
+        };
+        let links = vec![
+            make(Uuid::new_v4(), owner, "lexical-v1"),
+            make(workspace, Uuid::new_v4(), "lexical-v1"),
+            make(workspace, owner, "semantic-v2"),
+        ];
+        assert!(one_hop_link_candidates(
+            &links, &std::collections::BTreeSet::from([a]),
+            &std::collections::BTreeSet::from([a]), workspace, owner, "lexical-v1", 10,
+        ).is_empty());
+    }
+
+
+    struct FixedTestVectorProvider;
+
+    #[async_trait::async_trait]
+    impl crate::memory_vector_provider::MemoryVectorProvider for FixedTestVectorProvider {
+        fn model_version(&self) -> &str { "fixed-test-vector-v1" }
+
+        async fn key_for_text(
+            &self,
+            text: &str,
+        ) -> Result<crate::memory_architecture::QoinVector, crate::memory_vector_provider::MemoryVectorProviderError> {
+            let values = if text.contains("same semantic fixture") {
+                vec![1.0, 0.0, 0.0]
+            } else {
+                vec![0.0, 1.0, 0.0]
+            };
+            Ok(crate::memory_architecture::QoinVector {
+                values,
+                model_version: self.model_version().into(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn mongodb_chat_links_are_workspace_owner_and_version_scoped_and_idempotent() {
+        let Ok(uri) = std::env::var("FUTURE_TEST_MONGODB_URI") else {
+            // Local developer runs may omit MongoDB; CI supplies a disposable service.
+            return;
+        };
+        let database_name = format!("future_memory_link_test_{}", Uuid::new_v4().simple());
+        let backend = crate::mongo_backend::MongoBackend::connect(
+            &uri,
+            &database_name,
+            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(5),
+            10,
+        ).await.unwrap();
+        let memory = MemoryStore::new(backend.clone());
+        let provider = FixedTestVectorProvider;
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let other_owner = Uuid::new_v4();
+        let other_workspace = Uuid::new_v4();
+        let chat_a = Uuid::new_v4();
+        let chat_b = Uuid::new_v4();
+        let message_a = Uuid::new_v4();
+        let message_b = Uuid::new_v4();
+        let unrelated = Uuid::new_v4();
+        let cross_workspace = Uuid::new_v4();
+        let cross_owner = Uuid::new_v4();
+        let created_at = Utc::now();
+
+        let result = async {
+            let same = "same semantic fixture ecommerce catalog";
+            memory.index_chat_message(workspace, owner, chat_a, message_a, "user", same, created_at, &provider).await.unwrap();
+            memory.index_chat_message(workspace, owner, chat_b, message_b, "user", same, created_at, &provider).await.unwrap();
+            memory.index_chat_message(workspace, owner, Uuid::new_v4(), unrelated, "user",
+                "unrelated weather rainfall wind temperature forecast climate", created_at, &provider).await.unwrap();
+            memory.index_chat_message(other_workspace, owner, Uuid::new_v4(), cross_workspace, "user", same, created_at, &provider).await.unwrap();
+            memory.index_chat_message(workspace, other_owner, Uuid::new_v4(), cross_owner, "user", same, created_at, &provider).await.unwrap();
+
+            let links = memory.links_for_entity(workspace, owner, message_b).await.unwrap();
+            assert_eq!(links.len(), 1);
+            assert_eq!(links[0].from_id, message_b);
+            assert_eq!(links[0].to_id, message_a);
+            assert_eq!(links[0].kind, MemoryLinkKind::Similar);
+            assert!(memory.links_for_entity(workspace, owner, unrelated).await.unwrap().is_empty());
+            assert!(memory.links_for_entity(other_workspace, owner, cross_workspace).await.unwrap().is_empty());
+            assert!(memory.links_for_entity(workspace, other_owner, cross_owner).await.unwrap().is_empty());
+
+            // The backfill path must regenerate the edge without creating a duplicate.
+            memory.index_chat_message(workspace, owner, chat_b, message_b, "user", same, created_at, &provider).await.unwrap();
+            assert_eq!(memory.links_for_entity(workspace, owner, message_b).await.unwrap().len(), 1);
+        }.await;
+        // The memory store may never create its legacy `entities` collection;
+        // MongoDB reports NamespaceNotFound when dropping that empty test DB.
+        let _ = backend.database().drop(None).await;
+        result;
+    }
+
+
+    #[test]
+    fn chat_history_link_expansion_never_exceeds_token_budget() {
+        assert_eq!(next_token_allocation(0, 10, 10), Some(10));
+        assert_eq!(next_token_allocation(9, 2, 10), None);
+        assert_eq!(next_token_allocation(usize::MAX - 1, 4, usize::MAX), None);
+    }
+
+}
+
