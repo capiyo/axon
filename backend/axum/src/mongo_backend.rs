@@ -627,6 +627,20 @@ impl MongoBackend {
         unique: bool,
     ) -> Result<(), MongoBackendError> {
         let documents = self.database.collection::<Document>(collection);
+        let existing_collections = self.database.list_collection_names(None).await?;
+        if !existing_collections.iter().any(|name| name == collection) {
+            // listIndexes returns NamespaceNotFound for a brand-new database.
+            // createIndex creates the collection and index atomically, making
+            // first startup and empty Atlas databases safe.
+            let options = IndexOptions::builder().unique(unique).build();
+            documents
+                .create_index(
+                    IndexModel::builder().keys(keys).options(options).build(),
+                    None,
+                )
+                .await?;
+            return Ok(());
+        }
         let mut indexes = documents.list_indexes(None).await?;
 
         // MongoDB treats an index's uniqueness as part of its specification.
