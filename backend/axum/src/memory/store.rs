@@ -17,6 +17,11 @@ use std::sync::Arc;
 use thiserror::Error;
 use uuid::Uuid;
 
+#[cfg(test)]
+#[path = "../../tests/support/live_mongo.rs"]
+mod live_mongo_test_support;
+
+
 #[derive(Debug, Error)]
 pub enum MemoryStoreError {
     #[error("MongoDB operation failed: {0}")]
@@ -2246,8 +2251,9 @@ mod memory_link_tests {
 
     #[tokio::test]
     async fn mongodb_chat_links_are_workspace_owner_and_version_scoped_and_idempotent() {
-        let Ok(uri) = std::env::var("FUTURE_TEST_MONGODB_URI") else {
-            // Local developer runs may omit MongoDB; CI supplies a disposable service.
+        let Some(uri) = super::live_mongo_test_support::mongo_uri(
+            "mongodb_chat_links_are_workspace_owner_and_version_scoped_and_idempotent",
+        ) else {
             return;
         };
         let database_name = format!("future_memory_link_test_{}", Uuid::new_v4().simple());
@@ -2258,6 +2264,10 @@ mod memory_link_tests {
             std::time::Duration::from_secs(5),
             10,
         ).await.unwrap();
+        assert!(
+            backend.transactions_supported(),
+            "live MongoDB tests require a replica set with transaction support",
+        );
         let memory = MemoryStore::new(backend.clone());
         let provider = FixedTestVectorProvider;
         let workspace = Uuid::new_v4();
