@@ -10,6 +10,8 @@ Set-StrictMode -Version Latest
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $ImageName = "ghcr.io/capiyo/future-api"
 $GhcrUsername = if ([string]::IsNullOrWhiteSpace($env:GHCR_USERNAME)) { "capiyo" } else { $env:GHCR_USERNAME.Trim() }
+$GhcrToken = $env:GHCR_TOKEN
+$RenderDeployHookUrl = $env:RENDER_DEPLOY_HOOK_URL
 
 function Write-Step([string]$Message) {
     Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message) -ForegroundColor Cyan
@@ -26,7 +28,7 @@ try {
     $branch = (& git branch --show-current).Trim()
     Assert-NativeSuccess "Reading the current Git branch"
     if ($branch -ne "master") {
-        throw "Deploys are restricted to master. Current branch: '$branch'."
+        throw "Deploys are restricted to master. Current branch: '$branch'. Switch to master first."
     }
 
     $workingTree = @(& git status --porcelain)
@@ -53,25 +55,33 @@ try {
         throw "Could not resolve the current master commit."
     }
 
-    if ([string]::IsNullOrWhiteSpace($env:GHCR_TOKEN)) {
-        throw "Set GHCR_TOKEN to a GitHub token with write:packages permission."
+    if ([string]::IsNullOrWhiteSpace($GhcrToken)) {
+        $secureToken = Read-Host "GitHub token (requires write:packages)" -AsSecureString
+        $GhcrToken = [System.Net.NetworkCredential]::new("", $secureToken).Password
     }
-    if (-not $SkipDeploy -and [string]::IsNullOrWhiteSpace($env:RENDER_DEPLOY_HOOK_URL)) {
-        throw "Set RENDER_DEPLOY_HOOK_URL to the future-api image service deploy hook, or use -SkipDeploy for the first image push."
+    if ([string]::IsNullOrWhiteSpace($GhcrToken)) {
+        throw "A GitHub token with write:packages permission is required."
     }
 
-    Write-Step "Checking Docker and Buildx."
+    if (-not $SkipDeploy -and [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
+        $RenderDeployHookUrl = Read-Host "Render future-api deploy hook URL"
+    }
+    if (-not $SkipDeploy -and [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
+        throw "Render deploy hook URL is required. Create it in the future-api service settings."
+    }
+
+    Write-Step "Checking Docker Engine and Buildx."
     & docker version --format "{{.Server.Version}}" | Out-Host
     Assert-NativeSuccess "Checking Docker Engine"
     & docker buildx inspect --bootstrap | Out-Host
     Assert-NativeSuccess "Initializing Docker Buildx"
 
     Write-Step "Authenticating to GitHub Container Registry."
-    $env:GHCR_TOKEN | & docker login ghcr.io --username $GhcrUsername --password-stdin | Out-Host
+    $GhcrToken | & docker login ghcr.io --username $GhcrUsername --password-stdin | Out-Host
     Assert-NativeSuccess "Logging in to GHCR"
 
     $imageRef = "$($ImageName):$commitSha"
-    Write-Step "Building Future API for linux/amd64 and pushing immutable image $imageRef."
+    Write-Step "Building Future API for linux/amd64 and pushing $imageRef."
     $buildArgs = @(
         "buildx", "build",
         "--platform", "linux/amd64",
@@ -87,14 +97,14 @@ try {
     Write-Host "Future image published: $imageRef" -ForegroundColor Green
 
     if ($SkipDeploy) {
-        Write-Host "Image push complete. Create the image-backed Render service, then rerun without -SkipDeploy." -ForegroundColor Yellow
+        Write-Host "Image push complete. Deploy it from the Render dashboard." -ForegroundColor Yellow
         return
     }
 
-    Write-Step "Triggering the Render deploy for the exact commit image."
-    $separator = if ($env:RENDER_DEPLOY_HOOK_URL.Contains("?")) { "&" } else { "?" }
+    Write-Step "Triggering Render deployment with the immutable commit image."
+    $separator = if ($RenderDeployHookUrl.Contains("?")) { "&" } else { "?" }
     $encodedImage = [uri]::EscapeDataString($imageRef)
-    $deployUri = "$($env:RENDER_DEPLOY_HOOK_URL)$separator" + "imgURL=$encodedImage"
+    $deployUri = "$RenderDeployHookUrl$separator" + "imgURL=$encodedImage"
     $response = Invoke-WebRequest -Uri $deployUri -Method Post -TimeoutSec 60 -UseBasicParsing
     $statusCode = [int]$response.StatusCode
     if ($statusCode -notin @(200, 202)) {
@@ -105,5 +115,8 @@ try {
     Write-Host "Track startup and /ready health in the Render dashboard." -ForegroundColor Yellow
 }
 finally {
+    & docker logout ghcr.io 2>$null | Out-Null
+    $GhcrToken = $null
+    Remove-Item Env:GHCR_TOKEN -ErrorAction SilentlyContinue
     Pop-Location
 }
