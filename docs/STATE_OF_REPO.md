@@ -7,7 +7,7 @@
 MongoDB is Future's sole persistence backend. This is a hard architectural requirement, not an optional production profile.
 
 - No SQLite runtime, dependency, adapter, test database, migration, local database file, or fallback is supported.
-- `AXON_MONGODB_URI` is required in every environment.
+- `FUTURE_MONGODB_URI` is required in every environment.
 - Users, workspaces, memberships, agents, artifacts, tasks, projects, credentials, audit events, model usage, task leases, chat state, agent memory, capability memory and versioned memory documents are stored through MongoDB-backed repositories.
 - In-memory maps are caches only. They are not a durable fallback.
 - MongoDB transactions are used for coordinated entity/audit and identity/workspace writes. Use a replica set or sharded cluster that supports transactions.
