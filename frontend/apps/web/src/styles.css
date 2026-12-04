@@ -242,7 +242,9 @@ body {
 
 .qoin-notice { color: var(--future-color-accent); font-size: 10px; margin: 10px 0 0; }
 
-.qoin-message-index { margin-top: 8px; }
+.chat-index-status { display: inline-block; margin-top: 8px; font-size: 9px; letter-spacing: .04em; color: var(--future-color-text-muted); }
+.chat-index-status.index-indexed { color: var(--future-color-accent); }
+.chat-index-status.index-failed { color: var(--future-color-warning, #d59b48); }
 
 
 /* Workspace messaging: conversation titles, readable message text and quiet Funspot-like surfaces. */
