@@ -2,18 +2,23 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// The role requested from a provider. This is metadata for routing and auditing,
-/// not a user-selectable model setting.
+/// Logical work performed by a model. This is routing and audit metadata,
+/// never a permission grant or user-selectable provider setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AiRole {
+    Planner,
+    Discussion,
+    Arbiter,
+    Specialist,
+    Checker,
     ChecklistWriter,
     Worker,
     Supervisor,
 }
 
-/// Provider-neutral request. Secrets and provider-specific headers are owned by
-/// the concrete adapter and must never be placed in this value.
+/// Provider-neutral request. Credentials, provider headers and endpoint details
+/// are owned by the adapter and never enter this value.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiRequest {
     pub role: AiRole,
@@ -36,25 +41,34 @@ pub struct AiResponse {
     pub model_id: String,
     pub content: String,
     pub usage: AiUsage,
+    pub latency_ms: u64,
+    pub tokens_estimated: bool,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AiProviderError {
     #[error("provider request timed out")]
     Timeout,
+    #[error("provider rate limit reached")]
+    RateLimited { retry_after_seconds: Option<u64> },
+    #[error("provider credentials were rejected")]
+    Unauthorized,
+    #[error("provider context limit was exceeded")]
+    ContextTooLong,
     #[error("provider is temporarily unavailable")]
     Unavailable,
-    #[error("provider rejected the request: {0}")]
-    Rejected(String),
     #[error("provider returned an invalid response")]
     InvalidResponse,
+    #[error("provider rejected the request: {0}")]
+    Rejected(String),
 }
 
-/// Provider boundary used by all supervisor roles. Implementations must obtain
-/// credentials from server-side configuration and must not log prompt contents.
+/// Single provider boundary for supervisor model calls. Implementations must
+/// obtain credentials from server-side configuration and never log prompt data.
 #[async_trait]
 pub trait AiProvider: Send + Sync {
     fn provider_id(&self) -> &str;
+    fn model_id(&self) -> &str;
 
     async fn generate(&self, request: AiRequest) -> Result<AiResponse, AiProviderError>;
 }
