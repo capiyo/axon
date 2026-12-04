@@ -6,13 +6,13 @@
   --future-brand-gradient: linear-gradient(135deg, #22D3EE, #2F6BFF 40%, #4338CA 70%, #8B5CF6);
   --future-color-success: #10B981; --future-color-warning: #F59E0B; --future-color-error: #EF4444; --future-color-info: var(--future-brand-sky);
   --future-color-success-text: #047857; --future-color-warning-text: #92400E; --future-color-error-text: #B91C1C; --future-color-info-text: var(--future-brand-blue); --future-color-memory-text: #6D28D9;
-  --future-color-bg: #F7FAFF; --future-color-canvas: var(--future-color-bg); --future-color-canvas-glow: #EEF3FF;
-  --future-color-surface: #FFFFFF; --future-color-surface-raised: #EEF3FF; --future-color-surface-input: #FFFFFF;
-  --future-color-border: #DCE5F7; --future-color-border-strong: #B9C9EA;
-  --future-color-text: #0B1230; --future-color-text-muted: #4A5578; --future-color-text-subtle: #596687;
+  --future-color-bg: #FFFFFF; --future-color-canvas: var(--future-color-bg); --future-color-canvas-glow: #F3F7FF;
+  --future-color-surface: #FFFFFF; --future-color-surface-raised: #F3F7FF; --future-color-surface-input: #FFFFFF;
+  --future-color-border: #E5ECF7; --future-color-border-strong: #C8D6EE;
+  --future-color-text: #16345F; --future-color-text-muted: #536B91; --future-color-text-subtle: #7185A5;
   --future-color-primary: var(--future-brand-blue); --future-color-primary-text: #FFFFFF;
   --future-color-link: #1D4ED8; --future-color-accent: var(--future-color-link); --future-color-accent-text: #FFFFFF;
-  --future-color-selected: #E4ECFF; --future-color-floating: #FFFFFF;
+  --future-color-selected: #EAF1FF; --future-color-floating: #FFFFFF;
   --future-color-assistant: var(--future-brand-blue); --future-color-memory: var(--future-brand-violet); --future-color-memory-text: #6D28D9; --future-role-frontend-accent: var(--future-brand-cyan);
   --future-role-supervisor: var(--future-color-link); --future-role-assistant: var(--future-color-link); --future-role-memory: var(--future-brand-violet); --future-role-context: var(--future-brand-violet); --future-role-frontend: var(--future-brand-blue); --future-role-design: var(--future-brand-blue); --future-role-backend: var(--future-brand-indigo); --future-role-architecture: var(--future-brand-indigo); --future-role-qa-passing: var(--future-color-success-text); --future-role-qa-failing: var(--future-color-error-text);
   --future-focus-ring: 0 0 0 3px rgba(47,107,255,.35);
