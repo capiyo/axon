@@ -294,7 +294,7 @@ impl MemoryEpochCoordinator {
                     doc! { "$limit": 1 },
                 ], None).await?;
                 if duplicates.try_next().await?.is_some() {
-                    return Err(MemoryArchitectureError::DuplicateWorkspaceSequences);
+                    return Err(MemoryArchitectureError::DuplicateUniqueIndexValues);
                 }
                 documents.drop_index(index_name.as_str(), None).await?;
             }
