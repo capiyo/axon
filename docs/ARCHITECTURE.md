@@ -20,7 +20,7 @@ The first release is a modular monolith around the orchestration domain. Splitti
 
 ## 3. Identity and authorization boundary
 
-AXON distinguishes identity from authorization. A principal is a human, agent, service, or device; a capability grant binds that principal to an explicit set of capabilities within one workspace, with issue, expiry, and revocation timestamps. The Rust policy module is deny-by-default and evaluates these grants. It is not an authentication system: only a future trusted adapter may construct an authenticated principal from verified credentials. Request JSON, caller-supplied IDs, and unsigned headers must never be treated as proof of identity. Route handlers remain local-only until authentication and authorization middleware are implemented and tested.
+Future distinguishes identity from authorization. A principal is a human, agent, service, or device; a capability grant binds that principal to an explicit set of capabilities within one workspace, with issue, expiry, and revocation timestamps. The Rust policy module is deny-by-default and evaluates these grants. It is not an authentication system: only a future trusted adapter may construct an authenticated principal from verified credentials. Request JSON, caller-supplied IDs, and unsigned headers must never be treated as proof of identity. Route handlers remain local-only until authentication and authorization middleware are implemented and tested.
 
 ## 4. Initial logical topology
 
