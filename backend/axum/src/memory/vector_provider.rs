@@ -117,8 +117,8 @@ impl MemoryVectorProvider for LexicalMemoryVectorProvider {
     }
 }
 
-/// OpenAI-compatible semantic embeddings. Configure AXON_EMBEDDING_API_KEY,
-/// AXON_EMBEDDING_BASE_URL (optional), and AXON_EMBEDDING_MODEL (optional).
+/// OpenAI-compatible semantic embeddings. Configure FUTURE_EMBEDDING_API_KEY,
+/// FUTURE_EMBEDDING_BASE_URL (optional), and FUTURE_EMBEDDING_MODEL (optional).
 #[derive(Clone)]
 pub struct OpenAiCompatibleMemoryVectorProvider {
     client: reqwest::Client,
@@ -152,9 +152,9 @@ struct ModelCatalogItem {
 
 impl OpenAiCompatibleMemoryVectorProvider {
     pub fn from_environment() -> Result<Option<Self>, MemoryVectorProviderError> {
-        let api_key = std::env::var("AXON_EMBEDDING_API_KEY").ok();
-        let base_url = std::env::var("AXON_EMBEDDING_BASE_URL").ok();
-        let model = std::env::var("AXON_EMBEDDING_MODEL").ok();
+        let api_key = std::env::var("FUTURE_EMBEDDING_API_KEY").ok();
+        let base_url = std::env::var("FUTURE_EMBEDDING_BASE_URL").ok();
+        let model = std::env::var("FUTURE_EMBEDDING_MODEL").ok();
         let (api_key, base_url, model) = match (api_key, base_url, model) {
             (None, None, None) => return Ok(None),
             (Some(key), Some(base), Some(model))
