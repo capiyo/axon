@@ -63,6 +63,31 @@ async fn attach_supervisor_runs(state: &AppState, owner_id: Uuid, detail: &mut C
     detail.supervisor_runs = runs;
 }
 
+async fn index_chat_message_epoch(
+    state: &AppState,
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    message: &crate::chat_memory::ChatMessage,
+    provider: &dyn crate::memory_vector_provider::MemoryVectorProvider,
+) -> Result<(), String> {
+    let coordinator = state.memory_epochs.as_ref()
+        .ok_or_else(|| "memory epoch coordinator is unavailable".to_owned())?;
+    let vector = provider.key_for_text(&message.content).await
+        .map_err(|error| format!("chat message embedding failed: {error}"))?;
+    coordinator.index_chat_message(
+        crate::memory_architecture::IndexChatMessageInput {
+            workspace_id,
+            chat_id: message.chat_id,
+            message_id: message.id,
+            vector,
+            tags: std::collections::BTreeSet::new(),
+            dependency_ids: std::collections::BTreeSet::new(),
+            evidence_score: 0.5,
+        },
+        owner_id,
+    ).await.map_err(|error| format!("chat memory epoch indexing failed: {error}"))
+}
+
 async fn index_chat_history(
     state: &AppState,
     workspace_id: Uuid,
@@ -89,7 +114,21 @@ async fn index_chat_history(
             )
             .await
         {
-            Ok(()) => "indexed",
+            Ok(()) => match index_chat_message_epoch(
+                state, workspace_id, owner_id, message, vector_provider.as_ref()
+            ).await {
+                Ok(()) => "indexed",
+                Err(index_error) => {
+                    tracing::warn!(
+                        %index_error,
+                        %workspace_id,
+                        chat_id = %message.chat_id,
+                        message_id = %message.id,
+                        "chat message geometry indexed but memory epoch indexing failed"
+                    );
+                    "failed"
+                }
+            },
             Err(index_error) => {
                 tracing::warn!(
                     %index_error,
@@ -145,7 +184,21 @@ fn schedule_chat_message_index(
             )
             .await
         {
-            Ok(()) => "indexed",
+            Ok(()) => match index_chat_message_epoch(
+                &state, workspace_id, owner_id, &message, vector_provider.as_ref()
+            ).await {
+                Ok(()) => "indexed",
+                Err(index_error) => {
+                    tracing::warn!(
+                        %index_error,
+                        %workspace_id,
+                        chat_id = %message.chat_id,
+                        message_id = %message.id,
+                        "asynchronous chat geometry indexed but memory epoch indexing failed"
+                    );
+                    "failed"
+                }
+            },
             Err(index_error) => {
                 tracing::warn!(
                     %index_error,
