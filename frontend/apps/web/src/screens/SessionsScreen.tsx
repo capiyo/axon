@@ -612,7 +612,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   async function prepareAgentHandover() {
-    if (!selected || !handoverAgentId || !qoinVector) return;
+    if (!selected || !handoverAgentId) return;
     setBusy(true);
     setError("");
     try {
@@ -625,9 +625,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             agent_id: handoverAgentId,
             task_id: handoverTaskId || null,
             project_id: null,
-            query: qoinVector.vector,
+            query_text: latestPrompt,
             heads: 2,
-            tags: [`symbol:${qoinVector.symbol}`],
+            tags: [],
             dependency_ids: [],
             pareto: { initial_share: 0.2, target_contribution_coverage: 0.8 }
           })
@@ -641,12 +641,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         {
           method: "POST",
           body: JSON.stringify({
-            query: qoinVector.vector,
+            query_text: latestPrompt,
             heads: 2,
-            tags: [`symbol:${qoinVector.symbol}`],
+            tags: [],
             dependency_ids: [],
-            limit: 10,
-            query_text: latestPrompt
+            limit: 10
           })
         }
       );
@@ -658,7 +657,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   async function retrieveMoreContext() {
-    if (!selected || !handoverAgentId || !handover || !qoinVector) return;
+    if (!selected || !handoverAgentId || !handover) return;
     setBusy(true);
     setError("");
     try {
@@ -668,9 +667,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         {
           method: "POST",
           body: JSON.stringify({
-            query: qoinVector.vector,
+            query_text: latestPrompt.slice(0, 1000),
             heads: 2,
-            tags: [`symbol:${qoinVector.symbol}`],
+            tags: [],
             dependency_ids: [],
             limit: 10,
             query_text: latestPrompt
@@ -1054,7 +1053,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               <div className="handover-controls">
                 <label>Receiving agent<select value={handoverAgentId} onChange={event => { setHandoverAgentId(event.target.value); setHandover(null); setProgressiveContext(null); }}><option value="">Choose an agent</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name} · {agent.provider}</option>)}</select></label>
                 <label>Optional task scope<select value={handoverTaskId} onChange={event => setHandoverTaskId(event.target.value)}><option value="">Workspace-wide context</option>{tasks.filter(task => task.assignee_agent_id === handoverAgentId).map(task => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
-                <button type="button" disabled={busy || !qoinVector || !handoverAgentId} onClick={() => void prepareAgentHandover()}>Prepare agent's first 20% context</button>
+                <button type="button" disabled={busy || !handoverAgentId || !chatDetail?.messages.some(message => message.role === "user" && message.content.trim())} onClick={() => void prepareAgentHandover()}>Prepare agent's first 20% context</button>
               </div>
               {handover && <div className="handover-result">
                 <div className="panel-heading"><div><span className="kicker">PINNED MEMORY EPOCH {handover.epoch.epoch_number}</span><h4>Initial context loaded</h4></div><span className="count">{handover.initial.length} MEMORIES</span></div>
