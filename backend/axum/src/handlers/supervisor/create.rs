@@ -244,7 +244,7 @@ pub async fn create_run(
         allowed_regions: Default::default(),
     });
     let usage_date = Utc::now().date_naive().to_string();
-    let daily_budget_limit = std::env::var("AXON_DAILY_BUDGET_MICROS")
+    let daily_budget_limit = std::env::var("FUTURE_DAILY_BUDGET_MICROS")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(10_000_000u64);
@@ -273,16 +273,16 @@ pub async fn create_run(
         privacy,
         estimated_input_tokens: objective_tokens + 4096,
         estimated_output_tokens: 2048,
-        per_task_budget_micros: std::env::var("AXON_TASK_BUDGET_MICROS")
+        per_task_budget_micros: std::env::var("FUTURE_TASK_BUDGET_MICROS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(2_000_000),
         daily_budget_remaining_micros: daily_budget_limit.saturating_sub(spent_today),
-        exploration_percent: std::env::var("AXON_EXPLORATION_PERCENT")
+        exploration_percent: std::env::var("FUTURE_EXPLORATION_PERCENT")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(5),
-        minimum_history_runs: std::env::var("AXON_MIN_MODEL_HISTORY_RUNS")
+        minimum_history_runs: std::env::var("FUTURE_MIN_MODEL_HISTORY_RUNS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(10),
