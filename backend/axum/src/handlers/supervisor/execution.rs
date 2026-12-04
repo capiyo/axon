@@ -326,7 +326,7 @@ async fn execute_structured_with_retry(
     model_id: Uuid,
     node_id: Option<Uuid>,
 ) -> ApiResult<crate::agent_runtime::AgentExecutionResult> {
-    use crate::providers::ai::{AiProviderError, AiRequest, AiRole};
+    use crate::ai_provider::{AiProviderError, AiRequest, AiRole};
 
     let role = match stage {
         crate::supervisor::ProviderCallStage::Planner => AiRole::Planner,
