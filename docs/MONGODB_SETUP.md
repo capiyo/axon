@@ -4,7 +4,7 @@ MongoDB is Future's **only** persistence backend in development, tests that exer
 
 ## Runtime initialization
 
-`backend/axum/src/main.rs` requires `AXON_MONGODB_URI`, connects one shared MongoDB backend, verifies connectivity, and initializes:
+`backend/axum/src/main.rs` requires `FUTURE_MONGODB_URI`, connects one shared MongoDB backend, verifies connectivity, and initializes:
 
 - `MongoEntityRepository`: users, workspaces, agents, artifacts, tasks, projects, memberships, credentials, audit events, model usage, and task execution leases.
 - `MemoryStore`: agent memory and grants.
@@ -18,17 +18,17 @@ The current production runtime does not create SQLite files, read `AXON_DATABASE
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `AXON_MONGODB_URI` | MongoDB connection URI; required | none |
-| `AXON_MONGODB_DATABASE` | Database name | `axon` |
-| `AXON_MONGODB_COLLECTION` | Immutable memory-document collection | `memory_documents` |
-| `AXON_MONGODB_CONNECT_TIMEOUT_MS` | Connection timeout | `10000` |
-| `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS` | Server selection timeout | `5000` |
-| `AXON_MONGODB_MAX_POOL_SIZE` | Maximum pool size | `20` |
-| `GOOGLE_OAUTH_CLIENT_IDS` | Comma-separated accepted Google OAuth client IDs | required |
-| `AXON_QOIN_MEMORY_SCORING_CONFIG` | Optional validated versioned Qoin scoring policy JSON | built-in default |
+| `FUTURE_MONGODB_URI` | MongoDB connection URI; required | none |
+| `FUTURE_MONGODB_DATABASE` | Database name | `future` |
+| `FUTURE_MONGODB_COLLECTION` | Immutable memory-document collection | `memory_documents` |
+| `FUTURE_MONGODB_CONNECT_TIMEOUT_MS` | Connection timeout | `10000` |
+| `FUTURE_MONGODB_SERVER_SELECTION_TIMEOUT_MS` | Server selection timeout | `5000` |
+| `FUTURE_MONGODB_MAX_POOL_SIZE` | Maximum pool size | `20` |
+| `FIREBASE_PROJECT_ID` | Firebase project used for ID-token verification | required |
+| `FUTURE_QOIN_MEMORY_SCORING_CONFIG` | Optional validated versioned Qoin scoring policy JSON | built-in default |
 | `QOIN_API_URL` | Optional Qoin vector API endpoint | disabled |
-| `AXON_ENABLE_SIMULATOR` | Enable simulator ingress | `false` |
-| `AXON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed by CORS | unset |
+| `FUTURE_ENABLE_SIMULATOR` | Enable simulator ingress | `false` |
+| `FUTURE_ALLOWED_ORIGINS` | Comma-separated browser origins allowed by CORS | unset |
 
 The MongoDB URI is redacted from settings Debug output. Store it in the hosting provider's secret manager, never in Git or frontend variables.
 
@@ -40,7 +40,7 @@ Future uses multi-document transactions for coordinated writes, including entity
 2. Require TLS and use the Atlas-generated SRV URI.
 3. Configure network access for the hosting provider's outbound IP addresses or static egress range.
 4. Enable automated backups and test restores into a separate database.
-5. Set `AXON_MONGODB_URI` as a secret environment variable.
+5. Set `FUTURE_MONGODB_URI` as a secret environment variable.
 6. Confirm indexes are created and the `/ready` endpoint returns HTTP 200.
 
 ## Health and readiness
