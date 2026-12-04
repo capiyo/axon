@@ -66,7 +66,7 @@ startup/open-chat backfill paths. The original transcript remains authoritative 
 
 Future supports an OpenAI-compatible embeddings endpoint:
 
-- `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` must all be
+- `FUTURE_EMBEDDING_API_KEY`, `FUTURE_EMBEDDING_BASE_URL` and `FUTURE_EMBEDDING_MODEL` must all be
   explicitly configured to enable the external provider. No generic `OPENAI_API_KEY` fallback is
   used.
 
