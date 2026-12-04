@@ -33,8 +33,8 @@ pub enum MemoryArchitectureError {
     UnauthorizedSource,
     #[error("memory index metadata is invalid")]
     InvalidMetadata,
-    #[error("memory index contains duplicate workspace sequence values; unique index migration was stopped")]
-    DuplicateWorkspaceSequences,
+    #[error("unique index migration found duplicate key values; migration was stopped")]
+    DuplicateUniqueIndexValues,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
