@@ -279,6 +279,7 @@ export type ChatMessage = {
   created_at: string;
   answered_by: string | null;
   source_run_id?: string | null;
+  index_status: "pending" | "indexed" | "failed";
 };
 
 export type ImportedMessage = {
