@@ -19,6 +19,10 @@ use axum::{
     Json,
 };
 use chrono::Utc;
+use crate::{
+    memory_documents::MemoryDocument,
+    memory_vector_provider::{LexicalMemoryVectorProvider, MemoryVectorProvider},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc};
@@ -201,10 +205,16 @@ async fn persist_created_run(
         .write()
         .await
         .insert(run.id, run.clone());
+    if let Err((status, _)) = persist_run_prompt_memory(state, &run).await {
+        tracing::warn!(%status, run_id = %run.id, "original prompt memory indexing failed; the source chat remains indexed independently");
+    }
 
     let session_status = match &run.status {
         SupervisorRunStatus::CollectingChecklists => {
             "Axon is preparing the acceptance checklist with independent planning agents."
+        }
+        SupervisorRunStatus::Discussing => {
+            "Specialists are aligning interfaces, schemas and assumptions before work begins."
         }
         SupervisorRunStatus::ReadyForWorkers => {
             "Planning is complete. The assigned worker agents are ready to execute."
@@ -226,6 +236,9 @@ async fn persist_created_run(
         }
         SupervisorRunStatus::Failed => {
             "The run was not accepted after the maximum repair rounds."
+        }
+        SupervisorRunStatus::NeedsHuman => {
+            "The run needs human review because the repair limit was reached."
         }
     };
     if let (Some(chat_id), Some(chat_store)) =
@@ -302,18 +315,302 @@ fn supervisor_error(error: SupervisorError) -> (StatusCode, Json<ApiError>) {
     let status = match &error {
         SupervisorError::InvalidRunState
         | SupervisorError::DuplicateSubmission
-        | SupervisorError::RepairNotAvailable => StatusCode::CONFLICT,
+        | SupervisorError::DuplicateDiscussionProposal
+        | SupervisorError::RepairNotAvailable
+        | SupervisorError::DiscussionRoundLimit
+        | SupervisorError::MissingContract
+        | SupervisorError::ContractImmutable
+        | SupervisorError::ArbiterMustBeIndependent => StatusCode::CONFLICT,
+        SupervisorError::DiscussionBudgetExceeded => StatusCode::PAYLOAD_TOO_LARGE,
         _ => StatusCode::BAD_REQUEST,
     };
     api_error(status, error.to_string())
 }
 
+async fn persist_contract_memory(
+    state: &AppState,
+    run: &mut SupervisorRun,
+) -> ApiResult<()> {
+    let Some(contract) = run.contract.clone() else {
+        return Ok(());
+    };
+    if run.contract_memory_id == Some(contract.id) {
+        return Ok(());
+    }
+    let repository = state.memory_documents.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Versioned contract memory storage is unavailable.",
+        )
+    })?;
+    let provider: Arc<dyn MemoryVectorProvider> = state
+        .memory_vector_provider
+        .clone()
+        .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
+    let content = serde_json::to_string_pretty(&contract).map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The shared contract could not be serialized.",
+        )
+    })?;
+    let value_payload = serde_json::to_value(&contract).map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The shared contract could not be serialized.",
+        )
+    })?;
+    let now = contract.created_at;
+    let mut document = MemoryDocument {
+        memory_id: contract.id,
+        workspace_id: run.workspace_id,
+        project_id: None,
+        task_id: Some(run.id),
+        owner_id: None,
+        scope: "task_shared".into(),
+        document_type: "supervisor_contract".into(),
+        version: contract.version,
+        title: format!("Shared contract for {}", run.title),
+        content,
+        content_format: "application/json".into(),
+        tags: vec!["supervisor".into(), "contract".into()],
+        source: run.id.to_string(),
+        source_kind: "supervisor_contract".into(),
+        source_event_sequence: run.version,
+        created_at: now,
+        updated_at: now,
+        content_hash: String::new(),
+        key_metadata: serde_json::json!({}),
+        value_payload,
+        qkv_version: provider.model_version().to_owned(),
+        qoin_vector_version: Some(provider.model_version().to_owned()),
+        status: "ready".into(),
+        retention_policy: Some("task_lifecycle".into()),
+    };
+    let key_text = format!("{} {}", document.title, document.content);
+    let key = provider.key_for_text(&key_text).await.map_err(|_| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The configured memory vector provider could not index the shared contract.",
+        )
+    })?;
+    document.key_metadata = serde_json::json!({
+        "qkv_key": key,
+        "qkv_key_version": provider.model_version(),
+        "qkv_source_hash": document.calculate_qkv_source_hash(),
+    });
+    document.content_hash = document.calculate_content_hash();
+    document.validate().map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The shared contract failed memory-document validation.",
+        )
+    })?;
+    repository.put_version(document).await.map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The immutable shared contract could not be persisted.",
+        )
+    })?;
+    run.contract_memory_id = Some(contract.id);
+    Ok(())
+}
+
+fn stable_run_memory_id(run_id: Uuid, kind: &str) -> Uuid {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("future-run-memory:{run_id}:{kind}").as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
+async fn persist_run_memory_document(
+    repository: &dyn crate::memory_documents::MemoryDocumentRepository,
+    provider: &dyn MemoryVectorProvider,
+    run: &SupervisorRun,
+    memory_id: Uuid,
+    version: u64,
+    scope: &str,
+    owner_id: Option<Uuid>,
+    document_type: &str,
+    title: String,
+    content: String,
+    value_payload: serde_json::Value,
+    tags: Vec<String>,
+    dependency_ids: Vec<Uuid>,
+) -> ApiResult<()> {
+    let now = run.updated_at.max(run.created_at);
+    let mut document = MemoryDocument {
+        memory_id,
+        workspace_id: run.workspace_id,
+        project_id: None,
+        task_id: (scope == "task_shared").then_some(run.id),
+        owner_id,
+        scope: scope.to_owned(),
+        document_type: document_type.to_owned(),
+        version,
+        title,
+        content,
+        content_format: if document_type == "supervisor_accepted_deliverable" { "text/plain".into() } else { "application/json".into() },
+        tags,
+        source: run.id.to_string(),
+        source_kind: document_type.to_owned(),
+        source_event_sequence: run.version,
+        created_at: run.created_at,
+        updated_at: now,
+        content_hash: String::new(),
+        key_metadata: serde_json::json!({ "dependency_ids": dependency_ids.iter().map(ToString::to_string).collect::<Vec<_>>() }),
+        value_payload,
+        qkv_version: provider.model_version().to_owned(),
+        qoin_vector_version: Some(provider.model_version().to_owned()),
+        status: "ready".into(),
+        retention_policy: Some("task_lifecycle".into()),
+    };
+    let key_text = format!("{} {} {}", document.title, document.content, document.tags.join(" "));
+    let key = provider.key_for_text(&key_text).await.map_err(|_| {
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "The configured memory vector provider could not index an accepted supervisor record.")
+    })?;
+    document.key_metadata["qkv_key"] = serde_json::to_value(key).unwrap_or(serde_json::Value::Null);
+    document.key_metadata["qkv_key_version"] = serde_json::json!(provider.model_version());
+    document.key_metadata["qkv_source_hash"] = serde_json::json!(document.calculate_qkv_source_hash());
+    document.content_hash = document.calculate_content_hash();
+    document.validate().map_err(|_| {
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "An accepted supervisor memory record failed validation.")
+    })?;
+    repository.put_version(document).await.map_err(|_| {
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "An accepted supervisor memory record could not be persisted.")
+    })?;
+    Ok(())
+}
+
+async fn persist_run_prompt_memory(state: &AppState, run: &SupervisorRun) -> ApiResult<()> {
+    let repository = state.memory_documents.as_ref().ok_or_else(|| {
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "Versioned supervisor memory storage is unavailable.")
+    })?;
+    let provider: Arc<dyn MemoryVectorProvider> = state.memory_vector_provider.clone()
+        .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
+    let prompt_id = stable_run_memory_id(run.id, "prompt");
+    persist_run_memory_document(
+        repository.as_ref(), provider.as_ref(), run, prompt_id, 1,
+        "task_shared", None, "supervisor_prompt",
+        format!("Original prompt — {}", run.title),
+        serde_json::to_string(&serde_json::json!({ "title": run.title, "objective": run.objective, "source_chat_id": run.source_chat_id })).unwrap_or_default(),
+        serde_json::json!({ "title": run.title, "objective": run.objective, "source_chat_id": run.source_chat_id }),
+        vec!["supervisor".into(), "original_prompt".into()],
+        vec![run.id],
+    ).await
+}
+
+async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> ApiResult<()> {
+    let repository = state.memory_documents.as_ref().ok_or_else(|| {
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "Versioned supervisor memory storage is unavailable.")
+    })?;
+    let provider: Arc<dyn MemoryVectorProvider> = state.memory_vector_provider.clone()
+        .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
+    let verdict_id = stable_run_memory_id(run.id, "final-verdict");
+    let verdict_content = serde_json::to_string_pretty(&serde_json::json!({
+        "status": run.status,
+        "decision": run.decision,
+        "deliverable_verdicts": run.deliverable_verdicts,
+        "needs_human_report": run.needs_human_report,
+        "repair_rounds_used": run.repair_rounds_used,
+    })).unwrap_or_default();
+    let accepted = run.status == SupervisorRunStatus::Accepted;
+    persist_run_memory_document(
+        repository.as_ref(), provider.as_ref(), run, verdict_id, run.version.max(1),
+        if accepted { "task_shared" } else { "agent_private" },
+        if accepted { None } else { Some(run.created_by) },
+        "supervisor_final_verdict",
+        format!("Final verification — {}", run.title),
+        verdict_content.clone(),
+        serde_json::from_str(&verdict_content).unwrap_or(serde_json::Value::Null),
+        vec!["supervisor".into(), "final_verdict".into()],
+        vec![run.id],
+    ).await?;
+
+    if !accepted { return Ok(()); }
+    let artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|_| {
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "Accepted deliverables could not be loaded for memory persistence.")
+    })?.into_iter().filter_map(|entity| match entity {
+        StoredEntity::Artifact(artifact)
+            if artifact.workspace_id == run.workspace_id
+                && artifact.run_id == run.id
+                && run.worker_results.iter().any(|result| result.artifact_ids.iter().any(|id| id == &artifact.id.to_string())) => Some(artifact),
+        _ => None,
+    }).collect::<Vec<_>>();
+    for artifact in artifacts {
+        let contract_id = run.contract.as_ref().map(|contract| contract.id);
+        let payload = serde_json::json!({
+            "artifact_id": artifact.id,
+            "node_id": artifact.node_id,
+            "title": artifact.title,
+            "content": artifact.content,
+            "contract_id": contract_id,
+        });
+        persist_run_memory_document(
+            repository.as_ref(), provider.as_ref(), run, artifact.id, artifact.attempt_number.max(1) as u64,
+            "task_shared", None, "supervisor_accepted_deliverable",
+            artifact.title.clone(), artifact.content.clone(),
+            payload, vec!["supervisor".into(), "accepted_deliverable".into()],
+            std::iter::once(run.id).chain(contract_id).collect(),
+        ).await?;
+        if let (Some(memory_store), Some(contract_id)) = (state.memory_store.as_ref(), contract_id) {
+            if let Err(error) = memory_store.upsert_structural_link(
+                run.workspace_id, artifact.id, contract_id,
+                crate::memory_store::MemoryLinkKind::DeliverableOf, None,
+            ).await {
+                tracing::warn!(%error, run_id = %run.id, artifact_id = %artifact.id, "accepted deliverable relationship link will be retried");
+            }
+        }
+        if run.repair_rounds_used > 0 {
+            if let Some(previous) = run.previous_worker_results.iter().find(|result| result.worker_id == artifact.node_id.to_string()) {
+                for previous_id in &previous.artifact_ids {
+                    if let Ok(previous_id) = Uuid::parse_str(previous_id) {
+                        if let Some(memory_store) = state.memory_store.as_ref() {
+                            if let Err(error) = memory_store.upsert_structural_link(
+                                run.workspace_id, artifact.id, previous_id,
+                                crate::memory_store::MemoryLinkKind::RepairOf, None,
+                            ).await {
+                                tracing::warn!(%error, run_id = %run.id, artifact_id = %artifact.id, "repair relationship link will be retried");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn persist_run(
     state: &AppState,
     user: &AuthenticatedUser,
-    run: SupervisorRun,
+    mut run: SupervisorRun,
     event_type: &'static str,
 ) -> ApiResult<SupervisorRun> {
+    persist_contract_memory(state, &mut run).await?;
+    if matches!(run.status, SupervisorRunStatus::Accepted | SupervisorRunStatus::NeedsHuman) {
+        persist_terminal_run_memory(state, &run).await?;
+    }
+    if let Some(memory_store) = state.memory_store.as_ref() {
+        if let Some(contract) = run.contract.as_ref() {
+            if let Err(error) = memory_store.upsert_structural_link(
+                run.workspace_id, contract.id, run.id,
+                crate::memory_store::MemoryLinkKind::ContractOf, None,
+            ).await {
+                tracing::warn!(%error, run_id = %run.id, "contract relationship link will be retried");
+            }
+        }
+        if let Some(chat_id) = run.source_chat_id {
+            if let Err(error) = memory_store.upsert_structural_link(
+                run.workspace_id, run.id, chat_id,
+                crate::memory_store::MemoryLinkKind::DerivedFrom, Some(run.created_by),
+            ).await {
+                tracing::warn!(%error, run_id = %run.id, "source chat relationship link will be retried");
+            }
+        }
+    }
     state
         .persist_entity(
             StoredEntity::SupervisorRun(run.clone()),
@@ -347,6 +644,9 @@ async fn persist_run(
         SupervisorRunStatus::CollectingChecklists => {
             "Axon is preparing the acceptance checklist with independent planning agents."
         }
+        SupervisorRunStatus::Discussing => {
+            "Specialists are aligning interfaces, schemas and assumptions before work begins."
+        }
         SupervisorRunStatus::ReadyForWorkers => {
             "Planning is complete. The assigned worker agents are ready to execute."
         }
@@ -367,6 +667,9 @@ async fn persist_run(
         }
         SupervisorRunStatus::Failed => {
             "The run was not accepted after the maximum repair rounds."
+        }
+        SupervisorRunStatus::NeedsHuman => {
+            "The run needs human review because the repair limit was reached."
         }
     };
     if let (Some(chat_id), Some(chat_store)) =
