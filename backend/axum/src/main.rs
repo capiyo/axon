@@ -24,6 +24,9 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Load local backend settings when present; hosted environments use injected secrets.
+    let _ = dotenvy::from_path("backend/axum/.env").or_else(|_| dotenvy::dotenv());
+
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
