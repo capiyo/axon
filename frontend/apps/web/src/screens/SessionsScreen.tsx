@@ -17,7 +17,7 @@ declare global { interface Window { google?: any } }
 import type {
   Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage,
   ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext,
-  QoinMemoryIndexReceipt, QoinChatMessageIndexReceipt, ChatGeometrySnapshot, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage
+  QoinMemoryIndexReceipt, ChatGeometrySnapshot, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage
 } from "../../../../packages/contracts/src";
 
 
@@ -583,30 +583,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     } finally { setBusy(false); }
   }
 
-  async function indexChatMessageWithQoin(message: ChatMessage) {
-    if (!selected || !activeChat || !qoinSymbol.trim()) return;
-    setBusy(true);
-    setError("");
-    try {
-      const receipt = await api<QoinChatMessageIndexReceipt>(
-        `/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages/${message.id}/qoin-index`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            symbol: qoinSymbol.trim(),
-            tags: [message.role, "source:chat_message", `symbol:${qoinSymbol.trim().toUpperCase()}`],
-            dependency_ids: [],
-            evidence_score: 0.5
-          })
-        }
-      );
-      setQoinNotice(`Indexed session turn ${receipt.message_id.slice(0, 8)} using ${receipt.symbol} at ${new Date(receipt.qoin_event_ts_ms).toLocaleString()} · available after the next hourly epoch.`);
-      setError("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not index this session message with Qoin.");
-    } finally { setBusy(false); }
-  }
-
   async function indexMemoryWithQoin(entry: ProjectMemoryEntry) {
     if (!selected || !activeChat || !qoinSymbol.trim()) return;
     setBusy(true);
@@ -985,7 +961,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                           </div>
                         </>}
                     </section>
-                    <div className="chat-messages">{chatDetail.messages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading"><strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong><small>{message.answered_by ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><button type="button" className="secondary qoin-message-index" disabled={busy} onClick={() => void indexChatMessageWithQoin(message)}>Index with Qoin</button></article>)}{chatDetail.messages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
+                    <div className="chat-messages">{chatDetail.messages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading"><strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong><small>{message.answered_by ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatDetail.messages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || busy}>Send prompt</button></form>
                     <div className="memory-section">
                       <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>
