@@ -134,3 +134,11 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **VALIDATED:** not yet. No live Render revision, Atlas production data, real provider billing/inference, multi-instance lease contention, or complete mobile/web sign-in and prompt-to-accepted-deliverable journey has been exercised in production.
 - **Execution boundary:** the specialist DAG is provider-executed and independently checked; it does not grant arbitrary shell access, repository writes, production deployment, payments or destructive actions.
 
+
+## Verification snapshot — 2026-12-04 memory-indexing extraction
+
+- **WRITTEN:** commit `5078d107339a8b4cc7eba5c43396a0e344a63747` extracted the existing chat and supervisor-memory vector backfill pass into `backend/axum/src/memory_indexing.rs`, exported it from `lib.rs`, and kept the 300-second retry loop in `main.rs`. The extracted loop body was compared with the original after normalizing the borrowed provider argument: 6,207 characters matched exactly.
+- **TESTED:** follow-up commit `a786b6d473251c7838257e8825518e314235a50e`, GitHub Actions run [47326179018](https://github.com/capiyo/axon/actions/runs/47326179018), passed `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`. The Rust test log reports 205 passed, 0 failed. Web build, mobile typecheck and Python connector tests also passed on this run; Tauri desktop build was still in progress at the last check.
+- **NOT VALIDATED:** this extraction does not prove the live chat → centroid → edge → retrieval chain; no replica-set end-to-end chain test has run.
+- **Local command limitation:** the execution environment cannot resolve `github.com`, so the repository could not be cloned for local Cargo commands. The TESTED labels above refer to the exact GitHub Actions run, not local execution.
+- **Cargo.lock:** no `Cargo.lock` exists in the repository tree at this commit; the CI runner's generated lockfile was not committed.
