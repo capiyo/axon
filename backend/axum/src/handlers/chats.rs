@@ -64,13 +64,13 @@ async fn attach_supervisor_runs(state: &AppState, owner_id: Uuid, detail: &mut C
 }
 
 async fn index_chat_message_epoch(
-    state: &AppState,
+    coordinator: Option<crate::memory_architecture::MemoryEpochCoordinator>,
     workspace_id: Uuid,
     owner_id: Uuid,
     message: &crate::chat_memory::ChatMessage,
     provider: &dyn crate::memory_vector_provider::MemoryVectorProvider,
 ) -> Result<(), String> {
-    let coordinator = state.memory_epochs.as_ref()
+    let coordinator = coordinator
         .ok_or_else(|| "memory epoch coordinator is unavailable".to_owned())?;
     let vector = provider.key_for_text(&message.content).await
         .map_err(|error| format!("chat message embedding failed: {error}"))?;
@@ -115,7 +115,7 @@ async fn index_chat_history(
             .await
         {
             Ok(()) => match index_chat_message_epoch(
-                state, workspace_id, owner_id, message, vector_provider.as_ref()
+                state.memory_epochs.clone(), workspace_id, owner_id, message, vector_provider.as_ref()
             ).await {
                 Ok(()) => "indexed",
                 Err(index_error) => {
@@ -170,6 +170,7 @@ fn schedule_chat_message_index(
     ) else {
         return;
     };
+    let memory_epochs = state.memory_epochs.clone();
     tokio::spawn(async move {
         let status = match memory_store
             .index_chat_message(
@@ -185,7 +186,7 @@ fn schedule_chat_message_index(
             .await
         {
             Ok(()) => match index_chat_message_epoch(
-                &state, workspace_id, owner_id, &message, vector_provider.as_ref()
+                memory_epochs, workspace_id, owner_id, &message, vector_provider.as_ref()
             ).await {
                 Ok(()) => "indexed",
                 Err(index_error) => {
