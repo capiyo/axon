@@ -18,18 +18,6 @@ jobs:
   rust:
     name: Rust checks
     runs-on: ubuntu-latest
-    services:
-      mongodb:
-        image: mongo:7
-        ports:
-          - 27017:27017
-        options: >-
-          --replSet rs0
-          --bind_ip_all
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand(\"ping\").ok ? quit(0) : quit(1)'"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 10
     env:
       FUTURE_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0
       FUTURE_REQUIRE_LIVE_MONGODB: "1"
@@ -39,25 +27,35 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Initialize MongoDB replica set
+      - name: Start MongoDB replica set
         shell: bash
         run: |
-          mongo_container="$(docker ps --format '{{.ID}} {{.Image}}' | awk '$2 ~ /^mongo:7/ { print $1; exit }')"
-          if [ -z "$mongo_container" ]; then
-            echo "MongoDB service container was not found" >&2
+          docker run --detach --name future-mongodb --publish 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          mongo_ready=false
+          for attempt in $(seq 1 30); do
+            if docker exec future-mongodb mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep -q 1; then
+              mongo_ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$mongo_ready" != true ]; then
+            docker logs future-mongodb
+            echo "MongoDB did not become ready" >&2
             exit 1
           fi
-          docker exec "$mongo_container" mongosh --quiet --eval '
+          docker exec future-mongodb mongosh --quiet --eval '
             rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] })
           '
           for attempt in $(seq 1 30); do
-            if docker exec "$mongo_container" mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
+            if docker exec future-mongodb mongosh --quiet --eval 'db.hello().isWritablePrimary' | grep -q true; then
               echo "MongoDB replica set rs0 is primary"
               exit 0
             fi
             sleep 1
           done
-          docker exec "$mongo_container" mongosh --quiet --eval 'rs.status()'
+          docker exec future-mongodb mongosh --quiet --eval 'rs.status()'
+          docker logs future-mongodb
           echo "MongoDB replica set did not elect a primary" >&2
           exit 1
       # The repository currently contains pre-existing rustfmt drift; normalize the checkout before compile/lint/test validation.
@@ -66,6 +64,9 @@ jobs:
       - run: cargo check --workspace --all-targets
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
+      - name: Stop MongoDB replica set
+        if: always()
+        run: docker rm --force future-mongodb || true
 
   web:
     name: Web typecheck and build
