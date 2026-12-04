@@ -1,10 +1,10 @@
 services:
   - type: web
     name: future-api
-    runtime: docker
+    runtime: image
     plan: starter
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    image:
+      url: ghcr.io/capiyo/future-api:latest
     healthCheckPath: /ready
     envVars:
       - key: FUTURE_ENV

@@ -1,60 +1,92 @@
 # Future deployment on Render
 
-This guide deploys the current `master` runtime.
+Future's Rust/Axum API is built locally and deployed to Render as a prebuilt Linux AMD64 container image. This avoids consuming Render build-pipeline minutes for Rust compilation.
 
 ## Services
 
-The root `render.yaml` provisions:
+The root render.yaml provisions:
 
-- `future-api`: Docker-based Rust/Axum API, built from the repository root.
-- `future`: static React/Vite web application, built from `frontend/apps/web`.
+- future-api: image-backed Rust/Axum API pulled from ghcr.io/capiyo/future-api:latest.
+- future: static React/Vite web application built by Render.
 
-The API binds to `0.0.0.0`, listens on Render's injected `PORT`, and exposes `/health` and `/ready`. Render uses `/ready` as the health check. The web application calls `https://future-api.onrender.com`.
+The existing root Dockerfile is a multi-stage build. Its runtime image contains the compiled future-api binary and CA certificates only. Docker build context excludes Git history, environment files, frontend dependencies, and local build outputs.
+
+## One-time Render migration
+
+Render treats a service's runtime as immutable. An existing future-api created with runtime: docker cannot be changed in place to runtime: image.
+
+Before migrating:
+
+1. Open the existing future-api service in Render and copy its secret environment values somewhere secure. Do not put them in Git.
+2. Push the first image using the local deployment script below.
+3. In GitHub, open the new future-api package under the capiyo account and set its visibility to Public, so Render can pull it without a registry credential. Alternatively, configure a GHCR read credential in Render and reference it in the image service configuration.
+4. Recreate the Render API service from this Blueprint as an image-backed service, retaining the service name future-api, region, plan, health check, and environment values. The old Docker-runtime service must be removed before the same service name can be reused. This one-time replacement can cause API downtime; do it deliberately.
+5. Confirm the new service URL remains https://future-api.onrender.com, restore all secret environment values, and copy its Deploy Hook URL for the script.
+6. Leave the future static site service in place.
+
+Do not delete the existing service until its environment values have been safely copied and the first image is available in GHCR.
+
+## Local build, push, and deploy (Windows PowerShell)
+
+Prerequisites:
+
+- Docker Desktop running with Buildx available.
+- Git configured with access to capiyo/axon.
+- A GitHub Personal Access Token with write:packages permission.
+- The Render Deploy Hook URL for the image-backed future-api service.
+
+Set these values in the current PowerShell session (do not commit them):
+
+```powershell
+$env:GHCR_USERNAME = "capiyo"
+$env:GHCR_TOKEN = "<GitHub token with write:packages>"
+$env:RENDER_DEPLOY_HOOK_URL = "<future-api Deploy Hook URL>"
+```
+
+From the repository root, run:
+
+```powershell
+.\scripts\deploy-render.ps1
+```
+
+The script:
+
+1. Requires the current branch to be master and the working tree to be clean.
+2. Runs git pull --ff-only origin master (unless -SkipPull is passed).
+3. Builds the existing root Dockerfile for linux/amd64.
+4. Pushes both an immutable commit-SHA tag and the latest tag to GHCR.
+5. Calls the Render Deploy Hook with the immutable image tag, so Render deploys the exact image built from that commit.
+
+To build the already-pulled clean master checkout without pulling again:
+
+```powershell
+.\scripts\deploy-render.ps1 -SkipPull
+```
+
+The GHCR package must be public unless a matching private-registry credential has been configured in Render. The script never reads or writes application provider, Firebase, or MongoDB secrets. Keep those in Render's service environment.
+
+A successful script run means the image was pushed and Render accepted the deploy request; it does not prove the service became healthy. Check the Render deploy logs and verify https://future-api.onrender.com/ready after deployment.
 
 ## Persistence: MongoDB only
 
 MongoDB is the sole persistence backend. There is no SQLite service, volume, local database file, SQL migration, fallback or secondary source of truth.
 
-The API requires `FUTURE_MONGODB_URI` and initializes its MongoDB repositories before opening the listener. Entity/audit and identity/workspace operations use multi-document transactions, so use MongoDB Atlas or another replica-set/sharded deployment that supports transactions. A standalone MongoDB server is not sufficient.
-
-Create a dedicated Atlas database user with least-privilege permissions, enable TLS, configure the Render service's outbound network access, enable automated backups and test a restore before onboarding users.
+The API requires FUTURE_MONGODB_URI and initializes its MongoDB repositories before opening the listener. Entity/audit and identity/workspace operations use multi-document transactions, so use MongoDB Atlas or another replica-set/sharded deployment that supports transactions.
 
 ## Required environment
 
-Set these values through Render's environment configuration; never commit credentials:
+Set application secrets through Render's environment configuration; never commit credentials:
 
 | Variable | Value |
 |---|---|
-| `FUTURE_MONGODB_URI` | Atlas SRV connection URI (secret) |
-| `FUTURE_MONGODB_DATABASE` | `future` |
-| `FUTURE_MONGODB_COLLECTION` | `memory_documents` |
-| `FIREBASE_PROJECT_ID` | Firebase project ID used to verify Firebase ID tokens (`funzy-d56d7` temporarily) |
-| `FUTURE_ALLOWED_ORIGINS` | `https://future.onrender.com` |
-| `VITE_FIREBASE_*` | Public Firebase web app configuration from the Funspot registration |
-| `VITE_FIREBASE_VAPID_KEY` | Public Web Push certificate key from Firebase Console (optional until web push is enabled) |
-| `VITE_FUTURE_API_URL` | `https://future-api.onrender.com` |
+| FUTURE_MONGODB_URI | Atlas SRV connection URI (secret) |
+| FUTURE_MONGODB_DATABASE | future |
+| FUTURE_MONGODB_COLLECTION | memory_documents |
+| FIREBASE_PROJECT_ID | funzy-d56d7 temporarily |
+| FUTURE_ALLOWED_ORIGINS | https://future.onrender.com |
 
-The blueprint declares MongoDB and the Web Push VAPID key as unsupplied values. Enable Google as a sign-in provider in Firebase Authentication and add the deployed Future domain to Firebase Authentication's authorized domains. Firebase client keys/app IDs are public configuration; never add service-account JSON or signing keys to client environment variables.
-
-## Deployment sequence
-
-1. Connect `capiyo/axon` to Render.
-2. Select the authoritative `master` branch. Do not deploy the stale repository default branch `main`.
-3. Apply the root Render blueprint and provide the required MongoDB URI and Web Push VAPID key if browser notifications are enabled.
-4. Confirm the API deploy becomes healthy at `/ready`.
-5. Confirm the static site is published and the browser can reach the API.
-6. Test Firebase/Google sign-in, Firebase UID workspace provisioning, reload after API restart, chat create/read, memory operations and cross-workspace isolation.
-7. Verify Atlas backups and restore procedure.
+The Blueprint declares the MongoDB URI as an unsupplied secret. Keep Firebase service-account material and provider credentials server-side; never put them in VITE_* or EXPO_PUBLIC_* variables.
 
 ## Verification boundary
 
-A blueprint and Dockerfile do not prove production readiness. Run Rust/web/mobile builds and tests, validate the live Render deploy, perform real Firebase/Google sign-in, MongoDB failure/restart and backup/restore drills, review security and tenant isolation, and measure performance before inviting real users.
-
-Provider labels and manual agent registration do not imply live provider execution. Provider API credentials and execution require separate explicit configuration and authorization.
-
-
-Firebase is currently shared from Funspot as a temporary application-services
-dependency. Future's MongoDB URI, database, workspace data, and API remain
-independent. See [Funspot Firebase reuse](FUNSPOT_FIREBASE_REUSE.md) for the
-current Android/web app registrations, mobile environment values, push-token
-registration, and remaining FCM/APNs delivery requirements.
+A successful image push or accepted deploy hook is not proof of production readiness. Verify Render startup logs, /ready, MongoDB connectivity, Firebase token verification, provider calls, and end-to-end workflows after each deployment.
