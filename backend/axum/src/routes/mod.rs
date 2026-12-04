@@ -24,7 +24,7 @@ use tower_http::{
 };
 
 pub fn app(state: AppState) -> Router {
-    let allowed_origins = std::env::var("AXON_ALLOWED_ORIGINS")
+    let allowed_origins = std::env::var("FUTURE_ALLOWED_ORIGINS")
         .unwrap_or_default()
         .split(',')
         .filter_map(|origin| HeaderValue::from_str(origin.trim()).ok())
