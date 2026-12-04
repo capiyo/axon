@@ -297,12 +297,12 @@ fn placeholder_key(value: &str) -> bool {
 
 fn env_key_name(provider_id: &str) -> Option<&'static str> {
     match provider_id.to_ascii_lowercase().as_str() {
-        "openrouter" | "openrouter-1" => Some("OPENROUTER_API_KEY"),
-        "groq" | "groq-1" => Some("GROQ_API_KEY"),
-        "gemini" | "google-ai-studio" | "google-ai-studio-1" => Some("GEMINI_API_KEY"),
-        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("NVIDIA_API_KEY"),
-        "mistral" | "mistral-1" => Some("MISTRAL_API_KEY"),
-        "cerebras" | "cerebras-1" => Some("CEREBRAS_API_KEY"),
+        "openrouter" | "openrouter-1" => Some("FUTURE_AGENT_OPENROUTER_API_KEY"),
+        "groq" | "groq-1" => Some("FUTURE_AGENT_GROQ_API_KEY"),
+        "gemini" | "google-ai-studio" | "google-ai-studio-1" => Some("FUTURE_AGENT_GEMINI_API_KEY"),
+        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("FUTURE_AGENT_NVIDIA_API_KEY"),
+        "mistral" | "mistral-1" => Some("FUTURE_AGENT_MISTRAL_API_KEY"),
+        "cerebras" | "cerebras-1" => Some("FUTURE_AGENT_CEREBRAS_API_KEY"),
         _ => None,
     }
 }
