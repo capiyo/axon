@@ -616,6 +616,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setBusy(true);
     setError("");
     try {
+      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content.slice(0, 1000) ?? chatDetail?.chat.title ?? "Current session";
+      if (!latestPrompt.trim()) throw new Error("Send a prompt in this chat before preparing agent context.");
       const result = await api<HandoverContext>(
         `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory/handover`,
         {
@@ -635,7 +637,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       );
       setHandover(result);
       setProgressiveContext(null);
-      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content.slice(0, 1000) ?? chatDetail?.chat.title ?? "Current session";
       const connectedContext = await api<AgentSessionMemoryContext>(
         `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${result.session_id}/context`,
         {
@@ -671,8 +672,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             heads: 2,
             tags: [],
             dependency_ids: [],
-            limit: 10,
-            query_text: latestPrompt
+            limit: 10
           })
         }
       );
