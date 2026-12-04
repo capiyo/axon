@@ -259,33 +259,35 @@ impl MemoryEpochCoordinator {
         ];
         for (collection, keys) in unique_indexes {
             let documents = self.backend.collection::<Document>(collection);
-            let mut existing_indexes = documents.list_indexes(None).await?;
+            let existing_collections = self.backend.database().list_collection_names(None).await?;
             let mut matching_non_unique_name = None;
 
-            while let Some(existing) = existing_indexes.try_next().await? {
-                if existing.keys != keys {
-                    continue;
-                }
-                let is_unique = existing.options.as_ref()
-                    .and_then(|options| options.unique)
-                    .unwrap_or(false);
-                if is_unique {
-                    matching_non_unique_name = None;
+            if existing_collections.iter().any(|name| name == collection) {
+                let mut existing_indexes = documents.list_indexes(None).await?;
+                while let Some(existing) = existing_indexes.try_next().await? {
+                    if existing.keys != keys {
+                        continue;
+                    }
+                    let is_unique = existing.options.as_ref()
+                        .and_then(|options| options.unique)
+                        .unwrap_or(false);
+                    if !is_unique {
+                        matching_non_unique_name = existing.options.and_then(|options| options.name);
+                    }
                     break;
                 }
-                matching_non_unique_name = existing.options.and_then(|options| options.name);
-                break;
             }
 
             if let Some(index_name) = matching_non_unique_name {
                 // A non-unique index may be upgraded only if the existing data
-                // already satisfies the intended workspace sequence constraint.
+                // already satisfies the intended compound-key constraint.
+                let mut grouped_fields = Document::new();
+                for (field, _) in &keys {
+                    grouped_fields.insert(field, format!("${field}"));
+                }
                 let mut duplicates = documents.aggregate(vec![
                     doc! { "$group": {
-                        "_id": {
-                            "workspace_id": "$workspace_id",
-                            "sequence": "$sequence"
-                        },
+                        "_id": grouped_fields,
                         "count": { "$sum": 1 }
                     }},
                     doc! { "$match": { "count": { "$gt": 1 } } },
