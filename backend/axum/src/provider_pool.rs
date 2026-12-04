@@ -886,7 +886,7 @@ pub async fn reload_providers(
 
 impl ProviderFile {
     pub fn load() -> Result<LoadedProviderFile, ProviderConfigError> {
-        let path = env::var_os("AXON_PROVIDERS_FILE")
+        let path = env::var_os("FUTURE_PROVIDERS_FILE")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("config/providers.json"));
         Self::load_from_path(&path)
