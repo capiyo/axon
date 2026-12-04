@@ -32,7 +32,7 @@ assignments exist, Future starts the execution pipeline in the background:
 The selected `ModelRecord.model_name` and `ModelProvider.base_url` are used for the actual
 provider call; execution no longer silently substitutes a provider's default model. Credentials
 are resolved server-side using `ModelProvider.api_key_env`, or
-`AXON_AGENT_<NORMALIZED_PROVIDER_NAME>_API_KEY` when no explicit variable is configured.
+`FUTURE_AGENT_<NORMALIZED_PROVIDER_NAME>_API_KEY` when no explicit variable is configured.
 
 The execution adapter currently supports Anthropic Messages and OpenAI-compatible Chat
 Completions endpoints. A provider using a different wire protocol needs its own adapter before
