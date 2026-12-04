@@ -20,7 +20,7 @@ rs.initiate()
 
 ## 2. Configure and start the API
 
-Copy `backend/axum/.env.example` to `backend/axum/.env` or export the variables in your shell. Never commit the real file.
+Copy `backend/axum/.env.example` to `backend/axum/.env`. The Rust API loads that file automatically when started from the repository root; hosted environments should inject the same names through their secret manager. Never commit the real file.
 
 Required values:
 
@@ -31,7 +31,10 @@ FUTURE_MONGODB_DATABASE=future
 FUTURE_MONGODB_COLLECTION=memory_documents
 FIREBASE_PROJECT_ID=funzy-d56d7
 FUTURE_ENABLE_SIMULATOR=false
+FUTURE_PROVIDERS_FILE=config/providers.json
 ```
+
+The checked-in provider manifest registers OpenAI, DeepSeek, Gemini, Groq, Kimi, Mistral and OpenRouter. Set each `FUTURE_AGENT_<PROVIDER>_API_KEY` to activate that provider; its model and base URL can be overridden with the matching `_MODEL` and `_BASE_URL` variables. Provider startup canaries send a small test request, so only configure keys you intend to use.
 
 Then run from the repository root:
 
