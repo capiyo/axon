@@ -44,7 +44,7 @@ FUTURE_AGENT_<PROVIDER_SLUG>_MODEL=...
 FUTURE_AGENT_<PROVIDER_SLUG>_BASE_URL=...
 ```
 
-The model registry may instead provide a provider's `api_key_env`; that environment variable is read by the runtime. Provider/model records do not contain secrets.
+The model registry may instead provide a provider's `api_key_env`; configure that value with a `FUTURE_`-prefixed environment variable. The built-in provider aliases use `FUTURE_AGENT_OPENROUTER_API_KEY`, `FUTURE_AGENT_GROQ_API_KEY`, `FUTURE_AGENT_GEMINI_API_KEY`, `FUTURE_AGENT_NVIDIA_API_KEY`, `FUTURE_AGENT_MISTRAL_API_KEY`, or `FUTURE_AGENT_CEREBRAS_API_KEY`. Provider/model records do not contain secrets.
 
 Model discovery is deliberately restricted to explicitly registered, active providers with `discovery_enabled` and configured JSON catalog endpoints. It does not crawl arbitrary websites, enumerate private accounts, scrape logged-in sessions, or automatically trust discovered models. Discovered models enter the Candidate state and require evaluation/explicit approval before assignment. A catalog endpoint is an integration contract, not proof that the provider's inference API is configured or reachable.
 
