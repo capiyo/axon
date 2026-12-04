@@ -353,30 +353,52 @@ impl MemoryEpochCoordinator {
             "id": input.message_id, "chat_id": input.chat_id, "role": role,
             "content": content, "created_at": created_at, "source_kind": "chat_message"
         }).to_string();
-        let sequence = self.next_sequence(input.workspace_id).await?;
-        let record = IndexedMemory {
-            id: format!("{}:chat_message", input.message_id),
-            memory_id: input.message_id.to_string(),
-            workspace_id: input.workspace_id.to_string(),
-            chat_id: input.chat_id.to_string(),
-            task_id: None, project_id: None, owner_agent_id: None, owner_user_id: owner.clone(),
-            visibility: "agent_private".into(), status: "approved".into(),
-            vector: input.vector.clone(), payload_json, tags: input.tags,
-            dependency_ids: input.dependency_ids, outcome_score: 0.5,
-            evidence_score: input.evidence_score, source_event_sequence: sequence,
-            source_kind: "chat_message".into(), indexed_at: Utc::now(),
+        let record_id = format!("{}:chat_message", input.message_id);
+        let existing = self.backend.collection::<IndexedMemory>("memory_vector_index")
+            .find_one(doc! { "_id": &record_id }, None).await?;
+        let unchanged = existing.as_ref().is_some_and(|record| {
+            record.workspace_id == input.workspace_id.to_string()
+                && record.chat_id == input.chat_id.to_string()
+                && record.owner_user_id == owner
+                && record.status == "approved"
+                && record.vector.model_version == input.vector.model_version
+                && record.vector.values == input.vector.values
+                && record.payload_json == payload_json
+                && record.tags == input.tags
+                && record.dependency_ids == input.dependency_ids
+                && (record.evidence_score - input.evidence_score).abs() <= f32::EPSILON
+        });
+        let sequence = if unchanged {
+            existing.as_ref().map(|record| record.source_event_sequence)
+                .ok_or(MemoryArchitectureError::InvalidMetadata)?
+        } else {
+            self.next_sequence(input.workspace_id).await?
         };
-        self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record.clone()).await?;
-        self.backend.insert_one("memory_index_events", MemoryIndexEvent {
-            id: Uuid::new_v4().to_string(),
-            workspace_id: input.workspace_id.to_string(),
-            sequence,
-            memory_id: input.message_id.to_string(),
-            source_kind: "chat_message".into(),
-            actor_user_id: actor_user_id.to_string(),
-            event_type: "chat_message_indexed".into(),
-            occurred_at: Utc::now(),
-        }).await?;
+        if !unchanged {
+            let record = IndexedMemory {
+                id: record_id.clone(),
+                memory_id: input.message_id.to_string(),
+                workspace_id: input.workspace_id.to_string(),
+                chat_id: input.chat_id.to_string(),
+                task_id: None, project_id: None, owner_agent_id: None, owner_user_id: owner.clone(),
+                visibility: "agent_private".into(), status: "approved".into(),
+                vector: input.vector.clone(), payload_json, tags: input.tags.clone(),
+                dependency_ids: input.dependency_ids.clone(), outcome_score: 0.5,
+                evidence_score: input.evidence_score, source_event_sequence: sequence,
+                source_kind: "chat_message".into(), indexed_at: Utc::now(),
+            };
+            self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record).await?;
+            self.backend.insert_one("memory_index_events", MemoryIndexEvent {
+                id: Uuid::new_v4().to_string(),
+                workspace_id: input.workspace_id.to_string(),
+                sequence,
+                memory_id: input.message_id.to_string(),
+                source_kind: "chat_message".into(),
+                actor_user_id: actor_user_id.to_string(),
+                event_type: "chat_message_indexed".into(),
+                occurred_at: Utc::now(),
+            }).await?;
+        }
 
         // Rebuild the complete session relationship map from every indexed
         // prompt in this chat. The owner and model version are part of the
