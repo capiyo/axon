@@ -1036,10 +1036,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
             <section className="panel qoin-memory-panel">
               <div className="panel-heading">
-                <div><span className="kicker">05 · QOIN × FUTURE</span><h3>Market-aware historical memory</h3></div>
+                <div><span className="kicker">05 · QOIN × FUTURE</span><h3>Qoin market-state bridge</h3></div>
                 <span className="count">QKV + QOIN VECTOR</span>
               </div>
-              <p className="muted">Qoin supplies its six-dimensional attended market-state vector. Future uses it as the query/key context for historical decisions; it is a market-state vector, not a text embedding.</p>
+              <p className="muted">Qoin's market vector remains a separate financial signal used when indexing market decisions. Agent handover and chat-history retrieval use embeddings generated from the actual session prompt, so market vectors never enter the memory embedding pipeline.</p>
               <div className="qoin-bridge-controls">
                 <label>Market symbol<input value={qoinSymbol} onChange={event => { setQoinSymbol(event.target.value.toUpperCase()); setQoinVector(null); setHandover(null); setProgressiveContext(null); setSessionContext(null); }} maxLength={32} placeholder="BTCUSDT" /></label>
                 <button type="button" disabled={busy || !qoinSymbol.trim()} onClick={() => void loadQoinVector()}>{busy ? "Loading…" : "Load latest Qoin vector"}</button>
