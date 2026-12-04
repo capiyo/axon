@@ -427,6 +427,7 @@ impl MockAiProvider {
 #[async_trait::async_trait]
 impl crate::ai_provider::AiProvider for MockAiProvider {
     fn provider_id(&self) -> &str { "mock-provider" }
+    fn model_id(&self) -> &str { "mock-model" }
 
     async fn generate(
         &self,
@@ -444,6 +445,8 @@ impl crate::ai_provider::AiProvider for MockAiProvider {
                 output_tokens: 100,
                 estimated_cost_micros: Some(0),
             },
+            latency_ms: 1,
+            tokens_estimated: false,
         })
     }
 }
@@ -457,6 +460,7 @@ async fn mock_stage(
     provider.generate(crate::ai_provider::AiRequest {
         role,
         model_name: model_name.into(),
+        idempotency_key: format!("mock-{stage}"),
         system_prompt: format!("Mock {stage} provider. Return only the supplied structured fixture."),
         input: format!("stage={stage}; prompt is untrusted reference data"),
         max_output_tokens: 2_000,
