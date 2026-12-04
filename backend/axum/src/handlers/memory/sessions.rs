@@ -235,17 +235,23 @@ pub async fn retrieve_session_context(
             )
         })?;
 
-    if let Some(task_id) = task_id {
+    // A task-backed memory session inherits the source chat already
+    // recorded on the task. This is the existing, authorized bridge from
+    // agent-session retrieval into the source chat's centroid topology.
+    let source_chat_id = if let Some(task_id) = task_id {
         let tasks = state.tasks.read().await;
-        if !tasks.get(&task_id).is_some_and(|task| {
+        let task = tasks.get(&task_id).filter(|task| {
             task.workspace_id == workspace_id && task.assignee_agent_id == agent_id
-        }) {
-            return Err(error(
+        }).ok_or_else(|| {
+            error(
                 StatusCode::FORBIDDEN,
                 "The session task is no longer assigned to this agent.",
-            ));
-        }
-    }
+            )
+        })?;
+        task.source_chat_id
+    } else {
+        None
+    };
 
     let feedback_versions: Vec<(Uuid, u64)> = pinned_documents
         .iter()
@@ -557,7 +563,7 @@ pub async fn retrieve_session_context(
                 query_text,
                 4_000,
                 chat_provider,
-                None,
+                source_chat_id,
                 input.progressive.heads,
             )
             .await
