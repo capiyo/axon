@@ -28,4 +28,5 @@ key.properties
 
 # Provider credentials are supplied locally and must never be committed
 providers.json
+!backend/axum/config/providers.json
 config/*.local.json
