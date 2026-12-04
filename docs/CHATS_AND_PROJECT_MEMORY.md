@@ -51,6 +51,6 @@ When a task references `source_chat_id`, creation verifies that the conversation
 
 ## Runtime authority
 
-- Persistence: MongoDB is required by `backend/axum/src/main.rs` through `AXON_MONGODB_URI`; the runtime wires MongoDB repositories for entities, chats, memory documents and agent memory.
+- Persistence: MongoDB is required by `backend/axum/src/main.rs` through `FUTURE_MONGODB_URI`; the runtime wires MongoDB repositories for entities, chats, memory documents and agent memory.
 - Authentication: Firebase ID tokens are verified by `FirebaseVerifier`, initialized from `FIREBASE_PROJECT_ID` in `main.rs`. Firebase push delivery uses the configured service account when enabled.
 - The previous SQLite transaction wording was stale and has been removed. No SQLite runtime is introduced by this implementation.
