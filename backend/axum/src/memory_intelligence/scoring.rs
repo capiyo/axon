@@ -210,10 +210,10 @@ impl QoinScoringConfig {
         }
 
         let mut config = Self::default();
-        if let Some(value) = read_weight("AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT")? {
+        if let Some(value) = read_weight("FUTURE_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT")? {
             config.geometry_neighbour_weight = value;
         }
-        if let Some(value) = read_weight("AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST")? {
+        if let Some(value) = read_weight("FUTURE_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST")? {
             config.geometry_neighbour_max_boost = value;
         }
         config.validate()?;
