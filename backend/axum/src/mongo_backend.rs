@@ -223,6 +223,19 @@ impl MongoBackend {
     }
 
     async fn ensure_indexes(&self) -> Result<(), MongoBackendError> {
+        // Keep each domain's bootstrap future small. A single future containing
+        // every index operation can exhaust the Windows thread stack before
+        // MongoDB receives the first createIndex request.
+        self.ensure_core_indexes().await?;
+        self.ensure_chat_event_indexes().await?;
+        self.ensure_agent_memory_indexes().await?;
+        self.ensure_explore_indexes().await?;
+        self.ensure_model_registry_indexes().await?;
+        Ok(())
+    }
+
+    async fn ensure_core_indexes(&self) -> Result<(), MongoBackendError> {
+        tracing::info!(phase = "ensure_core_indexes", "MongoDB index bootstrap phase started");
         // Stable natural keys make retryable writes idempotent across restarts.
         self.ensure_index("entities", doc! { "kind": 1, "id": 1 }, true)
             .await?;
@@ -321,6 +334,12 @@ impl MongoBackend {
         )
         .await?;
 
+        tracing::info!(phase = "ensure_core_indexes", "MongoDB index bootstrap phase completed");
+        Ok(())
+    }
+
+    async fn ensure_chat_event_indexes(&self) -> Result<(), MongoBackendError> {
+        tracing::info!(phase = "ensure_chat_event_indexes", "MongoDB index bootstrap phase started");
         // Chat and long-term memory collections.
         self.ensure_index(
             "chats",
@@ -386,6 +405,12 @@ impl MongoBackend {
         self.ensure_index("resume_brief_cache", doc! { "chat_id": 1 }, true)
             .await?;
 
+        tracing::info!(phase = "ensure_chat_event_indexes", "MongoDB index bootstrap phase completed");
+        Ok(())
+    }
+
+    async fn ensure_agent_memory_indexes(&self) -> Result<(), MongoBackendError> {
+        tracing::info!(phase = "ensure_agent_memory_indexes", "MongoDB index bootstrap phase started");
         self.ensure_index("agent_memories", doc! { "workspace_id": 1, "id": 1 }, true)
             .await?;
         self.ensure_index(
@@ -469,6 +494,12 @@ impl MongoBackend {
         )
         .await?;
 
+        tracing::info!(phase = "ensure_agent_memory_indexes", "MongoDB index bootstrap phase completed");
+        Ok(())
+    }
+
+    async fn ensure_explore_indexes(&self) -> Result<(), MongoBackendError> {
+        tracing::info!(phase = "ensure_explore_indexes", "MongoDB index bootstrap phase started");
         // Explore/community and model-registry collections.
         self.ensure_index("agent_listings", doc! { "agent_id": 1 }, true)
             .await?;
@@ -598,6 +629,12 @@ impl MongoBackend {
         )
         .await?;
 
+        tracing::info!(phase = "ensure_explore_indexes", "MongoDB index bootstrap phase completed");
+        Ok(())
+    }
+
+    async fn ensure_model_registry_indexes(&self) -> Result<(), MongoBackendError> {
+        tracing::info!(phase = "ensure_model_registry_indexes", "MongoDB index bootstrap phase started");
         self.ensure_index("model_providers", doc! { "id": 1 }, true)
             .await?;
         self.ensure_index("models", doc! { "id": 1 }, true).await?;
@@ -625,7 +662,9 @@ impl MongoBackend {
             .await?;
         Ok(())
     }
-
+        tracing::info!(phase = "ensure_model_registry_indexes", "MongoDB index bootstrap phase completed");
+        Ok(())
+    }
     async fn ensure_index(
         &self,
         collection: &'static str,
