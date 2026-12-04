@@ -31,10 +31,10 @@ The configured OpenAI-compatible embedding provider polls its `/models` catalog 
 
 When vectors are actually persisted, the geometry worker discovers their exact model-version namespace and promotes that entry to `observed_vectors`, recording provider namespace, model name, observed vector dimension, semantic eligibility, and first/last-seen timestamps. Existing vector partitions are also registered on the first worker pass after this catalog is introduced.
 
-The configured OpenAI-compatible embedding provider uses the `openai-compatible:{model}` version namespace and is automatically recognized as a semantic embedding space. A model becomes an active vector space only when explicitly selected by `AXON_EMBEDDING_MODEL` and its vectors are indexed; each model version then receives its own independent chat centroids and topology. It does not need a manually maintained geometry allowlist. Other provider namespaces require an exact opt-in entry in `AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS`:
+The configured OpenAI-compatible embedding provider uses the `openai-compatible:{model}` version namespace and is automatically recognized as a semantic embedding space. A model becomes an active vector space only when explicitly selected by `FUTURE_EMBEDDING_MODEL` and its vectors are indexed; each model version then receives its own independent chat centroids and topology. It does not need a manually maintained geometry allowlist. Other provider namespaces require an exact opt-in entry in `FUTURE_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS`:
 
 ```env
-AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS=local:approved-embedder,custom-provider:approved-model
+FUTURE_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS=local:approved-embedder,custom-provider:approved-model
 ```
 
 The allowlist defaults to empty for unknown providers. Lexical feature-hashing versions are always excluded, even if accidentally listed. Lexical vectors may produce per-chat centroids, but they never produce cross-chat edges, clusters, or coordinates.
@@ -76,7 +76,7 @@ The handler defaults to the currently configured vector provider's exact model v
 
 **TESTED:** Chat-history retrieval now reads the exact `workspace_id` + `owner_id` + `model_version` partition from `embedding_stats`, `chat_centroids`, and `chat_edges`. It applies similarity-weighted neighbour relevance only when that partition is marked `neural_eligible`, and only for edge endpoints with a persisted centroid. Lexical feature-hashing model versions bypass geometry propagation. Missing stats, centroids, or edges preserve the existing QKV/freshness ranking.
 
-The boost is bounded by `AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` (default `0.10`) and `AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST` (default `0.08`). Both values are part of the Qoin scoring-policy hash. The exact source partition is enforced both by the MongoDB query and by the pure scoring helper.
+The boost is bounded by `FUTURE_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` (default `0.10`) and `FUTURE_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST` (default `0.08`). Both values are part of the Qoin scoring-policy hash. The exact source partition is enforced both by the MongoDB query and by the pure scoring helper.
 
 **TESTED command evidence:** GitHub Actions run [47143100179](https://github.com/capiyo/axon/actions/runs/47143100179), commit `df3742233cc414b328f06e5770b3f623289bd322): Rust format, workspace check, Clippy and workspace tests passed. This is not a live MongoDB validation.
 
@@ -94,6 +94,6 @@ Queue items are scoped to the source workspace, chat owner and chat; enqueue rec
 
 **TESTED on master:** MemoryStore::retrieve_chat_history builds query-scored chat candidates from QKV attention and applies the bounded geometry-neighbour relevance boost before final hit ranking. The geometry reader first checks embedding_stats.neural_eligible, then reads chat_centroids and chat_edges with the exact workspace_id, owner_id and model_version partition. Edges only contribute when both endpoint chats have centroids in that same partition. Similarity-weighted scores from chats that already matched the query contribute a bounded boost to related candidates.
 
-Lexical model versions return no geometry boost. The configured weight and maximum boost are part of the Qoin scoring-policy hash and are controlled by AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT (default 0.10) and AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST (default 0.08). Setting either to zero now returns an empty boost map before geometry collection reads. Cluster-membership scoring remains optional and is not enabled.
+Lexical model versions return no geometry boost. The configured weight and maximum boost are part of the Qoin scoring-policy hash and are controlled by FUTURE_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT (default 0.10) and FUTURE_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST (default 0.08). Setting either to zero now returns an empty boost map before geometry collection reads. Cluster-membership scoring remains optional and is not enabled.
 
 Tests cover neural-edge boost, lexical exclusion, workspace/owner/model-version isolation, disabled-feature ranking stability and scoring-policy hash changes. No frontend geometry view is claimed here; that remains Slice 8.
