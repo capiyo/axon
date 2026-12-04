@@ -16,7 +16,7 @@ declare global { interface Window { google?: any } }
 
 import type {
   Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage,
-  ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext,
+  ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, AgentSessionMemoryContext,
   QoinMemoryIndexReceipt, ChatGeometrySnapshot, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage
 } from "../../../../packages/contracts/src";
 
@@ -137,6 +137,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [handoverTaskId, setHandoverTaskId] = useState("");
   const [handover, setHandover] = useState<HandoverContext | null>(null);
   const [progressiveContext, setProgressiveContext] = useState<ProgressiveMemoryContext | null>(null);
+  const [sessionContext, setSessionContext] = useState<AgentSessionMemoryContext | null>(null);
   const [qoinNotice, setQoinNotice] = useState("");
 
   async function refreshWorkspaces() {
@@ -411,6 +412,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setQoinVector(null);
       setHandover(null);
       setProgressiveContext(null);
+      setSessionContext(null);
       setQoinNotice("");
       setSelectedArtifactIds([]);
       setResponseDrafts({});
@@ -633,6 +635,23 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       );
       setHandover(result);
       setProgressiveContext(null);
+      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content ?? chatDetail?.chat.title ?? "Current session";
+      const connectedContext = await api<AgentSessionMemoryContext>(
+        `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${result.session_id}/context`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            query: qoinVector.vector,
+            heads: 2,
+            tags: [`symbol:${qoinVector.symbol}`],
+            dependency_ids: [],
+            limit: 10,
+            query_text: latestPrompt
+          })
+        }
+      );
+      setSessionContext(connectedContext);
+      setProgressiveContext(connectedContext.progressive);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not prepare agent memory context.");
     } finally { setBusy(false); }
@@ -643,8 +662,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setBusy(true);
     setError("");
     try {
-      const result = await api<ProgressiveMemoryContext>(
-        `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${handover.session_id}/progressive`,
+      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content ?? chatDetail?.chat.title ?? "Current session";
+      const result = await api<AgentSessionMemoryContext>(
+        `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${handover.session_id}/context`,
         {
           method: "POST",
           body: JSON.stringify({
@@ -652,11 +672,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             heads: 2,
             tags: [`symbol:${qoinVector.symbol}`],
             dependency_ids: [],
-            limit: 10
+            limit: 10,
+            query_text: latestPrompt
           })
         }
       );
-      setProgressiveContext(result);
+      setSessionContext(result);
+      setProgressiveContext(result.progressive);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not retrieve additional context.");
     } finally { setBusy(false); }
@@ -1020,7 +1042,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               </div>
               <p className="muted">Qoin supplies its six-dimensional attended market-state vector. Future uses it as the query/key context for historical decisions; it is a market-state vector, not a text embedding.</p>
               <div className="qoin-bridge-controls">
-                <label>Market symbol<input value={qoinSymbol} onChange={event => { setQoinSymbol(event.target.value.toUpperCase()); setQoinVector(null); setHandover(null); setProgressiveContext(null); }} maxLength={32} placeholder="BTCUSDT" /></label>
+                <label>Market symbol<input value={qoinSymbol} onChange={event => { setQoinSymbol(event.target.value.toUpperCase()); setQoinVector(null); setHandover(null); setProgressiveContext(null); setSessionContext(null); }} maxLength={32} placeholder="BTCUSDT" /></label>
                 <button type="button" disabled={busy || !qoinSymbol.trim()} onClick={() => void loadQoinVector()}>{busy ? "Loading…" : "Load latest Qoin vector"}</button>
               </div>
               {qoinNotice && <p className="qoin-notice" role="status">{qoinNotice}</p>}
@@ -1039,7 +1061,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <div className="qoin-coverage"><strong>{(handover.achieved_coverage * 100).toFixed(1)}%</strong><span>measured contribution coverage · {handover.deferred_count} deferred</span>{handover.budget_exhausted && <small>20% context budget reached before the 80% target.</small>}</div>
                 {handover.initial.map(item => <details className="handover-memory" key={item.memory_id}><summary><strong>{item.source_kind}</strong><span>Attention {(item.attention_score * 100).toFixed(1)}%</span></summary><code>{item.payload_json}</code></details>)}
                 <button type="button" className="secondary" disabled={busy || handover.deferred_count === 0} onClick={() => void retrieveMoreContext()}>Retrieve next 10 historical memories</button>
-                {progressiveContext && <div className="progressive-result"><strong>Progressive retrieval · {progressiveContext.memories.length} added · {progressiveContext.remaining_candidates} remaining</strong>{progressiveContext.memories.map(item => <details className="handover-memory" key={item.memory_id}><summary>{item.source_kind} · {(item.attention_score * 100).toFixed(1)}% attention</summary><code>{item.payload_json}</code></details>)}</div>}
+                {sessionContext && <div className="progressive-result">
+                  <strong>Connected session context · {sessionContext.chat_history.length} historical chat hits · {sessionContext.documents.length} ranked memories</strong>
+                  <small>Embedding {sessionContext.qkv_model_version} · Qoin scoring {sessionContext.qoin_scoring_version}</small>
+                  {sessionContext.chat_history.map((hit, index) => <details className="handover-memory" key={hit.message_id ?? hit.chat_id + "-" + index}><summary>{hit.source_kind} · {(hit.attention * 100).toFixed(1)}% attention · {hit.role}</summary><code>{hit.content}</code></details>)}
+                  {sessionContext.documents.map((item, index) => <details className="handover-memory" key={String((item.document as Record<string, unknown>).id ?? index)}><summary>Ranked memory · QKV {(item.qkv_attention_score * 100).toFixed(1)}%</summary><code>{JSON.stringify(item.document, null, 2)}</code>{item.qoin_reasons.map((reason, reasonIndex) => <small key={reasonIndex}>{reason}</small>)}</details>)}
+                  {sessionContext.documents_truncated && <small>Memory context was bounded to {sessionContext.document_context_bytes_used} bytes.</small>}
+                </div>}{progressiveContext && <div className="progressive-result"><strong>Progressive retrieval · {progressiveContext.memories.length} added · {progressiveContext.remaining_candidates} remaining</strong>{progressiveContext.memories.map(item => <details className="handover-memory" key={item.memory_id}><summary>{item.source_kind} · {(item.attention_score * 100).toFixed(1)}% attention</summary><code>{item.payload_json}</code></details>)}</div>}
               </div>}
             </section>
 
