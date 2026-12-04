@@ -143,7 +143,7 @@ pub struct ChatGeometryWorker {
 
 impl ChatGeometryWorker {
     pub fn from_environment(backend: MongoBackend) -> Self {
-        let neural_model_versions = std::env::var("AXON_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS")
+        let neural_model_versions = std::env::var("FUTURE_CHAT_GEOMETRY_NEURAL_MODEL_VERSIONS")
             .unwrap_or_default()
             .split(',')
             .map(str::trim)
