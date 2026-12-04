@@ -4,7 +4,7 @@
 //! configuration. They are never stored in Agent records, returned to clients, or audited.
 //! The adapter implements the OpenAI Chat Completions wire format; compatible
 //! gateways can be used for hosted or self-managed agents.
-use crate::providers::ai::{AiProvider, AiProviderError, AiRequest, AiResponse, AiUsage};
+use crate::ai_provider::{AiProvider, AiProviderError, AiRequest, AiResponse, AiUsage};
 use reqwest::{header, Url};
 use serde::Deserialize;
 use serde_json::json;
