@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://future.axp/contracts/v1/supervisor-discussion-proposal.schema.json",
+  "title": "Supervisor specialist discussion proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "round",
+    "node_id",
+    "specialist_role",
+    "model_id",
+    "interfaces_exposed",
+    "interfaces_needed",
+    "endpoints",
+    "data_schema",
+    "auth_model",
+    "naming_conventions",
+    "assumptions",
+    "conflicts"
+  ],
+  "properties": {
+    "round": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2
+    },
+    "node_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "specialist_role": {
+      "enum": [
+        "frontend",
+        "backend",
+        "design",
+        "database_schema",
+        "security",
+        "generic"
+      ]
+    },
+    "model_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "interfaces_exposed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "interfaces_needed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "endpoints": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "data_schema": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "auth_model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "naming_conventions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
