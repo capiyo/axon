@@ -12,7 +12,7 @@ Register a provider through the admin API. Configure only explicit HTTPS catalog
 
 - `model_discovery_url`: JSON array of model metadata.
 - `pricing_source_url`: optional JSON array of prices.
-- `api_key_env`: optional environment-variable *name*, never the key itself.
+- `api_key_env`: optional `FUTURE_`-prefixed environment-variable *name*, never the key itself. The API rejects legacy `AXON_`/`FORUM_` names.
 - `discovery_enabled`: enables the daily refresh job.
 - `rate_limit_per_minute`: minimum delay applied between provider refreshes.
 

@@ -93,7 +93,7 @@ The task-graph document owns the run lease. Atomic `find_one_and_update` claims 
 
 ## Provider configuration and stable identities (implemented, unbuilt)
 
-The provider loader reads `config/providers.json`, overridden by `AXON_PROVIDERS_FILE`. A missing file is an empty cloud-provider pool with a warning. API keys may be supplied in the local file or through the documented provider-specific environment variables; placeholder keys are skipped. Local loopback providers may omit keys. The loader never serializes or logs credentials.
+The provider loader reads `config/providers.json`, overridden by `FUTURE_PROVIDERS_FILE`. A missing file is an empty cloud-provider pool with a warning. API keys may be supplied in the local file or through the documented provider-specific environment variables; placeholder keys are skipped. Local loopback providers may omit keys. The loader never serializes or logs credentials.
 
 Each configured provider/model pair receives a deterministic UUIDv5 agent identity derived from `<provider-id>:<model-id>` under the fixed Future provider-agent namespace. The external provider id remains a string and is distinct from the agent UUID. `free_only` filters explicit models to those marked `free: true`.
 

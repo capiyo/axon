@@ -301,6 +301,9 @@ impl AgentRuntime {
             .as_deref()
             .map(str::to_owned)
             .unwrap_or_else(|| format!("FUTURE_AGENT_{slug}_API_KEY"));
+        if !crate::config::is_future_environment_name(&key_name) {
+            return Err(AgentRuntimeError::MissingConfiguration(provider.name.clone()));
+        }
         let api_key = env::var(&key_name)
             .map_err(|_| AgentRuntimeError::MissingConfiguration(provider.name.clone()))?;
         if api_key.trim().is_empty() || model.model_name.trim().is_empty() {

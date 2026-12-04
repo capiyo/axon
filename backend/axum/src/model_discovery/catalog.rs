@@ -28,6 +28,8 @@ pub enum DiscoveryError {
     SourceNotConfigured,
     #[error("provider API key environment variable is not configured")]
     MissingCredential,
+    #[error("provider API key environment variable must use the FUTURE_ namespace")]
+    InvalidCredentialEnvironment,
     #[error("configured catalog source request failed")]
     RequestFailed,
     #[error("configured catalog source returned invalid data")]
@@ -74,6 +76,9 @@ impl ConfiguredHttpCatalog {
     ) -> Result<T, DiscoveryError> {
         let mut request = self.client.get(url);
         if let Some(env_name) = &provider.api_key_env {
+            if !crate::config::is_future_environment_name(env_name) {
+                return Err(DiscoveryError::InvalidCredentialEnvironment);
+            }
             let key = std::env::var(env_name).map_err(|_| DiscoveryError::MissingCredential)?;
             request = request.bearer_auth(key);
         }

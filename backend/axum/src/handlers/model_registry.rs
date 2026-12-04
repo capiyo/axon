@@ -276,10 +276,7 @@ pub async fn create_provider(
             .is_some_and(|url| !valid_configured_url(url))
         || input.discovery_enabled && input.model_discovery_url.is_none()
         || input.api_key_env.as_deref().is_some_and(|name| {
-            name.trim().is_empty()
-                || !name
-                    .chars()
-                    .all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_')
+            !crate::config::is_future_environment_name(name)
         })
         || input.status != "active" && input.status != "disabled"
     {

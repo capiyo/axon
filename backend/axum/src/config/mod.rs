@@ -107,6 +107,18 @@ impl BackendConfig {
     }
 }
 
+/// Accept only environment-variable names in Future's namespace.
+/// This prevents registry records from reviving retired AXON_/FORUM_ settings.
+pub fn is_future_environment_name(name: &str) -> bool {
+    let Some(suffix) = name.strip_prefix("FUTURE_") else {
+        return false;
+    };
+    !suffix.is_empty()
+        && suffix.bytes().all(|byte| {
+            byte.is_ascii_uppercase() || byte.is_ascii_digit() || byte == b'_'
+        })
+}
+
 fn parse_bool(name: &'static str, value: &str) -> Result<bool, ConfigError> {
     match value.trim().to_ascii_lowercase().as_str() {
         "true" | "1" | "yes" => Ok(true),
@@ -193,6 +205,16 @@ fn parse_qoin_memory_configs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn environment_variable_names_must_use_future_namespace() {
+        assert!(is_future_environment_name("FUTURE_MONGODB_URI"));
+        assert!(is_future_environment_name("FUTURE_AGENT_OPENROUTER_API_KEY"));
+        assert!(!is_future_environment_name("AXON_MONGODB_URI"));
+        assert!(!is_future_environment_name("FORUM_PORT"));
+        assert!(!is_future_environment_name("FUTURE_"));
+        assert!(!is_future_environment_name("FUTURE_bad-name"));
+    }
 
     #[test]
     fn boolean_parser_accepts_explicit_values_and_rejects_ambiguity() {

@@ -12,7 +12,7 @@ MongoDB is Future's **only** persistence backend in development, tests that exer
 - `MongoMemoryDocumentRepository`: immutable versioned memory documents.
 - Chat memory, epoch coordination, and outbox-backed memory lifecycle records.
 
-The current production runtime does not create SQLite files, read `AXON_DATABASE_URL`, run SQL migrations, or fall back to process-local persistence when MongoDB is unavailable. In-memory maps are caches; MongoDB remains authoritative.
+The current production runtime does not create SQLite files, read `legacy SQL database variables`, run SQL migrations, or fall back to process-local persistence when MongoDB is unavailable. In-memory maps are caches; MongoDB remains authoritative.
 
 ## Environment
 
@@ -26,7 +26,7 @@ The current production runtime does not create SQLite files, read `AXON_DATABASE
 | `FUTURE_MONGODB_MAX_POOL_SIZE` | Maximum pool size | `20` |
 | `FIREBASE_PROJECT_ID` | Firebase project used for ID-token verification | required |
 | `FUTURE_QOIN_MEMORY_SCORING_CONFIG` | Optional validated versioned Qoin scoring policy JSON | built-in default |
-| `QOIN_API_URL` | Optional Qoin vector API endpoint | disabled |
+| `(removed network Qoin API setting)` | Optional Qoin vector API endpoint | disabled |
 | `FUTURE_ENABLE_SIMULATOR` | Enable simulator ingress | `false` |
 | `FUTURE_ALLOWED_ORIGINS` | Comma-separated browser origins allowed by CORS | unset |
 

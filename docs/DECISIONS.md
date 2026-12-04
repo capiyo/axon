@@ -29,7 +29,7 @@ This file is append-only. Add a new dated entry when a product or architecture d
 
 ## 2026-11-21 — Persistence foundation
 
-- SQLite is the first durable adapter behind a storage interface; MongoDB may be added later behind the same interface.
+- MongoDB is the only supported durable persistence backend. SQLite is not a runtime adapter, fallback, test database, or secondary source of truth.
 - Entity mutation and its audit event must commit atomically.
 - Audit events are append-only.
 - The database is the canonical source for durable project state; runtime maps are caches, not the source of truth.

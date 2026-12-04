@@ -1,4 +1,6 @@
-# Future Memory Data Model
+# Future Memory Data Model (historical)
+
+> **Historical document — superseded.** This document records an earlier architecture/branch state. Do not use its legacy environment names, SQLite design notes, or branch commands as current instructions. Future's current runtime uses MongoDB only and `master` is the sole authoritative development branch. See [repository state](STATE_OF_REPO.md), [MongoDB setup](MONGODB_SETUP.md), and [deployment](RENDER_DEPLOYMENT.md).
 
 ## SQLite: authoritative metadata
 
