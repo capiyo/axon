@@ -152,7 +152,7 @@ fn configured_curated_models(category: &str) -> Vec<Uuid> {
             }
         })
         .collect();
-    let key = format!("AXON_CURATED_MODELS_{suffix}");
+    let key = format!("FUTURE_CURATED_MODELS_{suffix}");
     std::env::var(key)
         .unwrap_or_default()
         .split(',')
