@@ -1527,7 +1527,7 @@ async fn execute_assigned_run(
 
     // Reuse only supervisor-accepted model work from the persistent memory
     // store. Proposed or rejected outputs never become shared workspace context.
-    let prior_work_context = if let Some(memory_store) = state.memory_store.as_ref() {
+    let mut prior_work_context = if let Some(memory_store) = state.memory_store.as_ref() {
         let retrieval = crate::memory_system::RetrievalContext {
             workspace_id: run.workspace_id,
             task_id: None,
@@ -1581,6 +1581,57 @@ async fn execute_assigned_run(
     } else {
         String::new()
     };
+
+    // When a run starts from a chat, inherit relevant history from that chat's
+    // centroid-connected component. MemoryStore enforces owner/workspace/model
+    // partitions and traverses the persisted centroid edges before QKV ranking.
+    if let (Some(source_chat_id), Some(memory_store), Some(vector_provider)) = (
+        run.source_chat_id,
+        state.memory_store.as_ref(),
+        state.memory_vector_provider.as_deref(),
+    ) {
+        let query = format!("{} {}", run.title, run.objective);
+        match memory_store
+            .retrieve_chat_history(
+                run.workspace_id,
+                run.created_by,
+                &query,
+                8_000,
+                vector_provider,
+                Some(source_chat_id),
+                4,
+            )
+            .await
+        {
+            Ok(hits) => {
+                let connected_history = hits
+                    .iter()
+                    .take(12)
+                    .map(|hit| format!(
+                        "\n<centroid-connected-chat chat_id=\"{}\" role=\"{}\" attention=\"{:.4}\">\n{}\n</centroid-connected-chat>",
+                        hit.chat_id,
+                        hit.role.replace('<', "").replace('>', "").replace('"', ""),
+                        hit.attention,
+                        truncate(&hit.content, 2_000),
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if !connected_history.is_empty() {
+                    prior_work_context.push_str(
+                        "\n<centroid-connected-history>\n",
+                    );
+                    prior_work_context.push_str(&connected_history);
+                    prior_work_context.push_str("\n</centroid-connected-history>\n");
+                }
+            }
+            Err(error) => tracing::warn!(
+                %error,
+                run_id = %run.id,
+                source_chat_id = %source_chat_id,
+                "centroid-connected source chat history could not be retrieved"
+            ),
+        }
+    }
 
     if run.status == SupervisorRunStatus::CollectingChecklists {
         for decision in decisions
