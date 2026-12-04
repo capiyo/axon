@@ -29,7 +29,7 @@ fn platform_admin_allowed(email: Option<&str>) -> bool {
     let Some(email) = email else {
         return false;
     };
-    std::env::var("AXON_PLATFORM_ADMIN_EMAILS")
+    std::env::var("FUTURE_PLATFORM_ADMIN_EMAILS")
         .ok()
         .is_some_and(|items| {
             items
