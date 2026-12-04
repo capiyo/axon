@@ -1,4 +1,6 @@
-# Memory Security
+# Memory Security (historical design record)
+
+> **Historical document — superseded.** This text describes an earlier SQLite/MongoDB hybrid design and is retained only as an implementation-history record. It is not an operational instruction and must not be used to configure or modify the current runtime. Future uses MongoDB as its only durable persistence backend. For current behavior, see [MongoDB setup](MONGODB_SETUP.md), [memory architecture](MEMORY_ARCHITECTURE.md), [memory security](MEMORY_SECURITY.md), and the [backend runtime guide](../backend/axum/README.md).
 
 - All memory-document creation routes pass through Firebase authentication and workspace membership checks.
 - Task-shared documents require a task in the same workspace.
