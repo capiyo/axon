@@ -100,6 +100,66 @@ fn chat_vector_scope_filter(
     }
 }
 
+/// Traverse the existing centroid edges from a source chat. Edge scope is
+/// checked again in memory, and stronger centroid relationships are visited
+/// first so the bound does not depend on MongoDB cursor order.
+fn centroid_connected_chat_ids(
+    source_chat_id: Uuid,
+    edges: &[MongoChatEdgeScopeDocument],
+    workspace_id: Uuid,
+    owner_id: Uuid,
+    model_version: &str,
+    max_chats: usize,
+) -> std::collections::BTreeSet<Uuid> {
+    let mut connected = std::collections::BTreeSet::new();
+    if max_chats == 0 {
+        return connected;
+    }
+    connected.insert(source_chat_id);
+    let mut adjacency: std::collections::HashMap<Uuid, Vec<(Uuid, f64)>> =
+        std::collections::HashMap::new();
+    for edge in edges {
+        if edge.workspace_id != workspace_id.to_string()
+            || edge.owner_id != owner_id.to_string()
+            || edge.model_version != model_version
+            || !edge.similarity.is_finite()
+            || !(0.0..=1.0).contains(&edge.similarity)
+        {
+            continue;
+        }
+        let (Ok(source), Ok(target)) = (
+            Uuid::parse_str(&edge.source_chat_id),
+            Uuid::parse_str(&edge.target_chat_id),
+        ) else {
+            continue;
+        };
+        adjacency.entry(source).or_default().push((target, edge.similarity));
+        adjacency.entry(target).or_default().push((source, edge.similarity));
+    }
+    for neighbors in adjacency.values_mut() {
+        neighbors.sort_by(|left, right| {
+            right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+        });
+    }
+    let mut frontier = std::collections::VecDeque::from([source_chat_id]);
+    while let Some(chat_id) = frontier.pop_front() {
+        if connected.len() >= max_chats {
+            break;
+        }
+        if let Some(neighbors) = adjacency.get(&chat_id) {
+            for (neighbor, _) in neighbors {
+                if connected.insert(*neighbor) {
+                    frontier.push_back(*neighbor);
+                }
+                if connected.len() >= max_chats {
+                    break;
+                }
+            }
+        }
+    }
+    connected
+}
+
 fn scope_label(value: crate::memory_system::MemoryScope) -> &'static str {
     match value {
         crate::memory_system::MemoryScope::Workspace => "workspace",
@@ -1363,36 +1423,18 @@ impl MongoMemoryRepository {
                     )
                     .await
                     .map_err(Self::db_error)?;
-                let mut adjacency: std::collections::HashMap<Uuid, Vec<Uuid>> =
-                    std::collections::HashMap::new();
+                let mut edges = Vec::new();
                 while let Some(edge) = edge_cursor.try_next().await.map_err(Self::db_error)? {
-                    let (Ok(source), Ok(target)) = (
-                        Uuid::parse_str(&edge.source_chat_id),
-                        Uuid::parse_str(&edge.target_chat_id),
-                    ) else {
-                        continue;
-                    };
-                    adjacency.entry(source).or_default().push(target);
-                    adjacency.entry(target).or_default().push(source);
+                    edges.push(edge);
                 }
-                let mut frontier = std::collections::VecDeque::from([source_chat]);
-                // Bound inherited context to the closest 64 chats in the
-                // existing centroid topology, not the entire workspace.
-                while let Some(chat_id) = frontier.pop_front() {
-                    if centroid_connected_chats.len() >= 64 {
-                        break;
-                    }
-                    if let Some(neighbors) = adjacency.get(&chat_id) {
-                        for neighbor in neighbors {
-                            if centroid_connected_chats.insert(*neighbor) {
-                                frontier.push_back(*neighbor);
-                            }
-                            if centroid_connected_chats.len() >= 64 {
-                                break;
-                            }
-                        }
-                    }
-                }
+                centroid_connected_chats = centroid_connected_chat_ids(
+                    source_chat,
+                    &edges,
+                    workspace_id,
+                    owner_id,
+                    provider.model_version(),
+                    64,
+                );
             }
         }
         let query = AttentionQuery {
@@ -1877,6 +1919,74 @@ impl MongoMemoryRepository {
     }
 }
 
+
+#[cfg(test)]
+mod centroid_traversal_tests {
+    use super::*;
+
+    fn edge(
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        model_version: &str,
+        source_chat_id: Uuid,
+        target_chat_id: Uuid,
+        similarity: f64,
+    ) -> MongoChatEdgeScopeDocument {
+        MongoChatEdgeScopeDocument {
+            workspace_id: workspace_id.to_string(),
+            owner_id: owner_id.to_string(),
+            model_version: model_version.to_owned(),
+            source_chat_id: source_chat_id.to_string(),
+            target_chat_id: target_chat_id.to_string(),
+            similarity,
+        }
+    }
+
+    #[test]
+    fn chat_twenty_reaches_chat_one_through_centroid_relationships() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let chat_twenty = Uuid::new_v4();
+        let chat_one = Uuid::new_v4();
+        let chat_seven = Uuid::new_v4();
+        let edges = vec![
+            edge(workspace, owner, "semantic-v1", chat_twenty, chat_seven, 0.91),
+            edge(workspace, owner, "semantic-v1", chat_seven, chat_one, 0.84),
+        ];
+
+        let connected = centroid_connected_chat_ids(
+            chat_twenty, &edges, workspace, owner, "semantic-v1", 64,
+        );
+
+        assert!(connected.contains(&chat_twenty));
+        assert!(connected.contains(&chat_seven));
+        assert!(connected.contains(&chat_one));
+    }
+
+    #[test]
+    fn centroid_traversal_respects_scope_and_visits_stronger_edges_first() {
+        let workspace = Uuid::new_v4();
+        let owner = Uuid::new_v4();
+        let source = Uuid::new_v4();
+        let strong = Uuid::new_v4();
+        let weak = Uuid::new_v4();
+        let foreign = Uuid::new_v4();
+        let edges = vec![
+            edge(workspace, owner, "semantic-v1", source, weak, 0.75),
+            edge(workspace, owner, "semantic-v1", source, strong, 0.98),
+            edge(Uuid::new_v4(), owner, "semantic-v1", source, foreign, 1.0),
+        ];
+
+        let connected = centroid_connected_chat_ids(
+            source, &edges, workspace, owner, "semantic-v1", 2,
+        );
+
+        assert!(connected.contains(&source));
+        assert!(connected.contains(&strong));
+        assert!(!connected.contains(&weak));
+        assert!(!connected.contains(&foreign));
+    }
+}
 
 #[cfg(test)]
 mod chat_vector_scope_tests {
