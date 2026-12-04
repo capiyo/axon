@@ -20,7 +20,7 @@ use std::{
 use thiserror::Error;
 use uuid::Uuid;
 
-pub const AXON_PROVIDER_AGENT_NAMESPACE: Uuid =
+pub const FUTURE_PROVIDER_AGENT_NAMESPACE: Uuid =
     Uuid::from_u128(0x8f1d_9b76_3a42_5c11_9e20_6d8a_4b73_c205);
 
 #[derive(Debug, Error)]
@@ -282,7 +282,7 @@ pub async fn cooldown_provider(state: &AppState, provider_id: &str, seconds: u64
 
 pub fn stable_agent_id(provider_id: &str, model_id: &str) -> Uuid {
     let name = format!("{provider_id}:{model_id}");
-    Uuid::new_v5(&AXON_PROVIDER_AGENT_NAMESPACE, name.as_bytes())
+    Uuid::new_v5(&FUTURE_PROVIDER_AGENT_NAMESPACE, name.as_bytes())
 }
 
 fn placeholder_key(value: &str) -> bool {
