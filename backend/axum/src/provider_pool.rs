@@ -297,11 +297,14 @@ fn placeholder_key(value: &str) -> bool {
 
 fn env_key_name(provider_id: &str) -> Option<&'static str> {
     match provider_id.to_ascii_lowercase().as_str() {
+        "openai" | "openai-1" => Some("FUTURE_AGENT_OPENAI_API_KEY"),
+        "deepseek" | "deepseek-1" => Some("FUTURE_AGENT_DEEPSEEK_API_KEY"),
         "openrouter" | "openrouter-1" => Some("FUTURE_AGENT_OPENROUTER_API_KEY"),
         "groq" | "groq-1" => Some("FUTURE_AGENT_GROQ_API_KEY"),
         "gemini" | "google-ai-studio" | "google-ai-studio-1" => Some("FUTURE_AGENT_GEMINI_API_KEY"),
-        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("FUTURE_AGENT_NVIDIA_API_KEY"),
+        "kimi" | "moonshot" | "kimi-1" => Some("FUTURE_AGENT_KIMI_API_KEY"),
         "mistral" | "mistral-1" => Some("FUTURE_AGENT_MISTRAL_API_KEY"),
+        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("FUTURE_AGENT_NVIDIA_API_KEY"),
         "cerebras" | "cerebras-1" => Some("FUTURE_AGENT_CEREBRAS_API_KEY"),
         _ => None,
     }
@@ -309,13 +312,16 @@ fn env_key_name(provider_id: &str) -> Option<&'static str> {
 
 fn default_base_url(provider_id: &str) -> Option<&'static str> {
     match provider_id.to_ascii_lowercase().as_str() {
+        "openai" | "openai-1" => Some("https://api.openai.com/v1"),
+        "deepseek" | "deepseek-1" => Some("https://api.deepseek.com"),
         "openrouter" | "openrouter-1" => Some("https://openrouter.ai/api/v1"),
         "groq" | "groq-1" => Some("https://api.groq.com/openai/v1"),
         "gemini" | "google-ai-studio" | "google-ai-studio-1" => {
             Some("https://generativelanguage.googleapis.com/v1beta/openai")
         }
-        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("https://integrate.api.nvidia.com/v1"),
+        "kimi" | "moonshot" | "kimi-1" => Some("https://api.moonshot.ai/v1"),
         "mistral" | "mistral-1" => Some("https://api.mistral.ai/v1"),
+        "nvidia" | "nvidia-nim" | "nvidia-nim-1" => Some("https://integrate.api.nvidia.com/v1"),
         "cerebras" | "cerebras-1" => Some("https://api.cerebras.ai/v1"),
         _ => None,
     }
@@ -910,6 +916,36 @@ impl ProviderFile {
         let mut loaded = Vec::new();
         let mut warnings = Vec::new();
         for mut provider in file.providers.drain(..) {
+            // Provider-specific overrides follow the same FUTURE_AGENT_<ID>_* names
+            // documented in backend/axum/.env.example. Secrets remain process-local.
+            let env_prefix = format!(
+                "FUTURE_AGENT_{}",
+                provider.id.to_ascii_uppercase().replace('-', "_")
+            );
+            if let Ok(base_url) = env::var(format!("{env_prefix}_BASE_URL")) {
+                if !base_url.trim().is_empty() {
+                    provider.base_url = base_url;
+                }
+            }
+            if let Ok(model_id) = env::var(format!("{env_prefix}_MODEL")) {
+                if !model_id.trim().is_empty() {
+                    if let Some(model) = provider.models.first_mut() {
+                        model.id = model_id;
+                    } else {
+                        provider.models.push(ProviderModelConfig {
+                            id: model_id,
+                            roles: Vec::new(),
+                            skills: Vec::new(),
+                            context: 0,
+                            rpm: None,
+                            rpd: None,
+                            tpm: None,
+                            tpd: None,
+                            free: false,
+                        });
+                    }
+                }
+            }
             if provider.id.trim().is_empty() || !provider_ids.insert(provider.id.clone()) {
                 return Err(ProviderConfigError::DuplicateProvider(provider.id));
             }
@@ -1114,6 +1150,23 @@ mod tests {
         assert!(placeholder_key("YOUR_API_KEY"));
         assert!(placeholder_key("replace_me"));
         assert!(!placeholder_key("real-secret"));
+    }
+
+    #[test]
+    fn all_env_file_provider_names_resolve_to_keys_and_base_urls() {
+        let providers = [
+            ("openai", "FUTURE_AGENT_OPENAI_API_KEY", "https://api.openai.com/v1"),
+            ("deepseek", "FUTURE_AGENT_DEEPSEEK_API_KEY", "https://api.deepseek.com"),
+            ("gemini", "FUTURE_AGENT_GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai"),
+            ("groq", "FUTURE_AGENT_GROQ_API_KEY", "https://api.groq.com/openai/v1"),
+            ("kimi", "FUTURE_AGENT_KIMI_API_KEY", "https://api.moonshot.ai/v1"),
+            ("mistral", "FUTURE_AGENT_MISTRAL_API_KEY", "https://api.mistral.ai/v1"),
+            ("openrouter", "FUTURE_AGENT_OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"),
+        ];
+        for (id, key, base_url) in providers {
+            assert_eq!(env_key_name(id), Some(key));
+            assert_eq!(default_base_url(id), Some(base_url));
+        }
     }
 
     #[test]
