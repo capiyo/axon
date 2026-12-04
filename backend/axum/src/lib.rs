@@ -33,6 +33,7 @@ pub mod memory_architecture;
 pub mod memory_documents;
 pub mod memory_intelligence;
 pub mod memory_outbox;
+pub mod memory_indexing;
 #[path = "memory/store.rs"]
 pub mod memory_store;
 #[path = "memory/system.rs"]
