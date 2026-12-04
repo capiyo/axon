@@ -229,7 +229,8 @@ impl MongoBackend {
         self.ensure_core_indexes().await?;
         self.ensure_chat_event_indexes().await?;
         self.ensure_agent_memory_indexes().await?;
-        self.ensure_explore_indexes().await?;
+        self.ensure_explore_social_indexes().await?;
+        self.ensure_explore_collection_indexes().await?;
         self.ensure_model_registry_indexes().await?;
         Ok(())
     }
@@ -498,7 +499,7 @@ impl MongoBackend {
         Ok(())
     }
 
-    async fn ensure_explore_indexes(&self) -> Result<(), MongoBackendError> {
+    async fn ensure_explore_social_indexes(&self) -> Result<(), MongoBackendError> {
         tracing::info!(phase = "ensure_explore_indexes", "MongoDB index bootstrap phase started");
         // Explore/community and model-registry collections.
         self.ensure_index("agent_listings", doc! { "agent_id": 1 }, true)
@@ -569,7 +570,13 @@ impl MongoBackend {
             false,
         )
         .await?;
-        // Explore collections use explicit names and stable relation keys.
+
+        tracing::info!(phase = "ensure_explore_social_indexes", "MongoDB index bootstrap phase completed");
+        Ok(())
+    }
+
+    async fn ensure_explore_collection_indexes(&self) -> Result<(), MongoBackendError> {
+        tracing::info!(phase = "ensure_explore_collection_indexes", "MongoDB index bootstrap phase started");
         self.ensure_index("explore_agent_listings", doc! { "agent_id": 1 }, true)
             .await?;
         self.ensure_index("explore_agent_listings", doc! { "id": 1 }, true)
@@ -631,7 +638,6 @@ impl MongoBackend {
 
         tracing::info!(phase = "ensure_explore_indexes", "MongoDB index bootstrap phase completed");
         Ok(())
-    }
 
     async fn ensure_model_registry_indexes(&self) -> Result<(), MongoBackendError> {
         tracing::info!(phase = "ensure_model_registry_indexes", "MongoDB index bootstrap phase started");
