@@ -94,7 +94,7 @@ impl BackendConfig {
         };
 
         let (qoin_memory_scoring, qoin_algorithm_scoring) =
-            match env::var("FUTURE_QOIN_MEMORY_SCORING_CONFIG") {
+            match env::var(crate::qoin_algorithm::SCORING_CONFIG_ENV) {
                 Ok(serialized) => parse_qoin_memory_configs(&serialized)?,
                 Err(_) => (QoinScoringConfig::default(), QoinMemoryScoringConfig::default()),
             };
