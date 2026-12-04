@@ -615,7 +615,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setError("");
     try {
       const result = await api<HandoverContext>(
-        `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-context`,
+        `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory/handover`,
         {
           method: "POST",
           body: JSON.stringify({
@@ -644,7 +644,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setError("");
     try {
       const result = await api<ProgressiveMemoryContext>(
-        `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${handover.session_id}/retrieve`,
+        `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${handover.session_id}/progressive`,
         {
           method: "POST",
           body: JSON.stringify({
