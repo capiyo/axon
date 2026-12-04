@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://future.axp/contracts/v1/supervisor-deliverable-status.schema.json",
+  "title": "Supervisor deliverable status",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "node_id",
+    "key",
+    "summary",
+    "acceptance_criteria",
+    "owner_role",
+    "artifact_id",
+    "status",
+    "criteria"
+  ],
+  "properties": {
+    "node_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "key": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "owner_role": {
+      "enum": [
+        "frontend",
+        "backend",
+        "design",
+        "database_schema",
+        "security",
+        "generic"
+      ]
+    },
+    "artifact_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "status": {
+      "enum": [
+        "pending",
+        "passed",
+        "repair_required",
+        "unverifiable"
+      ]
+    },
+    "criteria": {
+      "type": "array",
+      "items": {
+        "$ref": "supervisor-deliverable-verdict.schema.json#/properties/criteria/items"
+      }
+    }
+  }
+}
