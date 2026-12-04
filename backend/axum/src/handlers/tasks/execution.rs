@@ -87,7 +87,7 @@ async fn execute_task_claimed(
     let runtime = crate::agent_runtime::AgentRuntime::from_environment(&agent.provider)
         .map_err(|_| error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "The assigned agent provider is not configured. Configure its AXON_AGENT_<PROVIDER> environment variables.",
+            "The assigned agent provider is not configured. Configure its FUTURE_AGENT_<PROVIDER> environment variables.",
         ))?;
 
     let now = Utc::now();
