@@ -2,7 +2,7 @@
 
 ## Administration boundary
 
-Platform administration is separate from workspace ownership. Configure Firebase UIDs in the server-only `AXON_ADMIN_UIDS` environment variable (comma-separated). On the first authenticated request from an allowlisted UID, Future creates a persistent `platform_admins` row and an audit event. An empty allowlist grants nobody admin access. Removing a UID from the environment immediately removes its effective admin access even if the historical row remains.
+Platform administration is separate from workspace ownership. Configure verified Firebase account emails in the server-only `FUTURE_PLATFORM_ADMIN_EMAILS` environment variable (comma-separated). The middleware grants platform-admin access only when the verified token contains an allowlisted email. An empty allowlist grants nobody admin access.
 
 All `/api/v1/admin/*` handlers independently require the server-verified platform-admin flag. Do not expose this flag or registry payloads to ordinary clients.
 
@@ -57,11 +57,11 @@ A price/version change or retirement is flagged. Approved model prices are not o
 
 All amounts below are integer micro-units of the billing currency.
 
-- `AXON_TASK_BUDGET_MICROS`: per-run estimated budget; default 2,000,000.
-- `AXON_DAILY_BUDGET_MICROS`: per-user daily reservation limit; default 10,000,000.
-- `AXON_MIN_MODEL_HISTORY_RUNS`: minimum runs before historical statistics override curated cold-start ranking; default 10.
-- `AXON_EXPLORATION_PERCENT`: low-risk Quick exploration share; default 5.
-- `AXON_CURATED_MODELS_<CATEGORY>`: comma-separated model UUIDs in preferred order (four to six per category). Example: `AXON_CURATED_MODELS_CODING`. Until a category has a four-to-six model ranking (or individual models have a stored curated rank), unranked cold-start models are not assigned.
+- `FUTURE_TASK_BUDGET_MICROS`: per-run estimated budget; default 2,000,000.
+- `FUTURE_DAILY_BUDGET_MICROS`: per-user daily reservation limit; default 10,000,000.
+- `FUTURE_MIN_MODEL_HISTORY_RUNS`: minimum runs before historical statistics override curated cold-start ranking; default 10.
+- `FUTURE_EXPLORATION_PERCENT`: low-risk Quick exploration share; default 5.
+- `FUTURE_CURATED_MODELS_<CATEGORY>`: comma-separated model UUIDs in preferred order (four to six per category). Example: `FUTURE_CURATED_MODELS_CODING`. Until a category has a four-to-six model ranking (or individual models have a stored curated rank), unranked cold-start models are not assigned.
 
 Privacy defaults to no training and no retention unless a run supplies a stricter or explicitly chosen requirement. Providers with unknown training or retention terms fail those strict filters.
 
