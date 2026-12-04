@@ -635,7 +635,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       );
       setHandover(result);
       setProgressiveContext(null);
-      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content ?? chatDetail?.chat.title ?? "Current session";
+      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content.slice(0, 1000) ?? chatDetail?.chat.title ?? "Current session";
       const connectedContext = await api<AgentSessionMemoryContext>(
         `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${result.session_id}/context`,
         {
