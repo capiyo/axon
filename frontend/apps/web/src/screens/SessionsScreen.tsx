@@ -804,17 +804,12 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setBusy(true);
     setError("");
     try {
-      const memoryRequest = qoinVector
-        ? {
-            memory_query: qoinVector.vector,
-            heads: 2,
-            tags: [`symbol:${qoinVector.symbol}`],
-            progressive_limit: 10
-          }
-        : {};
+      // The backend derives a semantic memory query from the task objective
+      // and source-chat turns. Financial Qoin market vectors are a separate
+      // domain and must never be sent as text-memory embeddings.
       await api<{ task: Task; artifact: Artifact }>(`/api/v1/tasks/${task.id}/execute`, {
         method: "POST",
-        body: JSON.stringify(memoryRequest)
+        body: JSON.stringify({})
       });
       await refreshWorkspace(selected);
       if (task.source_chat_id && activeChat === task.source_chat_id) {
