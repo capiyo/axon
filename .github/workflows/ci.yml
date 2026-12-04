@@ -64,6 +64,10 @@ jobs:
       - run: cargo check --workspace --all-targets
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
+      - name: Verify live retrieval ranking with geometry boost disabled
+        env:
+          FUTURE_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT: "0"
+        run: cargo test -p future-api --test live_mongo_chain -- --nocapture
       - name: Stop MongoDB replica set
         if: always()
         run: docker rm --force future-mongodb || true
