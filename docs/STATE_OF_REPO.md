@@ -22,12 +22,13 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 - MongoDB-backed Chats and Sessions, including transcript history, last-message previews, per-user unread counts, likes, archive state and approved project memory.
 - Chat prompts create owner-scoped, persisted supervisor runs; live stage updates, planner checklists, worker summaries, deterministic checks and independent reviews are visible inside the originating Session. Chat-linked runs remain private to their creator even in shared workspaces.
 - QKV multi-head attention is blended into the final Qoin memory rank (20% default, configurable and included in the scoring-policy hash); percentile normalization prevents softmax probability dilution as the candidate set grows.
-- Supervisor/task orchestration with persisted checkpoints, automatic bounded repair rounds and startup recovery for assigned runs, alongside manual provider handoff workflows.
+- Supervisor orchestration now includes a bounded two-round specialist discussion, immutable shared contract, specialist-specific dependency DAG, parallel dependency-ready execution, independent per-criterion checking, targeted repair, fail-closed human-review state, MongoDB checkpoints and startup recovery.
+- Supervisor run prompts, shared contracts, accepted deliverables and verdicts are persisted as versioned MongoDB memory documents and linked with workspace-scoped Qoin memory relationships; chat retrieval traces can record followed links.
 - Server-side `AgentRuntime` supports Anthropic Messages and OpenAI Chat Completions-compatible HTTP inference. Provider credentials are read from server environment and are not stored in registry records.
 - A provider-neutral `AiProvider` request/response contract exists, but supervisor execution still calls `AgentRuntime` directly; the interface is not yet the single dispatch boundary for every adapter.
 - Model registry records include abilities, categories, context limits, privacy terms, health and approval status. Discovery is limited to explicitly registered active providers and configured catalog endpoints; discovered models are candidates, not trusted or approved agents.
 - Per-task model discovery and deterministic model assignment are present.
-- Bounded supervisor task-graph primitives and unit tests have been added in `backend/axum/src/supervisor/task_graph.rs`. They validate DAG dependencies and retry state, but are not yet persisted or wired into supervisor scheduling.
+- Specialist task graphs are persisted in MongoDB, validated for dependencies/cycles/role/deliverable ownership, scheduled with bounded concurrency and retry budgets, and checkpointed under a renewable fencing lease. The chat-linked supervisor flow uses the contract-gated specialist executor rather than the legacy provider-pool recovery path.
 - React web, React Native mobile and Tauri desktop foundations.
 - Provider-neutral contracts and a Python connector for user-authorized conversation handoff.
 - Render blueprint and Docker image for API hosting.
@@ -51,17 +52,17 @@ Render's API health check uses `/ready`. The static web application is configure
 
 These items are not claimed complete merely because implementation files or deployment definitions exist:
 
-- Compile and run Rust format, Clippy and tests on the current `master` SHA; run web, mobile, desktop and Python connector CI on the same SHA. The GitHub connector did not expose a successful workflow run for the commits created during this session.
+- Complete the current master CI run on the exact integrated SHA; the new specialist-flow code is committed, but it is not TESTED until that run passes.
 - Validate Render blueprint schema and complete an actual deployment.
 - Configure Atlas replica-set deployment, network allowlist, least-privilege credentials, backups and restore test.
 - Complete real web and mobile Firebase/Google sign-in tests, including release Android signing fingerprints.
 - Exercise MongoDB outage, restart, transaction retry and data-recovery behavior.
-- Add a MongoDB-backed distributed lease with ownership/fencing for supervisor runs before running multiple API instances; current supervisor per-run mutexes coordinate work only inside one process. Existing task leases do not establish distributed supervisor-run coordination.
-- Persist and schedule general task DAG nodes with dependency-aware concurrency, idempotency, cancellation, retry budgets and crash recovery.
+- Specialist worker DAG execution now uses MongoDB owner leases, renewal and fencing for worker checkpoints/artifacts. The earlier planning/discussion stage still uses a process-local run mutex; fence the entire run lifecycle before enabling multi-instance supervisor execution.
+- Extend the persisted DAG with explicit cancellation, deadlines, compensation and end-to-end idempotency semantics; current dependency scheduling, bounded retries, recovery and fenced writes are implemented.
 - Unify provider execution behind the `AiProvider` adapter registry; add provider contract tests, rate-limit handling, usage/cost capture and budget enforcement.
 - Add governed external agent enrollment and evidence-backed capability manifests. Do not treat provider model catalog discovery as arbitrary agent discovery.
 - Add sandboxed, permissioned repository/build/test tools with retained command evidence and bounded repair integration.
-- Review workspace isolation, authorization, CORS, SSRF, rate limits, secrets, logs and abuse controls.
+- Complete the production security review for workspace isolation, authorization, CORS, SSRF, rate limits, secrets, logs and abuse controls.
 - Verify every user-facing workflow against the hosted API.
 - Complete load, latency, error-rate and operational alerting checks.
 - Memory retrieval currently includes a deterministic lexical QKV fallback when semantic embeddings are not configured; this is not a claim of managed vector search.
@@ -124,4 +125,12 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **VALIDATED:** No live MongoDB outbox-to-vector-to-geometry round-trip, real provider canary/inference call, or end-to-end second-prompt retrieval test has been performed.
 - **Not yet implemented:** bounded pre-split discussion, deliverables completion gate, full QKV+Qoin+geometry context injection and retrieval trace, MongoDB end-to-end test, and web/mobile geometry view.
 - **Provider spend gate:** No provider canary or additional inference calls were executed during this coding session. Slice 4 requires explicit authorization for the additional bounded agent-proposal calls before implementation.
+
+## Verification snapshot — 2026-12-04 specialist orchestration integration
+
+- **WRITTEN — master:** bounded specialist discussion, contract arbitration, specialist DAG, fenced worker execution, independent criterion checking, targeted repair, terminal human-review state, Qoin memory links and web/mobile deliverable status UI have been integrated from the reviewed orchestration implementation.
+- **WRITTEN — CI configuration:** Rust CI now starts a MongoDB service and exposes `FUTURE_TEST_MONGODB_URI` for Mongo-backed integration tests. The current standard Clippy command remains non-strict; historical strict-Clippy failures are not hidden or reclassified.
+- **TESTED:** pending the GitHub Actions run for the integrated master SHA. Do not claim the integration compiles or passes until all CI jobs finish successfully.
+- **VALIDATED:** not yet. No live Render revision, Atlas production data, real provider billing/inference, multi-instance lease contention, or complete mobile/web sign-in and prompt-to-accepted-deliverable journey has been exercised in production.
+- **Execution boundary:** the specialist DAG is provider-executed and independently checked; it does not grant arbitrary shell access, repository writes, production deployment, payments or destructive actions.
 
