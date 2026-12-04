@@ -317,7 +317,7 @@ fn specialist_role_label(role: crate::task_graph::SpecialistRole) -> &'static st
 /// Every model call in the new orchestration flow has a hard timeout and at
 /// most one retry. Failure remains a failure; no synthetic output is produced.
 async fn execute_structured_with_retry(
-    runtime: &AgentRuntime,
+    runtime: &dyn crate::providers::ai::AiProvider,
     system: &str,
     prompt: &str,
     idempotency_prefix: &str,
@@ -326,47 +326,43 @@ async fn execute_structured_with_retry(
     model_id: Uuid,
     node_id: Option<Uuid>,
 ) -> ApiResult<crate::agent_runtime::AgentExecutionResult> {
+    use crate::providers::ai::{AiProviderError, AiRequest, AiRole};
+
+    let role = match stage {
+        crate::supervisor::ProviderCallStage::Planner => AiRole::Planner,
+        crate::supervisor::ProviderCallStage::Discussion => AiRole::Discussion,
+        crate::supervisor::ProviderCallStage::Arbiter => AiRole::Arbiter,
+        crate::supervisor::ProviderCallStage::Worker => AiRole::Specialist,
+        crate::supervisor::ProviderCallStage::Checker => AiRole::Checker,
+    };
     for attempt in 1..=2 {
-        match runtime
-            .execute_detailed_with_timeout(
-                system,
-                prompt,
-                &format!("{idempotency_prefix}-{attempt}"),
-                std::time::Duration::from_secs(90),
-            )
-            .await
-        {
-            Ok(result) => return Ok(result),
+        let request = AiRequest {
+            role,
+            model_name: runtime.model_id().to_owned(),
+            idempotency_key: format!("{idempotency_prefix}-{attempt}"),
+            system_prompt: system.to_owned(),
+            input: prompt.to_owned(),
+            max_output_tokens: 8192,
+        };
+        match runtime.generate(request).await {
+            Ok(response) => {
+                return Ok(crate::agent_runtime::AgentExecutionResult {
+                    content: response.content,
+                    input_tokens: response.usage.input_tokens,
+                    output_tokens: response.usage.output_tokens,
+                    tokens_estimated: response.tokens_estimated,
+                    latency_ms: response.latency_ms,
+                    rate_limit: None,
+                });
+            }
             Err(error) => {
                 let (failure_kind, retryable) = match error {
-                    crate::agent_runtime::ProviderError::Timeout => (
-                        crate::supervisor::ProviderFailureKind::Timeout,
-                        true,
-                    ),
-                    crate::agent_runtime::ProviderError::RateLimited { .. } => (
-                        crate::supervisor::ProviderFailureKind::RateLimited,
-                        true,
-                    ),
-                    crate::agent_runtime::ProviderError::ServerError => (
-                        crate::supervisor::ProviderFailureKind::ServerError,
-                        true,
-                    ),
-                    crate::agent_runtime::ProviderError::Unauthorized => (
-                        crate::supervisor::ProviderFailureKind::Authentication,
-                        false,
-                    ),
-                    crate::agent_runtime::ProviderError::ContextTooLong => (
-                        crate::supervisor::ProviderFailureKind::InvalidRequest,
-                        false,
-                    ),
-                    crate::agent_runtime::ProviderError::Malformed => (
-                        crate::supervisor::ProviderFailureKind::InvalidStructuredOutput,
-                        true,
-                    ),
-                    crate::agent_runtime::ProviderError::Other(_) => (
-                        crate::supervisor::ProviderFailureKind::ProviderError,
-                        true,
-                    ),
+                    AiProviderError::Timeout => (crate::supervisor::ProviderFailureKind::Timeout, true),
+                    AiProviderError::RateLimited { .. } => (crate::supervisor::ProviderFailureKind::RateLimited, true),
+                    AiProviderError::Unavailable => (crate::supervisor::ProviderFailureKind::ServerError, true),
+                    AiProviderError::Unauthorized => (crate::supervisor::ProviderFailureKind::Authentication, false),
+                    AiProviderError::ContextTooLong | AiProviderError::Rejected(_) => (crate::supervisor::ProviderFailureKind::InvalidRequest, false),
+                    AiProviderError::InvalidResponse => (crate::supervisor::ProviderFailureKind::InvalidStructuredOutput, true),
                 };
                 if retryable && attempt == 1 {
                     tokio::time::sleep(std::time::Duration::from_millis(350)).await;
