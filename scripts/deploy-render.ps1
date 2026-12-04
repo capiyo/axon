@@ -44,18 +44,32 @@ try {
     Assert-NativeSuccess "Creating isolated build worktree"
     $WorktreeAdded = $true
 
-    Write-Step "Building the same Future API target used by the Render Dockerfile."
-    & cargo build --release --manifest-path (Join-Path $BuildRoot "backend/axum/Cargo.toml") --bin future-api --target-dir (Join-Path $BuildRoot "target")
+    $TargetDir = Join-Path $BuildRoot "target"
+    Write-Step "Building the Future API release target for the local Windows host."
+    & cargo build --release --manifest-path (Join-Path $BuildRoot "backend/axum/Cargo.toml") --bin future-api --target-dir $TargetDir
     Assert-NativeSuccess "Local Future API release build"
 
-    $binaryPath = Join-Path $BuildRoot "target/release/future-api"
-    if (-not (Test-Path $binaryPath)) {
-        throw "Cargo reported success but the future-api release binary was not found."
+    # Windows appends .exe to executable targets; Linux (Render's Docker builder) does not.
+    $binaryCandidates = @(
+        (Join-Path $TargetDir "release/future-api.exe"),
+        (Join-Path $TargetDir "release/future-api")
+    )
+    $binaryPath = $binaryCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+
+    if ([string]::IsNullOrWhiteSpace($binaryPath)) {
+        $releaseDir = Join-Path $TargetDir "release"
+        $artifacts = if (Test-Path $releaseDir) {
+            (Get-ChildItem -LiteralPath $releaseDir -File | Select-Object -ExpandProperty Name) -join ", "
+        } else {
+            "<release directory missing>"
+        }
+        throw "Cargo succeeded but neither future-api.exe nor future-api exists in '$releaseDir'. Files found: $artifacts"
     }
 
     Write-Host ""
-    Write-Host "Local release build passed for commit $commitSha." -ForegroundColor Green
-    Write-Host "Render will build the Docker image from this GitHub master commit; no GHCR token or local image push is used." -ForegroundColor Green
+    Write-Host "Local release build verified: $binaryPath" -ForegroundColor Green
+    Write-Host "Source commit: $commitSha" -ForegroundColor Green
+    Write-Host "Render will independently build the Linux Docker image from this same master commit." -ForegroundColor Green
 
     if ([string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
         $RenderDeployHookUrl = Read-Host "Render future-api deploy hook URL (press Enter to rely on Render auto-deploy)"
@@ -76,8 +90,6 @@ try {
     else {
         Write-Host "No deploy hook supplied. Render's master-branch auto-deploy will handle commits automatically." -ForegroundColor Yellow
     }
-
-    Write-Host "Source commit: $commitSha"
 }
 finally {
     if ($WorktreeAdded -and $null -ne $BuildRoot) {
