@@ -99,7 +99,7 @@ pub struct AgentSessionMemoryContext {
     /// Query-relevant chat messages ranked through QKV and the existing
     /// centroid-neighbour topology. Empty when no semantic chat index exists.
     #[serde(default)]
-    pub chat_history: Vec<crate::memory::store::ChatHistoryHit>,
+    pub chat_history: Vec<crate::memory_store::ChatHistoryHit>,
     pub document_context_bytes_used: usize,
     pub documents_truncated: bool,
 }
