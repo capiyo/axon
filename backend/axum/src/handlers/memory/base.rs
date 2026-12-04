@@ -1,7 +1,7 @@
 use crate::{
     auth_middleware::{AuthenticatedAgent, AuthenticatedUser},
     memory_architecture::{
-        qkv_attention, AttentionMemory, AttentionQuery, HandoverContext, HandoverRequest,
+        qkv_attention, AttentionMemory, AttentionQuery, HandoverContext, HandoverRequest, ParetoPolicy,
         IndexChatMessageInput, IndexMemoryInput, MemoryEpoch, ProgressiveRetrieval,
         ProgressiveRetrievalRequest, QoinVector,
     },
