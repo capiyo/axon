@@ -7,19 +7,21 @@ The Axum service is Future's authoritative backend. MongoDB is the sole persiste
 Required environment variables:
 
 ```dotenv
-AXON_MONGODB_URI=mongodb+srv://...
-AXON_MONGODB_DATABASE=axon
-AXON_MONGODB_COLLECTION=memory_documents
+FUTURE_MONGODB_URI=mongodb+srv://...
+FUTURE_MONGODB_DATABASE=future
+FUTURE_MONGODB_COLLECTION=memory_documents
 FIREBASE_PROJECT_ID=your-firebase-project-id
-AXON_ENABLE_SIMULATOR=false
+FUTURE_ENABLE_SIMULATOR=false
 ```
 
-Optional variables include `AXON_MONGODB_MAX_POOL_SIZE`, `AXON_MONGODB_CONNECT_TIMEOUT_MS`, `AXON_MONGODB_SERVER_SELECTION_TIMEOUT_MS`, `AXON_ALLOWED_ORIGINS`, `AXON_PLATFORM_ADMIN_EMAILS`, `QOIN_API_URL`, `AXON_QOIN_MEMORY_SCORING_CONFIG`, and server-side provider variables described below.
+Provider credentials use `FUTURE_AGENT_<PROVIDER>_BASE_URL`, `FUTURE_AGENT_<PROVIDER>_API_KEY`, and `FUTURE_AGENT_<PROVIDER>_MODEL`. The provider manifest path is selected with `FUTURE_PROVIDERS_FILE`.
+
+Optional variables include `FUTURE_MONGODB_MAX_POOL_SIZE`, `FUTURE_MONGODB_CONNECT_TIMEOUT_MS`, `FUTURE_MONGODB_SERVER_SELECTION_TIMEOUT_MS`, `FUTURE_ALLOWED_ORIGINS`, `FUTURE_PLATFORM_ADMIN_EMAILS`, `(removed: Qoin is an internal memory algorithm)`, `FUTURE_QOIN_MEMORY_SCORING_CONFIG`, and server-side provider variables described below.
 
 Run from the repository root:
 
 ```sh
-cargo run -p axon-api
+cargo run -p future-api
 ```
 
 The server requires MongoDB at startup. Use Atlas or a replica-set/sharded MongoDB deployment because core entity/audit and identity/workspace writes use multi-document transactions.
