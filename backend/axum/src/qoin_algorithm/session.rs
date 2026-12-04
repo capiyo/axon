@@ -30,6 +30,9 @@ pub struct SessionQoinRepresentation {
     pub schema_version: String,
     pub session_id: String,
     pub prompt_count: usize,
+    /// Stable prompt order used by prompt_influence and the relationship matrix.
+    #[serde(default)]
+    pub prompt_ids: Vec<String>,
     pub dimension: usize,
     /// Row-major matrix. Entry [i][j] is the weight prompt i assigns to j.
     /// The diagonal is zero; each non-empty row sums to one.
@@ -170,6 +173,7 @@ pub fn map_session(
         schema_version: "qoin-session-map-v1".to_owned(),
         session_id: session_id.to_owned(),
         prompt_count: count,
+        prompt_ids: prompts.iter().map(|prompt| prompt.prompt_id.clone()).collect(),
         dimension,
         relationship_matrix: matrix,
         relationships,
