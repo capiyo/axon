@@ -16,7 +16,7 @@ FUTURE_ENABLE_SIMULATOR=false
 
 Provider credentials use `FUTURE_AGENT_<PROVIDER>_BASE_URL`, `FUTURE_AGENT_<PROVIDER>_API_KEY`, and `FUTURE_AGENT_<PROVIDER>_MODEL`. The provider manifest path is selected with `FUTURE_PROVIDERS_FILE`.
 
-Optional variables include `FUTURE_MONGODB_MAX_POOL_SIZE`, `FUTURE_MONGODB_CONNECT_TIMEOUT_MS`, `FUTURE_MONGODB_SERVER_SELECTION_TIMEOUT_MS`, `FUTURE_ALLOWED_ORIGINS`, `FUTURE_PLATFORM_ADMIN_EMAILS`, `(removed: Qoin is an internal memory algorithm)`, `FUTURE_QOIN_MEMORY_SCORING_CONFIG`, and server-side provider variables described below.
+Optional variables include `FUTURE_MONGODB_MAX_POOL_SIZE`, `FUTURE_MONGODB_CONNECT_TIMEOUT_MS`, `FUTURE_MONGODB_SERVER_SELECTION_TIMEOUT_MS`, `FUTURE_ALLOWED_ORIGINS`, `FUTURE_PLATFORM_ADMIN_EMAILS`, `FUTURE_QOIN_MEMORY_SCORING_CONFIG`, and server-side provider variables described below.
 
 Run from the repository root:
 
@@ -39,9 +39,9 @@ Do not infer the active authentication contract from historical Google OAuth doc
 Provider credentials are server-side only. The existing `AgentRuntime` supports Anthropic Messages and OpenAI Chat Completions-compatible HTTP endpoints. Configure a provider using:
 
 ```dotenv
-AXON_AGENT_<PROVIDER_SLUG>_API_KEY=...
-AXON_AGENT_<PROVIDER_SLUG>_MODEL=...
-AXON_AGENT_<PROVIDER_SLUG>_BASE_URL=...
+FUTURE_AGENT_<PROVIDER_SLUG>_API_KEY=...
+FUTURE_AGENT_<PROVIDER_SLUG>_MODEL=...
+FUTURE_AGENT_<PROVIDER_SLUG>_BASE_URL=...
 ```
 
 The model registry may instead provide a provider's `api_key_env`; that environment variable is read by the runtime. Provider/model records do not contain secrets.
