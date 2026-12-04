@@ -588,6 +588,14 @@ struct MongoChatCentroidScopeDocument {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct MongoSessionQoinMapDocument {
+    session_id: String,
+    model_version: String,
+    representation: crate::qoin_algorithm::SessionQoinRepresentation,
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct MongoChatEdgeScopeDocument {
     workspace_id: String,
     owner_id: String,
@@ -1332,6 +1340,50 @@ impl MongoMemoryRepository {
         if documents.is_empty() {
             return Ok(Vec::new());
         }
+
+        // Qoin's session map contributes prompt-level influence to retrieval.
+        // Load only maps for candidate chats in this exact workspace, owner,
+        // and embedding-model partition; prompt_ids preserves matrix order.
+        let candidate_chat_ids = documents.iter()
+            .map(|document| document.chat_id.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut session_influence = std::collections::HashMap::<String, f64>::new();
+        if !candidate_chat_ids.is_empty() {
+            let mut maps = self.backend.collection::<MongoSessionQoinMapDocument>("qoin_session_maps")
+                .find(
+                    mongodb::bson::doc! {
+                        "workspace_id": workspace_id.to_string(),
+                        "owner_user_id": owner_id.to_string(),
+                        "model_version": provider.model_version(),
+                        "session_id": { "$in": candidate_chat_ids.iter().cloned().collect::<Vec<_>>() },
+                    },
+                    None,
+                )
+                .await
+                .map_err(Self::db_error)?;
+            while let Some(map) = maps.try_next().await.map_err(Self::db_error)? {
+                let representation = map.representation;
+                if representation.prompt_ids.len() != representation.prompt_influence.len() {
+                    continue;
+                }
+                let maximum = representation.prompt_influence.iter()
+                    .copied()
+                    .filter(|value| value.is_finite() && *value >= 0.0)
+                    .fold(0.0_f64, f64::max);
+                if maximum <= f64::EPSILON {
+                    continue;
+                }
+                for (prompt_id, influence) in representation.prompt_ids
+                    .into_iter()
+                    .zip(representation.prompt_influence.into_iter())
+                {
+                    if influence.is_finite() && influence >= 0.0 {
+                        session_influence.insert(prompt_id, (influence / maximum).clamp(0.0, 1.0));
+                    }
+                }
+            }
+        }
+
         let scoped_links = self.similar_links_for_scope(workspace_id, owner_id, provider.model_version()).await?;
         let mut link_neighbors: std::collections::HashMap<Uuid, std::collections::BTreeSet<Uuid>> = std::collections::HashMap::new();
         for link in &scoped_links {
@@ -1488,7 +1540,14 @@ impl MongoMemoryRepository {
                 .max(0) as f64;
             let freshness = 1.0 / (1.0 + age_seconds / (30.0 * 24.0 * 60.0 * 60.0));
             let geometry_boost = neighbour_boosts.get(chat_id).copied().unwrap_or(0.0);
-            let attention = (0.90 * score.total + 0.10 * freshness + geometry_boost)
+            let qoin_session_weight = session_influence
+                .get(&message_id.to_string())
+                .copied()
+                .unwrap_or(0.0);
+            let attention = (0.85 * score.total
+                + 0.10 * freshness
+                + 0.05 * qoin_session_weight
+                + geometry_boost)
                 .clamp(0.0, 1.0);
             let is_summary = document.role == "chat_summary";
             ranked.push((
