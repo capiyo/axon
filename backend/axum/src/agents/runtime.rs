@@ -4,6 +4,7 @@
 //! configuration. They are never stored in Agent records, returned to clients, or audited.
 //! The adapter implements the OpenAI Chat Completions wire format; compatible
 //! gateways can be used for hosted or self-managed agents.
+use crate::providers::ai::{AiProvider, AiProviderError, AiRequest, AiResponse, AiUsage};
 use reqwest::{header, Url};
 use serde::Deserialize;
 use serde_json::json;
@@ -350,6 +351,10 @@ impl AgentRuntime {
         &self.provider
     }
 
+    pub fn model_name(&self) -> &str {
+        &self.model
+    }
+
     /// Backwards-compatible content-only execution method.
     pub async fn execute(
         &self,
@@ -386,6 +391,18 @@ impl AgentRuntime {
         idempotency_key: &str,
         timeout: Duration,
     ) -> Result<AgentExecutionResult, ProviderError> {
+        self.execute_detailed_with_limits(system_context, objective, idempotency_key, timeout, 8192).await
+    }
+
+    pub async fn execute_detailed_with_limits(
+        &self,
+        system_context: &str,
+        objective: &str,
+        idempotency_key: &str,
+        timeout: Duration,
+        max_output_tokens: u32,
+    ) -> Result<AgentExecutionResult, ProviderError> {
+        let max_output_tokens = max_output_tokens.clamp(1, 8192);
         let started = Instant::now();
         let request = self.client.post(self.endpoint.clone()).timeout(timeout);
         let response = if self.anthropic {
@@ -400,7 +417,7 @@ impl AgentRuntime {
                 .header(header::CONTENT_TYPE, "application/json")
                 .json(&json!({
                     "model": self.model,
-                    "max_tokens": 8192,
+                    "max_tokens": max_output_tokens,
                     "system": system_context,
                     "messages": [{"role": "user", "content": objective}]
                 }))
@@ -422,7 +439,8 @@ impl AgentRuntime {
                     "messages": [
                         {"role": "system", "content": system_context},
                         {"role": "user", "content": objective}
-                    ]
+                    ],
+                    "max_tokens": max_output_tokens
                 }))
                 .send()
                 .await
@@ -550,5 +568,50 @@ mod tests {
             parsed.choices[0].message.content.as_deref(),
             Some("  completed  ")
         );
+    }
+}
+
+#[async_trait::async_trait]
+impl AiProvider for AgentRuntime {
+    fn provider_id(&self) -> &str { self.provider() }
+    fn model_id(&self) -> &str { self.model_name() }
+
+    async fn generate(&self, request: AiRequest) -> Result<AiResponse, AiProviderError> {
+        if request.model_name != self.model_name()
+            || request.idempotency_key.trim().is_empty()
+            || request.system_prompt.trim().is_empty()
+            || request.input.trim().is_empty()
+            || request.max_output_tokens == 0
+        {
+            return Err(AiProviderError::Rejected("invalid or mismatched inference request".into()));
+        }
+        let result = self.execute_detailed_with_limits(
+            &request.system_prompt,
+            &request.input,
+            &request.idempotency_key,
+            Duration::from_secs(90),
+            request.max_output_tokens,
+        ).await.map_err(|error| match error {
+            ProviderError::Timeout => AiProviderError::Timeout,
+            ProviderError::RateLimited { retry_after } => AiProviderError::RateLimited {
+                retry_after_seconds: retry_after.map(|duration| duration.as_secs()),
+            },
+            ProviderError::Unauthorized => AiProviderError::Unauthorized,
+            ProviderError::ContextTooLong => AiProviderError::ContextTooLong,
+            ProviderError::ServerError | ProviderError::Other(_) => AiProviderError::Unavailable,
+            ProviderError::Malformed => AiProviderError::InvalidResponse,
+        })?;
+        Ok(AiResponse {
+            provider_id: self.provider.clone(),
+            model_id: self.model.clone(),
+            content: result.content,
+            usage: AiUsage {
+                input_tokens: result.input_tokens,
+                output_tokens: result.output_tokens,
+                estimated_cost_micros: None,
+            },
+            latency_ms: result.latency_ms,
+            tokens_estimated: result.tokens_estimated,
+        })
     }
 }
