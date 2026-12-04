@@ -199,6 +199,7 @@ mod session_tests {
         ];
         let mapped = map_session("s1", &prompts, SessionQoinConfig::default()).unwrap();
         assert_eq!(mapped.relationships.len(), 6);
+        assert_eq!(mapped.prompt_ids, vec!["p1", "p2", "p3"]);
         assert_eq!(mapped.relationship_matrix[0][0], 0.0);
         for row in &mapped.relationship_matrix {
             assert!((row.iter().sum::<f64>() - 1.0).abs() < 1e-10);
