@@ -1339,12 +1339,68 @@ impl MongoMemoryRepository {
         }
         let head_count = if heads == 0 { 2 } else { heads.min(8) };
         let head_count = if query_key.values.len() % head_count == 0 { head_count } else { 1 };
+        // A source chat anchors retrieval in its centroid-connected component.
+        // The edge query is constrained to the same workspace, owner and exact
+        // embedding model version; no cross-tenant or cross-model traversal occurs.
+        let mut centroid_connected_chats = std::collections::BTreeSet::new();
+        if let Some(source_chat) = preferred_chat_id {
+            centroid_connected_chats.insert(source_chat);
+            let stats = self.backend
+                .collection::<mongodb::bson::Document>("embedding_stats")
+                .find_one(chat_vector_scope_filter(workspace_id, owner_id, provider.model_version()), None)
+                .await
+                .map_err(Self::db_error)?;
+            let neural_eligible = stats
+                .as_ref()
+                .and_then(|document| document.get_bool("neural_eligible").ok())
+                .unwrap_or(false);
+            if neural_eligible {
+                let mut edge_cursor = self.backend
+                    .collection::<MongoChatEdgeScopeDocument>("chat_edges")
+                    .find(
+                        chat_vector_scope_filter(workspace_id, owner_id, provider.model_version()),
+                        None,
+                    )
+                    .await
+                    .map_err(Self::db_error)?;
+                let mut adjacency: std::collections::HashMap<Uuid, Vec<Uuid>> =
+                    std::collections::HashMap::new();
+                while let Some(edge) = edge_cursor.try_next().await.map_err(Self::db_error)? {
+                    let (Ok(source), Ok(target)) = (
+                        Uuid::parse_str(&edge.source_chat_id),
+                        Uuid::parse_str(&edge.target_chat_id),
+                    ) else {
+                        continue;
+                    };
+                    adjacency.entry(source).or_default().push(target);
+                    adjacency.entry(target).or_default().push(source);
+                }
+                let mut frontier = std::collections::VecDeque::from([source_chat]);
+                // Bound inherited context to the closest 64 chats in the
+                // existing centroid topology, not the entire workspace.
+                while let Some(chat_id) = frontier.pop_front() {
+                    if centroid_connected_chats.len() >= 64 {
+                        break;
+                    }
+                    if let Some(neighbors) = adjacency.get(&chat_id) {
+                        for neighbor in neighbors {
+                            if centroid_connected_chats.insert(*neighbor) {
+                                frontier.push_back(*neighbor);
+                            }
+                            if centroid_connected_chats.len() >= 64 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let query = AttentionQuery {
             query: query_key,
             heads: head_count,
             tags: std::collections::BTreeSet::from(["chat_message".to_owned()]),
             dependency_ids: {
-                let mut dependencies = preferred_chat_id.into_iter().collect::<std::collections::BTreeSet<_>>();
+                let mut dependencies = centroid_connected_chats;
                 if let Some(preferred_chat) = preferred_chat_id {
                     for document in documents.iter().filter(|item| item.chat_id == preferred_chat.to_string()) {
                         if let Ok(id) = Uuid::parse_str(&document.message_id) {
