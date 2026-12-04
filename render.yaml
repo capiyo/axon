@@ -37,6 +37,12 @@ services:
         sync: false
       - key: FIREBASE_PROJECT_ID
         value: funzy-d56d7
+      - key: FIREBASE_CLIENT_EMAIL
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY
+        sync: false
+      - key: FIREBASE_TOKEN_URI
+        value: https://oauth2.googleapis.com/token
       - key: FUTURE_ALLOWED_ORIGINS
         value: https://future.onrender.com
 
