@@ -589,8 +589,6 @@ struct MongoChatCentroidScopeDocument {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct MongoSessionQoinMapDocument {
-    session_id: String,
-    model_version: String,
     representation: crate::qoin_algorithm::SessionQoinRepresentation,
 }
 
