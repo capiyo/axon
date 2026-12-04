@@ -23,6 +23,7 @@ pub enum AiRole {
 pub struct AiRequest {
     pub role: AiRole,
     pub model_name: String,
+    pub idempotency_key: String,
     pub system_prompt: String,
     pub input: String,
     pub max_output_tokens: u32,
