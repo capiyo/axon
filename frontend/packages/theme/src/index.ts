@@ -46,5 +46,5 @@ export const futureThemes = {
 
 export type FutureTheme = typeof futureThemes.light | typeof futureThemes.dark;
 export type FuturePalette = FutureTheme["color"];
-export const futureTheme = futureThemes.dark;
+export const futureTheme = futureThemes.light;
 export const getFutureTheme = (mode: Exclude<ThemeMode, "system">): FutureTheme => futureThemes[mode];
