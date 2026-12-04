@@ -1,4 +1,4 @@
-/* Generated from @future/theme tokens. System preference is the default; data-theme overrides it. */
+/* Future light-first design tokens. Dark mode is opt-in via data-theme="dark". */
 :root {
   color-scheme: light;
   --future-brand-cyan: #22D3EE; --future-brand-sky: #38A8F8; --future-brand-blue: #2E69F5;
@@ -22,19 +22,6 @@
   --future-radius-small: 8px; --future-radius-medium: 12px; --future-radius-large: 17px; --future-radius-card: 18px;
   --future-spacing-xs: 4px; --future-spacing-sm: 8px; --future-spacing-md: 12px; --future-spacing-lg: 16px; --future-spacing-xl: 24px;
   --future-gradient: var(--future-brand-gradient);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    color-scheme: dark;
-    --future-color-bg: #0A0F1F; --future-color-canvas: var(--future-color-bg); --future-color-canvas-glow: #151F40;
-    --future-color-surface: #111833; --future-color-surface-raised: #1A2347; --future-color-surface-input: #111833;
-    --future-color-border: #27325E; --future-color-border-strong: #3B4B82;
-    --future-color-text: #EAF0FF; --future-color-text-muted: #9AA7CC; --future-color-text-subtle: #AAB6D7;
-    --future-color-primary: var(--future-brand-blue); --future-color-primary-text: #FFFFFF;
-    --future-color-link: var(--future-brand-sky); --future-color-accent: var(--future-color-link); --future-color-accent-text: #0A0F1F;
-    --future-color-selected: #202F60; --future-color-floating: #151F40;
-    --future-color-assistant: var(--future-brand-sky); --future-color-memory: var(--future-brand-violet); --future-role-supervisor: var(--future-color-link); --future-role-assistant: var(--future-color-link); --future-color-success-text: var(--future-color-success); --future-color-warning-text: var(--future-color-warning); --future-color-error-text: var(--future-color-error); --future-color-info-text: var(--future-brand-sky); --future-color-memory-text: #A78BFA; --future-role-frontend: var(--future-brand-cyan); --future-role-design: var(--future-brand-cyan); --future-role-backend: #A5B4FC; --future-role-architecture: #A5B4FC; --future-role-qa-passing: var(--future-color-success); --future-role-qa-failing: var(--future-color-error);
-  }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
