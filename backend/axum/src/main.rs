@@ -24,6 +24,12 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Keep the large startup future and its captured state on the heap. This
+    // avoids exhausting the small Windows main-thread stack during bootstrap.
+    Box::pin(run()).await
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Load local backend settings when present; hosted environments use injected secrets.
     let _ = dotenvy::from_path("backend/axum/.env")
         .or_else(|_| dotenvy::dotenv().map(|_| ()));
