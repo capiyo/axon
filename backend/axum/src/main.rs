@@ -176,8 +176,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tokio::spawn(async move {
             loop {
                 let indexed_messages = future_api::memory_indexing::run_vector_backfill_pass(
-                    chat_store.as_ref(),
-                    memory_store.as_ref(),
+                    &chat_store,
+                    &memory_store,
                     vector_provider.as_ref(),
                 )
                 .await;
