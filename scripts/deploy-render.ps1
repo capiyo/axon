@@ -1,19 +1,13 @@
 [CmdletBinding()]
-param(
-    [switch]$SkipRenderTrigger
-)
+param()
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$ImageName = "ghcr.io/capiyo/future-api"
-$GhcrUsername = if ([string]::IsNullOrWhiteSpace($env:GHCR_USERNAME)) { "capiyo" } else { $env:GHCR_USERNAME.Trim() }
-$GhcrToken = $env:GHCR_TOKEN
 $RenderDeployHookUrl = $env:RENDER_DEPLOY_HOOK_URL
 $BuildRoot = $null
 $WorktreeAdded = $false
-$DockerLoggedIn = $false
 
 function Write-Step([string]$Message) {
     Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message) -ForegroundColor Cyan
@@ -27,8 +21,14 @@ function Assert-NativeSuccess([string]$Operation) {
 
 Push-Location $RepoRoot
 try {
-    # Fetch the integration branch without touching the user's working tree.
-    Write-Step "Fetching origin/master. Existing local edits will be left untouched."
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw "Git is required but was not found on PATH."
+    }
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        throw "Rust/Cargo is required but was not found on PATH."
+    }
+
+    Write-Step "Fetching the latest master source. Local edits will remain untouched."
     & git fetch origin master
     Assert-NativeSuccess "git fetch origin master"
 
@@ -38,57 +38,34 @@ try {
         throw "Could not resolve origin/master."
     }
 
-    # Build from an isolated, clean worktree so modified/untracked local files
-    # cannot accidentally enter the production image.
     $BuildRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("future-render-build-" + [guid]::NewGuid().ToString("N"))
-    Write-Step "Preparing clean build worktree at $commitSha."
+    Write-Step "Creating isolated build worktree for $commitSha."
     & git worktree add --detach $BuildRoot $commitSha
     Assert-NativeSuccess "Creating isolated build worktree"
     $WorktreeAdded = $true
 
-    if ([string]::IsNullOrWhiteSpace($GhcrToken)) {
-        $secureToken = Read-Host "GitHub token (requires write:packages)" -AsSecureString
-        $GhcrToken = [System.Net.NetworkCredential]::new("", $secureToken).Password
+    Write-Step "Building the same Future API target used by the Render Dockerfile."
+    & cargo build --release --manifest-path (Join-Path $BuildRoot "backend/axum/Cargo.toml") --bin future-api --target-dir (Join-Path $BuildRoot "target")
+    Assert-NativeSuccess "Local Future API release build"
+
+    $binaryPath = Join-Path $BuildRoot "target/release/future-api"
+    if (-not (Test-Path $binaryPath)) {
+        throw "Cargo reported success but the future-api release binary was not found."
     }
-    if ([string]::IsNullOrWhiteSpace($GhcrToken)) {
-        throw "A GitHub token with write:packages permission is required."
-    }
-
-    if (-not $SkipRenderTrigger -and [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
-        $RenderDeployHookUrl = Read-Host "Render future-api deploy hook URL (press Enter to deploy manually)"
-    }
-
-    Write-Step "Checking Docker Engine and Buildx."
-    & docker version --format "{{.Server.Version}}" | Out-Host
-    Assert-NativeSuccess "Checking Docker Engine"
-    & docker buildx inspect --bootstrap | Out-Host
-    Assert-NativeSuccess "Initializing Docker Buildx"
-
-    Write-Step "Authenticating to GitHub Container Registry."
-    $GhcrToken | & docker login ghcr.io --username $GhcrUsername --password-stdin | Out-Host
-    Assert-NativeSuccess "Logging in to GHCR"
-    $DockerLoggedIn = $true
-
-    $imageRef = "$($ImageName):$commitSha"
-    Write-Step "Building and pushing linux/amd64 image from clean master source."
-    $buildArgs = @(
-        "buildx", "build",
-        "--platform", "linux/amd64",
-        "--file", (Join-Path $BuildRoot "Dockerfile"),
-        "--tag", $imageRef,
-        "--tag", "$($ImageName):latest",
-        "--push",
-        $BuildRoot
-    )
-    & docker @buildArgs
-    Assert-NativeSuccess "Building and pushing the Future API image"
 
     Write-Host ""
-    Write-Host "Published image: $imageRef" -ForegroundColor Green
-    Write-Host "Source commit:   $commitSha" -ForegroundColor Green
+    Write-Host "Local release build passed for commit $commitSha." -ForegroundColor Green
+    Write-Host "Render will build the Docker image from this GitHub master commit; no GHCR token or local image push is used." -ForegroundColor Green
+
+    if ([string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
+        $RenderDeployHookUrl = Read-Host "Render future-api deploy hook URL (press Enter to rely on Render auto-deploy)"
+    }
 
     if (-not [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
-        Write-Step "Calling the Render deploy hook."
+        if ($RenderDeployHookUrl -notmatch '^https://') {
+            throw "The Render deploy hook must be an HTTPS URL."
+        }
+        Write-Step "Triggering Render to build and deploy the latest master commit."
         $response = Invoke-WebRequest -Uri $RenderDeployHookUrl -Method Post -TimeoutSec 60 -UseBasicParsing
         $statusCode = [int]$response.StatusCode
         if ($statusCode -notin @(200, 201, 202)) {
@@ -97,22 +74,17 @@ try {
         Write-Host "Render accepted the deploy trigger (HTTP $statusCode)." -ForegroundColor Green
     }
     else {
-        Write-Host "Image push complete. In Render, deploy the latest image for future-api." -ForegroundColor Yellow
+        Write-Host "No deploy hook supplied. Render's master-branch auto-deploy will handle commits automatically." -ForegroundColor Yellow
     }
+
+    Write-Host "Source commit: $commitSha"
 }
 finally {
-    if ($DockerLoggedIn) {
-        & docker logout ghcr.io 2>$null | Out-Null
-    }
-    $GhcrToken = $null
-    Remove-Item Env:GHCR_TOKEN -ErrorAction SilentlyContinue
-
     if ($WorktreeAdded -and $null -ne $BuildRoot) {
         & git worktree remove --force $BuildRoot 2>$null | Out-Null
         if ($LASTEXITCODE -ne 0) {
-            Write-Warning "Could not remove temporary worktree automatically: $BuildRoot"
+            Write-Warning "Temporary worktree cleanup failed: $BuildRoot"
         }
     }
-
     Pop-Location
 }
