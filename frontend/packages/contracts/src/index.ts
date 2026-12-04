@@ -247,6 +247,15 @@ export type ExploreComment = {
   is_mine: boolean;
 };
 
+export type ChatGeometrySnapshot = {
+  model_version: string;
+  stats: { neural_eligible?: boolean; chat_count?: number; vector_count?: number; dimension?: number; edge_status?: string } | null;
+  centroids: Array<{ chat_id: string; values: number[]; message_count: number }>;
+  coordinates: Array<{ chat_id: string; x: number; y: number }>;
+  edges: Array<{ id: string; source_chat_id: string; target_chat_id: string; similarity: number }>;
+  clusters: Array<{ chat_ids: string[]; centroid: number[] }>;
+};
+
 export type Chat = {
   id: string;
   workspace_id: string;
