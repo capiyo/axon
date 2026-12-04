@@ -11,6 +11,8 @@ The root render.yaml provisions:
 
 The existing root Dockerfile is a multi-stage build. Its runtime image contains the compiled future-api binary and CA certificates only. Docker build context excludes Git history, environment files, frontend dependencies, and local build outputs.
 
+The local deployment script builds only the Rust API image. The static React site remains a Render static-site build and can still consume Render build-pipeline minutes when its source changes. If the frontend is already deployed separately (for example, on Netlify), do not trigger unnecessary Render static-site builds.
+
 ## One-time Render migration
 
 Render treats a service's runtime as immutable. An existing future-api created with runtime: docker cannot be changed in place to runtime: image.
@@ -18,11 +20,12 @@ Render treats a service's runtime as immutable. An existing future-api created w
 Before migrating:
 
 1. Open the existing future-api service in Render and copy its secret environment values somewhere secure. Do not put them in Git.
-2. Push the first image using the local deployment script below.
-3. In GitHub, open the new future-api package under the capiyo account and set its visibility to Public, so Render can pull it without a registry credential. Alternatively, configure a GHCR read credential in Render and reference it in the image service configuration.
-4. Recreate the Render API service from this Blueprint as an image-backed service, retaining the service name future-api, region, plan, health check, and environment values. The old Docker-runtime service must be removed before the same service name can be reused. This one-time replacement can cause API downtime; do it deliberately.
-5. Confirm the new service URL remains https://future-api.onrender.com, restore all secret environment values, and copy its Deploy Hook URL for the script.
-6. Leave the future static site service in place.
+2. Create a GitHub Personal Access Token with write:packages permission and set GHCR_USERNAME and GHCR_TOKEN in PowerShell as shown below.
+3. Run the script once with -SkipDeploy. This builds and pushes the first image without requiring a Render Deploy Hook.
+4. In GitHub, open the new future-api package under the capiyo account and set its visibility to Public, so Render can pull it without a registry credential. Alternatively, configure a GHCR read credential in Render and reference it in the image service configuration.
+5. Recreate the Render API service from this Blueprint as an image-backed service, retaining the service name future-api, region, plan, health check, and environment values. The old Docker-runtime service must be removed before the same service name can be reused. This one-time replacement can cause API downtime; do it deliberately.
+6. Confirm the new service URL remains https://future-api.onrender.com, restore all secret environment values, and copy its Deploy Hook URL for the script.
+7. Leave the future static site service in place.
 
 Do not delete the existing service until its environment values have been safely copied and the first image is available in GHCR.
 
@@ -33,13 +36,24 @@ Prerequisites:
 - Docker Desktop running with Buildx available.
 - Git configured with access to capiyo/axon.
 - A GitHub Personal Access Token with write:packages permission.
-- The Render Deploy Hook URL for the image-backed future-api service.
+- The Render Deploy Hook URL for the image-backed future-api service (after the one-time migration).
 
 Set these values in the current PowerShell session (do not commit them):
 
 ```powershell
 $env:GHCR_USERNAME = "capiyo"
 $env:GHCR_TOKEN = "<GitHub token with write:packages>"
+```
+
+Bootstrap the first image before the Render image-backed service exists:
+
+```powershell
+.\scripts\deploy-render.ps1 -SkipDeploy
+```
+
+After creating the image-backed Render service, set its Deploy Hook URL:
+
+```powershell
 $env:RENDER_DEPLOY_HOOK_URL = "<future-api Deploy Hook URL>"
 ```
 
@@ -57,13 +71,9 @@ The script:
 4. Pushes both an immutable commit-SHA tag and the latest tag to GHCR.
 5. Calls the Render Deploy Hook with the immutable image tag, so Render deploys the exact image built from that commit.
 
-To build the already-pulled clean master checkout without pulling again:
+To build the already-pulled clean master checkout without pulling again, add -SkipPull. To publish an image without triggering a deployment, add -SkipDeploy.
 
-```powershell
-.\scripts\deploy-render.ps1 -SkipPull
-```
-
-The GHCR package must be public unless a matching private-registry credential has been configured in Render. The script never reads or writes application provider, Firebase, or MongoDB secrets. Keep those in Render's service environment.
+The GHCR package must be public unless a matching private-registry credential has been configured in Render. The script never reads or writes application provider, Firebase, or MongoDB secrets. Keep those in the Render service environment.
 
 A successful script run means the image was pushed and Render accepted the deploy request; it does not prove the service became healthy. Check the Render deploy logs and verify https://future-api.onrender.com/ready after deployment.
 

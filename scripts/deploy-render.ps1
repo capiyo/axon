@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipPull
+    [switch]$SkipPull,
+    [switch]$SkipDeploy
 )
 
 $ErrorActionPreference = "Stop"
@@ -55,8 +56,8 @@ try {
     if ([string]::IsNullOrWhiteSpace($env:GHCR_TOKEN)) {
         throw "Set GHCR_TOKEN to a GitHub token with write:packages permission."
     }
-    if ([string]::IsNullOrWhiteSpace($env:RENDER_DEPLOY_HOOK_URL)) {
-        throw "Set RENDER_DEPLOY_HOOK_URL to the future-api image service deploy hook."
+    if (-not $SkipDeploy -and [string]::IsNullOrWhiteSpace($env:RENDER_DEPLOY_HOOK_URL)) {
+        throw "Set RENDER_DEPLOY_HOOK_URL to the future-api image service deploy hook, or use -SkipDeploy for the first image push."
     }
 
     Write-Step "Checking Docker and Buildx."
@@ -82,6 +83,14 @@ try {
     & docker @buildArgs
     Assert-NativeSuccess "Building and pushing the Future API image"
 
+    Write-Host ""
+    Write-Host "Future image published: $imageRef" -ForegroundColor Green
+
+    if ($SkipDeploy) {
+        Write-Host "Image push complete. Create the image-backed Render service, then rerun without -SkipDeploy." -ForegroundColor Yellow
+        return
+    }
+
     Write-Step "Triggering the Render deploy for the exact commit image."
     $separator = if ($env:RENDER_DEPLOY_HOOK_URL.Contains("?")) { "&" } else { "?" }
     $encodedImage = [uri]::EscapeDataString($imageRef)
@@ -92,8 +101,6 @@ try {
         throw "Render deploy hook returned HTTP $statusCode."
     }
 
-    Write-Host ""
-    Write-Host "Future image published: $imageRef" -ForegroundColor Green
     Write-Host "Render accepted the deployment request (HTTP $statusCode)." -ForegroundColor Green
     Write-Host "Track startup and /ready health in the Render dashboard." -ForegroundColor Yellow
 }
