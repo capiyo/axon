@@ -317,7 +317,7 @@ fn specialist_role_label(role: crate::task_graph::SpecialistRole) -> &'static st
 /// Every model call in the new orchestration flow has a hard timeout and at
 /// most one retry. Failure remains a failure; no synthetic output is produced.
 async fn execute_structured_with_retry(
-    runtime: &dyn crate::providers::ai::AiProvider,
+    runtime: &dyn crate::ai_provider::AiProvider,
     system: &str,
     prompt: &str,
     idempotency_prefix: &str,
