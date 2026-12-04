@@ -9,7 +9,7 @@ mod session;
 pub use session::*;
 
 pub const MEMORY_MODEL_VERSION: &str = "qoin-algorithm-memory-v1";
-pub const SCORING_CONFIG_ENV: &str = "AXON_QOIN_MEMORY_SCORING_CONFIG";
+pub const SCORING_CONFIG_ENV: &str = "FUTURE_QOIN_MEMORY_SCORING_CONFIG";
 pub const FEATURE_CONFIG_VERSION: &str = "qoin-memory-features-v1";
 pub const TEMPLATE_VERSION: &str = "qoin-memory-template-v1";
 pub const DEFAULT_EMBEDDING_DIMENSION: usize = 64;
