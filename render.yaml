@@ -1,13 +1,12 @@
 services:
   - type: web
     name: future-api
-    runtime: docker
+    runtime: image
     plan: starter
     branch: master
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    image:
+      url: ghcr.io/capiyo/future-api:latest
     healthCheckPath: /ready
-    autoDeployTrigger: commit
     envVars:
       - key: FUTURE_ENV
         value: production
