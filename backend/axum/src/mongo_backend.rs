@@ -636,8 +636,9 @@ impl MongoBackend {
         )
         .await?;
 
-        tracing::info!(phase = "ensure_explore_indexes", "MongoDB index bootstrap phase completed");
+        tracing::info!(phase = "ensure_explore_collection_indexes", "MongoDB index bootstrap phase completed");
         Ok(())
+    }
 
     async fn ensure_model_registry_indexes(&self) -> Result<(), MongoBackendError> {
         tracing::info!(phase = "ensure_model_registry_indexes", "MongoDB index bootstrap phase started");
