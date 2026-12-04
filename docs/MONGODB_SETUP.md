@@ -52,3 +52,16 @@ Future uses multi-document transactions for coordinated writes, including entity
 ## Operational gates
 
 Before onboarding real users, complete live Google sign-in verification, MongoDB outage/restart tests, backup/restore drills, index migration review, tenant-isolation/security review, alerting and load testing. A green health check alone is not proof of production readiness.
+
+
+## Live MongoDB test requirements
+
+The Rust live MongoDB tests use the same transaction-capable topology required by the application. Use a replica set, not a standalone server.
+
+- `FUTURE_TEST_MONGODB_URI` selects the disposable test database server. A local single-node replica-set URI can be `mongodb://127.0.0.1:27017/?replicaSet=rs0`.
+- `FUTURE_REQUIRE_LIVE_MONGODB=1` makes a missing `FUTURE_TEST_MONGODB_URI` a hard test failure. CI sets both variables, so a passing live test cannot be an early-return skip.
+- Without the require flag, a local test with no URI emits an explicit `SKIPPED live MongoDB test ...` message. Such a run is not evidence that the live test executed.
+- The shared guard is `backend/axum/tests/support/live_mongo.rs`. New live Mongo tests, including integration tests under `backend/axum/tests`, must use it.
+- CI starts `mongo:7` with `--replSet rs0 --bind_ip_all`, initiates the single member as `127.0.0.1:27017`, and waits for `db.hello().isWritablePrimary` before running Cargo tests. The test URI uses `replicaSet=rs0`; it does not set `directConnection=true`.
+
+The existing live chat-link test additionally asserts `MongoBackend::transactions_supported()` before exercising its MongoDB operations. This proves the test server advertises replica-set transaction support, not merely that a TCP connection is available.

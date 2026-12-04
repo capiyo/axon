@@ -142,3 +142,13 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **NOT VALIDATED:** this extraction does not prove the live chat → centroid → edge → retrieval chain; no replica-set end-to-end chain test has run.
 - **Local command limitation:** the execution environment cannot resolve `github.com`, so the repository could not be cloned for local Cargo commands. The TESTED labels above refer to the exact GitHub Actions run, not local execution.
 - **Cargo.lock:** no `Cargo.lock` exists in the repository tree at this commit; the CI runner's generated lockfile was not committed.
+
+
+## Verification snapshot — 2026-12-04 live MongoDB test infrastructure
+
+- **TESTED — Item 5:** commit `6f7a47981324a5a0e3d97f4bc4ebd552664b1afd`, GitHub Actions run [47327576771](https://github.com/capiyo/axon/actions/runs/47327576771). The Rust job started a single-node `mongo:7` replica set, initialized `rs0`, and passed the primary readiness check. It then passed `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets`, and `cargo test --workspace`.
+- **TESTED:** the live test `memory_store::memory_link_tests::mongodb_chat_links_are_workspace_owner_and_version_scoped_and_idempotent` completed `ok`; the workspace test result was 205 passed, 0 failed. The test asserts `MongoBackend::transactions_supported()`.
+- **TESTED:** web build, mobile typecheck and Python connector tests passed on the same run. The Tauri desktop build was still running at the last status check; it is not included in this slice's required acceptance commands.
+- **WRITTEN:** `backend/axum/tests/support/live_mongo.rs` is the shared live-test guard. When the URI is absent it prints an explicit skip; when `FUTURE_REQUIRE_LIVE_MONGODB=1` it fails instead. CI sets that flag and uses `mongodb://127.0.0.1:27017/?replicaSet=rs0`.
+- **NOT VALIDATED:** this proves the existing live chat-link test runs against a transaction-capable replica set. It does not validate the complete chat → backfill → centroid → edges/clusters → retrieval chain; that is Item 1.
+- **Local command limitation:** no local checkout was available because this execution environment cannot resolve `github.com`; the TESTED labels refer to the exact GitHub Actions run.
