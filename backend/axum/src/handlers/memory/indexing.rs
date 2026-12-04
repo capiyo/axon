@@ -44,11 +44,30 @@ pub async fn index_memory(
     Ok(StatusCode::CREATED)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct WebHandoverRequest {
+    pub workspace_id: Uuid,
+    pub agent_id: Uuid,
+    pub task_id: Option<Uuid>,
+    pub project_id: Option<Uuid>,
+    #[serde(default)]
+    pub query: Option<QoinVector>,
+    #[serde(default)]
+    pub query_text: Option<String>,
+    pub heads: usize,
+    #[serde(default)]
+    pub tags: BTreeSet<String>,
+    #[serde(default)]
+    pub dependency_ids: BTreeSet<Uuid>,
+    #[serde(default)]
+    pub pareto: ParetoPolicy,
+}
+
 pub async fn prepare_handover(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path((workspace_id, agent_id)): Path<(Uuid, Uuid)>,
-    Json(input): Json<HandoverRequest>,
+    Json(input): Json<WebHandoverRequest>,
 ) -> ApiResult<Json<HandoverContext>> {
     require_member(&state, user.user_id, workspace_id).await?;
     if input.workspace_id != workspace_id || input.agent_id != agent_id {
@@ -74,7 +93,47 @@ pub async fn prepare_handover(
             ));
         }
     }
-    let context = coordinator(&state)?.prepare_handover(input, user.user_id).await
+
+    let fallback_provider = LexicalMemoryVectorProvider::default();
+    let vector_provider: &dyn MemoryVectorProvider = state
+        .memory_vector_provider
+        .as_deref()
+        .unwrap_or(&fallback_provider);
+    let query = if let Some(query_text) = input.query_text.as_deref() {
+        if query_text.trim().is_empty() || query_text.len() > 4096 {
+            return Err(error(StatusCode::BAD_REQUEST, "query_text must contain 1–4096 bytes."));
+        }
+        let key = vector_provider.key_for_text(query_text).await.map_err(|provider_error| {
+            match provider_error {
+                MemoryVectorProviderError::EmptyQuery => error(StatusCode::BAD_REQUEST, "query_text contains no searchable terms."),
+                _ => error(StatusCode::SERVICE_UNAVAILABLE, "Memory embedding provider is unavailable."),
+            }
+        })?;
+        validate_memory_key(&key, vector_provider.model_version()).map_err(|_| {
+            error(StatusCode::BAD_GATEWAY, "Memory embedding provider returned an invalid or incompatible query key.")
+        })?;
+        key
+    } else if let Some(query) = input.query {
+        validate_memory_key(&query, vector_provider.model_version()).map_err(|_| {
+            error(StatusCode::BAD_REQUEST, "The supplied handover query key is invalid or incompatible with the configured memory model.")
+        })?;
+        query
+    } else {
+        return Err(error(StatusCode::BAD_REQUEST, "query_text is required to prepare a memory handover."));
+    };
+
+    let request = HandoverRequest {
+        workspace_id,
+        agent_id,
+        task_id: input.task_id,
+        project_id: input.project_id,
+        query,
+        heads: input.heads,
+        tags: input.tags,
+        dependency_ids: input.dependency_ids,
+        pareto: input.pareto,
+    };
+    let context = coordinator(&state)?.prepare_handover(request, user.user_id).await
         .map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "Could not construct a verified memory handover. Check the published epoch, compatible vector model version, and vector dimensions."))?;
     Ok(Json(context))
 }
