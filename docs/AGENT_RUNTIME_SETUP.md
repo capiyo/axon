@@ -9,27 +9,27 @@ The task runtime currently supports:
 - Anthropic Messages API for provider identifiers containing `claude` or `anthropic`.
 - OpenAI Chat Completions API for all other provider identifiers, including OpenAI-compatible gateways and self-hosted inference endpoints.
 
-The provider identifier is normalized to uppercase ASCII letters and digits when resolving environment variables. For example, the workspace provider value `claude` resolves the `AXON_AGENT_CLAUDE_*` variables; `openai` resolves `AXON_AGENT_OPENAI_*`.
+The provider identifier is normalized to uppercase ASCII letters and digits when resolving environment variables. For example, the workspace provider value `claude` resolves the `FUTURE_AGENT_CLAUDE_*` variables; `openai` resolves `FUTURE_AGENT_OPENAI_*`.
 
 ## Server environment
 
 For the default Claude provider:
 
 ```dotenv
-AXON_AGENT_CLAUDE_BASE_URL=https://api.anthropic.com/v1
-AXON_AGENT_CLAUDE_API_KEY=<server-side-secret>
-AXON_AGENT_CLAUDE_MODEL=<enabled-Anthropic-model-id>
+FUTURE_AGENT_CLAUDE_BASE_URL=https://api.anthropic.com/v1
+FUTURE_AGENT_CLAUDE_API_KEY=<server-side-secret>
+FUTURE_AGENT_CLAUDE_MODEL=<enabled-Anthropic-model-id>
 ```
 
 For OpenAI:
 
 ```dotenv
-AXON_AGENT_OPENAI_BASE_URL=https://api.openai.com/v1
-AXON_AGENT_OPENAI_API_KEY=<server-side-secret>
-AXON_AGENT_OPENAI_MODEL=<enabled-OpenAI-model-id>
+FUTURE_AGENT_OPENAI_BASE_URL=https://api.openai.com/v1
+FUTURE_AGENT_OPENAI_API_KEY=<server-side-secret>
+FUTURE_AGENT_OPENAI_MODEL=<enabled-OpenAI-model-id>
 ```
 
-For a self-hosted OpenAI-compatible endpoint, set the provider identifier on the agent to a stable name such as `local`, then configure `AXON_AGENT_LOCAL_BASE_URL`, `AXON_AGENT_LOCAL_API_KEY`, and `AXON_AGENT_LOCAL_MODEL`. The base URL should end at the API version prefix (for example `/v1`); Future appends the protocol endpoint.
+For a self-hosted OpenAI-compatible endpoint, set the provider identifier on the agent to a stable name such as `local`, then configure `FUTURE_AGENT_LOCAL_BASE_URL`, `FUTURE_AGENT_LOCAL_API_KEY`, and `FUTURE_AGENT_LOCAL_MODEL`. The base URL should end at the API version prefix (for example `/v1`); Future appends the protocol endpoint.
 
 Set these values in the backend hosting platform's secret/environment configuration. Do not put them in frontend `.env` files, agent descriptions, database records, source control, task payloads, or audit metadata. Use a restricted provider key and rotate it according to your provider's policy.
 
@@ -70,7 +70,7 @@ The runtime loads approved memory entries and a bounded recent chat transcript w
 - Future authorizes workspace membership and confirms that the assigned agent belongs to the same workspace.
 - The task is durably moved to `in_progress` before the provider call.
 - A successful provider response is saved as an artifact and moves the task to `submitted`; the response is also appended to the source chat when one is attached.
-- A provider timeout or error leaves the task `in_progress` and retryable. A durable SQLite lease with an owner token prevents concurrent execution across API instances sharing the same database; the 240-second lease is released on completion and can be reclaimed after expiry.
+- A provider timeout or error leaves the task `in_progress` and retryable. A MongoDB-backed task execution lease coordinates task claims across API instances; supervisor-run coordination is a separate process-local lock and must not be treated as distributed.
 - The task still follows the existing review lifecycle; provider output is not automatically accepted or marked completed.
 
-Future sends a stable idempotency key derived from task ID and task version to the provider on retries. Providers that honor idempotency keys can deduplicate a retry after a process interruption. A provider that ignores the header may still perform duplicate work if the process crashes after the provider completes but before Future persists the response. The SQLite lease coordinates API instances that share the same database; a horizontally scaled deployment must use a shared durable database rather than per-instance SQLite files.
+Future sends a stable idempotency key derived from task ID and task version to the provider on retries. Providers that honor idempotency keys can deduplicate a retry after a process interruption. A provider that ignores the header may still perform duplicate work if the process crashes after the provider completes but before Future persists the response. The MongoDB-backed task lease is shared across API instances. Supervisor-run locks remain process-local, so multi-instance supervisor execution is not yet safe.
