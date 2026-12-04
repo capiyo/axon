@@ -1,7 +1,15 @@
 #[derive(Debug, Deserialize)]
 pub struct AgentSessionContextRequest {
-    #[serde(flatten)]
-    pub progressive: ProgressiveRetrievalRequest,
+    /// Optional legacy embedding. New web clients send query_text and let the
+    /// configured memory provider produce a model-compatible key server-side.
+    #[serde(default)]
+    pub query: Option<QoinVector>,
+    pub heads: usize,
+    #[serde(default)]
+    pub tags: BTreeSet<String>,
+    #[serde(default)]
+    pub dependency_ids: BTreeSet<Uuid>,
+    pub limit: usize,
     #[serde(default)]
     pub query_text: Option<String>,
     #[serde(default)]
@@ -323,8 +331,9 @@ pub async fn retrieve_session_context(
             )
         })?;
         key
-    } else if input.progressive.query.model_version == vector_provider.model_version() {
-        validate_memory_key(&input.progressive.query, vector_provider.model_version()).map_err(
+    } else if input.query.as_ref().is_some_and(|query| query.model_version == vector_provider.model_version()) {
+        let supplied_query = input.query.as_ref().expect("query presence checked");
+        validate_memory_key(supplied_query, vector_provider.model_version()).map_err(
             |_| {
                 error(
                     StatusCode::BAD_REQUEST,
@@ -332,7 +341,7 @@ pub async fn retrieve_session_context(
                 )
             },
         )?;
-        input.progressive.query.clone()
+        supplied_query.clone()
     } else {
         return Err(error(
             StatusCode::BAD_REQUEST,
@@ -342,8 +351,13 @@ pub async fn retrieve_session_context(
 
     // The coordinator verifies the session/agent/workspace binding and records
     // progressive retrieval against the already pinned immutable epoch.
-    let mut progressive_request = input.progressive.clone();
-    progressive_request.query = document_query_vector.clone();
+    let progressive_request = ProgressiveRetrievalRequest {
+        query: document_query_vector.clone(),
+        heads: input.heads,
+        tags: input.tags.clone(),
+        dependency_ids: input.dependency_ids.clone(),
+        limit: input.limit,
+    };
     let progressive = coordinator(&state)?
         .retrieve_progressive(
             workspace_id,
@@ -475,9 +489,9 @@ pub async fn retrieve_session_context(
     let attention = qkv_attention(
         &AttentionQuery {
             query: query_vector.clone(),
-            heads: input.progressive.heads,
-            tags: input.progressive.tags.clone(),
-            dependency_ids: input.progressive.dependency_ids.clone(),
+            heads: input.heads,
+            tags: input.tags.clone(),
+            dependency_ids: input.dependency_ids.clone(),
         },
         &attention_candidates,
     )
@@ -506,10 +520,10 @@ pub async fn retrieve_session_context(
             failure: input.failure.unwrap_or(0.5),
             evidence: input.evidence.unwrap_or(1.0),
             now_unix: Utc::now().timestamp(),
-            tags: input.progressive.tags,
-            dependency_ids: input.progressive.dependency_ids,
+            tags: input.tags,
+            dependency_ids: input.dependency_ids,
             outcome_labels: BTreeSet::new(),
-            limit: input.progressive.limit.clamp(1, 20),
+            limit: input.limit.clamp(1, 20),
         },
         &indexed_memories,
         &state.qoin_memory_scoring,
@@ -564,7 +578,7 @@ pub async fn retrieve_session_context(
                 4_000,
                 chat_provider,
                 source_chat_id,
-                input.progressive.heads,
+                input.heads,
             )
             .await
         {
