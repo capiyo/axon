@@ -282,7 +282,7 @@ pub async fn create_provider(
     {
         return Err(error(
             StatusCode::BAD_REQUEST,
-            "Provider name, configured HTTPS source URLs and status are invalid.",
+            "Provider name, HTTPS source URLs, FUTURE_-prefixed credential variable and status are invalid.",
         ));
     }
     let now = Utc::now();

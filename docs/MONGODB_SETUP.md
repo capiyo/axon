@@ -12,7 +12,7 @@ MongoDB is Future's **only** persistence backend in development, tests that exer
 - `MongoMemoryDocumentRepository`: immutable versioned memory documents.
 - Chat memory, epoch coordination, and outbox-backed memory lifecycle records.
 
-The current production runtime does not create SQLite files, read `legacy SQL database variables`, run SQL migrations, or fall back to process-local persistence when MongoDB is unavailable. In-memory maps are caches; MongoDB remains authoritative.
+The current production runtime does not create SQLite files, read SQL connection variables, run SQL migrations, or fall back to process-local persistence when MongoDB is unavailable. In-memory maps are caches; MongoDB remains authoritative.
 
 ## Environment
 
