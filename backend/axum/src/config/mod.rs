@@ -117,14 +117,12 @@ fn parse_bool(name: &'static str, value: &str) -> Result<bool, ConfigError> {
 
 fn mongo_is_required(environment: &str, override_value: Option<&str>) -> Result<bool, ConfigError> {
     if let Some(value) = override_value {
-        // Validate the legacy setting, but never permit it to disable MongoDB.
+        // Validate the compatibility toggle, but never permit it to disable MongoDB.
         let _ = parse_bool("FUTURE_MEMORY_DOCUMENTS_REQUIRED", value)?;
     }
     let _ = environment;
     Ok(true)
 }
-
-
 
 fn integer_from_env(
     name: &'static str,
