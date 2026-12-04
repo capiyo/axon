@@ -26,9 +26,9 @@ export const futureThemes = {
     ...brand,
     effects: { shadow: "#000000", overlay: "rgba(0,0,0,0.52)" },
     color: {
-      bg: "#F7FAFF", canvas: "#F7FAFF", canvasGlow: "#EEF3FF", accent: "#1D4ED8", accentText: "#FFFFFF", link: "#1D4ED8", danger: semantic.error, successText: "#047857", warningText: "#92400E", errorText: "#B91C1C", infoText: brand.blue, memoryText: "#6D28D9", frontendText: brand.blue, surface: "#FFFFFF", surfaceRaised: "#EEF3FF", surfaceInput: "#FFFFFF",
-      border: "#DCE5F7", borderStrong: "#B9C9EA", text: "#0B1230", textMuted: "#4A5578",
-      textSubtle: "#596687", primary: brand.blue, primaryText: "#FFFFFF", selected: "#E4ECFF",
+      bg: "#FFFFFF", canvas: "#FFFFFF", canvasGlow: "#F3F7FF", accent: "#1D4ED8", accentText: "#FFFFFF", link: "#1D4ED8", danger: semantic.error, successText: "#047857", warningText: "#92400E", errorText: "#B91C1C", infoText: brand.blue, memoryText: "#6D28D9", frontendText: brand.blue, surface: "#FFFFFF", surfaceRaised: "#F3F7FF", surfaceInput: "#FFFFFF",
+      border: "#E5ECF7", borderStrong: "#C8D6EE", text: "#16345F", textMuted: "#536B91",
+      textSubtle: "#7185A5", primary: brand.blue, primaryText: "#FFFFFF", selected: "#EAF1FF",
       floating: "#FFFFFF", assistant: brand.blue, memory: brand.violet, ...semantic,
     },
   },
