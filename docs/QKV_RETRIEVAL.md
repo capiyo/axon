@@ -6,7 +6,7 @@ Future stores immutable memory content separately from derived numerical keys. A
 
 The default provider is deterministic FNV-1a lexical feature hashing, 64 dimensions, model version `qoin-algorithm-memory-v1`. This is a deterministic lexical representation, not a neural embedding. Its output is normalized and deterministic across processes.
 
-External embeddings are opt-in only when `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` are all explicitly configured. They use a distinct `openai-compatible:{model}` model version. Sending text to this provider sends user content to a third party; it remains disabled unless configured. Dimensions are recorded per model version.
+External embeddings are opt-in only when `FUTURE_EMBEDDING_API_KEY`, `FUTURE_EMBEDDING_BASE_URL` and `FUTURE_EMBEDDING_MODEL` are all explicitly configured. They use a distinct `openai-compatible:{model}` model version. Sending text to this provider sends user content to a third party; it remains disabled unless configured. Dimensions are recorded per model version.
 
 Existing vectors with an older model version, including historical market-service vectors, remain stored but are not mixed with the new memory model. Chat history detects version/source changes and refreshes derived vectors lazily; startup/scheduled backfill also refreshes stale versions. Immutable memory document versions are retained; query-time fallback re-embeds their text when the stored key is not compatible.
 
@@ -16,7 +16,7 @@ Existing vectors with an older model version, including historical market-servic
 
 The memory feature version is `qoin-memory-features-v1`: recency decay, evidence score, explicit outcome (supported/refuted/unknown), dependency connectivity, observed source reliability, importance and message role. Every feature is normalized/clamped to [0,1]. Missing values remain marked missing and are excluded; unknown outcome is explicitly neutral (0.5), not a missing zero. A versioned, hand-set directional template produces a signed feature score. The engine then computes query/memory cosine alignment, angle and magnitudes, and applies configured minimum-alignment, maximum-angle and minimum-magnitude gates. The template is a frozen prior; no online learning is performed.
 
-Configuration is named `AXON_QOIN_MEMORY_SCORING_CONFIG`. It contains the versioned feature list, template weights, normalization scales, gates, reference-data budget and per-model dimensions. The legacy document-ranking `QoinScoringConfig` remains a separate compatibility scorer until those callers are migrated.
+Configuration is named `FUTURE_QOIN_MEMORY_SCORING_CONFIG`. It contains the versioned feature list, template weights, normalization scales, gates, reference-data budget and per-model dimensions. The legacy document-ranking `QoinScoringConfig` remains a separate compatibility scorer until those callers are migrated.
 
 ## Attention and progressive retrieval
 
@@ -47,8 +47,8 @@ Chat-history retrieval blends its existing QKV/freshness score with a bounded ne
 
 The controls are:
 
-- `AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` — neighbour relevance multiplier; default `0.10`.
-- `AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST` — maximum additive boost; default `0.08`.
+- `FUTURE_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT` — neighbour relevance multiplier; default `0.10`.
+- `FUTURE_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST` — maximum additive boost; default `0.08`.
 
 Both are validated in [0,1] and included in `QoinScoringConfig::effective_version`, so policy changes produce a different scoring-policy hash. Missing geometry leaves the previous QKV/freshness ranking unchanged.
 
@@ -72,8 +72,8 @@ MemoryStore::retrieve_chat_history calculates per-chat query relevance from the 
 
 Configuration:
 
-- AXON_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT (default 0.10)
-- AXON_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST (default 0.08)
+- FUTURE_QOIN_GEOMETRY_NEIGHBOUR_WEIGHT (default 0.10)
+- FUTURE_QOIN_GEOMETRY_NEIGHBOUR_MAX_BOOST (default 0.08)
 
 Both values participate in the effective scoring-policy hash. A zero value disables the feature; the store returns before reading geometry collections. Cluster membership is not currently blended.
 
