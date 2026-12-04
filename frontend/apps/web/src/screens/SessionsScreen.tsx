@@ -804,12 +804,19 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setBusy(true);
     setError("");
     try {
-      // The backend derives a semantic memory query from the task objective
-      // and source-chat turns. Financial Qoin market vectors are a separate
-      // domain and must never be sent as text-memory embeddings.
+      // Carry the actual session prompt into task memory retrieval. The
+      // backend independently adds the bounded source-chat transcript and
+      // centroid-linked history. Financial market vectors stay separate.
+      const latestPrompt = task.source_chat_id && chatDetail?.chat.id === task.source_chat_id
+        ? chatDetail.messages.filter(message => message.role === "user").slice(-1)[0]?.content ?? ""
+        : "";
+      const memoryQuery = [task.title, task.objective, latestPrompt]
+        .filter(value => value.trim().length > 0)
+        .join("\n")
+        .slice(0, 4000);
       await api<{ task: Task; artifact: Artifact }>(`/api/v1/tasks/${task.id}/execute`, {
         method: "POST",
-        body: JSON.stringify({})
+        body: JSON.stringify({ memory_query: memoryQuery })
       });
       await refreshWorkspace(selected);
       if (task.source_chat_id && activeChat === task.source_chat_id) {
