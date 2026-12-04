@@ -25,18 +25,18 @@ Copy `backend/axum/.env.example` to `backend/axum/.env` or export the variables 
 Required values:
 
 ```dotenv
-AXON_ENV=development
-AXON_MONGODB_URI=mongodb://127.0.0.1:27017/?replicaSet=rs0
-AXON_MONGODB_DATABASE=axon
-AXON_MONGODB_COLLECTION=memory_documents
+FUTURE_ENV=development
+FUTURE_MONGODB_URI=mongodb://127.0.0.1:27017/?replicaSet=rs0
+FUTURE_MONGODB_DATABASE=future
+FUTURE_MONGODB_COLLECTION=memory_documents
 FIREBASE_PROJECT_ID=funzy-d56d7
-AXON_ENABLE_SIMULATOR=false
+FUTURE_ENABLE_SIMULATOR=false
 ```
 
 Then run from the repository root:
 
 ```sh
-cargo run -p axon-api
+cargo run -p future-api
 ```
 
 The API listens on `http://127.0.0.1:8080` by default (or the hosting platform's `PORT`). `GET /health` is liveness; `GET /ready` checks both the core MongoDB repository and the memory-document repository. Readiness fails closed if either is unavailable. There is no SQLite configuration, local database file, SQL adapter, or SQLite fallback.
@@ -49,7 +49,7 @@ npm install
 npm run dev
 ```
 
-Set the `VITE_FIREBASE_*` values from the shared Funspot Firebase web registration and `VITE_AXON_API_URL` in the app's local environment. Open the Vite URL printed in the terminal.
+Set the `VITE_FIREBASE_*` values from the shared Funspot Firebase web registration and `VITE_FUTURE_API_URL` in the app's local environment. Open the Vite URL printed in the terminal.
 
 ## 4. Start the mobile client
 
@@ -71,7 +71,7 @@ Enable Google in Firebase Authentication. Ensure the Android package and signing
 
 MongoDB is the only durable store for users, workspaces, memberships, agents, artifacts, tasks, audit events, credentials, projects, model usage, chat state, agent memory and immutable memory documents. The process-local maps are runtime caches only; MongoDB remains authoritative.
 
-Use MongoDB Atlas or another replica-set/sharded deployment that supports transactions. Configure TLS, least-privilege database credentials, network allowlists, automated backups and a tested restore procedure. Set `AXON_MONGODB_URI` only in the hosting provider's secret manager.
+Use MongoDB Atlas or another replica-set/sharded deployment that supports transactions. Configure TLS, least-privilege database credentials, network allowlists, automated backups and a tested restore procedure. Set `FUTURE_MONGODB_URI` only in the hosting provider's secret manager.
 
 See [MongoDB setup](MONGODB_SETUP.md), [MongoDB architecture](MONGODB_ARCHITECTURE.md), and [Render deployment](RENDER_DEPLOYMENT.md).
 
