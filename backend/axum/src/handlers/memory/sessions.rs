@@ -96,6 +96,10 @@ pub struct AgentSessionMemoryContext {
     pub document_candidates_examined: usize,
     pub document_candidates_ranked: usize,
     pub documents: Vec<RankedSessionMemoryDocument>,
+    /// Query-relevant chat messages ranked through QKV and the existing
+    /// centroid-neighbour topology. Empty when no semantic chat index exists.
+    #[serde(default)]
+    pub chat_history: Vec<crate::memory::store::ChatHistoryHit>,
     pub document_context_bytes_used: usize,
     pub documents_truncated: bool,
 }
@@ -538,6 +542,41 @@ pub async fn retrieve_session_context(
             )
         })?;
 
+    // Session context also carries query-relevant chat history. The
+    // MemoryStore path applies QKV ranking and bounded centroid-neighbour
+    // propagation using the exact user/workspace/model partition.
+    let chat_history = if let (Some(query_text), Some(memory_store), Some(chat_provider)) = (
+        input.query_text.as_deref().filter(|query| !query.trim().is_empty()),
+        state.memory_store.as_ref(),
+        state.memory_vector_provider.as_deref(),
+    ) {
+        match memory_store
+            .retrieve_chat_history(
+                workspace_id,
+                user.user_id,
+                query_text,
+                4_000,
+                chat_provider,
+                None,
+                input.progressive.heads,
+            )
+            .await
+        {
+            Ok(hits) => hits,
+            Err(retrieval_error) => {
+                tracing::warn!(
+                    %retrieval_error,
+                    workspace_id = %workspace_id,
+                    session_id = %session_id,
+                    "centroid-aware chat history was unavailable for session context"
+                );
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+
     Ok(Json(AgentSessionMemoryContext {
         session_id,
         epoch_id,
@@ -548,6 +587,7 @@ pub async fn retrieve_session_context(
         document_candidates_examined,
         document_candidates_ranked,
         documents,
+        chat_history,
         document_context_bytes_used,
         documents_truncated,
     }))
