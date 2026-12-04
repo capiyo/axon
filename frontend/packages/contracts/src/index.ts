@@ -579,6 +579,20 @@ export type HandoverContext = {
   budget_exhausted: boolean;
 };
 
+export type AgentSessionMemoryContext = {
+  session_id: string;
+  epoch_id: string;
+  progressive: ProgressiveMemoryContext;
+  qkv_model_version: string;
+  qoin_scoring_version: string;
+  document_candidates_examined: number;
+  document_candidates_ranked: number;
+  documents: Array<{ document: Record<string, unknown>; qkv_attention_score: number; qoin_reasons: string[] }>;
+  chat_history: Array<{ chat_id: string; message_id: string | null; source_kind: string; role: string; content: string; attention: number; followed_links: unknown[] }>;
+  document_context_bytes_used: number;
+  documents_truncated: boolean;
+};
+
 export type ProgressiveMemoryContext = {
   session_id: string;
   memories: HandoverMemory[];
