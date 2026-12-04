@@ -396,7 +396,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         agent_memory = "mongodb",
         simulator_enabled,
         firebase_messaging_enabled = firebase_messaging.is_some(),
-        "Axon API listening with MongoDB as the authoritative persistence backend"
+        "Future API listening with MongoDB as the authoritative persistence backend"
     );
 
     axum::serve(listener, app(state)).await?;
