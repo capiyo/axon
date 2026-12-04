@@ -37,7 +37,7 @@ The reference mechanics are documented in the read-only Qoin repository at `docs
 
 ## Semantic representation and privacy
 
-The default semantic representation reuses Future's deterministic lexical feature hashing. It is lexical hashing, **not a neural embedding**. If `AXON_EMBEDDING_API_KEY`, `AXON_EMBEDDING_BASE_URL` and `AXON_EMBEDDING_MODEL` are configured, Future may use the configured external embedding provider under a distinct model version. External embeddings send user text to that third party; this path remains disabled unless configured. Model versions and dimensions are never mixed.
+The default semantic representation reuses Future's deterministic lexical feature hashing. It is lexical hashing, **not a neural embedding**. If `FUTURE_EMBEDDING_API_KEY`, `FUTURE_EMBEDDING_BASE_URL` and `FUTURE_EMBEDDING_MODEL` are configured, Future may use the configured external embedding provider under a distinct model version. External embeddings send user text to that third party; this path remains disabled unless configured. Model versions and dimensions are never mixed.
 
 ## Existing retrieval and persistence
 
@@ -47,7 +47,7 @@ Chat vectors are scoped by workspace and chat owner. Document scopes remain `age
 
 ## Configuration
 
-The engine configuration name remains `AXON_QOIN_MEMORY_SCORING_CONFIG`. The versioned feature list, template weights, scales, vector dimensions and gates must be serialized and validated together. The existing general-purpose `QoinScoringConfig` used by document ranking remains separate until its callers are migrated; it must not silently change meaning as part of the algorithm port.
+The engine configuration name remains `FUTURE_QOIN_MEMORY_SCORING_CONFIG`. The versioned feature list, template weights, scales, vector dimensions and gates must be serialized and validated together. The existing general-purpose `QoinScoringConfig` used by document ranking remains separate until its callers are migrated; it must not silently change meaning as part of the algorithm port.
 
 ## Evaluation boundary
 
