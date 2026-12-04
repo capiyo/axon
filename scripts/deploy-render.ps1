@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
-    [switch]$SkipPull,
-    [switch]$SkipDeploy
+    [switch]$SkipRenderTrigger
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,6 +11,9 @@ $ImageName = "ghcr.io/capiyo/future-api"
 $GhcrUsername = if ([string]::IsNullOrWhiteSpace($env:GHCR_USERNAME)) { "capiyo" } else { $env:GHCR_USERNAME.Trim() }
 $GhcrToken = $env:GHCR_TOKEN
 $RenderDeployHookUrl = $env:RENDER_DEPLOY_HOOK_URL
+$BuildRoot = $null
+$WorktreeAdded = $false
+$DockerLoggedIn = $false
 
 function Write-Step([string]$Message) {
     Write-Host ("[{0}] {1}" -f (Get-Date -Format "HH:mm:ss"), $Message) -ForegroundColor Cyan
@@ -25,35 +27,24 @@ function Assert-NativeSuccess([string]$Operation) {
 
 Push-Location $RepoRoot
 try {
-    $branch = (& git branch --show-current).Trim()
-    Assert-NativeSuccess "Reading the current Git branch"
-    if ($branch -ne "master") {
-        throw "Deploys are restricted to master. Current branch: '$branch'. Switch to master first."
-    }
+    # Fetch the integration branch without touching the user's working tree.
+    Write-Step "Fetching origin/master. Existing local edits will be left untouched."
+    & git fetch origin master
+    Assert-NativeSuccess "git fetch origin master"
 
-    $workingTree = @(& git status --porcelain)
-    Assert-NativeSuccess "Checking the Git working tree"
-    if ($workingTree.Count -gt 0) {
-        throw "The working tree is not clean. Commit or stash local changes before deploying."
-    }
-
-    if (-not $SkipPull) {
-        Write-Step "Pulling the latest master commit."
-        & git pull --ff-only origin master
-        Assert-NativeSuccess "git pull --ff-only origin master"
-    }
-
-    $workingTree = @(& git status --porcelain)
-    Assert-NativeSuccess "Verifying the pulled working tree"
-    if ($workingTree.Count -gt 0) {
-        throw "The working tree changed during pull. Review it before deploying."
-    }
-
-    $commitSha = (& git rev-parse HEAD).Trim()
-    Assert-NativeSuccess "Reading the master commit SHA"
+    $commitSha = (& git rev-parse origin/master).Trim()
+    Assert-NativeSuccess "Resolving origin/master"
     if ([string]::IsNullOrWhiteSpace($commitSha)) {
-        throw "Could not resolve the current master commit."
+        throw "Could not resolve origin/master."
     }
+
+    # Build from an isolated, clean worktree so modified/untracked local files
+    # cannot accidentally enter the production image.
+    $BuildRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("future-render-build-" + [guid]::NewGuid().ToString("N"))
+    Write-Step "Preparing clean build worktree at $commitSha."
+    & git worktree add --detach $BuildRoot $commitSha
+    Assert-NativeSuccess "Creating isolated build worktree"
+    $WorktreeAdded = $true
 
     if ([string]::IsNullOrWhiteSpace($GhcrToken)) {
         $secureToken = Read-Host "GitHub token (requires write:packages)" -AsSecureString
@@ -63,11 +54,8 @@ try {
         throw "A GitHub token with write:packages permission is required."
     }
 
-    if (-not $SkipDeploy -and [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
-        $RenderDeployHookUrl = Read-Host "Render future-api deploy hook URL"
-    }
-    if (-not $SkipDeploy -and [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
-        throw "Render deploy hook URL is required. Create it in the future-api service settings."
+    if (-not $SkipRenderTrigger -and [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
+        $RenderDeployHookUrl = Read-Host "Render future-api deploy hook URL (press Enter to deploy manually)"
     }
 
     Write-Step "Checking Docker Engine and Buildx."
@@ -79,44 +67,52 @@ try {
     Write-Step "Authenticating to GitHub Container Registry."
     $GhcrToken | & docker login ghcr.io --username $GhcrUsername --password-stdin | Out-Host
     Assert-NativeSuccess "Logging in to GHCR"
+    $DockerLoggedIn = $true
 
     $imageRef = "$($ImageName):$commitSha"
-    Write-Step "Building Future API for linux/amd64 and pushing $imageRef."
+    Write-Step "Building and pushing linux/amd64 image from clean master source."
     $buildArgs = @(
         "buildx", "build",
         "--platform", "linux/amd64",
-        "--file", "Dockerfile",
+        "--file", (Join-Path $BuildRoot "Dockerfile"),
         "--tag", $imageRef,
         "--tag", "$($ImageName):latest",
-        "--push", "."
+        "--push",
+        $BuildRoot
     )
     & docker @buildArgs
     Assert-NativeSuccess "Building and pushing the Future API image"
 
     Write-Host ""
-    Write-Host "Future image published: $imageRef" -ForegroundColor Green
+    Write-Host "Published image: $imageRef" -ForegroundColor Green
+    Write-Host "Source commit:   $commitSha" -ForegroundColor Green
 
-    if ($SkipDeploy) {
-        Write-Host "Image push complete. Deploy it from the Render dashboard." -ForegroundColor Yellow
-        return
+    if (-not [string]::IsNullOrWhiteSpace($RenderDeployHookUrl)) {
+        Write-Step "Calling the Render deploy hook."
+        $response = Invoke-WebRequest -Uri $RenderDeployHookUrl -Method Post -TimeoutSec 60 -UseBasicParsing
+        $statusCode = [int]$response.StatusCode
+        if ($statusCode -notin @(200, 201, 202)) {
+            throw "Render deploy hook returned HTTP $statusCode."
+        }
+        Write-Host "Render accepted the deploy trigger (HTTP $statusCode)." -ForegroundColor Green
     }
-
-    Write-Step "Triggering Render deployment with the immutable commit image."
-    $separator = if ($RenderDeployHookUrl.Contains("?")) { "&" } else { "?" }
-    $encodedImage = [uri]::EscapeDataString($imageRef)
-    $deployUri = "$RenderDeployHookUrl$separator" + "imgURL=$encodedImage"
-    $response = Invoke-WebRequest -Uri $deployUri -Method Post -TimeoutSec 60 -UseBasicParsing
-    $statusCode = [int]$response.StatusCode
-    if ($statusCode -notin @(200, 202)) {
-        throw "Render deploy hook returned HTTP $statusCode."
+    else {
+        Write-Host "Image push complete. In Render, deploy the latest image for future-api." -ForegroundColor Yellow
     }
-
-    Write-Host "Render accepted the deployment request (HTTP $statusCode)." -ForegroundColor Green
-    Write-Host "Track startup and /ready health in the Render dashboard." -ForegroundColor Yellow
 }
 finally {
-    & docker logout ghcr.io 2>$null | Out-Null
+    if ($DockerLoggedIn) {
+        & docker logout ghcr.io 2>$null | Out-Null
+    }
     $GhcrToken = $null
     Remove-Item Env:GHCR_TOKEN -ErrorAction SilentlyContinue
+
+    if ($WorktreeAdded -and $null -ne $BuildRoot) {
+        & git worktree remove --force $BuildRoot 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Could not remove temporary worktree automatically: $BuildRoot"
+        }
+    }
+
     Pop-Location
 }
