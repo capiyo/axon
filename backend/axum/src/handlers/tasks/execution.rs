@@ -20,7 +20,7 @@ pub async fn execute_task(
     if !state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| storage_failure())?
+        .map_err(|cause| storage_failure("checking task workspace access", cause))?
         || (has_source_chat && created_by != user.user_id)
     {
         return Err(error(StatusCode::NOT_FOUND, "Task not found."));
@@ -38,7 +38,7 @@ pub async fn execute_task(
     let claimed = state
         .claim_task_execution(task_id, execution_token)
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("claiming task execution", cause))?;
     if !claimed {
         return Err(error(
             StatusCode::CONFLICT,
@@ -70,7 +70,7 @@ async fn execute_task_claimed(
     if !state
         .is_workspace_member(user.user_id, task.workspace_id)
         .await
-        .map_err(|_| storage_failure())?
+        .map_err(|cause| storage_failure("checking task workspace access", cause))?
     {
         return Err(error(StatusCode::NOT_FOUND, "Task not found."));
     }
@@ -141,7 +141,7 @@ async fn execute_task_claimed(
             ),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("persisting task execution state", cause))?;
     state.tasks.write().await.insert(task.id, task.clone());
 
     let mut system_context = format!(
@@ -210,7 +210,7 @@ async fn execute_task_claimed(
         let detail = chat_store
             .get_chat_for_user(task.workspace_id, chat_id, user.user_id)
             .await
-            .map_err(|_| storage_failure())?
+            .map_err(|cause| storage_failure("loading source conversation", cause))?
             .ok_or_else(|| error(StatusCode::NOT_FOUND, "Source conversation not found."))?;
 
         let mut chat_context = String::new();
@@ -699,7 +699,7 @@ async fn execute_task_claimed(
             ),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("saving task execution result", cause))?;
     state.tasks.write().await.insert(task.id, task.clone());
     state
         .artifacts
@@ -752,7 +752,7 @@ pub async fn get_task_memory_retrieval_trace(
     if !state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| storage_failure())?
+        .map_err(|cause| storage_failure("checking task workspace access", cause))?
     {
         return Err(error(StatusCode::NOT_FOUND, "Task not found."));
     }
@@ -771,6 +771,6 @@ pub async fn get_task_memory_retrieval_trace(
     let trace = chat_store
         .latest_task_memory_retrieval_trace(workspace_id, task_id, user.user_id)
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("loading task memory retrieval trace", cause))?;
     Ok(Json(trace))
 }
