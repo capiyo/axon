@@ -525,7 +525,7 @@ pub async fn review_candidate(
     let linked_agents: Vec<Agent> = state
         .list_entities(EntityKind::Agent, None)
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Linked provider agents could not be loaded."))?
+        .map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::INTERNAL_SERVER_ERROR, "Linked provider agents could not be loaded.") })?
         .into_iter()
         .filter_map(|entity| match entity {
             StoredEntity::Agent(agent)
@@ -621,7 +621,7 @@ pub async fn review_candidate(
                 "linked_agent_ids": updated_agents.iter().map(|agent| agent.id).collect::<Vec<_>>()
             }),
         ),
-    ).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Model and linked Agent eligibility could not be persisted."))?;
+    ).await.map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::INTERNAL_SERVER_ERROR, "Model and linked Agent eligibility could not be persisted.") })?;
     let mut agents = state.agents.write().await;
     for agent in updated_agents {
         agents.insert(agent.id, agent);
