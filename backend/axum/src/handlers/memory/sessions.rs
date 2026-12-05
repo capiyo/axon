@@ -231,7 +231,7 @@ pub async fn retrieve_session_context(
         )
         .await
         .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Pinned session memory documents could not be verified.",
