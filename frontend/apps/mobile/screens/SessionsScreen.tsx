@@ -982,60 +982,39 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </ExploreScreen>
           ) : mobileChatOpen && chatDetail ? (
             <>
-              <View style={styles.screenHeading}><Pressable onPress={() => setMobileChatOpen(false)}><Text style={styles.back}>← Chats</Text></Pressable><Text style={styles.screenTitle}>{chatDetail.chat.title}</Text><Text style={styles.description}>{chatDetail.messages.length} turns · Updated {new Date(chatDetail.chat.updated_at).toLocaleString()}</Text></View>
-              <View style={styles.panel}>
-                <View style={styles.chatAgentHeader}><View style={styles.exploreAvatar}><Text style={styles.exploreAvatarText}>A</Text></View><View style={{flex:1}}><Text style={styles.rowTitle}>{chatDetail.chat.title}</Text><Text style={styles.rowMeta}>Session</Text></View><Pressable onPress={archiveChat}><Text style={styles.back}>Archive</Text></Pressable></View>
-                <View style={styles.resumeBriefMobile}><Text style={styles.fieldLabel}>APPROVED MEMORY · RESUME BRIEF</Text><Text style={styles.rowMeta}>{chatDetail.resume_brief || "No approved context yet."}</Text></View>
-                {chatDetail.supervisor_runs?.map(run => <View key={run.id} style={styles.panel}>
-                  <Text style={styles.fieldLabel}>AGENT EXECUTION · {supervisorStatusLabel(run.status)} · REPAIR {run.repair_rounds_used}/2</Text>
-                  <Text style={styles.rowTitle}>{run.title}</Text>
-                  <Text style={styles.rowMeta}>{run.objective}</Text>
-                  {chatDetail.chat.involved_agents?.length ? <Text style={styles.rowMeta}>Assigned agents: {chatDetail.chat.involved_agents.join(" · ")}</Text> : null}
-                  {run.assignment_notice ? <Text style={styles.rowMeta}>{run.assignment_notice}</Text> : null}
-                  {run.repair_feedback?.length ? <View><Text style={styles.rowTitle}>Repair feedback</Text>{run.repair_feedback.map((reason, index) => <Text key={index} style={styles.rowMeta}>{reason}</Text>)}</View> : null}
-                  {run.previous_worker_results?.map((result, index) => <View key={result.worker_id}><Text style={styles.rowTitle}>Previous worker {index + 1}</Text><Text style={styles.rowMeta}>{result.summary}</Text></View>)}
-                  {run.previous_deterministic_checks?.map(check => <Text key={"previous-" + check.id} style={styles.rowMeta}>{check.passed ? "✓" : "!"} Previous check: {check.id}</Text>)}
-                  {run.checklist_proposals.map((proposal, index) => <View key={proposal.writer_id}><Text style={styles.rowTitle}>Planner {index + 1}</Text>{proposal.items.map(item => <Text key={item.key} style={styles.rowMeta}>{item.summary} — {item.acceptance_criteria.join("; ")}</Text>)}</View>)}
-                  {run.worker_results.map((result, index) => <View key={result.worker_id}><Text style={styles.rowTitle}>Worker {index + 1}</Text><Text style={styles.rowMeta}>{result.summary}</Text><Text style={styles.muted}>{result.artifact_ids.length} saved artifacts</Text></View>)}
-                  {run.deterministic_checks.map(check => <Text key={check.id} style={styles.rowMeta}>{check.passed ? "✓" : "!"} {check.id}</Text>)}
-                  {run.supervisor_debate?.length ? <View><Text style={styles.rowTitle}>Two-agent supervisor debate</Text>{run.supervisor_debate.map((turn, index) => <View key={turn.round + "-" + turn.supervisor_id}><Text style={styles.muted}>Round {turn.round} · Supervisor {index % 2 + 1} · {turn.supervisor_id}</Text><Text style={styles.rowMeta}>{turn.response}</Text></View>)}</View> : null}
-                  {run.reviews.map((review, index) => <View key={review.supervisor_id}><Text style={styles.rowTitle}>Final supervisor verdict {index + 1} · {review.verdict.replaceAll("_", " ")}</Text>{review.evidence.map((evidence, evidenceIndex) => <Text key={evidenceIndex} style={styles.rowMeta}>{evidence.observation}</Text>)}</View>)}
-                  {run.discussion_proposals?.map(proposal => <View key={proposal.node_id + "-" + proposal.round}><Text style={styles.rowTitle}>Discussion · round {proposal.round} · {proposal.specialist_role.replaceAll("_", " ")}</Text>{proposal.interfaces_exposed.map(item => <Text key={"ex-" + item} style={styles.rowMeta}>Exposes: {item}</Text>)}{proposal.interfaces_needed.map(item => <Text key={"need-" + item} style={styles.rowMeta}>Needs: {item}</Text>)}{proposal.assumptions.map((item, index) => <Text key={"assume-" + index} style={styles.rowMeta}>Assumption: {item}</Text>)}{proposal.conflicts.map((item, index) => <Text key={"conflict-" + index} style={styles.rowMeta}>Conflict: {item}</Text>)}</View>)}
-                  {run.contract ? <View><Text style={styles.rowTitle}>Shared contract · v{run.contract.version}</Text>{run.contract.auth_model ? <Text style={styles.rowMeta}>Authentication: {run.contract.auth_model}</Text> : null}{run.contract.endpoints.map(endpoint => <Text key={endpoint.key} style={styles.rowMeta}>{endpoint.method} {endpoint.path} · {endpoint.key} · {endpoint.owner_role.replaceAll("_", " ")}</Text>)}{run.contract.data_schema.map(schema => <Text key={schema.name} style={styles.rowMeta}>Schema {schema.name}: {schema.fields.map(field => field.name + (field.required ? " (required)" : "") + " · " + field.field_type).join(", ")}</Text>)}{run.contract.open_conflicts.map((item, index) => <Text key={index} style={styles.rowMeta}>Open conflict: {item}</Text>)}{run.contract.resolutions.map(item => <Text key={item.conflict_key} style={styles.rowMeta}>Resolved {item.conflict_key}: {item.resolution} · {item.rationale}</Text>)}</View> : null}
-                  {run.planned_nodes?.map(node => node.deliverable ? <View key={node.id}><Text style={styles.rowTitle}>Deliverable · {node.deliverable.key} · {node.specialist_role.replaceAll("_", " ")}</Text><Text style={styles.rowMeta}>{node.deliverable.summary}</Text>{node.deliverable.acceptance_criteria.map((criterion, index) => <Text key={index} style={styles.rowMeta}>• {criterion}</Text>)}</View> : null)}
-                  {run.deliverable_verdicts?.map(verdict => <View key={verdict.node_id}><Text style={styles.rowTitle}>Independent verdict · {verdict.deliverable_key}</Text>{verdict.criteria.map((criterion, index) => <Text key={index} style={styles.rowMeta}>{criterion.status.replaceAll("_", " ")} · {criterion.criterion}{criterion.evidence.map(evidence => " · " + evidence.observation).join("")}</Text>)}</View>)}
-                  {run.needs_human_report ? <Text style={styles.rowMeta}>Human review required · {run.needs_human_report}</Text> : null}
-                  {run.decision ? <Text style={styles.rowMeta}>{run.decision.outcome.replaceAll("_", " ")} · {run.decision.reasons.join(" · ")}</Text> : null}
-                </View>)}
-                {chatDetail.messages.map(message => <View key={message.id} style={[styles.messageBubbleMobile,message.role==="user" && styles.userMessageBubble]}>{message.role === "assistant" ? <LinearGradient colors={[futureTheme.cyan, futureTheme.blue, futureTheme.indigo, futureTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}<Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? (message.answered_by || "Agent") : "System"} · {new Date(message.created_at).toLocaleString()}</Text><Text style={styles.messageTextMobile}>{message.content}</Text><ActionButton label="Index with Qoin" onPress={() => indexChatMessageWithQoin(message)} disabled={busy} secondary/></View>)}
-                {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No activity yet. Prompt Future to begin.</Text> : null}
-                <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Prompt Future…" style={[styles.input,styles.multiline]} multiline/>
-                <ActionButton label="Send prompt" onPress={sendChatMessage} disabled={!messageDraft.trim() || busy}/>
-                <Text style={styles.fieldLabel}>PROJECT MEMORY</Text>
-                <TextInput value={memoryDraft} onChangeText={setMemoryDraft} placeholder="Propose a decision, fact or constraint…" style={[styles.input,styles.multiline]} multiline maxLength={4000}/>
-                <View style={styles.memoryTypeRow}>{(["decision","fact","constraint","open_task","note"] as const).map(kind => <Pressable key={kind} onPress={() => setMemoryType(kind)} style={[styles.memoryTypeChip,memoryType===kind && styles.agentChoiceActive]}><Text style={styles.rowTitle}>{kind.replaceAll("_"," ")}</Text></Pressable>)}</View>
-                <ActionButton label="Propose memory" onPress={proposeMemory} disabled={!memoryDraft.trim() || busy} secondary/>
-                {chatDetail.memory.map(entry => <View key={entry.id} style={styles.listRow}><Text style={styles.rowTitle}>{entry.type.replaceAll("_"," ")} · {entry.status}</Text><Text style={styles.rowMeta}>{entry.text}</Text>{entry.status==="proposed" ? <><ActionButton label="Approve" onPress={() => approveMemory(entry)} disabled={busy} secondary/><ActionButton label="Reject" onPress={() => changeMemory(entry,"reject")} disabled={busy} secondary/></> : null}<ActionButton label="Edit" onPress={() => {setEditingMemoryId(entry.id);setEditMemoryDraft(entry.text);}} disabled={busy} secondary/>{editingMemoryId===entry.id ? <><TextInput value={editMemoryDraft} onChangeText={setEditMemoryDraft} style={styles.input}/><ActionButton label="Save edit" onPress={() => saveMemoryEdit(entry)} disabled={busy || !editMemoryDraft.trim()}/></> : null}<ActionButton label="Delete" onPress={() => changeMemory(entry,"delete")} disabled={busy} secondary/></View>)}
+              <View style={styles.screenHeading}>
+                <Pressable onPress={() => setMobileChatOpen(false)}><Text style={styles.back}>← Chats</Text></Pressable>
+                <Text style={styles.screenTitle}>{chatDetail.chat.title}</Text>
+              </View>
+              <View style={styles.conversationHistory}>
+                {chatDetail.messages.map(message => (
+                  <View key={message.id} style={[styles.messageBubbleMobile, message.role === "user" && styles.userMessageBubble]}>
+                    {message.role === "assistant" ? <LinearGradient colors={[futureTheme.cyan, futureTheme.blue, futureTheme.indigo, futureTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}
+                    <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? "Future" : "Future"}</Text>
+                    <Text style={styles.messageTextMobile}>{message.content}</Text>
+                    <Text style={styles.rowMeta}>{new Date(message.created_at).toLocaleString()}</Text>
+                  </View>
+                ))}
+                {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No messages yet.</Text> : null}
+              </View>
+              <View style={styles.conversationComposer}>
+                <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message Future…" style={[styles.input, styles.multiline]} multiline />
+                <ActionButton label="Send" onPress={sendChatMessage} disabled={!messageDraft.trim() || busy} />
               </View>
             </>
           ) : (
             <SessionPanel>
-              <View style={styles.screenHeading}><Text style={styles.eyebrow}>PRIVATE WORKSPACE</Text><Text style={styles.screenTitle}>Chats</Text><Text style={styles.description}>Each Chat is a topic. Open it to enter its Session and coordinate agents.</Text></View>
+              <View style={styles.screenHeading}><Text style={styles.eyebrow}>PRIVATE WORKSPACE</Text><Text style={styles.screenTitle}>Chats</Text><Text style={styles.description}>Your conversation history with Future.</Text></View>
               <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="Start a new chat…" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
-              {chats.map(chat => {
-                const linkedTasks = tasks.filter(task => task.source_chat_id === chat.id);
-                const taskAgentNames = linkedTasks
-                  .map(task => agents.find(agent => agent.id === task.assignee_agent_id)?.display_name)
-                  .filter((value): value is string => Boolean(value));
-                const answeredBy = chat.last_message?.answered_by;
-                const messageAgent = answeredBy
-                  ? agents.find(agent => agent.id === answeredBy || agent.display_name === answeredBy)
-                  : undefined;
-                const involvedAgents = Array.from(new Set([...(chat.involved_agents ?? []), ...taskAgentNames, ...(messageAgent ? [messageAgent.display_name] : [])]));
-                const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;
-                return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} involvedAgents={involvedAgents} styles={styles} onOpen={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} onLike={() => toggleChatLike(chat.id)} onArchive={() => archiveChatById(chat.id)} />;
-              })}
-              {chats.length === 0 ? <View style={styles.panel}><Text style={styles.rowTitle}>No chats yet</Text><Text style={styles.muted}>Create a Chat topic, then open it to enter its Session.</Text></View> : null}
+              {chats.map(chat => (
+                <SessionCard
+                  key={chat.id}
+                  session={chat}
+                  styles={styles}
+                  onOpen={() => { setActiveChat(chat.id); setMobileChatOpen(true); }}
+                />
+              ))}
+              {chats.length === 0 ? <View style={styles.panel}><Text style={styles.rowTitle}>No chats yet</Text><Text style={styles.muted}>Your conversations will appear here.</Text></View> : null}
             </SessionPanel>
             )}
             </>
