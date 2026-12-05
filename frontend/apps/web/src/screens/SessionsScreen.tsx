@@ -486,16 +486,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         method: "POST",
         body: JSON.stringify({ role: "user", content: initialPrompt })
       });
-      await api(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
-        method: "POST",
-        body: JSON.stringify({
-          title: chat.title,
-          objective: initialPrompt,
-          category: "general",
-          level: "important",
-          source_chat_id: chat.id
-        })
-      });
       const [detail, chatItems] = await Promise.all([
         api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
         api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
@@ -551,16 +541,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setMessageDraft("");
       // Persist the prompt in its Chat, then hand the same objective to the
       // durable 2-2-2 supervisor pipeline. Provider execution remains server-side.
-      await api(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
-        method: "POST",
-        body: JSON.stringify({
-          title: chatDetail?.chat.title ?? "Session task",
-          objective: prompt,
-          category: "general",
-          level: "important",
-          source_chat_id: activeChat
-        })
-      });
       const [detail, chatItems] = await Promise.all([
         api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`),
         api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
