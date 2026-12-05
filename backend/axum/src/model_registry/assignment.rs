@@ -49,7 +49,7 @@ fn level_counts(level: &TaskLevel) -> (usize, usize, usize) {
         // Every Future task receives two independent supervisor agents. Quick
         // tasks keep one writer and one worker; Important tasks retain two of
         // each execution role.
-        TaskLevel::Quick => (1, 1, 2),
+        TaskLevel::Quick => (0, 1, 2),
         TaskLevel::Normal => (1, 1, 2),
         TaskLevel::Important => (2, 2, 2),
     }
@@ -245,6 +245,9 @@ pub fn assign_models(
             (AssignmentRole::Worker, workers),
             (AssignmentRole::Supervisor, supervisors),
         ] {
+            if count == 0 {
+                continue;
+            }
             let pool = candidates(profile, providers, models, stats, &level, &role);
             if pool.is_empty() {
                 failure = Some(AssignmentError::NoEligibleModels);
