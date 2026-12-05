@@ -828,7 +828,6 @@ impl SupervisorRun {
             return Err(SupervisorError::InvalidRunState);
         }
         let mut seen_nodes = BTreeSet::new();
-        let mut failures = Vec::new();
         let mut repair_nodes = BTreeSet::new();
         for verdict in &verdicts {
             if !seen_nodes.insert(verdict.node_id) {
@@ -859,7 +858,6 @@ impl SupervisorRun {
             for criterion in &verdict.criteria {
                 if criterion.status != CriterionVerdictStatus::Met {
                     repair_nodes.insert(verdict.node_id);
-                    failures.push(format!("{}: {} — {:?}", deliverable.key, criterion.criterion, criterion.status));
                 }
             }
         }
@@ -870,7 +868,6 @@ impl SupervisorRun {
             for node in &self.planned_nodes {
                 repair_nodes.insert(node.id);
             }
-            failures.push("One or more deterministic checks failed.".into());
         }
         self.deliverable_verdicts = verdicts;
         self.repair_target_node_ids = repair_nodes.into_iter().collect();
