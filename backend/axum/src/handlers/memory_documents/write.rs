@@ -7,7 +7,8 @@ pub async fn create_memory_document(
     let member = state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Workspace access could not be verified.",
@@ -100,7 +101,8 @@ pub async fn create_memory_document(
             let project_member = state
                 .is_project_member(workspace_id, project_id, user.user_id)
                 .await
-                .map_err(|_| {
+                .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Project membership could not be checked.",
@@ -152,7 +154,8 @@ pub async fn create_memory_document(
                 "Memory embedding provider is unavailable.",
             ),
         })?;
-    validate_memory_key(&qkv_key, vector_provider.model_version()).map_err(|_| {
+    validate_memory_key(&qkv_key, vector_provider.model_version()).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::BAD_GATEWAY,
             "Memory embedding provider returned an invalid or incompatible key.",
