@@ -892,9 +892,20 @@ pub async fn reload_providers(
 
 impl ProviderFile {
     pub fn load() -> Result<LoadedProviderFile, ProviderConfigError> {
-        let path = env::var_os("FUTURE_PROVIDERS_FILE")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("config/providers.json"));
+        let path = match env::var_os("FUTURE_PROVIDERS_FILE") {
+            Some(path) => PathBuf::from(path),
+            None => {
+                // Render and local commands may start the binary from either
+                // the repository root or backend/axum. Resolve the checked-in
+                // provider catalog from both supported working directories.
+                let service_relative = PathBuf::from("config/providers.json");
+                if service_relative.is_file() {
+                    service_relative
+                } else {
+                    PathBuf::from("backend/axum/config/providers.json")
+                }
+            }
+        };
         Self::load_from_path(&path)
     }
 
