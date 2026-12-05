@@ -270,7 +270,7 @@ pub async fn retrieve_session_context(
         .feedback_signals(workspace_id, &feedback_versions)
         .await
         .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Pinned session feedback could not be loaded.",
@@ -327,7 +327,7 @@ pub async fn retrieve_session_context(
                 ),
             })?;
         validate_memory_key(&key, vector_provider.model_version()).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::BAD_GATEWAY,
                 "Memory embedding provider returned an invalid or incompatible query key.",
@@ -373,7 +373,7 @@ pub async fn retrieve_session_context(
         )
         .await
         .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "Could not retrieve additional context from this agent's pinned memory epoch.",
@@ -388,7 +388,7 @@ pub async fn retrieve_session_context(
         let key = match document.key_metadata.get("qkv_key") {
             Some(stored_key) => {
                 serde_json::from_value::<QoinVector>(stored_key.clone()).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
                     error(
                         StatusCode::UNPROCESSABLE_ENTITY,
                         "A pinned memory QKV key is invalid.",
@@ -419,7 +419,7 @@ pub async fn retrieve_session_context(
             }
         };
         validate_memory_key(&key, vector_provider.model_version()).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "A pinned memory QKV key has an incompatible model version or vector shape.",
@@ -452,7 +452,7 @@ pub async fn retrieve_session_context(
             )
         })?;
         let source_sequence = i64::try_from(document.source_event_sequence).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "A pinned memory source sequence is invalid.",
@@ -505,7 +505,7 @@ pub async fn retrieve_session_context(
         &attention_candidates,
     )
     .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
         error(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Pinned session QKV retrieval could not be evaluated.",
@@ -539,7 +539,7 @@ pub async fn retrieve_session_context(
         &state.qoin_memory_scoring,
     )
     .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
         error(
             StatusCode::BAD_REQUEST,
             "Qoin session memory ranking could not be evaluated.",
@@ -567,7 +567,7 @@ pub async fn retrieve_session_context(
     const DOCUMENT_CONTEXT_BUDGET_BYTES: usize = 256 * 1024;
     let (documents, document_context_bytes_used, documents_truncated) =
         bounded_session_context(ranked_documents, DOCUMENT_CONTEXT_BUDGET_BYTES).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Ranked session memory context could not be serialized safely.",
