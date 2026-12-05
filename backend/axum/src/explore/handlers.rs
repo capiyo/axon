@@ -17,7 +17,8 @@ pub async fn list_agents(
             query.offset.unwrap_or(0),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not load Explore agents.",
@@ -40,7 +41,8 @@ pub async fn get_agent(
     let listing = store
         .get_agent(listing_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not load agent details.",
@@ -103,7 +105,8 @@ pub async fn publish_agent(
             category,
         })
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not publish this agent.",
@@ -142,7 +145,8 @@ pub async fn unpublish_agent(
     if store
         .unpublish(agent_id, workspace_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not unpublish this agent.",
@@ -167,7 +171,8 @@ pub async fn list_comments(
             "Explore storage is unavailable.",
         )
     })?;
-    if !store.listing_exists(listing_id).await.map_err(|_| {
+    if !store.listing_exists(listing_id).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "Could not load agent listing.",
@@ -183,7 +188,8 @@ pub async fn list_comments(
             query.offset.unwrap_or(0),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not load comments.",
@@ -214,7 +220,8 @@ pub async fn create_comment(
     let comment = store
         .create_comment(listing_id, user.user_id, input.parent_comment_id, body)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not create comment.",
@@ -275,7 +282,8 @@ pub async fn delete_comment(
     if store
         .delete_comment(comment_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not delete comment.",
@@ -312,7 +320,8 @@ pub async fn like_listing(
     let liked = store
         .toggle_listing_like(listing_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not update reaction.",
@@ -342,7 +351,8 @@ pub async fn follow_listing(
     let following = store
         .toggle_follow(listing_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not update follow.",
@@ -365,7 +375,8 @@ pub async fn like_comment(
     let liked = store
         .toggle_comment_like(comment_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not update comment reaction.",
@@ -395,7 +406,8 @@ pub async fn report_content(
     if store
         .report(input.listing_id, input.comment_id, user.user_id, reason)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not submit report.",
