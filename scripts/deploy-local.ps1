@@ -8,6 +8,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $WebDir = Join-Path $RepoRoot "frontend/apps/web"
 $DistDir = Join-Path $WebDir "dist"
+$OriginalApiUrl = $env:VITE_FUTURE_API_URL
 
 function Invoke-Native {
     param([string]$File, [string[]]$Arguments, [string]$Label)
@@ -53,5 +54,10 @@ try {
         }
     }
 } finally {
+    if ($null -eq $OriginalApiUrl) {
+        Remove-Item Env:VITE_FUTURE_API_URL -ErrorAction SilentlyContinue
+    } else {
+        $env:VITE_FUTURE_API_URL = $OriginalApiUrl
+    }
     Pop-Location
 }
