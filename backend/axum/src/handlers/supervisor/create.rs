@@ -134,7 +134,8 @@ pub async fn create_run(
         || !state
             .is_workspace_member(user.user_id, workspace_id)
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Workspace membership could not be checked.",
@@ -170,7 +171,8 @@ pub async fn create_run(
     let providers: Vec<ModelProvider> = state
         .list_entities(EntityKind::Provider, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model providers could not be loaded.",
@@ -187,7 +189,8 @@ pub async fn create_run(
         .collect();
     let discovered_candidates = discover_models_for_task(&state, &providers)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "New model candidates could not be persisted.",
@@ -199,7 +202,8 @@ pub async fn create_run(
     let models: Vec<ModelRecord> = state
         .list_entities(EntityKind::Model, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model registry could not be loaded.",
@@ -217,7 +221,8 @@ pub async fn create_run(
     let stats: Vec<ModelStat> = state
         .list_entities(EntityKind::ModelStat, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model statistics could not be loaded.",
@@ -251,7 +256,8 @@ pub async fn create_run(
     let spent_today = state
         .daily_model_spend(user.user_id, &usage_date)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Daily model budget could not be loaded.",
@@ -311,7 +317,8 @@ pub async fn create_run(
                 daily_budget_limit,
             )
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Daily model budget could not be reserved.",
@@ -321,7 +328,8 @@ pub async fn create_run(
             let refreshed_spend = state
                 .daily_model_spend(user.user_id, &usage_date)
                 .await
-                .map_err(|_| {
+                .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Daily model budget could not be refreshed.",
@@ -340,7 +348,8 @@ pub async fn create_run(
                         daily_budget_limit,
                     )
                     .await
-                    .map_err(|_| {
+                    .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                         api_error(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "Daily model budget could not be reserved.",
