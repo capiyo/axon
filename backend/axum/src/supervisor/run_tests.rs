@@ -526,6 +526,46 @@ fn ecommerce_verdicts(
     }).collect()
 }
 
+fn submit_mock_supervisor_debate(
+    run: &mut SupervisorRun,
+    first_verdict: crate::supervisor::SupervisorVerdict,
+    second_verdict: crate::supervisor::SupervisorVerdict,
+) {
+    use crate::supervisor::{SupervisorDebateTurn, SupervisorReview, EvidenceReference};
+    let supervisors = [
+        ("supervisor-a", Uuid::new_v4()),
+        ("supervisor-b", Uuid::new_v4()),
+    ];
+    for round in 1..=2 {
+        for (supervisor_id, model_id) in supervisors {
+            let response = if round == 1 {
+                format!("{supervisor_id} independently reviewed the artifact and checks.")
+            } else {
+                format!("{supervisor_id} challenged the peer's assessment and reconciled the evidence.")
+            };
+            run.record_supervisor_debate_turn(SupervisorDebateTurn {
+                round,
+                supervisor_id: supervisor_id.into(),
+                model_id,
+                response,
+                created_at: chrono::Utc::now(),
+            }).unwrap();
+        }
+    }
+    let check_id = run.deterministic_checks.first().unwrap().id.clone();
+    for ((supervisor_id, _), verdict) in supervisors.into_iter().zip([first_verdict, second_verdict]) {
+        run.submit_review(SupervisorReview {
+            supervisor_id: supervisor_id.into(),
+            verdict,
+            evidence: vec![EvidenceReference {
+                check_id: check_id.clone(),
+                source: format!("mock-supervisor://{supervisor_id}"),
+                observation: "Reviewed the peer challenge, deliverable verifier and deterministic evidence.".into(),
+            }],
+        }).unwrap();
+    }
+}
+
 #[tokio::test]
 async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() {
     use crate::ai_provider::AiRole;
@@ -620,8 +660,15 @@ async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() 
     let checker_json = mock_stage(&provider, AiRole::Supervisor, "independent-checker", "checker-first-pass").await;
     let first_verdicts: Vec<DeliverableVerdict> = serde_json::from_str(&checker_json).unwrap();
     run.record_deliverable_verdicts(first_verdicts, true).unwrap();
+    assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+    submit_mock_supervisor_debate(
+        &mut run,
+        crate::supervisor::SupervisorVerdict::Approve,
+        crate::supervisor::SupervisorVerdict::RequestChanges,
+    );
     assert_eq!(run.status, SupervisorRunStatus::RepairRequired);
     assert_eq!(run.repair_target_node_ids, vec![failed_node]);
+    assert_eq!(run.supervisor_debate.len(), 4);
 
     let previous_artifact = worker_artifacts[&failed_node];
     run.start_repair().unwrap();
@@ -642,7 +689,14 @@ async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() 
     assert!(final_verdicts.iter().flat_map(|item| &item.criteria)
         .all(|criterion| criterion.status == CriterionVerdictStatus::Met));
     run.record_deliverable_verdicts(final_verdicts.clone(), true).unwrap();
+    assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+    submit_mock_supervisor_debate(
+        &mut run,
+        crate::supervisor::SupervisorVerdict::Approve,
+        crate::supervisor::SupervisorVerdict::Approve,
+    );
     assert_eq!(run.status, SupervisorRunStatus::Accepted);
+    assert_eq!(run.supervisor_debate.len(), 4);
     assert!(graph.is_complete());
 
     // A deterministic in-memory sink mirrors the production immutable memory
