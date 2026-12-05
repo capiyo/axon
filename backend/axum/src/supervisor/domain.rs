@@ -1446,7 +1446,7 @@ mod tests {
     }
 
     #[test]
-    fn normal_level_uses_one_writer_one_worker_and_one_supervisor() {
+    fn normal_level_uses_one_writer_one_worker_and_two_supervisors() {
         let mut run =
             SupervisorRun::new(Uuid::new_v4(), "Normal".into(), "Complete task".into()).unwrap();
         run.assignment_level = Some(TaskLevel::Normal);
