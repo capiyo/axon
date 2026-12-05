@@ -511,12 +511,36 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       const chat = await request<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
         method: "POST", body: JSON.stringify({ title: chatTitle.trim() })
       });
+      const initialPrompt = chatTitle.trim();
       setChatTitle("");
       setQuickChatOpen(false);
       setActiveTab("chats");
       setChats(current => [chat, ...current]);
       setActiveChat(chat.id);
       setMobileChatOpen(true);
+
+      // Starting a Chat with text immediately posts that text and starts
+      // the autonomous supervisor; no empty Session is left behind.
+      await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ role: "user", content: initialPrompt })
+      });
+      await request(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: chat.title,
+          objective: initialPrompt,
+          category: "general",
+          level: "important",
+          source_chat_id: chat.id
+        })
+      });
+      const [detail, items] = await Promise.all([
+        request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
+        request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
+      ]);
+      setChatDetail(detail);
+      setChats(items);
     });
   }
 
