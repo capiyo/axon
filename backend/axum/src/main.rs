@@ -171,6 +171,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_firebase_messaging_sender(firebase_messaging.clone())
         .with_firebase_verifier(verifier, simulator_enabled);
 
+    // Keep the registry's provider/model catalog fresh without relying on a
+    // user message or an open browser tab. Newly discovered records remain
+    // candidates until the existing approval, privacy and canary gates pass.
+    tokio::spawn(future_api::model_discovery::run_discovery_scheduler(state.clone()));
+
     match reload_providers(&state).await {
         Ok(summary) => {
             tracing::info!(
