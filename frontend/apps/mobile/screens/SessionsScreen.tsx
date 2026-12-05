@@ -986,7 +986,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <Pressable onPress={() => setMobileChatOpen(false)}><Text style={styles.back}>← Chats</Text></Pressable>
                 <Text style={styles.screenTitle}>{chatDetail.chat.title}</Text>
               </View>
-              <View style={styles.conversationHistory}>
+              <View style={{ gap: 12, paddingBottom: 18 }}>
                 {chatDetail.messages.map(message => (
                   <View key={message.id} style={[styles.messageBubbleMobile, message.role === "user" && styles.userMessageBubble]}>
                     {message.role === "assistant" ? <LinearGradient colors={[futureTheme.cyan, futureTheme.blue, futureTheme.indigo, futureTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}
@@ -997,7 +997,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 ))}
                 {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No messages yet.</Text> : null}
               </View>
-              <View style={styles.conversationComposer}>
+              <View style={{ gap: 8, paddingTop: 10, paddingBottom: 18 }}>
                 <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message Future…" style={[styles.input, styles.multiline]} multiline />
                 <ActionButton label="Send" onPress={sendChatMessage} disabled={!messageDraft.trim() || busy} />
               </View>
