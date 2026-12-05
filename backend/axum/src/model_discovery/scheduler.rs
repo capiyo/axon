@@ -1,34 +1,52 @@
-pub async fn run_discovery_scheduler(storage: Arc<dyn Storage>) {
-    let source = ConfiguredHttpCatalog::new();
-    let mut schedule = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+//! Supervised periodic model-catalog discovery.
+//! Discovery writes candidates only; approval, provider terms review, health
+//! checks and canary execution remain mandatory before a model can be assigned.
+
+use crate::{storage::{EntityKind, StoredEntity}, AppState};
+use std::{env, time::Duration};
+
+pub async fn run_discovery_scheduler(state: AppState) {
+    let seconds = env::var("FUTURE_MODEL_DISCOVERY_INTERVAL_SECONDS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| (300..=86_400).contains(value))
+        .unwrap_or(6 * 60 * 60);
+    let mut schedule = tokio::time::interval(Duration::from_secs(seconds));
+    schedule.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
     loop {
         schedule.tick().await;
-        let providers: Vec<ModelProvider> =
-            match storage.list_entities(EntityKind::Provider, None).await {
-                Ok(entities) => entities
-                    .into_iter()
-                    .filter_map(|entity| {
-                        if let StoredEntity::Provider(provider) = entity {
-                            (provider.discovery_enabled && provider.status == "active")
-                                .then_some(provider)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect(),
-                Err(_) => continue,
-            };
-        for provider in providers {
-            if refresh_provider_catalog(&storage, &source, &provider)
-                .await
-                .is_err()
-            {
-                tracing::warn!(provider_id = %provider.id, "configured model catalog refresh failed");
+        let providers = match state.list_entities(EntityKind::Provider, None).await {
+            Ok(entities) => entities.into_iter().filter_map(|entity| match entity {
+                StoredEntity::Provider(provider)
+                    if provider.discovery_enabled && provider.status == "active" =>
+                {
+                    Some(provider)
+                }
+                _ => None,
+            }).collect::<Vec<_>>(),
+            Err(error) => {
+                tracing::warn!(%error, "scheduled provider discovery could not load registry providers");
+                continue;
             }
-            let interval_ms = 60_000u64 / u64::from(provider.rate_limit_per_minute.max(1));
-            tokio::time::sleep(Duration::from_millis(interval_ms)).await;
+        };
+
+        if providers.is_empty() {
+            tracing::debug!("scheduled provider discovery found no enabled, active registry providers");
+            continue;
+        }
+
+        match crate::handlers::supervisor::discover_models_for_task(&state, &providers).await {
+            Ok(discovered) => tracing::info!(
+                provider_count = providers.len(),
+                discovered_candidates = discovered,
+                "scheduled provider model discovery completed"
+            ),
+            Err(error) => tracing::warn!(
+                %error,
+                provider_count = providers.len(),
+                "scheduled provider model discovery failed; existing registry snapshot retained"
+            ),
         }
     }
 }
-
-
