@@ -1471,11 +1471,16 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        let decision = run
+        assert!(run
             .submit_review(review("supervisor-a", SupervisorVerdict::Approve))
+            .unwrap()
+            .is_none());
+        let decision = run
+            .submit_review(review("supervisor-b", SupervisorVerdict::Approve))
             .unwrap()
             .unwrap();
         assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
+        assert_eq!(run.reviews.len(), REQUIRED_SUPERVISOR_COUNT);
     }
 
     #[test]
