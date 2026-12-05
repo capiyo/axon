@@ -926,19 +926,27 @@ impl MongoEntityRepository {
             profile_update.insert("avatar_url", avatar_url);
         }
 
+        // MongoDB rejects an update document that targets the same path in
+        // both $set and $setOnInsert. When Firebase supplies an email, keep it
+        // exclusively in $set; only initialize the required field on inserts
+        // where the identity provider did not return an email.
+        let mut insert_fields = doc! {
+            "id": candidate_id.to_string(),
+            "provider": "firebase",
+            "subject": &subject,
+            "created_at": &now,
+            "personal_workspace_id": mongodb::bson::Bson::Null,
+        };
+        if email.is_none() {
+            insert_fields.insert("email", "");
+        }
+
         let user = users
             .find_one_and_update(
                 doc! { "provider": "firebase", "subject": &subject },
                 doc! {
                     "$set": profile_update,
-                    "$setOnInsert": {
-                        "id": candidate_id.to_string(),
-                        "provider": "firebase",
-                        "subject": &subject,
-                        "email": email.unwrap_or_default(),
-                        "created_at": &now,
-                        "personal_workspace_id": mongodb::bson::Bson::Null,
-                    }
+                    "$setOnInsert": insert_fields,
                 },
                 FindOneAndUpdateOptions::builder()
                     .upsert(true)
