@@ -15,6 +15,8 @@ export type Agent = {
   provider: string;
   connection_mode: "manual";
   created_at: string;
+  /** Optional agent profile image returned by the Future API. */
+  avatar_url?: string | null;
 };
 
 export type Artifact = {
