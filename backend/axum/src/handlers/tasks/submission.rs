@@ -23,7 +23,7 @@ pub async fn submit_task(
     if !state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| storage_failure())?
+        .map_err(|cause| storage_failure("checking workspace membership", cause))?
     {
         return Err(error(StatusCode::NOT_FOUND, "Task not found."));
     }
@@ -94,7 +94,7 @@ pub async fn submit_task(
             ),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("saving the task submission", cause))?;
 
     state
         .artifacts
@@ -142,7 +142,7 @@ pub async fn transition_task(
     if !state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| storage_failure())?
+        .map_err(|cause| storage_failure("checking workspace membership", cause))?
     {
         return Err(error(StatusCode::NOT_FOUND, "Task not found."));
     }
@@ -199,7 +199,7 @@ pub async fn transition_task(
             ),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("saving the task transition", cause))?;
     tasks.insert(task.id, task.clone());
     let (event_type, title) = match &task.status {
         TaskStatus::ChangesRequested => ("task.changes_requested", "Changes were requested on a task"),
