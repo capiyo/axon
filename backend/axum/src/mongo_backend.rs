@@ -377,12 +377,35 @@ impl MongoBackend {
         .await?;
         self.ensure_index("chat_memory_entries", doc! { "id": 1 }, true)
             .await?;
+        // A chat message can have one vector per embedding model version.
+        // Keep the model version in the unique key so a semantic model can be
+        // introduced alongside the lexical fallback without overwriting or
+        // rejecting the other vector space.
         self.ensure_index(
             "chat_message_vectors",
-            doc! { "workspace_id": 1, "owner_id": 1, "message_id": 1 },
+            doc! { "workspace_id": 1, "owner_id": 1, "message_id": 1, "model_version": 1 },
             true,
         )
         .await?;
+
+        // Migrate the former version-agnostic unique index after the new
+        // constraint is active. Existing documents remain valid; this only
+        // removes the obsolete uniqueness rule that blocked multi-version
+        // backfills.
+        let vector_collection = self.database.collection::<Document>("chat_message_vectors");
+        let existing_collections = self.database.list_collection_names(None).await?;
+        if existing_collections.iter().any(|name| name == "chat_message_vectors") {
+            let mut indexes = vector_collection.list_indexes(None).await?;
+            let legacy_keys = doc! { "workspace_id": 1, "owner_id": 1, "message_id": 1 };
+            while let Some(index) = indexes.try_next().await? {
+                if index.keys == legacy_keys {
+                    if let Some(name) = index.options.and_then(|options| options.name) {
+                        vector_collection.drop_index(name.as_str(), None).await?;
+                    }
+                    break;
+                }
+            }
+        }
         self.ensure_index(
             "chat_message_vectors",
             doc! { "workspace_id": 1, "owner_id": 1, "model_version": 1, "created_at": -1 },
