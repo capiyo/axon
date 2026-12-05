@@ -925,7 +925,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     <WorkspaceView style={styles.safe}>
       <StatusBar style={resolvedMode === "dark" ? "light" : "dark"} />
       <View style={styles.mobileRoot}>
-        <View style={styles.mobileHeader}>
+        {!mobileChatOpen ? <View style={styles.mobileHeader}>
           <Pressable accessibilityRole="button" accessibilityLabel="Open Session workspace menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
           <Image source={require("../assets/future-mark.png")} style={styles.mobileBrandMark} resizeMode="contain" />
           <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>FUTURE</Text><Text style={styles.mobileWorkspace}>{selected?.name ?? "Your workspace"}</Text></View>
@@ -933,9 +933,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <Pressable onPress={() => setProfileOpen(true)} style={styles.mobileProfileButton} accessibilityLabel="Open profile">
             {user.photoURL ? <Image source={{uri:user.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(user.displayName || user.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
-        </View>
+        </View> : null}
 
-        <ScrollView contentContainerStyle={styles.mobileContent} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.mobileContent, mobileChatOpen && chatDetail ? styles.chatScreenContent : null]} keyboardShouldPersistTaps="handled">
           {!selected ? (
             <View style={styles.panel}>
               <Text style={styles.panelTitle}>Create your workspace</Text>
@@ -982,30 +982,42 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </ExploreScreen>
           ) : mobileChatOpen && chatDetail ? (
             <>
-              <View style={styles.screenHeading}>
-                <Pressable onPress={() => setMobileChatOpen(false)}><Text style={styles.back}>← Chats</Text></Pressable>
-                <Text style={styles.screenTitle}>{chatDetail.chat.title}</Text>
+              <View style={styles.chatTopBar}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setMobileChatOpen(false)} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={styles.chatTopTitle}>{chatDetail.chat.title}</Text>
+                  <Text style={styles.chatTopSubtitle}>Future</Text>
+                </View>
               </View>
-              <View style={{ gap: 12, paddingBottom: 18 }}>
-                {chatDetail.messages.map(message => (
-                  <View key={message.id} style={[styles.messageBubbleMobile, message.role === "user" && styles.userMessageBubble]}>
-                    {message.role === "assistant" ? <LinearGradient colors={[futureTheme.cyan, futureTheme.blue, futureTheme.indigo, futureTheme.violet]} start={{ x: 0, y: 0 }} end={{ x: 0, y: 1 }} style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 2 }} /> : null}
-                    <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.role === "assistant" ? "Future" : "Future"}</Text>
-                    <Text style={styles.messageTextMobile}>{message.content}</Text>
-                    <Text style={styles.rowMeta}>{new Date(message.created_at).toLocaleString()}</Text>
-                  </View>
-                ))}
-                {chatDetail.messages.length === 0 ? <Text style={styles.muted}>No messages yet.</Text> : null}
-              </View>
-              <View style={{ gap: 8, paddingTop: 10, paddingBottom: 18 }}>
-                <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message Future…" style={[styles.input, styles.multiline]} multiline />
-                <ActionButton label="Send" onPress={sendChatMessage} disabled={!messageDraft.trim() || busy} />
+              <View style={styles.chatTranscript}>
+                {chatDetail.messages.map(message => {
+                  const respondingAgent = message.role === "assistant" && message.answered_by
+                    ? agents.find(agent => agent.id === message.answered_by)
+                    : undefined;
+                  const assistantMessage = message.role !== "user";
+                  const agentLabel = respondingAgent?.display_name ?? "Future";
+                  return (
+                    <View key={message.id} style={[styles.chatMessageRow, message.role === "user" && styles.chatUserRow]}>
+                      {assistantMessage ? (
+                        respondingAgent?.avatar_url
+                          ? <Image source={{ uri: respondingAgent.avatar_url }} style={styles.agentMessageAvatar} />
+                          : <View style={styles.agentMessageAvatarFallback}><Text style={styles.agentMessageAvatarText}>{agentLabel.slice(0, 1).toUpperCase()}</Text></View>
+                      ) : null}
+                      <View style={[styles.messageBubbleMobile, message.role === "user" && styles.userMessageBubble, assistantMessage && styles.agentMessageBubble]}>
+                        {assistantMessage ? <Text style={styles.messageSenderMobile}>{agentLabel}</Text> : null}
+                        <Text style={styles.messageTextMobile}>{message.content}</Text>
+                        <Text style={styles.messageTime}>{new Date(message.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+                {chatDetail.messages.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
             </>
           ) : (
             <SessionPanel>
-              <View style={styles.screenHeading}><Text style={styles.eyebrow}>PRIVATE WORKSPACE</Text><Text style={styles.screenTitle}>Chats</Text><Text style={styles.description}>Your conversation history with Future.</Text></View>
-              <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="Start a new chat…" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
+              <View style={styles.chatListHeading}><Text style={styles.screenTitle}>Chats</Text><Text style={styles.chatListCaption}>Your conversations</Text></View>
+              <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="New conversation" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
               {chats.map(chat => (
                 <SessionCard
                   key={chat.id}
@@ -1190,12 +1202,26 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   exploreStatus: { color: futureTheme.color.link, fontSize: 9, fontWeight: "700" },
   exploreDescription: { color: futureTheme.color.text, fontSize: 12, lineHeight: 19 },
   exploreMeta: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  chatAgentHeader: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12 },
-  resumeBriefMobile: { padding: 12, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, marginBottom: 12 },
-  messageBubbleMobile: { position: "relative", overflow: "hidden", padding: 13, borderRadius: 14, backgroundColor: futureTheme.color.surface, marginBottom: 10, gap: 7 },
-  userMessageBubble: { backgroundColor: futureTheme.color.surfaceRaised, borderLeftWidth: 0, marginLeft: 18 },
-  messageSenderMobile: { color: futureTheme.color.link, fontSize: 9, fontWeight: "700" },
-  messageTextMobile: { color: futureTheme.color.text, fontSize: 12, lineHeight: 19 },
+  chatListHeading: { marginBottom: 18, gap: 3 },
+  chatListCaption: { color: futureTheme.color.textMuted, fontSize: 11 },
+  chatScreenContent: { flexGrow: 1, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 112 },
+  chatTopBar: { minHeight: 62, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
+  chatBackButton: { width: 34, height: 38, justifyContent: "center" },
+  chatBackText: { color: futureTheme.color.text, fontSize: 32, lineHeight: 36 },
+  chatTopTitle: { color: futureTheme.color.text, fontSize: 14, fontWeight: "700" },
+  chatTopSubtitle: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 2 },
+  chatTranscript: { paddingHorizontal: 15, paddingTop: 18, paddingBottom: 24, gap: 20 },
+  chatMessageRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, width: "100%" },
+  chatUserRow: { justifyContent: "flex-end" },
+  agentMessageAvatar: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.surfaceRaised },
+  agentMessageAvatarFallback: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
+  agentMessageAvatarText: { color: futureTheme.color.primaryText, fontSize: 12, fontWeight: "800" },
+  messageBubbleMobile: { maxWidth: "88%", paddingVertical: 2, paddingHorizontal: 0, borderRadius: 0, backgroundColor: "transparent", marginBottom: 0, gap: 6, flexShrink: 1 },
+  agentMessageBubble: { flex: 1 },
+  userMessageBubble: { maxWidth: "88%", padding: 12, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
+  messageSenderMobile: { color: futureTheme.color.link, fontSize: 11, fontWeight: "700" },
+  messageTextMobile: { color: futureTheme.color.text, fontSize: 14, lineHeight: 22 },
+  messageTime: { color: futureTheme.color.textSubtle, fontSize: 9, marginTop: 2 },
   memoryTypeRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 8 },
   memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
   newChatRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 13 },
