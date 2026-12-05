@@ -519,6 +519,13 @@ export type SupervisorRun = {
     verdict: "approve" | "request_changes";
     evidence: { check_id: string; source: string; observation: string }[];
   }[];
+  supervisor_debate?: {
+    round: number;
+    supervisor_id: string;
+    model_id: string;
+    response: string;
+    created_at: string;
+  }[];
   decision: { outcome: "accepted" | "repair_required" | "failed"; repair_rounds_used: number; reasons: string[] } | null;
   assignment_level?: "quick" | "normal" | "important" | null;
   assignment_category?: string | null;
