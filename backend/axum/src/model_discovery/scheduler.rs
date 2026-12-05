@@ -1,6 +1,6 @@
-//! Supervised periodic model-catalog discovery.
-//! Discovery writes candidates only; approval, provider terms review, health
-//! checks and canary execution remain mandatory before a model can be assigned.
+// Supervised periodic model-catalog discovery.
+// Discovery writes candidates only; approval, provider terms review, health
+// checks and canary execution remain mandatory before a model can be assigned.
 
 use crate::AppState;
 use std::env;
