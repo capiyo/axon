@@ -30,9 +30,9 @@ pub async fn attach_request_id(mut request: Request<Body>, next: Next) -> Respon
     }
 
     if status.is_server_error() {
-        tracing::error!(%status, "HTTP request failed");
+        tracing::error!(%request_id, %status, "HTTP request failed");
     } else if status.is_client_error() {
-        tracing::warn!(%status, "HTTP request was rejected");
+        tracing::warn!(%request_id, %status, "HTTP request was rejected");
     }
     response
 }
@@ -41,7 +41,7 @@ pub async fn attach_request_id(mut request: Request<Body>, next: Next) -> Respon
 /// Existing handler messages are preserved; internal error details stay in logs.
 async fn normalize_error_response(response: Response<Body>, request_id: Uuid) -> Response<Body> {
     let status = response.status();
-    if status.is_success() || status == StatusCode::NOT_MODIFIED {
+    if status.is_success() || status.is_redirection() {
         return response;
     }
 
@@ -168,5 +168,57 @@ fn status_action(status: StatusCode) -> &'static str {
             "Retry shortly. If the issue persists, contact the service administrator."
         }
         _ => "Retry the request. If it continues, share the request ID with support.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn normalizes_legacy_error_bodies_without_losing_the_handler_message() {
+        let request_id = Uuid::new_v4();
+        let response = Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"error":"Could not load chats."}"#))
+            .expect("test response should be valid");
+        let normalized = normalize_error_response(response, request_id).await;
+        assert_eq!(normalized.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            normalized.headers().get("content-type").and_then(|v| v.to_str().ok()),
+            Some("application/json")
+        );
+        let body = to_bytes(normalized.into_body(), 64 * 1024)
+            .await
+            .expect("normalized body should be readable");
+        let value: serde_json::Value =
+            serde_json::from_slice(&body).expect("normalized body should be JSON");
+        assert_eq!(value["error"], "Could not load chats.");
+        assert_eq!(value["message"], "Could not load chats.");
+        assert_eq!(value["code"], "INTERNAL_ERROR");
+        assert!(value["action"].as_str().is_some());
+        assert_eq!(value["request_id"], request_id.to_string());
+    }
+
+    #[tokio::test]
+    async fn supplies_safe_defaults_for_non_json_errors() {
+        let request_id = Uuid::new_v4();
+        let response = Response::builder()
+            .status(StatusCode::SERVICE_UNAVAILABLE)
+            .body(Body::from("private infrastructure detail"))
+            .expect("test response should be valid");
+        let normalized = normalize_error_response(response, request_id).await;
+        let body = to_bytes(normalized.into_body(), 64 * 1024)
+            .await
+            .expect("normalized body should be readable");
+        let value: serde_json::Value =
+            serde_json::from_slice(&body).expect("normalized body should be JSON");
+        assert_eq!(value["code"], "SERVICE_UNAVAILABLE");
+        assert_eq!(
+            value["message"],
+            "A required Future service is temporarily unavailable."
+        );
+        assert_ne!(value["message"], "private infrastructure detail");
     }
 }
