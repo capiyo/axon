@@ -50,7 +50,7 @@ pub async fn create_task(
     drop(artifacts);
 
     if let Some(source_chat_id) = input.source_chat_id {
-        let chat_store = state.chat_memory.as_ref().ok_or_else(storage_failure)?;
+        let chat_store = state.chat_memory.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Persistent chat storage is unavailable."))?;
         if chat_store
             .get_chat_for_user(workspace_id, source_chat_id, user.user_id)
             .await
