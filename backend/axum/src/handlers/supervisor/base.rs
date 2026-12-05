@@ -194,7 +194,8 @@ async fn persist_created_run(
             ),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Supervisor run could not be persisted.",
@@ -290,7 +291,8 @@ async fn require_workspace_member(
         || !state
             .is_workspace_member(user.user_id, workspace_id)
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Workspace membership could not be checked.",
@@ -347,13 +349,15 @@ async fn persist_contract_memory(
         .memory_vector_provider
         .clone()
         .unwrap_or_else(|| Arc::new(LexicalMemoryVectorProvider::default()));
-    let content = serde_json::to_string_pretty(&contract).map_err(|_| {
+    let content = serde_json::to_string_pretty(&contract).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The shared contract could not be serialized.",
         )
     })?;
-    let value_payload = serde_json::to_value(&contract).map_err(|_| {
+    let value_payload = serde_json::to_value(&contract).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The shared contract could not be serialized.",
@@ -387,7 +391,8 @@ async fn persist_contract_memory(
         retention_policy: Some("task_lifecycle".into()),
     };
     let key_text = format!("{} {}", document.title, document.content);
-    let key = provider.key_for_text(&key_text).await.map_err(|_| {
+    let key = provider.key_for_text(&key_text).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "The configured memory vector provider could not index the shared contract.",
@@ -399,13 +404,15 @@ async fn persist_contract_memory(
         "qkv_source_hash": document.calculate_qkv_source_hash(),
     });
     document.content_hash = document.calculate_content_hash();
-    document.validate().map_err(|_| {
+    document.validate().map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The shared contract failed memory-document validation.",
         )
     })?;
-    repository.put_version(document).await.map_err(|_| {
+    repository.put_version(document).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "The immutable shared contract could not be persisted.",
@@ -468,17 +475,20 @@ async fn persist_run_memory_document(
         retention_policy: Some("task_lifecycle".into()),
     };
     let key_text = format!("{} {} {}", document.title, document.content, document.tags.join(" "));
-    let key = provider.key_for_text(&key_text).await.map_err(|_| {
+    let key = provider.key_for_text(&key_text).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::SERVICE_UNAVAILABLE, "The configured memory vector provider could not index an accepted supervisor record.")
     })?;
     document.key_metadata["qkv_key"] = serde_json::to_value(key).unwrap_or(serde_json::Value::Null);
     document.key_metadata["qkv_key_version"] = serde_json::json!(provider.model_version());
     document.key_metadata["qkv_source_hash"] = serde_json::json!(document.calculate_qkv_source_hash());
     document.content_hash = document.calculate_content_hash();
-    document.validate().map_err(|_| {
+    document.validate().map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "An accepted supervisor memory record failed validation.")
     })?;
-    repository.put_version(document).await.map_err(|_| {
+    repository.put_version(document).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "An accepted supervisor memory record could not be persisted.")
     })?;
     Ok(())
@@ -530,7 +540,8 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
     ).await?;
 
     if !accepted { return Ok(()); }
-    let artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|_| {
+    let artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Accepted deliverables could not be loaded for memory persistence.")
     })?.into_iter().filter_map(|entity| match entity {
         StoredEntity::Artifact(artifact)
@@ -629,7 +640,8 @@ async fn persist_run(
             ),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Supervisor run could not be persisted.",
