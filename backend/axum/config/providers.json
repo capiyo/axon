@@ -10,7 +10,7 @@
       "base_url": "https://api.openai.com/v1",
       "enabled": true,
       "free_only": false,
-      "discover_models": false,
+      "discover_models": true,
       "data_may_be_trained_on": true,
       "models": [
         { "id": "gpt-4o-mini", "roles": ["general", "planner", "coder", "reviewer", "researcher"], "skills": [], "context": 128000 }
@@ -22,7 +22,7 @@
       "base_url": "https://api.deepseek.com",
       "enabled": true,
       "free_only": false,
-      "discover_models": false,
+      "discover_models": true,
       "data_may_be_trained_on": true,
       "models": [
         { "id": "deepseek-chat", "roles": ["general", "planner", "coder", "reviewer", "researcher"], "skills": [], "context": 64000 }
@@ -34,7 +34,7 @@
       "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
       "enabled": true,
       "free_only": false,
-      "discover_models": false,
+      "discover_models": true,
       "data_may_be_trained_on": true,
       "models": [
         { "id": "gemini-2.0-flash", "roles": ["general", "planner", "coder", "reviewer", "researcher"], "skills": [], "context": 1000000 }
@@ -46,7 +46,7 @@
       "base_url": "https://api.groq.com/openai/v1",
       "enabled": true,
       "free_only": false,
-      "discover_models": false,
+      "discover_models": true,
       "data_may_be_trained_on": true,
       "models": [
         { "id": "llama-3.3-70b-versatile", "roles": ["general", "planner", "coder", "reviewer", "researcher"], "skills": [], "context": 128000 }
@@ -58,7 +58,7 @@
       "base_url": "https://api.moonshot.ai/v1",
       "enabled": true,
       "free_only": false,
-      "discover_models": false,
+      "discover_models": true,
       "data_may_be_trained_on": true,
       "models": [
         { "id": "moonshot-v1-8k", "roles": ["general", "planner", "coder", "reviewer", "researcher"], "skills": [], "context": 8000 }
@@ -70,7 +70,7 @@
       "base_url": "https://api.mistral.ai/v1",
       "enabled": true,
       "free_only": false,
-      "discover_models": false,
+      "discover_models": true,
       "data_may_be_trained_on": true,
       "models": [
         { "id": "mistral-small-latest", "roles": ["general", "planner", "coder", "reviewer", "researcher"], "skills": [], "context": 32000 }
@@ -82,7 +82,7 @@
       "base_url": "https://openrouter.ai/api/v1",
       "enabled": true,
       "free_only": false,
-      "discover_models": false,
+      "discover_models": true,
       "data_may_be_trained_on": true,
       "models": [
         { "id": "deepseek/deepseek-chat-v3-0324:free", "roles": ["general", "planner", "coder", "reviewer", "researcher"], "skills": [], "context": 64000 }
