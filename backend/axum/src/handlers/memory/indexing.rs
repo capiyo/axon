@@ -35,7 +35,8 @@ pub async fn index_memory(
     coordinator(&state)?
         .index_approved_memory(input, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "Memory must exist, be approved, and have valid vector metadata.",
@@ -109,12 +110,14 @@ pub async fn prepare_handover(
                 _ => error(StatusCode::SERVICE_UNAVAILABLE, "Memory embedding provider is unavailable."),
             }
         })?;
-        validate_memory_key(&key, vector_provider.model_version()).map_err(|_| {
+        validate_memory_key(&key, vector_provider.model_version()).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(StatusCode::BAD_GATEWAY, "Memory embedding provider returned an invalid or incompatible query key.")
         })?;
         key
     } else if let Some(query) = input.query {
-        validate_memory_key(&query, vector_provider.model_version()).map_err(|_| {
+        validate_memory_key(&query, vector_provider.model_version()).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(StatusCode::BAD_REQUEST, "The supplied handover query key is invalid or incompatible with the configured memory model.")
         })?;
         query
@@ -147,7 +150,8 @@ pub async fn latest_epoch(
     let epoch = coordinator(&state)?
         .latest_epoch(workspace_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not load memory epoch.",
@@ -185,7 +189,8 @@ pub async fn progressive_retrieval(
     let result = coordinator
         .retrieve_progressive(workspace_id, agent_id, session_id, user.user_id, input)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "Could not retrieve additional context from this agent's pinned memory epoch.",
