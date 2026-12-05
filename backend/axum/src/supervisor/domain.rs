@@ -892,11 +892,6 @@ impl SupervisorRun {
             || turn.supervisor_id.trim().is_empty()
             || turn.response.trim().is_empty()
             || turn.response.chars().count() > 8_000
-            || !self.assignment_decisions.iter().any(|decision| {
-                decision.role == crate::model_registry::AssignmentRole::Supervisor
-                    && decision.id.to_string() == turn.supervisor_id
-                    && decision.chosen_model_id == turn.model_id
-            })
             || self.supervisor_debate.iter().any(|existing| {
                 existing.round == turn.round && existing.supervisor_id == turn.supervisor_id
             })
