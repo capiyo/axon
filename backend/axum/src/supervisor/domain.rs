@@ -395,9 +395,11 @@ fn default_discussion_round_limit() -> u8 {
 
 fn required_role_counts(level: Option<&TaskLevel>) -> (usize, usize, usize) {
     match level {
-        Some(TaskLevel::Quick) => (0, 1, 0),
-        Some(TaskLevel::Normal) => (1, 1, 1),
-        Some(TaskLevel::Important) | None => (2, 2, 2),
+        // The debate pair is a platform invariant, not a task-complexity
+        // option. Quick work may use fewer writers/workers, never one reviewer.
+        Some(TaskLevel::Quick) => (0, 1, REQUIRED_SUPERVISOR_COUNT),
+        Some(TaskLevel::Normal) => (1, 1, REQUIRED_SUPERVISOR_COUNT),
+        Some(TaskLevel::Important) | None => (2, 2, REQUIRED_SUPERVISOR_COUNT),
     }
 }
 
@@ -1427,7 +1429,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_level_skips_checklist_and_supervisor_but_requires_deterministic_checks() {
+    fn quick_level_keeps_one_worker_but_requires_the_two_agent_supervisor_debate() {
         let mut run =
             SupervisorRun::new(Uuid::new_v4(), "Quick".into(), "Simple task".into()).unwrap();
         run.assignment_level = Some(TaskLevel::Quick);
@@ -1444,12 +1446,15 @@ mod tests {
             evidence_uri: Some("check://format".into()),
         }])
         .unwrap();
-        assert_eq!(run.status, SupervisorRunStatus::Accepted);
-        assert_eq!(run.decision.unwrap().outcome, SupervisionOutcome::Accepted);
+        assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+        assert!(run.submit_review(review("supervisor-a", SupervisorVerdict::Approve)).unwrap().is_none());
+        let decision = run.submit_review(review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
+        assert_eq!(run.reviews.len(), REQUIRED_SUPERVISOR_COUNT);
     }
 
     #[test]
-    fn quick_level_requests_repair_when_a_deterministic_check_fails() {
+    fn quick_level_requests_repair_when_deterministic_checks_fail_even_after_debate() {
         let mut run =
             SupervisorRun::new(Uuid::new_v4(), "Quick".into(), "Simple task".into()).unwrap();
         run.assignment_level = Some(TaskLevel::Quick);
@@ -1466,7 +1471,10 @@ mod tests {
             evidence_uri: None,
         }])
         .unwrap();
-        assert_eq!(run.status, SupervisorRunStatus::RepairRequired);
+        assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+        run.submit_review(review("supervisor-a", SupervisorVerdict::Approve)).unwrap();
+        let decision = run.submit_review(review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        assert_eq!(decision.outcome, SupervisionOutcome::RepairRequired);
     }
 
     #[test]
