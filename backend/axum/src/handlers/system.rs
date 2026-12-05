@@ -353,10 +353,18 @@ pub async fn list_agents(
         .read()
         .await
         .values()
-        .filter(|agent| agent.workspace_id == workspace_id)
+        .filter(|agent| {
+            agent.workspace_id == workspace_id
+                // Provider-pool agents are global configured runtimes (nil
+                // workspace), shared by eligible workspace members. They
+                // must be visible here; otherwise the UI reports zero agents
+                // even when the backend has loaded provider runtimes.
+                || (agent.workspace_id.is_nil()
+                    && matches!(agent.connection_mode, ConnectionMode::Configured))
+        })
         .cloned()
         .collect();
-    agents.sort_by_key(|agent| agent.created_at);
+    agents.sort_by_key(|agent| (agent.workspace_id.is_nil(), agent.created_at));
     Ok(Json(agents))
 }
 
