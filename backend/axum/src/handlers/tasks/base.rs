@@ -23,10 +23,11 @@ pub struct TaskApiError {
     current_version: Option<u64>,
 }
 
-fn storage_failure() -> (StatusCode, Json<TaskApiError>) {
+fn storage_failure(operation: &'static str, cause: impl std::fmt::Display) -> (StatusCode, Json<TaskApiError>) {
+    tracing::error!(error = %cause, operation, "Task API storage operation failed");
     error(
         StatusCode::INTERNAL_SERVER_ERROR,
-        "The change could not be committed. Please retry.",
+        format!("Future could not complete the operation of {operation}. Retry the request. If it continues, share the X-Request-ID with support."),
     )
 }
 
