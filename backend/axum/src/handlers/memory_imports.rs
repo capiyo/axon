@@ -29,7 +29,8 @@ async fn require_member(
     let member = state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Workspace access could not be checked.",
@@ -62,7 +63,8 @@ pub async fn import_conversation(
     let imported = repository(&state)?
         .import_conversation(workspace_id, input)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not import conversation.",
@@ -122,7 +124,8 @@ pub async fn list_memories(
             query.limit.unwrap_or(50).clamp(1, 200),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not list workspace memories.",
@@ -140,7 +143,8 @@ pub async fn get_import(
     let record = repository(&state)?
         .get_import(workspace_id, import_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not retrieve conversation import.",
@@ -175,7 +179,8 @@ pub async fn memory_context(
             query.limit.unwrap_or(20).clamp(1, 50),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not retrieve active memory context.",
@@ -200,7 +205,8 @@ pub async fn review_memory(
     let record = repository(&state)?
         .review_memory(workspace_id, memory_id, input)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::CONFLICT,
                 "Memory review conflicted with a newer version or invalid decision.",
