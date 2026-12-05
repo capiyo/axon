@@ -9,7 +9,7 @@ use crate::{
     storage::{EntityKind, StoredEntity},
     supervisor::{
         ChecklistItem, ChecklistProposal, DeterministicCheck, EvidenceReference, SupervisorError,
-        SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict, WorkerResult,
+        SupervisorDebateTurn, SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict, WorkerResult,
     },
     AppState,
 };
