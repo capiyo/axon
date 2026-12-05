@@ -12,7 +12,7 @@ mod supervisor;
 mod system;
 mod tasks;
 
-use crate::{auth_middleware, AppState};
+use crate::{auth_middleware, request_context, AppState};
 use axum::{
     http::{header, HeaderValue, Method},
     middleware, Router,
@@ -59,4 +59,5 @@ pub fn app(state: AppState) -> Router {
         .layer(cors)
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http())
+        .layer(middleware::from_fn(request_context::attach_request_id))
 }
