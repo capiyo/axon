@@ -42,7 +42,8 @@ pub async fn get_agent_memory_document_versions(
     let member = state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Workspace access could not be verified.",
@@ -67,7 +68,8 @@ pub async fn get_agent_memory_document_versions(
         let project_member = state
             .is_project_member(workspace_id, project_id, user.user_id)
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Project membership could not be checked.",
@@ -121,7 +123,8 @@ pub async fn get_agent_memory_document_versions(
         let document = repository
             .get_version(memory_id, reference.version)
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "MongoDB memory document retrieval failed.",
@@ -186,7 +189,8 @@ pub async fn get_agent_memory_document(
     let member = state
         .is_workspace_member(user.user_id, workspace_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Workspace access could not be verified.",
