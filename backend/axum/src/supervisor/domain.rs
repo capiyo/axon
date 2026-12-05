@@ -962,13 +962,19 @@ impl SupervisorRun {
                 })
             })
         }).collect::<Vec<_>>();
-        if !deliverable_failures.is_empty() && decision.outcome == SupervisionOutcome::Accepted {
-            decision.reasons.extend(deliverable_failures.clone());
-            decision.outcome = if self.repair_rounds_used < MAX_REPAIR_ROUNDS {
-                SupervisionOutcome::RepairRequired
-            } else {
-                SupervisionOutcome::Failed
-            };
+        if !deliverable_failures.is_empty() {
+            for reason in &deliverable_failures {
+                if !decision.reasons.contains(reason) {
+                    decision.reasons.push(reason.clone());
+                }
+            }
+            if decision.outcome == SupervisionOutcome::Accepted {
+                decision.outcome = if self.repair_rounds_used < MAX_REPAIR_ROUNDS {
+                    SupervisionOutcome::RepairRequired
+                } else {
+                    SupervisionOutcome::Failed
+                };
+            }
         }
         self.needs_human_report = (decision.outcome == SupervisionOutcome::Failed
             && !self.deliverable_verdicts.is_empty())
