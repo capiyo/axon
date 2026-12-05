@@ -95,7 +95,7 @@ pub async fn search_agent_memory_documents(
         .is_workspace_member(user.user_id, workspace_id)
         .await
         .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Workspace access could not be verified.",
