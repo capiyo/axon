@@ -83,7 +83,10 @@ pub async fn authenticate(
         let credential = match state.authenticate_agent_credential(token).await {
             Ok(Some(credential)) => credential,
             Ok(None) => return response(StatusCode::UNAUTHORIZED),
-            Err(_) => return response(StatusCode::INTERNAL_SERVER_ERROR),
+            Err(error) => {
+                tracing::error!(error = %error, "Agent credential authentication failed");
+                return response(StatusCode::INTERNAL_SERVER_ERROR);
+            }
         };
         if credential.workspace_id != request_workspace_id
             || credential.agent_id != request_agent_id
@@ -111,11 +114,15 @@ pub async fn authenticate(
     }
 
     let Some(verifier) = state.firebase_verifier.as_ref() else {
+        tracing::error!("Firebase authentication middleware has no configured verifier");
         return response(StatusCode::SERVICE_UNAVAILABLE);
     };
     let identity = match verifier.verify(token).await {
         Ok(identity) => identity,
-        Err(_) => return response(StatusCode::UNAUTHORIZED),
+        Err(error) => {
+            tracing::warn!(error = %error, "Firebase ID token verification failed");
+            return response(StatusCode::UNAUTHORIZED);
+        }
     };
     let account = match state
         .ensure_firebase_user(
@@ -128,7 +135,14 @@ pub async fn authenticate(
         .await
     {
         Ok(account) => account,
-        Err(_) => return response(StatusCode::INTERNAL_SERVER_ERROR),
+        Err(error) => {
+            tracing::error!(
+                error = %error,
+                firebase_project_id = %identity.project_id,
+                "Firebase user provisioning failed"
+            );
+            return response(StatusCode::INTERNAL_SERVER_ERROR);
+        }
     };
     let is_platform_admin = platform_admin_allowed(identity.email.as_deref());
     let user = Arc::new(AuthenticatedUser {
@@ -191,10 +205,10 @@ pub async fn authenticate(
 
 fn response(status: StatusCode) -> Response<Body> {
     let body = match status {
-        StatusCode::UNAUTHORIZED => r#"{"error":"Authentication required."}"#,
-        StatusCode::NOT_FOUND => r#"{"error":"Resource not found."}"#,
-        StatusCode::SERVICE_UNAVAILABLE => r#"{"error":"Authentication is not configured."}"#,
-        _ => r#"{"error":"The request could not be completed."}"#,
+        StatusCode::UNAUTHORIZED => r#"{\"error\":\"Authentication required.\"}"#,
+        StatusCode::NOT_FOUND => r#"{\"error\":\"Resource not found.\"}"#,
+        StatusCode::SERVICE_UNAVAILABLE => r#"{\"error\":\"Authentication is not configured.\"}"#,
+        _ => r#"{\"error\":\"The request could not be completed.\"}"#,
     };
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
