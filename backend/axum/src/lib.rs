@@ -45,6 +45,7 @@ pub mod model_registry;
 pub mod models;
 pub mod mongo_backend;
 pub mod provider_pool;
+pub mod request_context;
 pub mod qoin_algorithm;
 pub mod robotics;
 pub mod routes;
