@@ -94,13 +94,19 @@ pub async fn get_chat_links(
         api_error(StatusCode::NOT_FOUND, "Source chat not found.")
     })?;
     let detail = chat_store.get_chat_for_user(workspace_id, chat_id, user.user_id).await
-        .map_err(|_| api_error(StatusCode::NOT_FOUND, "Source chat not found."))?
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "Supervisor source chat lookup failed");
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "Future could not load the source conversation.")
+        })?
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Source chat not found."))?;
     let memory_store = state.memory_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Memory relationship storage is unavailable.")
     })?;
     let mut links = memory_store.links_for_entity(workspace_id, user.user_id, chat_id).await
-        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Chat relationships could not be loaded."))?;
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "Supervisor chat relationship lookup failed");
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "Future could not load the conversation's memory relationships.")
+        })?;
     for message in detail.messages {
         let message_links = memory_store.links_for_entity(workspace_id, user.user_id, message.id).await
             .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Chat relationships could not be loaded."))?;
