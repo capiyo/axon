@@ -94,6 +94,14 @@ try {
     try {
         Push-Location $deployContext
         try {
+            if ([string]::IsNullOrWhiteSpace($env:NETLIFY_AUTH_TOKEN)) {
+                Write-Host "`nChecking Netlify CLI authentication..." -ForegroundColor Cyan
+                & npx.cmd --yes netlify-cli@latest status
+                if ($LASTEXITCODE -ne 0) {
+                    Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "login") "Sign in to Netlify"
+                    Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "status") "Verify Netlify authentication"
+                }
+            }
             Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "deploy", "--site", $SiteId, "--dir", $DistDir, "--prod", "--no-build") "Upload verified production build to Netlify"
         } finally {
             Pop-Location
