@@ -212,7 +212,7 @@ async fn persist_created_run(
 
     let session_status = match &run.status {
         SupervisorRunStatus::CollectingChecklists => {
-            "Axon is preparing the acceptance checklist with independent planning agents."
+            "Future is preparing the acceptance checklist with independent planning agents."
         }
         SupervisorRunStatus::Discussing => {
             "Specialists are aligning interfaces, schemas and assumptions before work begins."
@@ -224,13 +224,13 @@ async fn persist_created_run(
             "Worker agents are executing the task and preparing deliverables."
         }
         SupervisorRunStatus::AwaitingChecks => {
-            "Worker deliverables are saved. Axon is checking their evidence."
+            "Worker deliverables are saved. Future is checking their evidence."
         }
         SupervisorRunStatus::AwaitingReviews => {
             "Deterministic checks are complete. Independent supervisors are reviewing the deliverables."
         }
         SupervisorRunStatus::RepairRequired => {
-            "The review requested changes. Axon is starting a bounded repair round."
+            "The review requested changes. Future is starting a bounded repair round."
         }
         SupervisorRunStatus::Accepted => {
             "The supervised run completed and was accepted by review."
@@ -654,7 +654,7 @@ async fn persist_run(
         .insert(run.id, run.clone());
     let session_status = match &run.status {
         SupervisorRunStatus::CollectingChecklists => {
-            "Axon is preparing the acceptance checklist with independent planning agents."
+            "Future is preparing the acceptance checklist with independent planning agents."
         }
         SupervisorRunStatus::Discussing => {
             "Specialists are aligning interfaces, schemas and assumptions before work begins."
@@ -666,13 +666,13 @@ async fn persist_run(
             "Worker agents are executing the task and preparing deliverables."
         }
         SupervisorRunStatus::AwaitingChecks => {
-            "Worker deliverables are saved. Axon is checking their evidence."
+            "Worker deliverables are saved. Future is checking their evidence."
         }
         SupervisorRunStatus::AwaitingReviews => {
             "Deterministic checks are complete. Independent supervisors are reviewing the deliverables."
         }
         SupervisorRunStatus::RepairRequired => {
-            "The review requested changes. Axon is starting a bounded repair round."
+            "The review requested changes. Future is starting a bounded repair round."
         }
         SupervisorRunStatus::Accepted => {
             "The supervised run completed and was accepted by review."
