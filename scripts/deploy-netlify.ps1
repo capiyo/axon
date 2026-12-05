@@ -104,6 +104,11 @@ try {
                     Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "sites:list") "Verify Netlify authentication"
                 }
             }
+
+            # Link only inside the disposable deploy context. This satisfies
+            # CLI versions that still require local project metadata, without
+            # creating or changing .netlify/state.json in the user's repository.
+            Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "link", "--id", $SiteId) "Link temporary deploy context to Future site"
             Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "deploy", "--site", $SiteId, "--dir", $DistDir, "--prod", "--no-build") "Upload verified production build to Netlify"
         } finally {
             Pop-Location
