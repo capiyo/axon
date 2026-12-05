@@ -30,12 +30,13 @@ pub fn app(state: AppState) -> Router {
         .filter_map(|origin| HeaderValue::from_str(origin.trim()).ok())
         .collect::<Vec<_>>();
     let cors = if allowed_origins.is_empty() {
-        CorsLayer::new()
+        CorsLayer::new().expose_headers([header::HeaderName::from_static("x-request-id")])
     } else {
         CorsLayer::new()
             .allow_origin(AllowOrigin::list(allowed_origins))
             .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
             .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            .expose_headers([header::HeaderName::from_static("x-request-id")])
     };
 
     Router::new()
