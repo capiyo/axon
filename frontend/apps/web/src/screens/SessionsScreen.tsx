@@ -474,10 +474,34 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       const chat = await api<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
         method: "POST", body: JSON.stringify({ title: chatTitle.trim() })
       });
+      const initialPrompt = chatTitle.trim();
       setChatTitle("");
       setChats(current => [chat, ...current]);
       setActiveChat(chat.id);
       setMobileConversationOpen(true);
+
+      // The text used to start a Chat is also its first prompt. Creating a
+      // topic must not leave the Session empty or require a second send.
+      await api<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ role: "user", content: initialPrompt })
+      });
+      await api(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
+        method: "POST",
+        body: JSON.stringify({
+          title: chat.title,
+          objective: initialPrompt,
+          category: "general",
+          level: "important",
+          source_chat_id: chat.id
+        })
+      });
+      const [detail, chatItems] = await Promise.all([
+        api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
+        api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
+      ]);
+      setChatDetail(detail);
+      setChats(chatItems);
     });
   }
 
