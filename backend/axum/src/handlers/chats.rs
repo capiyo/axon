@@ -320,9 +320,10 @@ async fn require_workspace_member(
     match state.is_workspace_member(user.user_id, workspace_id).await {
         Ok(true) => Ok(()),
         Ok(false) => Err(error(StatusCode::NOT_FOUND, "Workspace not found.")),
-        Err(_) => Err(error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Could not verify workspace access.",
+        Err(cause) => Err(internal_error(
+            "checking workspace membership",
+            cause,
+            "Future could not verify workspace access.",
         )),
     }
 }
@@ -336,7 +337,7 @@ pub async fn list_chats(
     let chats = store(&state)?
         .list_chats_for_user(workspace_id, user.user_id)
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load chats."))?;
+        .map_err(|cause| internal_error("loading chats", cause, "Future could not load chats."))?;
     Ok(Json(chats))
 }
 
@@ -357,7 +358,7 @@ pub async fn create_chat(
     let chat = store(&state)?
         .create_chat(workspace_id, user.user_id, &actor(&user), title.to_owned())
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not create chat."))?;
+        .map_err(|cause| internal_error("creating a chat", cause, "Future could not create the conversation."))?;
     Ok((StatusCode::CREATED, Json(chat)))
 }
 
@@ -386,7 +387,7 @@ pub async fn get_chat(
     let detail = store(&state)?
         .get_chat_for_user(workspace_id, chat_id, user.user_id)
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load chat."))?;
+        .map_err(|cause| internal_error("loading a chat", cause, "Future could not load this conversation."))?;
     let mut detail = detail.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
     attach_supervisor_runs(&state, user.user_id, &mut detail).await;
     index_chat_history(&state, workspace_id, user.user_id, &detail.messages).await;
@@ -417,12 +418,7 @@ pub async fn mark_chat_read(
     let updated = store(&state)?
         .mark_chat_read(workspace_id, chat_id, user.user_id)
         .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not update chat read state.",
-            )
-        })?;
+        .map_err(|cause| internal_error("updating chat read state", cause, "Future could not update the read status."))?;
     if updated {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -439,12 +435,7 @@ pub async fn toggle_chat_like(
     let is_liked = store(&state)?
         .toggle_chat_like(workspace_id, chat_id, user.user_id, &actor(&user))
         .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not update chat reaction.",
-            )
-        })?
+        .map_err(|cause| internal_error("updating a chat reaction", cause, "Future could not update your reaction."))?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
     Ok(Json(serde_json::json!({"is_liked": is_liked})))
 }
@@ -479,7 +470,7 @@ pub async fn append_message(
     let message = store(&state)?
         .append_message(workspace_id, chat_id, &actor(&user), input)
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not save message."))?;
+        .map_err(|cause| internal_error("saving a chat message", cause, "Future could not save your message."))?;
     let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
     if let Ok(Some(detail)) = store(&state)?
         .get_chat_for_user(workspace_id, chat_id, user.user_id)
@@ -522,7 +513,7 @@ pub async fn archive_chat(
     let archived = store(&state)?
         .archive_chat(workspace_id, chat_id, &actor(&user))
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not archive chat."))?;
+        .map_err(|cause| internal_error("archiving a chat", cause, "Future could not archive this conversation."))?;
     if archived {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -555,12 +546,7 @@ pub async fn create_memory_entry(
     let entry = store(&state)?
         .create_memory_entry(workspace_id, chat_id, &actor(&user), input)
         .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not create memory entry.",
-            )
-        })?;
+        .map_err(|cause| internal_error("creating a chat memory entry", cause, "Future could not save this memory entry."))?;
     entry
         .map(|item| (StatusCode::CREATED, Json(item)))
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))
@@ -607,12 +593,7 @@ pub async fn mutate_memory_entry(
             edit,
         )
         .await
-        .map_err(|_| {
-            error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not update memory entry.",
-            )
-        })?;
+        .map_err(|cause| internal_error("updating a chat memory entry", cause, "Future could not update this memory entry."))?;
     entry
         .map(Json)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Memory entry not found."))
