@@ -91,7 +91,8 @@ pub async fn rotate_agent_credential(
     let credential = state
         .rotate_agent_credential(workspace_id, agent_id, credential_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Agent credential could not be rotated.",
@@ -110,7 +111,8 @@ pub async fn revoke_agent_credential(
     let revoked = state
         .revoke_agent_credential(workspace_id, agent_id, credential_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Agent credential could not be revoked.",
