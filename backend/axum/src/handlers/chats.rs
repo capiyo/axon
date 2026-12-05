@@ -21,6 +21,18 @@ pub struct ApiError {
     error: String,
 }
 
+fn internal_error(
+    operation: &'static str,
+    cause: impl std::fmt::Display,
+    message: &'static str,
+) -> (StatusCode, Json<ApiError>) {
+    tracing::error!(error = %cause, operation, "Chat API operation failed");
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        &format!("{message} If this continues, share the X-Request-ID with support."),
+    )
+}
+
 fn error(status: StatusCode, message: &str) -> (StatusCode, Json<ApiError>) {
     (
         status,
