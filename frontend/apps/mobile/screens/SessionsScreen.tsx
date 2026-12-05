@@ -34,7 +34,8 @@ let handleAuthExpired: (() => void) | null = null;
 import { useIdTokenAuthRequest } from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 
-import { apiErrorFromResponse, normalizeClientError, reportClientError } from "../../../packages/contracts/src/errors";\nimport type { Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage, ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, QoinMemoryIndexReceipt, QoinChatMessageIndexReceipt, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage } from "../../../packages/contracts/src";
+import { apiErrorFromResponse, normalizeClientError, reportClientError } from "../../../packages/contracts/src/errors";
+import type { Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage, ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, QoinMemoryIndexReceipt, QoinChatMessageIndexReceipt, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage } from "../../../packages/contracts/src";
 
 
 WebBrowser.maybeCompleteAuthSession();
@@ -42,15 +43,27 @@ WebBrowser.maybeCompleteAuthSession();
 const API_BASE_URL = process.env.EXPO_PUBLIC_FUTURE_API_URL ?? "http://127.0.0.1:8080";
 
 async function verifyFirebaseToken(token: string): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
-    method: "GET",
-    headers: { Authorization: `Bearer ${token}` }
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` }
+    });
+  } catch (cause) {
+    throw normalizeClientError(cause, "Unable to verify your Google session with the Future API.");
+  }
   if (!response.ok) throw await apiErrorFromResponse(response, "Google sign-in could not be verified by Future.");
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const token = await auth?.currentUser?.getIdToken();
+  let token: string | undefined;
+  try {
+    token = await auth?.currentUser?.getIdToken();
+  } catch (cause) {
+    const error = normalizeClientError(cause, "Could not refresh your Google sign-in token.");
+    reportClientError("Refresh Google authentication token", error);
+    throw error;
+  }
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
