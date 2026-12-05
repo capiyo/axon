@@ -10,7 +10,8 @@ async fn update_model_outcomes(
     let decisions = state
         .list_entities(EntityKind::AssignmentDecision, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Assignment outcomes could not be loaded.",
@@ -19,7 +20,8 @@ async fn update_model_outcomes(
     let stats = state
         .list_entities(EntityKind::ModelStat, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model statistics could not be loaded.",
@@ -28,7 +30,8 @@ async fn update_model_outcomes(
     let models = state
         .list_entities(EntityKind::Model, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model registry could not be loaded.",
@@ -120,7 +123,8 @@ async fn update_model_outcomes(
                 ),
             )
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Model outcome statistics could not be persisted.",
