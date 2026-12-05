@@ -874,25 +874,13 @@ impl SupervisorRun {
         }
         self.deliverable_verdicts = verdicts;
         self.repair_target_node_ids = repair_nodes.into_iter().collect();
-        let outcome = if failures.is_empty() {
-            SupervisionOutcome::Accepted
-        } else if self.repair_rounds_used < MAX_REPAIR_ROUNDS {
-            SupervisionOutcome::RepairRequired
-        } else {
-            SupervisionOutcome::Failed
-        };
-        self.status = match outcome {
-            SupervisionOutcome::Accepted => SupervisorRunStatus::Accepted,
-            SupervisionOutcome::RepairRequired => SupervisorRunStatus::RepairRequired,
-            SupervisionOutcome::Failed => SupervisorRunStatus::NeedsHuman,
-        };
-        self.needs_human_report = (outcome == SupervisionOutcome::Failed)
-            .then(|| format!("Human review required after {} repair rounds. {}", self.repair_rounds_used, failures.join("; ")));
-        self.decision = Some(SupervisionDecision {
-            outcome,
-            repair_rounds_used: self.repair_rounds_used,
-            reasons: if failures.is_empty() { vec!["Every deliverable criterion was independently verified and deterministic checks passed.".into()] } else { failures },
-        });
+        // Deliverable verification is a required input to the supervisor
+        // debate, not a substitute for it. Keep the run open until both
+        // independent supervisors have challenged the evidence and submitted
+        // final verdicts.
+        self.status = SupervisorRunStatus::AwaitingReviews;
+        self.needs_human_report = None;
+        self.decision = None;
         self.touch();
         Ok(())
     }
@@ -968,16 +956,39 @@ impl SupervisorRun {
             self.touch();
             return Ok(None);
         }
-        let decision = evaluate_supervision_with_count(
+        let mut decision = evaluate_supervision_with_count(
             &self.deterministic_checks,
             &reviews,
             self.repair_rounds_used,
             required_supervisors,
         )?;
         self.reviews = reviews;
+        let deliverable_failures = self.deliverable_verdicts.iter().flat_map(|verdict| {
+            verdict.criteria.iter().filter_map(move |criterion| {
+                (criterion.status != CriterionVerdictStatus::Met).then(|| {
+                    format!("{}: {} — {:?}", verdict.deliverable_key, criterion.criterion, criterion.status)
+                })
+            })
+        }).collect::<Vec<_>>();
+        if !deliverable_failures.is_empty() && decision.outcome == SupervisionOutcome::Accepted {
+            decision.reasons.extend(deliverable_failures.clone());
+            decision.outcome = if self.repair_rounds_used < MAX_REPAIR_ROUNDS {
+                SupervisionOutcome::RepairRequired
+            } else {
+                SupervisionOutcome::Failed
+            };
+        }
+        self.needs_human_report = (decision.outcome == SupervisionOutcome::Failed
+            && !self.deliverable_verdicts.is_empty())
+            .then(|| format!(
+                "Human review required after {} repair rounds. {}",
+                self.repair_rounds_used,
+                decision.reasons.join("; ")
+            ));
         self.status = match decision.outcome {
             SupervisionOutcome::Accepted => SupervisorRunStatus::Accepted,
             SupervisionOutcome::RepairRequired => SupervisorRunStatus::RepairRequired,
+            SupervisionOutcome::Failed if !self.needs_human_report.is_none() => SupervisorRunStatus::NeedsHuman,
             SupervisionOutcome::Failed => SupervisorRunStatus::Failed,
         };
         self.decision = Some(decision.clone());
@@ -1714,6 +1725,18 @@ mod tests {
         (run, node_id, artifact_id)
     }
 
+    fn specialist_supervisor_review(id: &str, verdict: SupervisorVerdict) -> SupervisorReview {
+        SupervisorReview {
+            supervisor_id: id.into(),
+            verdict,
+            evidence: vec![EvidenceReference {
+                check_id: "artifact-exists".into(),
+                source: "axon://artifact-verifier".into(),
+                observation: "The independent deliverable and deterministic evidence were reviewed.".into(),
+            }],
+        }
+    }
+
     fn specialist_verdict(node_id: Uuid, artifact_id: Uuid, status: CriterionVerdictStatus) -> Vec<DeliverableVerdict> {
         vec![DeliverableVerdict {
             node_id,
@@ -1749,9 +1772,12 @@ mod tests {
             specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::NotMet),
             true,
         ).unwrap();
-        assert_eq!(run.status, SupervisorRunStatus::RepairRequired);
+        assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+        assert!(run.submit_review(specialist_supervisor_review("supervisor-a", SupervisorVerdict::Approve)).unwrap().is_none());
+        let decision = run.submit_review(specialist_supervisor_review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        assert_eq!(decision.outcome, SupervisionOutcome::RepairRequired);
         assert_eq!(run.repair_target_node_ids, vec![node_id]);
-        assert!(run.decision.as_ref().unwrap().reasons.iter().any(|reason| reason.contains("Routes are authenticated")));
+        assert!(decision.reasons.iter().any(|reason| reason.contains("Routes are authenticated")));
     }
 
     #[test]
@@ -1770,9 +1796,12 @@ mod tests {
             specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Unverifiable),
             true,
         ).unwrap();
+        assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+        run.submit_review(specialist_supervisor_review("supervisor-a", SupervisorVerdict::Approve)).unwrap();
+        let decision = run.submit_review(specialist_supervisor_review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
         assert_eq!(run.status, SupervisorRunStatus::NeedsHuman);
         assert!(run.needs_human_report.as_deref().is_some_and(|report| report.contains("Human review required")));
-        assert_eq!(run.decision.as_ref().unwrap().outcome, SupervisionOutcome::Failed);
+        assert_eq!(decision.outcome, SupervisionOutcome::Failed);
     }
 
     #[test]
@@ -1782,7 +1811,11 @@ mod tests {
             specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Met),
             true,
         ).unwrap();
+        assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+        run.submit_review(specialist_supervisor_review("supervisor-a", SupervisorVerdict::Approve)).unwrap();
+        let decision = run.submit_review(specialist_supervisor_review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
         assert_eq!(run.status, SupervisorRunStatus::Accepted);
+        assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
     }
 
 }
