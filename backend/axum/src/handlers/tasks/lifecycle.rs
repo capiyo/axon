@@ -8,7 +8,7 @@ pub async fn create_task(
         || !state
             .is_workspace_member(user.user_id, workspace_id)
             .await
-            .map_err(|_| storage_failure())?
+            .map_err(|cause| storage_failure("checking workspace membership", cause))?
     {
         return Err(error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
@@ -54,7 +54,7 @@ pub async fn create_task(
         if chat_store
             .get_chat_for_user(workspace_id, source_chat_id, user.user_id)
             .await
-            .map_err(|_| storage_failure())?
+            .map_err(|cause| storage_failure("loading source conversation", cause))?
             .is_none()
         {
             return Err(error(
@@ -69,7 +69,7 @@ pub async fn create_task(
     let providers = state
         .list_entities(crate::storage::EntityKind::Provider, None)
         .await
-        .map_err(|_| storage_failure())?
+        .map_err(|cause| storage_failure("loading provider registry", cause))?
         .into_iter()
         .filter_map(|entity| match entity {
             StoredEntity::Provider(provider) => Some(provider),
@@ -78,7 +78,7 @@ pub async fn create_task(
         .collect::<Vec<_>>();
     crate::handlers::supervisor::discover_models_for_task(&state, &providers)
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("discovering models for the task", cause))?;
 
     let now = Utc::now();
     let task = Task {
@@ -117,7 +117,7 @@ pub async fn create_task(
             ),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("saving the task assignment", cause))?;
     state.tasks.write().await.insert(task.id, task.clone());
     let assignee_owner = state.agents.read().await
         .get(&task.assignee_agent_id)
@@ -148,7 +148,7 @@ pub async fn list_tasks(
         || !state
             .is_workspace_member(user.user_id, workspace_id)
             .await
-            .map_err(|_| storage_failure())?
+            .map_err(|cause| storage_failure("checking workspace membership", cause))?
     {
         return Err(error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
