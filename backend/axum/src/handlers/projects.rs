@@ -35,7 +35,8 @@ async fn require_workspace_member(
     let member = state
         .is_workspace_member(user_id, workspace_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Workspace authorization could not be checked.",
@@ -140,7 +141,8 @@ pub async fn list_projects(
     let projects = state
         .list_user_projects(workspace_id, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Projects could not be listed.",
