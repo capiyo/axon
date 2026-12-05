@@ -205,10 +205,10 @@ pub async fn authenticate(
 
 fn response(status: StatusCode) -> Response<Body> {
     let body = match status {
-        StatusCode::UNAUTHORIZED => r#"{\"error\":\"Authentication required.\"}"#,
-        StatusCode::NOT_FOUND => r#"{\"error\":\"Resource not found.\"}"#,
-        StatusCode::SERVICE_UNAVAILABLE => r#"{\"error\":\"Authentication is not configured.\"}"#,
-        _ => r#"{\"error\":\"The request could not be completed.\"}"#,
+        StatusCode::UNAUTHORIZED => r#"{ "error": "Authentication required." }"#,
+        StatusCode::NOT_FOUND => r#"{ "error": "Resource not found." }"#,
+        StatusCode::SERVICE_UNAVAILABLE => r#"{ "error": "Authentication is not configured." }"#,
+        _ => r#"{ "error": "The request could not be completed." }"#,
     };
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
