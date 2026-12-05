@@ -523,11 +523,11 @@ pub async fn create_run(
         }
         let session_message = if run.assignment_decisions.is_empty() {
             let notice = run.assignment_notice.clone().unwrap_or_else(|| {
-                "Axon could not assign an approved and healthy agent team to this request. The run is saved for manual work.".into()
+                "Future could not assign an approved and healthy agent team to this request. The run is saved for manual work.".into()
             });
             format!("I saved this request, but automatic execution could not start. {notice}")
         } else {
-            "Axon has started coordinating this request through its planning, worker and independent review stages. This message will update when the run completes or pauses.".into()
+            "Future has started coordinating this request through its planning, worker and independent review stages. This message will update when the run completes or pauses.".into()
         };
         if let Err(error) = chat_store
             .append_supervisor_response(
