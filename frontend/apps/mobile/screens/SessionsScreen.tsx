@@ -34,7 +34,7 @@ let handleAuthExpired: (() => void) | null = null;
 import { useIdTokenAuthRequest } from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 
-import type { Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage, ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, QoinMemoryIndexReceipt, QoinChatMessageIndexReceipt, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage } from "../../../packages/contracts/src";
+import { apiErrorFromResponse, normalizeClientError, reportClientError } from "../../../packages/contracts/src/errors";\nimport type { Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage, ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, QoinMemoryIndexReceipt, QoinChatMessageIndexReceipt, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage } from "../../../packages/contracts/src";
 
 
 WebBrowser.maybeCompleteAuthSession();
@@ -46,26 +46,31 @@ async function verifyFirebaseToken(token: string): Promise<void> {
     method: "GET",
     headers: { Authorization: `Bearer ${token}` }
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: "Firebase sign-in could not be verified by Future." }));
-    throw new Error(body.error ?? "Google sign-in could not be verified by Future.");
-  }
+  if (!response.ok) throw await apiErrorFromResponse(response, "Google sign-in could not be verified by Future.");
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await auth?.currentUser?.getIdToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers }
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers }
+    });
+  } catch (cause) {
+    const error = normalizeClientError(cause, `Unable to reach the Future API for ${path}.`);
+    reportClientError(`API request ${path}`, error);
+    throw error;
+  }
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) {
       if (auth) void firebaseSignOut(auth);
       handleAuthExpired?.();
     }
-    const body = await response.json().catch(() => ({ error: response.statusText }));
-    throw new Error(body.error ?? "Request failed");
+    const error = await apiErrorFromResponse(response, `Future API request failed for ${path}.`);
+    reportClientError(`API request ${path}`, error);
+    throw error;
   }
   return response.json() as Promise<T>;
 }
@@ -248,7 +253,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           token,
           platform: Platform.OS === "ios" ? "ios" : "android"
         })
-      }).catch(() => undefined);
+      }).catch(cause => reportClientError("Background notification refresh or device registration", cause));
     });
     void registerForPushNotifications()
       .then(registration => {

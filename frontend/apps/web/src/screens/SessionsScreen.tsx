@@ -23,35 +23,33 @@ import type {
 
 const API_BASE_URL = (import.meta.env.VITE_FUTURE_API_URL ?? "").replace(/\/$/, "");
 
-async function describeApiError(response: Response): Promise<string> {
-  const body = await response.json().catch(() => ({} as Record<string, unknown>));
-  const message = typeof body.message === "string"
-    ? body.message
-    : typeof body.error === "string" ? body.error : response.statusText || "The request could not be completed.";
-  const action = typeof body.action === "string" ? body.action : "";
-  const requestId = response.headers.get("x-request-id")
-    ?? (typeof body.request_id === "string" ? body.request_id : "");
-  return [message, action, requestId ? `Reference: ${requestId}` : ""].filter(Boolean).join(" ");
-}
-
 async function verifyFirebaseToken(token: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
     method: "GET",
     headers: { Authorization: `Bearer ${token}` }
   });
-  if (!response.ok) throw new Error(await describeApiError(response));
+  if (!response.ok) throw await apiErrorFromResponse(response, "Google sign-in could not be verified by Future.");
 }
 
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   const token = await auth?.currentUser?.getIdToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers }
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers }
+    });
+  } catch (cause) {
+    const error = normalizeClientError(cause, `Unable to reach the Future API for ${path}.`);
+    reportClientError(`API request ${path}`, error);
+    throw error;
+  }
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) window.dispatchEvent(new Event("future:auth-expired"));
-    throw new Error(await describeApiError(response));
+    const error = await apiErrorFromResponse(response, `Future API request failed for ${path}.`);
+    reportClientError(`API request ${path}`, error);
+    throw error;
   }
   return response.json() as Promise<T>;
 };
@@ -375,7 +373,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   useEffect(() => {
-    void refreshNotifications().catch(() => undefined);
+    void refreshNotifications().catch(cause => reportClientError("Background notification or chat refresh", cause));
   }, []);
 
   useEffect(() => {

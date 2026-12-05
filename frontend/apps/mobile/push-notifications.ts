@@ -2,6 +2,7 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import messaging from "@react-native-firebase/messaging";
 import { Platform } from "react-native";
+import { reportClientError } from "../../packages/contracts/src/errors";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -50,8 +51,8 @@ export async function registerForPushNotifications(): Promise<FutureDevicePushTo
       token,
       platform: Platform.OS === "ios" ? "ios" : "android"
     };
-  } catch (error) {
-    if (__DEV__) console.warn("[Future] Firebase Messaging registration failed", error);
+  } catch (cause) {
+    reportClientError("Register device for push notifications", cause);
     return null;
   }
 }
@@ -66,7 +67,8 @@ export async function getCurrentDevicePushToken(): Promise<FutureDevicePushToken
       token,
       platform: Platform.OS === "ios" ? "ios" : "android"
     };
-  } catch {
+  } catch (cause) {
+    reportClientError("Read device push token", cause);
     return null;
   }
 }
@@ -76,7 +78,8 @@ export function onFcmTokenRefresh(callback: (token: string) => void): () => void
   if (Platform.OS === "web") return () => undefined;
   try {
     return messaging().onTokenRefresh(callback);
-  } catch {
+  } catch (cause) {
+    reportClientError("Subscribe to push-token refresh", cause);
     return () => undefined;
   }
 }
@@ -95,10 +98,11 @@ export function onForegroundFcmMessage(callback: () => void): () => void {
           data: remoteMessage.data ?? {}
         },
         trigger: null
-      }).catch(() => undefined);
+      }).catch(cause => reportClientError("Display foreground push notification", cause));
       callback();
     });
-  } catch {
+  } catch (cause) {
+    reportClientError("Subscribe to foreground push notifications", cause);
     return () => undefined;
   }
 }
@@ -113,9 +117,10 @@ export function onFcmNotificationOpened(callback: () => void): () => void {
       .then(message => {
         if (message) callback();
       })
-      .catch(() => undefined);
+      .catch(cause => reportClientError("Read initial push notification", cause));
     return unsubscribe;
-  } catch {
+  } catch (cause) {
+    reportClientError("Subscribe to notification-open events", cause);
     return () => undefined;
   }
 }
