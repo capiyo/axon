@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$SiteId = $env:NETLIFY_SITE_ID,
+    [string]$SiteId = "ff381d23-1b83-41da-adb2-2adf13c41c67",
     [switch]$SkipGitSync
 )
 
@@ -82,22 +82,9 @@ try {
     Write-Host "Build verified: $DistDir" -ForegroundColor Green
 
     if ([string]::IsNullOrWhiteSpace($SiteId)) {
-        $stateFile = Join-Path $RepoRoot ".netlify/state.json"
-        if (Test-Path $stateFile) {
-            try {
-                $state = Get-Content $stateFile -Raw | ConvertFrom-Json
-                $SiteId = [string]$state.siteId
-            } catch {
-                throw "Could not read Netlify site ID from $stateFile. Pass -SiteId or set NETLIFY_SITE_ID."
-            }
-        }
+        throw "A Netlify Site ID is required. Pass -SiteId with the site's UUID."
     }
-    if ([string]::IsNullOrWhiteSpace($SiteId)) {
-        $SiteId = Read-Host "Enter the Netlify Site ID (from Site configuration)"
-    }
-    if ([string]::IsNullOrWhiteSpace($SiteId)) {
-        throw "A Netlify Site ID is required. Set NETLIFY_SITE_ID or pass -SiteId."
-    }
+    Write-Host "Target Netlify site: $SiteId" -ForegroundColor Green
 
     # Run the CLI outside the repository so Netlify does not reinterpret this
     # monorepo as a framework workspace during a prebuilt --no-build upload.
