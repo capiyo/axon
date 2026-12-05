@@ -22,6 +22,15 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
     } else {
         "The supervised run reached its repair limit and was not accepted.".to_owned()
     }];
+    if !run.supervisor_debate.is_empty() {
+        sections.push(format!(
+            "Two-agent supervisor debate:\n{}",
+            run.supervisor_debate.iter().map(|turn| format!(
+                "- Round {} — supervisor {}: {}",
+                turn.round, turn.supervisor_id, turn.response
+            )).collect::<Vec<_>>().join("\n")
+        ));
+    }
     if !run.worker_results.is_empty() {
         sections.push(format!(
             "Worker deliverables:\n{}",
@@ -77,6 +86,17 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
             source_id,
             "supervisor_verdict",
             serde_json::to_string(review).unwrap_or_else(|_| format!("{review:?}")),
+        ));
+    }
+    for turn in &run.supervisor_debate {
+        let source_id = Uuid::new_v5(
+            &run.id,
+            format!("supervisor-debate:{}:{}", turn.round, turn.supervisor_id).as_bytes(),
+        );
+        memory_items.push((
+            source_id,
+            "supervisor_debate",
+            serde_json::to_string(turn).unwrap_or_else(|_| format!("{turn:?}")),
         ));
     }
 
