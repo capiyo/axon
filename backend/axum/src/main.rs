@@ -171,8 +171,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_firebase_messaging_sender(firebase_messaging.clone())
         .with_firebase_verifier(verifier, simulator_enabled);
 
-    if let Err(error) = reload_providers(&state).await {
-        tracing::error!(%error, "provider configuration reload failed; API remains available without newly loaded provider runtimes");
+    match reload_providers(&state).await {
+        Ok(summary) => {
+            tracing::info!(
+                configured_agents = summary.configured_agents,
+                active_runtimes = summary.active_runtimes,
+                warnings = ?summary.warnings,
+                "Future provider pool startup completed"
+            );
+        }
+        Err(error) => {
+            tracing::error!(%error, "provider configuration reload failed; API remains available without newly loaded provider runtimes");
+        }
     }
 
     // Backfill and retry persisted chat vectors. Message writes enqueue their
