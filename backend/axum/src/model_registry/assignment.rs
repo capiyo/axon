@@ -730,8 +730,10 @@ mod specialist_assignment_tests {
         );
     }
     #[test]
-    fn quick_level_keeps_the_planner_worker_and_checker_stages() {
-        assert_eq!(level_counts(&TaskLevel::Quick), (1, 1, 1));
+    fn quick_level_skips_planner_but_keeps_one_worker_and_two_supervisors() {
+        assert_eq!(level_counts(&TaskLevel::Quick), (0, 1, 2));
+        assert_eq!(level_counts(&TaskLevel::Normal), (1, 1, 2));
+        assert_eq!(level_counts(&TaskLevel::Important), (2, 2, 2));
     }
 
 }
