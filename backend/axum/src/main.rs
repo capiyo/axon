@@ -190,6 +190,30 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Refresh configured provider runtimes and discover newly exposed model
+    // IDs periodically. Newly discovered models remain subject to the registry
+    // candidate, privacy, approval and canary gates before they can execute.
+    {
+        let refresh_state = state.clone();
+        tokio::spawn(async move {
+            let mut refresh = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
+            refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            refresh.tick().await;
+            loop {
+                refresh.tick().await;
+                match reload_providers(&refresh_state).await {
+                    Ok(summary) => tracing::info!(
+                        configured_agents = summary.configured_agents,
+                        active_runtimes = summary.active_runtimes,
+                        warnings = ?summary.warnings,
+                        "scheduled provider runtime refresh completed"
+                    ),
+                    Err(error) => tracing::warn!(%error, "scheduled provider runtime refresh failed; previous runtime snapshot retained"),
+                }
+            }
+        });
+    }
+
     // Backfill and retry persisted chat vectors. Message writes enqueue their
     // own asynchronous indexing; this worker recovers pending/failed rows and
     // lazily refreshes stale model versions without re-embedding unchanged text.
