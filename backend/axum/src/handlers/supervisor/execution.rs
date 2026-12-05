@@ -455,7 +455,8 @@ async fn execute_discussion_stage(
                 "The assigned planner model or provider is no longer approved and healthy.",
             ));
         }
-        let runtime = AgentRuntime::from_registry(provider, model).map_err(|_| {
+        let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(StatusCode::SERVICE_UNAVAILABLE, "The assigned planner runtime is unavailable.")
         })?;
         let objective_reference = format!("User objective:\n{}", run.objective);
@@ -533,7 +534,8 @@ async fn execute_discussion_stage(
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
     })?;
-    let existing_graph = store.load(run.id).await.map_err(|_| {
+    let existing_graph = store.load(run.id).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "The planned task graph could not be loaded.")
     })?;
     if let Some(graph) = existing_graph {
@@ -545,14 +547,16 @@ async fn execute_discussion_stage(
     } else {
         let graph = crate::task_graph::TaskGraph::from_planner(run.id, run.planned_nodes.clone())
             .map_err(|_| api_error(StatusCode::BAD_GATEWAY, "The planner task graph failed validation."))?;
-        store.save(&graph).await.map_err(|_| {
+        store.save(&graph).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, "The planned task graph could not be persisted.")
         })?;
     }
 
     let provider_list = providers.values().cloned().collect::<Vec<_>>();
     let model_list = models.values().cloned().collect::<Vec<_>>();
-    let stat_entities = state.list_entities(EntityKind::ModelStat, None).await.map_err(|_| {
+    let stat_entities = state.list_entities(EntityKind::ModelStat, None).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Model performance statistics could not be loaded.")
     })?;
     let stats = stat_entities.into_iter().filter_map(|entity| match entity {
@@ -636,7 +640,8 @@ async fn execute_discussion_stage(
                     "An assigned specialist model or provider is no longer approved and healthy.",
                 ));
             }
-            let runtime = AgentRuntime::from_registry(provider, model).map_err(|_| {
+            let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned specialist runtime is unavailable.")
             })?;
             let checklist_reference = run.merged_checklist.iter().map(|item| {
@@ -791,7 +796,8 @@ async fn execute_discussion_stage(
                 "The selected contract arbiter is no longer approved and healthy.",
             ));
         }
-        let runtime = AgentRuntime::from_registry(provider, arbiter).map_err(|_| {
+        let runtime = AgentRuntime::from_registry(provider, arbiter).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(StatusCode::SERVICE_UNAVAILABLE, "The selected contract arbiter runtime is unavailable.")
         })?;
         let references = vec![
@@ -953,7 +959,8 @@ async fn save_task_graph_fenced(
     owner_id: Uuid,
     fencing_token: u64,
 ) -> ApiResult<()> {
-    let saved = store.save_fenced(graph, owner_id, fencing_token).await.map_err(|_| {
+    let saved = store.save_fenced(graph, owner_id, fencing_token).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "A specialist task graph checkpoint could not be saved.")
     })?;
     if !saved {
@@ -979,7 +986,8 @@ async fn execute_specialist_workers_fenced(
     let contract = run.contract.clone().ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "Specialist execution is blocked until the shared contract is installed.")
     })?;
-    let mut graph = store.load(run.id).await.map_err(|_| {
+    let mut graph = store.load(run.id).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "The planned task graph could not be loaded.")
     })?.ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "The planned task graph is missing.")
@@ -987,7 +995,8 @@ async fn execute_specialist_workers_fenced(
     let mut graph_changed = false;
     if run.repair_rounds_used > 0 && !run.repair_target_node_ids.is_empty() {
         let targets = run.repair_target_node_ids.iter().copied().collect::<std::collections::BTreeSet<_>>();
-        graph_changed |= graph.begin_repair(run.repair_rounds_used, &targets).map_err(|_| {
+        graph_changed |= graph.begin_repair(run.repair_rounds_used, &targets).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(StatusCode::CONFLICT, "The persisted task graph could not start the requested targeted repair round.")
         })?;
     }
@@ -996,7 +1005,8 @@ async fn execute_specialist_workers_fenced(
         save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
     }
 
-    let accepted_artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|_| {
+    let accepted_artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Existing specialist artifacts could not be loaded.")
     })?.into_iter().filter_map(|entity| match entity {
         StoredEntity::Artifact(artifact) if artifact.run_id == run.id => Some((artifact.id, artifact)),
@@ -1077,11 +1087,13 @@ async fn execute_specialist_workers_fenced(
                     "An assigned specialist model or provider is no longer approved and healthy.",
                 ));
             }
-            let runtime = AgentRuntime::from_registry(provider, model).map_err(|_| {
+            let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(StatusCode::SERVICE_UNAVAILABLE, "An assigned specialist runtime is unavailable.")
             })?;
 
-            graph.mark_running(planned.id).map_err(|_| {
+            graph.mark_running(planned.id).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(StatusCode::CONFLICT, "A specialist node is not ready for execution.")
             })?;
             if let Some(stored_node) = graph.nodes.get_mut(&planned.id) {
@@ -1136,7 +1148,8 @@ async fn execute_specialist_workers_fenced(
             ).await {
                 Ok(content) => content,
                 Err(error) => {
-                    graph.mark_failed(planned.id, "specialist_provider_failed_after_bounded_retries").map_err(|_| {
+                    graph.mark_failed(planned.id, "specialist_provider_failed_after_bounded_retries").map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist failure state could not be recorded.")
                     })?;
                     save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
@@ -1147,7 +1160,8 @@ async fn execute_specialist_workers_fenced(
             let payload: SpecialistWorkerPayload = match serde_json::from_str(&worker_execution.content) {
                 Ok(payload) => payload,
                 Err(_) => {
-                    graph.mark_failed(planned.id, "specialist_returned_invalid_structured_output").map_err(|_| {
+                    graph.mark_failed(planned.id, "specialist_returned_invalid_structured_output").map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist validation failure could not be recorded.")
                     })?;
                     save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
@@ -1171,7 +1185,8 @@ async fn execute_specialist_workers_fenced(
                     !allowed_contract_items.contains(item)
                 })
             {
-                graph.mark_failed(planned.id, "specialist_deliverable_failed_contract_validation").map_err(|_| {
+                graph.mark_failed(planned.id, "specialist_deliverable_failed_contract_validation").map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist contract-validation failure could not be recorded.")
                 })?;
                 save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
@@ -1203,7 +1218,8 @@ async fn execute_specialist_workers_fenced(
                 payload.limitations.join("\n")
             );
             if artifact_content.len() > 512_000 {
-                graph.mark_failed(planned.id, "specialist_deliverable_exceeded_size_limit").map_err(|_| {
+                graph.mark_failed(planned.id, "specialist_deliverable_exceeded_size_limit").map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist size failure could not be recorded.")
                 })?;
                 save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
@@ -1243,7 +1259,8 @@ async fn execute_specialist_workers_fenced(
                         "attempt_number": artifact.attempt_number
                     }),
                 ),
-            ).await.map_err(|_| {
+            ).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(StatusCode::INTERNAL_SERVER_ERROR, "A specialist deliverable could not be persisted.")
             })?;
             state.artifacts.write().await.insert(artifact.id, artifact.clone());
@@ -1252,7 +1269,8 @@ async fn execute_specialist_workers_fenced(
                 stored_node.implemented_contract_items = payload.implemented_contract_items;
                 stored_node.completed_summary = Some(payload.summary.clone());
             }
-            graph.mark_succeeded(planned.id, vec![artifact.id]).map_err(|_| {
+            graph.mark_succeeded(planned.id, vec![artifact.id]).map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 api_error(StatusCode::INTERNAL_SERVER_ERROR, "A specialist task checkpoint could not be completed.")
             })?;
             save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
@@ -1312,7 +1330,8 @@ async fn execute_independent_deliverable_check(
     let worker_ids = run.specialist_assignments.iter().map(|item| item.model_id).collect::<std::collections::BTreeSet<_>>();
     let model_values = models.values().cloned().collect::<Vec<_>>();
     let provider_values = providers.values().cloned().collect::<Vec<_>>();
-    let stats = state.list_entities(EntityKind::ModelStat, None).await.map_err(|_| {
+    let stats = state.list_entities(EntityKind::ModelStat, None).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Model statistics could not be loaded for checker assignment.")
     })?.into_iter().filter_map(|entity| match entity {
         StoredEntity::ModelStat(item) => Some(item),
@@ -1363,7 +1382,8 @@ async fn execute_independent_deliverable_check(
     let contract = run.contract.as_ref().ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "Independent verification requires the installed shared contract.")
     })?;
-    let artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|_| {
+    let artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Specialist deliverables could not be loaded for verification.")
     })?.into_iter().filter_map(|entity| match entity {
         StoredEntity::Artifact(artifact) if artifact.run_id == run.id && artifact.workspace_id == run.workspace_id => Some((artifact.id, artifact)),
@@ -1479,7 +1499,8 @@ async fn execute_assigned_run(
     let decision_entities = state
         .list_entities(EntityKind::AssignmentDecision, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model assignments could not be loaded.",
@@ -1499,7 +1520,8 @@ async fn execute_assigned_run(
     run.assignment_decisions = decisions.clone();
 
     let provider_entities = state.list_entities(EntityKind::Provider, None).await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model providers could not be loaded.",
@@ -1512,7 +1534,8 @@ async fn execute_assigned_run(
         })
         .collect();
     let model_entities = state.list_entities(EntityKind::Model, None).await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model registry could not be loaded.",
@@ -1669,7 +1692,8 @@ async fn execute_assigned_run(
             let (system, mut objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
             objective.push_str(&prior_work_context);
             let runtime = AgentRuntime::from_registry(provider, model)
-                .map_err(|_| {
+                .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "An assigned provider is not configured on the server.",
@@ -1780,7 +1804,8 @@ async fn execute_assigned_run(
                 ));
             }
             let runtime = AgentRuntime::from_registry(provider, model)
-                .map_err(|_| {
+                .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "An assigned provider is not configured on the server.",
@@ -1860,7 +1885,8 @@ async fn execute_assigned_run(
                     ),
                 )
                 .await
-                .map_err(|_| {
+                .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Worker artifact could not be persisted.",
@@ -1981,7 +2007,8 @@ async fn execute_assigned_run(
                 ));
             }
             let runtime = AgentRuntime::from_registry(provider, model)
-                .map_err(|_| {
+                .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                     api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "An assigned supervisor provider is not configured on the server.",
@@ -2148,7 +2175,8 @@ pub async fn execute_run(
     Path((workspace_id, run_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<SupervisorRun>> {
     if !state.is_workspace_member(user.user_id, workspace_id).await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Workspace membership could not be checked.",
