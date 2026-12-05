@@ -23,15 +23,23 @@ import type {
 
 const API_BASE_URL = (import.meta.env.VITE_FUTURE_API_URL ?? "").replace(/\/$/, "");
 
+async function describeApiError(response: Response): Promise<string> {
+  const body = await response.json().catch(() => ({} as Record<string, unknown>));
+  const message = typeof body.message === "string"
+    ? body.message
+    : typeof body.error === "string" ? body.error : response.statusText || "The request could not be completed.";
+  const action = typeof body.action === "string" ? body.action : "";
+  const requestId = response.headers.get("x-request-id")
+    ?? (typeof body.request_id === "string" ? body.request_id : "");
+  return [message, action, requestId ? `Reference: ${requestId}` : ""].filter(Boolean).join(" ");
+}
+
 async function verifyFirebaseToken(token: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
     method: "GET",
     headers: { Authorization: `Bearer ${token}` }
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: "Firebase sign-in could not be verified by Future." }));
-    throw new Error(body.error ?? "Google sign-in could not be verified by Future.");
-  }
+  if (!response.ok) throw new Error(await describeApiError(response));
 }
 
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
@@ -43,8 +51,7 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) window.dispatchEvent(new Event("future:auth-expired"));
-    const body = await response.json().catch(() => ({ error: response.statusText }));
-    throw new Error(body.error ?? "Request failed");
+    throw new Error(await describeApiError(response));
   }
   return response.json() as Promise<T>;
 };
