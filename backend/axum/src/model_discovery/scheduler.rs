@@ -2,8 +2,8 @@
 //! Discovery writes candidates only; approval, provider terms review, health
 //! checks and canary execution remain mandatory before a model can be assigned.
 
-use crate::{storage::{EntityKind, StoredEntity}, AppState};
-use std::{env, time::Duration};
+use crate::AppState;
+use std::env;
 
 pub async fn run_discovery_scheduler(state: AppState) {
     let seconds = env::var("FUTURE_MODEL_DISCOVERY_INTERVAL_SECONDS")
