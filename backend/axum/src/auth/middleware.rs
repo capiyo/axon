@@ -84,7 +84,7 @@ pub async fn authenticate(
         };
         let credential = match state.authenticate_agent_credential(token).await {
             Ok(Some(credential)) => credential,
-            Ok(None) => return response(StatusCode::UNAUTHORIZED),
+            Ok(None) => return response(StatusCode::UNAUTHORIZED, request_id),
             Err(error) => {
                 tracing::error!(error = %error, "Agent credential authentication failed");
                 return response_with_details(StatusCode::INTERNAL_SERVER_ERROR, request_id, "AGENT_AUTHENTICATION_FAILED", "Future could not complete agent authentication.", "Retry the request. If it continues, share the request ID with support.");
