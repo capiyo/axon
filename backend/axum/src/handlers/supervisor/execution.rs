@@ -1973,68 +1973,153 @@ async fn execute_assigned_run(
         run = execute_independent_deliverable_check(state, &user, run, &providers, &models).await?;
     }
 
-    if run.status == SupervisorRunStatus::AwaitingReviews && run.planned_nodes.is_empty() {
+    if run.status == SupervisorRunStatus::AwaitingReviews {
         let checklist_text = run.merged_checklist.iter()
             .map(|item| format!("- {}: {}", item.key, item.summary))
             .collect::<Vec<_>>().join("\n");
-        for decision in decisions.iter().filter(|item| item.role == AssignmentRole::Supervisor) {
+        let supervisors = decisions.iter()
+            .filter(|item| item.role == AssignmentRole::Supervisor)
+            .cloned()
+            .collect::<Vec<_>>();
+        if supervisors.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT {
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Future requires two independently assigned supervisor agents for its debate.",
+            ));
+        }
+
+        // Round one: both supervisors assess the same evidence independently.
+        // Each turn is checkpointed before round two so a process restart
+        // resumes the debate without repeating completed provider calls.
+        for round in 1..=2u8 {
+            for decision in &supervisors {
+                let supervisor_id = decision.id.to_string();
+                if run.supervisor_debate.iter().any(|turn| {
+                    turn.round == round && turn.supervisor_id == supervisor_id
+                }) {
+                    continue;
+                }
+                let model = models.get(&decision.chosen_model_id)
+                    .ok_or_else(|| api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "An assigned supervisor model is no longer in the registry.",
+                    ))?;
+                let provider = providers.get(&model.provider_id)
+                    .ok_or_else(|| api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "An assigned supervisor provider is no longer in the registry.",
+                    ))?;
+                if model.status != crate::model_registry::RegistryStatus::Approved
+                    || !model.healthy
+                    || model.flagged_for_review
+                    || provider.status != "active"
+                {
+                    return Err(api_error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "An assigned supervisor model or provider is no longer approved and healthy.",
+                    ));
+                }
+                let runtime = AgentRuntime::from_registry(provider, model)
+                    .map_err(|cause| {
+                        tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+                        api_error(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "An assigned supervisor provider is not configured on the server.",
+                        )
+                    })?;
+                let (system, mut objective) =
+                    role_prompt(&run, AssignmentRole::Supervisor, &checklist_text);
+                objective.push_str(&prior_work_context);
+                if round == 1 {
+                    objective.push_str(
+                        "\n\nDEBATE ROUND 1 — INDEPENDENT ASSESSMENT. Review the evidence without seeing the other supervisor's opinion. Identify concrete strengths, failures, missing evidence and a provisional verdict. Your first line must be exactly VERDICT: APPROVE or VERDICT: REQUEST_CHANGES.",
+                    );
+                } else {
+                    let own = run.supervisor_debate.iter().find(|turn| {
+                        turn.round == 1 && turn.supervisor_id == supervisor_id
+                    }).ok_or_else(|| api_error(
+                        StatusCode::CONFLICT,
+                        "A supervisor cannot enter round two without its independent assessment.",
+                    ))?;
+                    let peer = run.supervisor_debate.iter().find(|turn| {
+                        turn.round == 1 && turn.supervisor_id != supervisor_id
+                    }).ok_or_else(|| api_error(
+                        StatusCode::CONFLICT,
+                        "The second independent supervisor assessment is missing.",
+                    ))?;
+                    objective.push_str(&format!(
+                        "\n\nDEBATE ROUND 2 — CHALLENGE AND RECONCILE.\nYour independent assessment:\n{}\n\nThe other supervisor's independent assessment:\n{}\n\nAddress the other agent's strongest objections, challenge unsupported claims in either assessment, and re-check every deterministic and deliverable criterion. You may revise your provisional verdict. Your first line must be exactly VERDICT: APPROVE or VERDICT: REQUEST_CHANGES. The remainder must state the evidence and explain what changed or why you stand by your position.",
+                        truncate(&own.response, 4_000),
+                        truncate(&peer.response, 4_000),
+                    ));
+                }
+                if !run.deliverable_verdicts.is_empty() {
+                    objective.push_str(&format!(
+                        "\n\nIndependent deliverable-verifier findings:\n{}",
+                        serde_json::to_string(&run.deliverable_verdicts).unwrap_or_default()
+                    ));
+                }
+                let response_execution = match execute_structured_with_retry(
+                    &runtime,
+                    &system,
+                    &objective,
+                    &format!("future-supervisor-debate-{}-{}-{}", run.id, decision.id, round),
+                    &mut run,
+                    crate::supervisor::ProviderCallStage::Checker,
+                    decision.chosen_model_id,
+                    None,
+                ).await {
+                    Ok(response) => response,
+                    Err(error) => {
+                        persist_run(state, &user, run, "supervisor_run.debate_provider_failed").await?;
+                        return Err(error);
+                    }
+                };
+                run.record_supervisor_debate_turn(SupervisorDebateTurn {
+                    round,
+                    supervisor_id,
+                    model_id: decision.chosen_model_id,
+                    response: truncate(&response_execution.content, 8_000),
+                    created_at: chrono::Utc::now(),
+                }).map_err(supervisor_error)?;
+                run = persist_run(
+                    state,
+                    &user,
+                    run,
+                    if round == 1 {
+                        "supervisor_run.debate_independent_assessment"
+                    } else {
+                        "supervisor_run.debate_response"
+                    },
+                ).await?;
+            }
+        }
+
+        // Final verdicts are submitted only after both agents have challenged
+        // one another. The domain accepts the run only when both approve and
+        // every deterministic check passes.
+        for decision in &supervisors {
             let supervisor_id = decision.id.to_string();
             if run.reviews.iter().any(|review| review.supervisor_id == supervisor_id) {
                 continue;
             }
             let model = models.get(&decision.chosen_model_id)
-                .ok_or_else(|| {
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "An assigned supervisor model is no longer in the registry.",
-                    )
-                })?;
-            let provider = providers.get(&model.provider_id)
-                .ok_or_else(|| {
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "An assigned supervisor provider is no longer in the registry.",
-                    )
-                })?;
-            if model.status != crate::model_registry::RegistryStatus::Approved
-                || !model.healthy
-                || model.flagged_for_review
-                || provider.status != "active"
-            {
-                return Err(api_error(
+                .ok_or_else(|| api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "An assigned supervisor model or provider is no longer approved and healthy.",
-                ));
-            }
-            let runtime = AgentRuntime::from_registry(provider, model)
-                .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "An assigned supervisor provider is not configured on the server.",
-                    )
-                })?;
-            let (system, mut objective) =
-                role_prompt(&run, AssignmentRole::Supervisor, &checklist_text);
-            objective.push_str(&prior_work_context);
-            let response_execution = match execute_structured_with_retry(
-                &runtime,
-                &system,
-                &objective,
-                &format!("future-legacy-review-{}-{}", run.id, decision.id),
-                &mut run,
-                crate::supervisor::ProviderCallStage::Checker,
-                decision.chosen_model_id,
-                None,
-            ).await {
-                Ok(response) => response,
-                Err(error) => {
-                    persist_run(state, &user, run, "supervisor_run.review_provider_failed").await?;
-                    return Err(error);
-                }
-            };
-            let response = response_execution.content;
-            let first_line = response.lines().next().unwrap_or("").trim().to_ascii_uppercase();
+                    "An assigned supervisor model is no longer in the registry.",
+                ))?;
+            let provider = providers.get(&model.provider_id)
+                .ok_or_else(|| api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "An assigned supervisor provider is no longer in the registry.",
+                ))?;
+            let initial = run.supervisor_debate.iter().find(|turn| {
+                turn.round == 1 && turn.supervisor_id == supervisor_id
+            }).ok_or_else(|| api_error(StatusCode::CONFLICT, "Supervisor independent assessment is missing."))?;
+            let final_turn = run.supervisor_debate.iter().find(|turn| {
+                turn.round == 2 && turn.supervisor_id == supervisor_id
+            }).ok_or_else(|| api_error(StatusCode::CONFLICT, "Supervisor debate response is missing."))?;
+            let first_line = final_turn.response.lines().next().unwrap_or("").trim().to_ascii_uppercase();
             let verdict = if first_line.contains("VERDICT: APPROVE")
                 && !first_line.contains("REQUEST_CHANGES")
             {
@@ -2042,10 +2127,14 @@ async fn execute_assigned_run(
             } else {
                 SupervisorVerdict::RequestChanges
             };
+            let transcript = format!(
+                "Round 1 independent assessment:\n{}\n\nRound 2 response after peer challenge:\n{}",
+                initial.response, final_turn.response
+            );
             let evidence = run.deterministic_checks.iter().map(|check| EvidenceReference {
                 check_id: check.id.clone(),
                 source: format!("{} / {}", provider.name, model.model_name),
-                observation: truncate(&response, 1_000),
+                observation: truncate(&transcript, 1_000),
             }).collect();
             run.submit_review(SupervisorReview {
                 supervisor_id,
