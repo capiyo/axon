@@ -43,7 +43,7 @@ pub async fn list_audit_events(
         state
             .list_audit_events(workspace_id)
             .await
-            .map_err(|_| storage_failure())?,
+            .map_err(|cause| storage_failure("loading audit events", cause))?,
     ))
 }
 
@@ -98,11 +98,15 @@ pub struct ApiError {
     error: String,
 }
 
-fn storage_failure() -> (StatusCode, Json<ApiError>) {
+fn storage_failure(
+    context: &'static str,
+    cause: impl std::fmt::Display,
+) -> (StatusCode, Json<ApiError>) {
+    tracing::error!(error = %cause, operation = context, "System API storage operation failed");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         Json(ApiError {
-            error: "The change could not be committed. Please retry.".into(),
+            error: format!("Future could not complete the operation of {context}. Retry the request. If it continues, share the X-Request-ID with support."),
         }),
     )
 }
@@ -135,7 +139,7 @@ pub async fn create_workspace(
             format!("human:{}", user.user_id),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("creating your workspace", cause))?;
     state
         .workspaces
         .write()
@@ -169,7 +173,7 @@ pub async fn list_workspaces(
     let items = state
         .list_user_workspaces(user.user_id)
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("loading your workspaces", cause))?;
     Ok(Json(items))
 }
 
@@ -246,7 +250,7 @@ pub async fn register_agent(
             ),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("registering the agent", cause))?;
     state.agents.write().await.insert(agent.id, agent.clone());
 
     Ok((StatusCode::CREATED, Json(agent)))
@@ -321,7 +325,7 @@ pub async fn create_artifact(
             ),
         )
         .await
-        .map_err(|_| storage_failure())?;
+        .map_err(|cause| storage_failure("creating the artifact", cause))?;
     state
         .artifacts
         .write()
