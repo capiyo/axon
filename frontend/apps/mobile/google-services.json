@@ -20,6 +20,34 @@
             "package_name": "com.tech.Funzy",
             "certificate_hash": "ea902817bc3fce139e358f08dd01ea3ffb53ae10"
           }
+        },
+        {
+          "client_id": "661929781606-dq3rdnjv0f0m6gn57ep3c59g9r96gnng.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.tech.Funzy",
+            "certificate_hash": "49a77894a172bf9e0ce16b2e023120120d6cf810"
+          }
+        },
+        {
+          "client_id": "661929781606-ekms3dnivob8shgvtvhtr7vcm3fm89to.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.tech.Funzy",
+            "certificate_hash": "e4b6a25334c09d5b16ae5e55577e4c96331cde1a"
+          }
+        },
+        {
+          "client_id": "661929781606-jk9kg8lvdlr5em8proqt9vtisc81o6oj.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.tech.Funzy",
+            "certificate_hash": "40d36743ba527ccf06631db50519c9116da7dbe4"
+          }
+        },
+        {
+          "client_id": "661929781606-i8b8cvrbhig3sddfstupqmt0d9n5h4qf.apps.googleusercontent.com",
+          "client_type": 3
         }
       ],
       "api_key": [
@@ -29,7 +57,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "661929781606-i8b8cvrbhig3sddfstupqmt0d9n5h4qf.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
