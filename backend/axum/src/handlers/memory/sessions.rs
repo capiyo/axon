@@ -335,7 +335,9 @@ pub async fn retrieve_session_context(
         })?;
         key
     } else if input.query.as_ref().is_some_and(|query| query.model_version == vector_provider.model_version()) {
-        let supplied_query = input.query.as_ref().expect("query presence checked");
+        let supplied_query = input.query.as_ref().ok_or_else(|| {
+            error(StatusCode::BAD_REQUEST, "A compatible session query vector is required.")
+        })?;
         validate_memory_key(supplied_query, vector_provider.model_version()).map_err(
             |_| {
                 error(
