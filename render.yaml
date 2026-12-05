@@ -45,6 +45,8 @@ services:
         sync: false
       - key: FIREBASE_PROJECT_ID
         value: funzy-d56d7
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
       - key: FIREBASE_CLIENT_EMAIL
         sync: false
       - key: FIREBASE_PRIVATE_KEY
