@@ -139,7 +139,7 @@ pub async fn search_agent_memory_documents(
             .is_project_member(workspace_id, project_id, user.user_id)
             .await
             .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Project membership could not be checked.",
@@ -219,7 +219,7 @@ pub async fn search_agent_memory_documents(
                 ),
             })?;
     validate_memory_key(&query_vector, vector_provider.model_version()).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::BAD_GATEWAY,
             "Memory embedding provider returned an invalid or incompatible query key.",
@@ -262,14 +262,14 @@ pub async fn search_agent_memory_documents(
         let key = if let Some(stored_key) = document.key_metadata.get("qkv_key") {
             let stored_key: QoinVector =
                 serde_json::from_value(stored_key.clone()).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
                     api_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
                         "Stored QKV key is invalid.",
                     )
                 })?;
             stored_key.validate().map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Stored QKV key failed validation.",
@@ -305,7 +305,7 @@ pub async fn search_agent_memory_documents(
                     ),
                 })?;
             validate_memory_key(&key, vector_provider.model_version()).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
                 api_error(
                     StatusCode::BAD_GATEWAY,
                     "Memory embedding provider returned an invalid or incompatible key.",
@@ -431,7 +431,7 @@ pub async fn search_agent_memory_documents(
         &state.qoin_memory_scoring,
     )
     .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
         api_error(
             StatusCode::BAD_REQUEST,
             "Qoin memory ranking could not be evaluated.",
@@ -464,7 +464,7 @@ pub async fn search_agent_memory_documents(
     }
     let (results, context_bytes_used, results_truncated) =
         bounded_ranked_memory_documents(candidates, MAX_CONTEXT_BYTES).map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            tracing::error!(error = ?cause, module = module_path!(), "API operation failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Memory search results could not be serialized.",
