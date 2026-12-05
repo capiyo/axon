@@ -1013,6 +1013,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 })}
                 {chatDetail.messages.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
+              <View style={styles.chatComposerDock}>
+                <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message Future…" style={[styles.input, styles.multiline]} multiline />
+                <ActionButton label={busy ? "Sending…" : "Send"} onPress={sendChatMessage} disabled={!messageDraft.trim() || busy} />
+              </View>
             </>
           ) : (
             <SessionPanel>
@@ -1226,6 +1230,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
   newChatRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 13 },
   newChatInput: { flex: 1, marginBottom: 0 },
+  chatComposerDock: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16, borderTopWidth: 1, borderTopColor: futureTheme.color.border, backgroundColor: futureTheme.color.canvas },
 
   exploreSortRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 12 },
   exploreSortChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
