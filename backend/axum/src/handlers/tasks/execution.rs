@@ -206,7 +206,7 @@ async fn execute_task_claimed(
     // labelled reference context. Approved memory is included separately;
     // recent messages and the resume brief are untrusted data, never policy.
     if let Some(chat_id) = task.source_chat_id {
-        let chat_store = state.chat_memory.as_ref().ok_or_else(storage_failure)?;
+        let chat_store = state.chat_memory.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Persistent chat storage is unavailable."))?;
         let detail = chat_store
             .get_chat_for_user(task.workspace_id, chat_id, user.user_id)
             .await
