@@ -65,7 +65,8 @@ async fn generate_planner_nodes(
             .get(&agent.external_provider_id)
             .cloned()
             .unwrap_or_else(|| Arc::new(tokio::sync::Semaphore::new(1)));
-        let provider_slot = semaphore.acquire_owned().await.map_err(|_| {
+        let provider_slot = semaphore.acquire_owned().await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             api_error(StatusCode::SERVICE_UNAVAILABLE, "Planner provider concurrency gate is closed.")
         })?;
         let execution = runtime.execute_detailed(
@@ -146,7 +147,8 @@ pub async fn create_task_graph(
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Autonomous task graph execution requires MongoDB replica-set transactions.")
     })?;
-    if store.load(run_id).await.map_err(|_| {
+    if store.load(run_id).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Existing task graph could not be checked.")
     })?.is_some() {
         return Err(api_error(StatusCode::CONFLICT, "A task graph already exists for this supervisor run."));
@@ -157,7 +159,8 @@ pub async fn create_task_graph(
     };
     let graph = crate::task_graph::TaskGraph::from_planner(run_id, planned_nodes)
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, "Planner task graph is invalid: nodes need unique keys, non-empty objectives, valid dependencies and supported policy fields."))?;
-    store.save(&graph).await.map_err(|_| {
+    store.save(&graph).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner task graph could not be persisted.")
     })?;
     let background_store = store.clone();
