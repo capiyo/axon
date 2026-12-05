@@ -265,11 +265,15 @@ impl MemoryVector {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum VectorError {
+    #[error("vector contains a non-finite component")]
     NonFiniteComponent,
+    #[error("vector component is outside its supported range")]
     DimensionOutOfRange,
+    #[error("vector dimensions do not match the configured model")]
     DimensionMismatch,
+    #[error("Qoin scoring configuration is invalid")]
     InvalidScoringConfig,
 }
 
