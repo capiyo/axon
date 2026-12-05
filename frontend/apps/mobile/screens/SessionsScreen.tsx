@@ -525,16 +525,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         method: "POST",
         body: JSON.stringify({ role: "user", content: initialPrompt })
       });
-      await request(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
-        method: "POST",
-        body: JSON.stringify({
-          title: chat.title,
-          objective: initialPrompt,
-          category: "general",
-          level: "important",
-          source_chat_id: chat.id
-        })
-      });
       const [detail, items] = await Promise.all([
         request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
         request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
@@ -565,16 +555,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       });
       setMessageDraft("");
       // Route each Session prompt through the persisted 2-2-2 supervisor.
-      await request(`/api/v1/workspaces/${selected.id}/supervisor-runs`, {
-        method: "POST",
-        body: JSON.stringify({
-          title: chatDetail?.chat.title ?? "Session task",
-          objective: prompt,
-          category: "general",
-          level: "important",
-          source_chat_id: activeChat
-        })
-      });
       const [detail, items] = await Promise.all([
         request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`),
         request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
