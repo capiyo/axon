@@ -1533,6 +1533,29 @@ mod tests {
     }
 
     #[test]
+    fn two_supervisor_debate_turns_are_checkpointed_once_per_round() {
+        let mut run =
+            SupervisorRun::new(Uuid::new_v4(), "Debate".into(), "Review the result".into()).unwrap();
+        run.assignment_level = Some(TaskLevel::Normal);
+        run.status = SupervisorRunStatus::AwaitingReviews;
+        let make_turn = |round, supervisor_id: &str| SupervisorDebateTurn {
+            round,
+            supervisor_id: supervisor_id.into(),
+            model_id: Uuid::new_v4(),
+            response: format!("Round {round} assessment from {supervisor_id}"),
+            created_at: Utc::now(),
+        };
+        run.record_supervisor_debate_turn(make_turn(1, "supervisor-a")).unwrap();
+        assert!(run.record_supervisor_debate_turn(make_turn(1, "supervisor-a")).is_err());
+        run.record_supervisor_debate_turn(make_turn(1, "supervisor-b")).unwrap();
+        run.record_supervisor_debate_turn(make_turn(2, "supervisor-a")).unwrap();
+        run.record_supervisor_debate_turn(make_turn(2, "supervisor-b")).unwrap();
+        assert_eq!(run.supervisor_debate.len(), 4);
+        assert_eq!(run.supervisor_debate.iter().filter(|turn| turn.round == 1).count(), 2);
+        assert_eq!(run.supervisor_debate.iter().filter(|turn| turn.round == 2).count(), 2);
+    }
+
+    #[test]
     fn checklist_requires_independent_agreement() {
         let first = ChecklistProposal {
             writer_id: "writer-a".into(),
