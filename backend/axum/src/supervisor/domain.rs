@@ -229,6 +229,18 @@ pub struct SupervisorReview {
     pub evidence: Vec<EvidenceReference>,
 }
 
+/// One persisted turn in the two-agent supervisor debate. Round one is the
+/// independent assessment; round two responds to the other supervisor's
+/// assessment before each agent submits its final evidence-backed verdict.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SupervisorDebateTurn {
+    pub round: u8,
+    pub supervisor_id: String,
+    pub model_id: Uuid,
+    pub response: String,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SupervisionOutcome {
@@ -317,6 +329,9 @@ pub struct SupervisorRun {
     pub worker_results: Vec<WorkerResult>,
     pub deterministic_checks: Vec<DeterministicCheck>,
     pub reviews: Vec<SupervisorReview>,
+    /// Bounded, persisted debate transcript from the two assigned supervisors.
+    #[serde(default)]
+    pub supervisor_debate: Vec<SupervisorDebateTurn>,
     pub decision: Option<SupervisionDecision>,
     #[serde(default, skip_serializing)]
     pub assignment_decisions: Vec<AssignmentDecision>,
@@ -448,6 +463,7 @@ impl SupervisorRun {
             worker_results: Vec::new(),
             deterministic_checks: Vec::new(),
             reviews: Vec::new(),
+            supervisor_debate: Vec::new(),
             decision: None,
             assignment_decisions: Vec::new(),
             assignment_level: None,
@@ -881,6 +897,36 @@ impl SupervisorRun {
         Ok(())
     }
 
+    /// Persist one bounded debate turn from an assigned supervisor.
+    pub fn record_supervisor_debate_turn(
+        &mut self,
+        turn: SupervisorDebateTurn,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::AwaitingReviews
+            || !(1..=2).contains(&turn.round)
+            || turn.supervisor_id.trim().is_empty()
+            || turn.response.trim().is_empty()
+            || turn.response.chars().count() > 8_000
+            || !self.assignment_decisions.iter().any(|decision| {
+                decision.role == crate::model_registry::AssignmentRole::Supervisor
+                    && decision.id.to_string() == turn.supervisor_id
+                    && decision.chosen_model_id == turn.model_id
+            })
+            || self.supervisor_debate.iter().any(|existing| {
+                existing.round == turn.round && existing.supervisor_id == turn.supervisor_id
+            })
+        {
+            return Err(SupervisorError::InvalidRunState);
+        }
+        self.supervisor_debate.push(turn);
+        self.supervisor_debate.sort_by(|left, right| {
+            left.round.cmp(&right.round)
+                .then_with(|| left.supervisor_id.cmp(&right.supervisor_id))
+        });
+        self.touch();
+        Ok(())
+    }
+
     pub fn submit_review(
         &mut self,
         review: SupervisorReview,
@@ -968,6 +1014,7 @@ impl SupervisorRun {
         self.deliverable_verdicts.clear();
         self.needs_human_report = None;
         self.reviews.clear();
+        self.supervisor_debate.clear();
         self.decision = None;
         self.status = SupervisorRunStatus::ReadyForWorkers;
         self.touch();
