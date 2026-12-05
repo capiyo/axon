@@ -46,8 +46,11 @@ impl ModelAssigner for DeterministicModelAssigner {
 
 fn level_counts(level: &TaskLevel) -> (usize, usize, usize) {
     match level {
-        TaskLevel::Quick => (1, 1, 1),
-        TaskLevel::Normal => (1, 1, 1),
+        // Every Future task receives two independent supervisor agents. Quick
+        // tasks keep one writer and one worker; Important tasks retain two of
+        // each execution role.
+        TaskLevel::Quick => (1, 1, 2),
+        TaskLevel::Normal => (1, 1, 2),
         TaskLevel::Important => (2, 2, 2),
     }
 }
