@@ -515,6 +515,7 @@ pub async fn append_message(
         let supervisor_state = state.clone();
         let supervisor_user = (*user).clone();
         let objective = message.content.clone();
+        let message_id = message.id;
         let title = objective
             .lines()
             .next()
@@ -551,7 +552,7 @@ pub async fn append_message(
                     %status,
                     %workspace_id,
                     %chat_id,
-                    message_id = %message.id,
+                    message_id = %message_id,
                     "autonomous supervisor intake failed after the user message was persisted"
                 );
             }
