@@ -360,7 +360,7 @@ pub async fn list_agents(
                 // must be visible here; otherwise the UI reports zero agents
                 // even when the backend has loaded provider runtimes.
                 || (agent.workspace_id.is_nil()
-                    && matches!(agent.connection_mode, ConnectionMode::Configured))
+                    && matches!(&agent.connection_mode, ConnectionMode::Configured))
         })
         .cloned()
         .collect();
