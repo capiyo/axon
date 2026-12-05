@@ -767,7 +767,7 @@ pub async fn get_task_memory_retrieval_trace(
     if task.created_by != user.user_id && task.source_chat_id.is_some() {
         return Err(error(StatusCode::NOT_FOUND, "Task not found."));
     }
-    let chat_store = state.chat_memory.as_ref().ok_or_else(storage_failure)?;
+    let chat_store = state.chat_memory.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Persistent chat storage is unavailable."))?;
     let trace = chat_store
         .latest_task_memory_retrieval_trace(workspace_id, task_id, user.user_id)
         .await
