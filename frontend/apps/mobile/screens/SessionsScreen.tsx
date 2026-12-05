@@ -19,7 +19,6 @@ import {
   View
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { LinearGradient } from "expo-linear-gradient";
 import * as Notifications from "expo-notifications";
 import * as ImagePicker from "expo-image-picker";
 import type { FutureTheme } from "../../../packages/theme/src";
