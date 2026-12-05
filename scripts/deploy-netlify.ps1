@@ -18,7 +18,7 @@ function Invoke-Native {
     }
 }
 
-foreach ($tool in @("git", "node", "npm.cmd", "npx.cmd")) {
+foreach ($tool in @("git", "node", "npm.cmd")) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
         throw "Required command '$tool' was not found in PATH."
     }
@@ -68,7 +68,7 @@ try {
     Push-Location $WebDir
     try {
         Invoke-Native "npm.cmd" @("install", "--no-package-lock", "--no-audit", "--no-fund") "Install Future web dependencies"
-        Invoke-Native "npm.cmd" @("run", "build") "Type-check and build production web application"
+        Invoke-Native "npm.cmd" @("run", "build") "Build production React web application"
     } finally {
         Pop-Location
     }
@@ -78,44 +78,35 @@ try {
         throw "Production build is missing or empty: $index"
     }
     $redirects = Join-Path $DistDir "_redirects"
-    [System.IO.File]::WriteAllText($redirects, "/* /index.html 200" + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
-    Write-Host "Build verified: $DistDir" -ForegroundColor Green
+    [System.IO.File]::WriteAllText($redirects, "/*    /index.html   200" + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "Production build verified: $DistDir" -ForegroundColor Green
 
     if ([string]::IsNullOrWhiteSpace($SiteId)) {
         throw "A Netlify Site ID is required. Pass -SiteId with the site's UUID."
     }
-    Write-Host "Target Netlify site: $SiteId" -ForegroundColor Green
 
-    # Run the CLI outside the repository so Netlify does not reinterpret this
-    # monorepo as a framework workspace during a prebuilt --no-build upload.
-    $deployContext = Join-Path ([System.IO.Path]::GetTempPath()) ("future-netlify-" + [guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $deployContext | Out-Null
-    try {
-        Push-Location $deployContext
-        try {
-            if ([string]::IsNullOrWhiteSpace($env:NETLIFY_AUTH_TOKEN)) {
-                # "status" requires a linked site in the current directory. This
-                # script deliberately runs from an isolated temp directory, so
-                # use sites:list to validate account authentication instead.
-                Write-Host "`nChecking Netlify CLI authentication..." -ForegroundColor Cyan
-                & npx.cmd --yes netlify-cli@latest sites:list
-                if ($LASTEXITCODE -ne 0) {
-                    Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "login") "Sign in to Netlify"
-                    Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "sites:list") "Verify Netlify authentication"
-                }
-            }
-
-            # Link only inside the disposable deploy context. This satisfies
-            # CLI versions that still require local project metadata, without
-            # creating or changing .netlify/state.json in the user's repository.
-            Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "link", "--id", $SiteId) "Link temporary deploy context to Future site"
-            Invoke-Native "npx.cmd" @("--yes", "netlify-cli@latest", "deploy", "--site", $SiteId, "--dir", $DistDir, "--prod", "--no-build") "Upload verified production build to Netlify"
-        } finally {
-            Pop-Location
-        }
-    } finally {
-        Remove-Item $deployContext -Recurse -Force -ErrorAction SilentlyContinue
+    # Match Qoin's deployment flow: use the installed Netlify CLI when present;
+    # otherwise run it through npx. Deploy from the repository context without
+    # a temporary directory or a separate netlify link operation.
+    $env:NETLIFY_SITE_ID = $SiteId
+    if (Get-Command netlify -ErrorAction SilentlyContinue) {
+        $NetlifyCommand = "netlify"
+        $NetlifyPrefix = @()
+    } else {
+        $NetlifyCommand = "npx.cmd"
+        $NetlifyPrefix = @("--yes", "netlify-cli@latest")
     }
+
+    $SiteArgs = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:NETLIFY_SITE_ID)) {
+        $SiteArgs = @("--site", $env:NETLIFY_SITE_ID)
+    }
+
+    $deployArgs = @()
+    $deployArgs += $NetlifyPrefix
+    $deployArgs += @("deploy", "--prod", "--dir", $DistDir)
+    $deployArgs += $SiteArgs
+    Invoke-Native $NetlifyCommand $deployArgs "Deploy Future master web build to Netlify production"
 
     Write-Host "`nFuture web production deployment command completed." -ForegroundColor Green
     Write-Host "Source: master @ $localSha"
