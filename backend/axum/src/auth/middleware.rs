@@ -167,10 +167,19 @@ pub async fn authenticate(
             let Ok(workspace_id) = Uuid::parse_str(workspace_text) else {
                 return response(StatusCode::NOT_FOUND, request_id);
             };
-            let member = state
-                .is_workspace_member(user.user_id, workspace_id)
-                .await
-                .unwrap_or(false);
+            let member = match state.is_workspace_member(user.user_id, workspace_id).await {
+                Ok(member) => member,
+                Err(error) => {
+                    tracing::error!(%error, %workspace_id, "Workspace membership check failed during authentication");
+                    return response_with_details(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        request_id,
+                        "WORKSPACE_ACCESS_CHECK_FAILED",
+                        "Future could not verify your access to this workspace.",
+                        "Retry the request. If it continues, share the request ID with support.",
+                    );
+                }
+            };
             if !member {
                 return response(StatusCode::NOT_FOUND, request_id);
             }
@@ -189,10 +198,19 @@ pub async fn authenticate(
             let Some(workspace_id) = workspace_id else {
                 return response(StatusCode::NOT_FOUND, request_id);
             };
-            let member = state
-                .is_workspace_member(user.user_id, workspace_id)
-                .await
-                .unwrap_or(false);
+            let member = match state.is_workspace_member(user.user_id, workspace_id).await {
+                Ok(member) => member,
+                Err(error) => {
+                    tracing::error!(%error, %workspace_id, "Workspace membership check failed during authentication");
+                    return response_with_details(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        request_id,
+                        "WORKSPACE_ACCESS_CHECK_FAILED",
+                        "Future could not verify your access to this workspace.",
+                        "Retry the request. If it continues, share the request ID with support.",
+                    );
+                }
+            };
             if !member {
                 return response(StatusCode::NOT_FOUND, request_id);
             }
