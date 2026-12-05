@@ -6,6 +6,7 @@ use axum::{
     middleware::Next,
 };
 use std::sync::Arc;
+use crate::request_context::RequestId;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -43,6 +44,7 @@ pub async fn authenticate(
     mut request: Request<Body>,
     next: Next,
 ) -> Response<Body> {
+    let request_id = request.extensions().get::<RequestId>().map(|value| value.0);
     if matches!(request.uri().path(), "/health" | "/ready") {
         return next.run(request).await;
     }
@@ -52,7 +54,7 @@ pub async fn authenticate(
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
     else {
-        return response(StatusCode::UNAUTHORIZED);
+        return response(StatusCode::UNAUTHORIZED, request_id, "AUTHENTICATION_REQUIRED", "Your sign-in could not be verified.", "Sign out and sign in again with Google.");
     };
     let Some(token) = value.strip_prefix("Bearer ") else {
         return response(StatusCode::UNAUTHORIZED);
@@ -67,10 +69,10 @@ pub async fn authenticate(
                     || *endpoint == "memory-context"
             });
         if !allowed_agent_endpoint {
-            return response(StatusCode::FORBIDDEN);
+            return response(StatusCode::FORBIDDEN, request_id, "AGENT_CREDENTIAL_SCOPE_MISMATCH", "This agent credential cannot access the requested resource.", "Use a credential issued for this workspace and agent.");
         }
         let Some(workspace_text) = segments.get(4) else {
-            return response(StatusCode::NOT_FOUND);
+            return response(StatusCode::NOT_FOUND, request_id, "RESOURCE_NOT_FOUND", "The requested resource could not be found.", "Check the workspace and agent identifiers.");
         };
         let Some(agent_text) = segments.get(6) else {
             return response(StatusCode::NOT_FOUND);
@@ -85,7 +87,7 @@ pub async fn authenticate(
             Ok(None) => return response(StatusCode::UNAUTHORIZED),
             Err(error) => {
                 tracing::error!(error = %error, "Agent credential authentication failed");
-                return response(StatusCode::INTERNAL_SERVER_ERROR);
+                return response(StatusCode::INTERNAL_SERVER_ERROR, request_id, "AGENT_AUTHENTICATION_FAILED", "Future could not complete agent authentication.", "Retry the request. If it continues, share the request ID with support.");
             }
         };
         if credential.workspace_id != request_workspace_id
@@ -115,13 +117,13 @@ pub async fn authenticate(
 
     let Some(verifier) = state.firebase_verifier.as_ref() else {
         tracing::error!("Firebase authentication middleware has no configured verifier");
-        return response(StatusCode::SERVICE_UNAVAILABLE);
+        return response(StatusCode::SERVICE_UNAVAILABLE, request_id, "AUTHENTICATION_NOT_CONFIGURED", "Future authentication is not configured on this service.", "Contact the service administrator.");
     };
     let identity = match verifier.verify(token).await {
         Ok(identity) => identity,
         Err(error) => {
             tracing::warn!(error = %error, "Firebase ID token verification failed");
-            return response(StatusCode::UNAUTHORIZED);
+            return response(StatusCode::UNAUTHORIZED, request_id, "GOOGLE_TOKEN_INVALID", "Google sign-in could not be verified by Future.", "Sign out and sign in again. If the problem continues, contact support with the request ID.");
         }
     };
     let account = match state
@@ -141,7 +143,7 @@ pub async fn authenticate(
                 firebase_project_id = %identity.project_id,
                 "Firebase user provisioning failed"
             );
-            return response(StatusCode::INTERNAL_SERVER_ERROR);
+            return response(StatusCode::INTERNAL_SERVER_ERROR, request_id, "ACCOUNT_PROVISIONING_FAILED", "Your Google account was verified, but Future could not finish setting up your account.", "Retry sign-in. If it continues, contact support with the request ID.");
         }
     };
     let is_platform_admin = platform_admin_allowed(identity.email.as_deref());
@@ -203,13 +205,20 @@ pub async fn authenticate(
     next.run(request).await
 }
 
-fn response(status: StatusCode) -> Response<Body> {
-    let body = match status {
-        StatusCode::UNAUTHORIZED => r#"{ "error": "Authentication required." }"#,
-        StatusCode::NOT_FOUND => r#"{ "error": "Resource not found." }"#,
-        StatusCode::SERVICE_UNAVAILABLE => r#"{ "error": "Authentication is not configured." }"#,
-        _ => r#"{ "error": "The request could not be completed." }"#,
-    };
+fn response(
+    status: StatusCode,
+    request_id: Option<Uuid>,
+    code: &'static str,
+    message: &'static str,
+    action: &'static str,
+) -> Response<Body> {
+    let body = serde_json::json!({
+        "error": message,
+        "code": code,
+        "message": message,
+        "action": action,
+        "request_id": request_id.map(|id| id.to_string()),
+    }).to_string();
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
     response.headers_mut().insert(
