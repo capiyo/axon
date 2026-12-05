@@ -451,7 +451,9 @@ pub async fn create_run(
         Ok(plan) => {
             run.assignment_level = Some(plan.level);
             if plan.level == TaskLevel::Quick {
-                run.status = SupervisorRunStatus::CollectingChecklists;
+                // Quick runs skip checklist planning, but still execute one
+                // worker and finish with the mandatory two-supervisor debate.
+                run.status = SupervisorRunStatus::ReadyForWorkers;
             }
             let mut notices = plan.notices;
             if policy_escalated {
