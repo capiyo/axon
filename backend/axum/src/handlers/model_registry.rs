@@ -139,7 +139,8 @@ async fn persist(
             ),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Registry mutation could not be persisted.",
@@ -189,14 +190,16 @@ pub async fn list_providers(
     let entities = state
         .list_entities(EntityKind::Provider, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Providers could not be loaded.",
             )
         })?;
     let blocked_nodes = match &state.task_graph_store {
-        Some(store) => store.list_blocked_nodes().await.map_err(|_| {
+        Some(store) => store.list_blocked_nodes().await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(StatusCode::INTERNAL_SERVER_ERROR, "Blocked task nodes could not be loaded.")
         })?,
         None => Vec::new(),
@@ -250,7 +253,8 @@ pub async fn reload_provider_configuration(
     Extension(user): Extension<Arc<AuthenticatedUser>>,
 ) -> AdminResult<Json<crate::provider_pool::ProviderReloadSummary>> {
     require_admin(&user)?;
-    let summary = crate::provider_pool::reload_providers(&state).await.map_err(|_| {
+    let summary = crate::provider_pool::reload_providers(&state).await.map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         error(StatusCode::INTERNAL_SERVER_ERROR, "Provider configuration could not be reloaded.")
     })?;
     crate::resume_pending_task_graphs(state.clone()).await;
@@ -336,7 +340,8 @@ pub async fn review_provider_terms(
     let mut providers: Vec<ModelProvider> = state
         .list_entities(EntityKind::Provider, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Providers could not be loaded.",
@@ -386,7 +391,8 @@ pub async fn list_models(
     let entities = state
         .list_entities(EntityKind::Model, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Models could not be loaded.",
@@ -426,7 +432,8 @@ pub async fn create_model(
     let providers = state
         .list_entities(EntityKind::Provider, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Providers could not be loaded.",
@@ -489,7 +496,8 @@ pub async fn review_candidate(
     let mut models: Vec<ModelRecord> = state
         .list_entities(EntityKind::Model, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Models could not be loaded.",
@@ -535,7 +543,8 @@ pub async fn review_candidate(
         let providers = state
             .list_entities(EntityKind::Provider, None)
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Provider terms could not be loaded.",
@@ -552,7 +561,8 @@ pub async fn review_candidate(
         let evaluations: Vec<ModelEvaluation> = state
             .list_entities(EntityKind::ModelEvaluation, None)
             .await
-            .map_err(|_| {
+            .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Model evaluations could not be loaded.",
@@ -627,7 +637,8 @@ pub async fn list_evaluations(
     let entities = state
         .list_entities(EntityKind::ModelEvaluation, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Evaluations could not be loaded.",
@@ -655,7 +666,8 @@ pub async fn list_stats(
     let entities = state
         .list_entities(EntityKind::ModelStat, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model statistics could not be loaded.",
@@ -683,7 +695,8 @@ pub async fn list_assignments(
     let entities = state
         .list_entities(EntityKind::AssignmentDecision, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Assignment decisions could not be loaded.",
@@ -716,7 +729,8 @@ pub async fn list_flags(
     let entities = state
         .list_entities(EntityKind::ModelChangeFlag, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model change flags could not be loaded.",
@@ -752,7 +766,8 @@ pub async fn clear_flag(
     let mut flags: Vec<ModelChangeFlag> = state
         .list_entities(EntityKind::ModelChangeFlag, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Model change flags could not be loaded.",
@@ -787,7 +802,8 @@ pub async fn clear_flag(
     let mut models: Vec<ModelRecord> = state
         .list_entities(EntityKind::Model, None)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Models could not be loaded.",
@@ -847,7 +863,8 @@ pub async fn clear_flag(
             ),
         )
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Flag resolution could not be persisted.",
