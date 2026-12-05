@@ -507,6 +507,57 @@ pub async fn append_message(
         }
     }
     schedule_chat_message_index(&state, workspace_id, user.user_id, message.clone());
+
+    // Every human message is an autonomous-workflow trigger. Keep the chat
+    // write response fast while handing the persisted message to the existing
+    // supervisor intake path; that path persists the run and starts execution.
+    if message.role == "user" {
+        let supervisor_state = state.clone();
+        let supervisor_user = (*user).clone();
+        let objective = message.content.clone();
+        let title = objective
+            .lines()
+            .next()
+            .unwrap_or("New conversation")
+            .trim()
+            .chars()
+            .take(160)
+            .collect::<String>();
+        let title = if title.is_empty() {
+            "New conversation".to_owned()
+        } else {
+            title
+        };
+        tokio::spawn(async move {
+            let request = crate::handlers::supervisor::CreateSupervisorRun {
+                title,
+                objective,
+                category: "general".to_owned(),
+                level: crate::model_registry::TaskLevel::Normal,
+                required_abilities: Default::default(),
+                required_context_tokens: 0,
+                privacy: None,
+                source_chat_id: Some(chat_id),
+            };
+            if let Err((status, _)) = crate::handlers::supervisor::create_run(
+                State(supervisor_state),
+                Extension(Arc::new(supervisor_user)),
+                Path(workspace_id),
+                Json(request),
+            )
+            .await
+            {
+                tracing::error!(
+                    %status,
+                    %workspace_id,
+                    %chat_id,
+                    message_id = %message.id,
+                    "autonomous supervisor intake failed after the user message was persisted"
+                );
+            }
+        });
+    }
+
     if let Some(cache) = &state.cache {
         let namespace = format!("chat-detail:{}:{}", workspace_id, user.user_id);
         if let Err(cache_error) = cache.invalidate_namespace(&namespace).await {
