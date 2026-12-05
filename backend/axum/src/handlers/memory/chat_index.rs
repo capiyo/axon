@@ -17,7 +17,8 @@ pub async fn index_chat_message(
     coordinator(&state)?
         .index_chat_message(input, user.user_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "Chat message must exist and have a valid Qoin vector.",
