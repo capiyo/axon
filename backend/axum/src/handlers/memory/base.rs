@@ -60,7 +60,8 @@ async fn require_member(state: &AppState, user_id: Uuid, workspace_id: Uuid) -> 
     let member = state
         .is_workspace_member(user_id, workspace_id)
         .await
-        .map_err(|_| {
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
             error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Could not verify workspace membership.",
