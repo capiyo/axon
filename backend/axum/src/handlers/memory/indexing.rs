@@ -28,7 +28,7 @@ pub async fn index_memory(
     }
     if input.visibility == "project_shared" {
         let project_id = input.project_id.ok_or_else(|| error(StatusCode::BAD_REQUEST, "Project scope identifier is required."))?;
-        if !state.is_project_member(workspace_id, project_id, user.user_id).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership."))? {
+        if !state.is_project_member(workspace_id, project_id, user.user_id).await.map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership.") })? {
             return Err(error(StatusCode::FORBIDDEN, "Project membership is required to index project-shared memory."));
         }
     }
@@ -79,7 +79,7 @@ pub async fn prepare_handover(
     }
     require_agent_owner(&state, user.user_id, workspace_id, agent_id).await?;
     if let Some(project_id) = input.project_id {
-        if !state.is_project_member(workspace_id, project_id, user.user_id).await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership."))? {
+        if !state.is_project_member(workspace_id, project_id, user.user_id).await.map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership.") })? {
             return Err(error(StatusCode::FORBIDDEN, "Project membership is required for this handover."));
         }
     }
@@ -137,7 +137,7 @@ pub async fn prepare_handover(
         pareto: input.pareto,
     };
     let context = coordinator(&state)?.prepare_handover(request, user.user_id).await
-        .map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "Could not construct a verified memory handover. Check the published epoch, compatible vector model version, and vector dimensions."))?;
+        .map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::UNPROCESSABLE_ENTITY, "Could not construct a verified memory handover. Check the published epoch, compatible vector model version, and vector dimensions.") })?;
     Ok(Json(context))
 }
 
@@ -172,7 +172,7 @@ pub async fn progressive_retrieval(
     let (task_id, project_id) = coordinator
         .session_scopes(workspace_id, agent_id, session_id, user.user_id)
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify the memory session."))?
+        .map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify the memory session.") })?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Memory session was not found for this agent."))?;
     if let Some(task_id) = task_id {
         let tasks = state.tasks.read().await;
@@ -182,7 +182,7 @@ pub async fn progressive_retrieval(
     }
     if let Some(project_id) = project_id {
         if !state.is_project_member(workspace_id, project_id, user.user_id).await
-            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership."))? {
+            .map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::INTERNAL_SERVER_ERROR, "Could not verify project membership.") })? {
             return Err(error(StatusCode::FORBIDDEN, "Project membership is required to retrieve this session."));
         }
     }
