@@ -54,10 +54,10 @@ pub async fn authenticate(
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
     else {
-        return response(StatusCode::UNAUTHORIZED, request_id, "AUTHENTICATION_REQUIRED", "Your sign-in could not be verified.", "Sign out and sign in again with Google.");
+        return response_with_details(StatusCode::UNAUTHORIZED, request_id, "AUTHENTICATION_REQUIRED", "Your sign-in could not be verified.", "Sign out and sign in again with Google.");
     };
     let Some(token) = value.strip_prefix("Bearer ") else {
-        return response(StatusCode::UNAUTHORIZED);
+        return response(StatusCode::UNAUTHORIZED, request_id);
     };
     if token.starts_with("axn_") {
         let segments: Vec<&str> = request.uri().path().split('/').collect();
@@ -69,31 +69,31 @@ pub async fn authenticate(
                     || *endpoint == "memory-context"
             });
         if !allowed_agent_endpoint {
-            return response(StatusCode::FORBIDDEN, request_id, "AGENT_CREDENTIAL_SCOPE_MISMATCH", "This agent credential cannot access the requested resource.", "Use a credential issued for this workspace and agent.");
+            return response_with_details(StatusCode::FORBIDDEN, request_id, "AGENT_CREDENTIAL_SCOPE_MISMATCH", "This agent credential cannot access the requested resource.", "Use a credential issued for this workspace and agent.");
         }
         let Some(workspace_text) = segments.get(4) else {
-            return response(StatusCode::NOT_FOUND, request_id, "RESOURCE_NOT_FOUND", "The requested resource could not be found.", "Check the workspace and agent identifiers.");
+            return response_with_details(StatusCode::NOT_FOUND, request_id, "RESOURCE_NOT_FOUND", "The requested resource could not be found.", "Check the workspace and agent identifiers.");
         };
         let Some(agent_text) = segments.get(6) else {
-            return response(StatusCode::NOT_FOUND);
+            return response(StatusCode::NOT_FOUND, request_id);
         };
         let (Ok(request_workspace_id), Ok(request_agent_id)) =
             (Uuid::parse_str(workspace_text), Uuid::parse_str(agent_text))
         else {
-            return response(StatusCode::NOT_FOUND);
+            return response(StatusCode::NOT_FOUND, request_id);
         };
         let credential = match state.authenticate_agent_credential(token).await {
             Ok(Some(credential)) => credential,
             Ok(None) => return response(StatusCode::UNAUTHORIZED),
             Err(error) => {
                 tracing::error!(error = %error, "Agent credential authentication failed");
-                return response(StatusCode::INTERNAL_SERVER_ERROR, request_id, "AGENT_AUTHENTICATION_FAILED", "Future could not complete agent authentication.", "Retry the request. If it continues, share the request ID with support.");
+                return response_with_details(StatusCode::INTERNAL_SERVER_ERROR, request_id, "AGENT_AUTHENTICATION_FAILED", "Future could not complete agent authentication.", "Retry the request. If it continues, share the request ID with support.");
             }
         };
         if credential.workspace_id != request_workspace_id
             || credential.agent_id != request_agent_id
         {
-            return response(StatusCode::FORBIDDEN);
+            return response(StatusCode::FORBIDDEN, request_id);
         }
         let is_platform_admin = platform_admin_allowed(credential.email.as_deref());
         let user = Arc::new(AuthenticatedUser {
@@ -117,13 +117,13 @@ pub async fn authenticate(
 
     let Some(verifier) = state.firebase_verifier.as_ref() else {
         tracing::error!("Firebase authentication middleware has no configured verifier");
-        return response(StatusCode::SERVICE_UNAVAILABLE, request_id, "AUTHENTICATION_NOT_CONFIGURED", "Future authentication is not configured on this service.", "Contact the service administrator.");
+        return response_with_details(StatusCode::SERVICE_UNAVAILABLE, request_id, "AUTHENTICATION_NOT_CONFIGURED", "Future authentication is not configured on this service.", "Contact the service administrator.");
     };
     let identity = match verifier.verify(token).await {
         Ok(identity) => identity,
         Err(error) => {
             tracing::warn!(error = %error, "Firebase ID token verification failed");
-            return response(StatusCode::UNAUTHORIZED, request_id, "GOOGLE_TOKEN_INVALID", "Google sign-in could not be verified by Future.", "Sign out and sign in again. If the problem continues, contact support with the request ID.");
+            return response_with_details(StatusCode::UNAUTHORIZED, request_id, "GOOGLE_TOKEN_INVALID", "Google sign-in could not be verified by Future.", "Sign out and sign in again. If the problem continues, contact support with the request ID.");
         }
     };
     let account = match state
@@ -143,7 +143,7 @@ pub async fn authenticate(
                 firebase_project_id = %identity.project_id,
                 "Firebase user provisioning failed"
             );
-            return response(StatusCode::INTERNAL_SERVER_ERROR, request_id, "ACCOUNT_PROVISIONING_FAILED", "Your Google account was verified, but Future could not finish setting up your account.", "Retry sign-in. If it continues, contact support with the request ID.");
+            return response_with_details(StatusCode::INTERNAL_SERVER_ERROR, request_id, "ACCOUNT_PROVISIONING_FAILED", "Your Google account was verified, but Future could not finish setting up your account.", "Retry sign-in. If it continues, contact support with the request ID.");
         }
     };
     let is_platform_admin = platform_admin_allowed(identity.email.as_deref());
@@ -165,20 +165,20 @@ pub async fn authenticate(
     if path.get(3) == Some(&"workspaces") {
         if let Some(workspace_text) = path.get(4) {
             let Ok(workspace_id) = Uuid::parse_str(workspace_text) else {
-                return response(StatusCode::NOT_FOUND);
+                return response(StatusCode::NOT_FOUND, request_id);
             };
             let member = state
                 .is_workspace_member(user.user_id, workspace_id)
                 .await
                 .unwrap_or(false);
             if !member {
-                return response(StatusCode::NOT_FOUND);
+                return response(StatusCode::NOT_FOUND, request_id);
             }
         }
     } else if path.get(3) == Some(&"tasks") {
         if let Some(task_text) = path.get(4) {
             let Ok(task_id) = Uuid::parse_str(task_text) else {
-                return response(StatusCode::NOT_FOUND);
+                return response(StatusCode::NOT_FOUND, request_id);
             };
             let workspace_id = state
                 .tasks
@@ -187,25 +187,35 @@ pub async fn authenticate(
                 .get(&task_id)
                 .map(|task| task.workspace_id);
             let Some(workspace_id) = workspace_id else {
-                return response(StatusCode::NOT_FOUND);
+                return response(StatusCode::NOT_FOUND, request_id);
             };
             let member = state
                 .is_workspace_member(user.user_id, workspace_id)
                 .await
                 .unwrap_or(false);
             if !member {
-                return response(StatusCode::NOT_FOUND);
+                return response(StatusCode::NOT_FOUND, request_id);
             }
         }
     } else if path.get(3) == Some(&"sim") && !state.simulator_enabled {
-        return response(StatusCode::NOT_FOUND);
+        return response(StatusCode::NOT_FOUND, request_id);
     }
 
     request.extensions_mut().insert(user);
     next.run(request).await
 }
 
-fn response(
+fn response(status: StatusCode, request_id: Option<Uuid>) -> Response<Body> {
+    let (code, message, action) = match status {
+        StatusCode::UNAUTHORIZED => ("AUTHENTICATION_REQUIRED", "Your sign-in could not be verified.", "Sign out and sign in again."),
+        StatusCode::FORBIDDEN => ("ACCESS_DENIED", "You do not have permission to access this resource.", "Check that you are using the correct account and workspace."),
+        StatusCode::NOT_FOUND => ("RESOURCE_NOT_FOUND", "The requested resource could not be found.", "Check the resource identifier and try again."),
+        _ => ("REQUEST_FAILED", "Future could not complete the request.", "Retry the request. If it continues, share the request ID with support."),
+    };
+    response_with_details(status, request_id, code, message, action)
+}
+
+fn response_with_details(
     status: StatusCode,
     request_id: Option<Uuid>,
     code: &'static str,
