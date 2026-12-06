@@ -18,6 +18,7 @@ export const queryKeys = {
   moderationReports: (userId: string, listingId: string) => ["moderationReports", userId, listingId] as const,
   notifications: (userId: string) => ["notifications", userId] as const,
   notificationSummary: (userId: string) => ["notificationSummary", userId] as const,
+  qoinVector: (userId: string, workspaceId: string, symbol: string) => ["qoinVector", userId, workspaceId, symbol] as const,
   qoinMemory: (userId: string, workspaceId: string, chatId: string) => ["qoinMemory", userId, workspaceId, chatId] as const,
   qoinRetrievalTrace: (userId: string, workspaceId: string, chatId: string) => ["qoinRetrievalTrace", userId, workspaceId, chatId] as const,
 } as const;
