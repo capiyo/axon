@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
+import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
 import WorkspaceView from "../views/WorkspaceView";
 import HomeScreen from "./HomeScreen";
 import SessionPanel from "./ChatsScreen";
@@ -1252,6 +1255,8 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
 
 
 function AuthGate() {
+  const queryClient = useQueryClient();
+  const previousUserId = useRef<string | null>(null);
   const { theme: futureTheme } = useFutureTheme();
   const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
   const [user, setUser] = useState<GoogleUser | null>(null);
@@ -1282,16 +1287,24 @@ function AuthGate() {
     if (!firebaseAuth) { setReady(true); return; }
     let active = true;
     handleAuthExpired = () => {
+      void clearPrivateCache(queryClient, nativeQueryPersister);
+      previousUserId.current = null;
       setUser(null);
       setAuthError("Your Future session expired. Sign in again.");
     };
     const unsubscribe = onAuthStateChanged(firebaseAuth, async current => {
       if (!active) return;
       if (!current) {
+        if (previousUserId.current) await clearPrivateCache(queryClient, nativeQueryPersister);
+        previousUserId.current = null;
         setUser(null);
         setReady(true);
         return;
       }
+      if (previousUserId.current && previousUserId.current !== current.uid) {
+        await clearPrivateCache(queryClient, nativeQueryPersister);
+      }
+      previousUserId.current = current.uid;
       try {
         const token = await current.getIdToken();
         await verifyFirebaseToken(token);
@@ -1353,6 +1366,8 @@ function AuthGate() {
   }, [response]);
 
   const signOutGoogle = async () => {
+    await clearPrivateCache(queryClient, nativeQueryPersister);
+    previousUserId.current = null;
     setUser(null);
     setAuthError("");
     const registration = await getCurrentDevicePushToken();
