@@ -51,7 +51,7 @@ impl RealtimeEvent {
     }
 }
 
-pub(super) fn router() -> Router<AppState> {
+pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/workspaces/:workspace_id/realtime/ticket", post(create_ticket))
         .route("/api/v1/workspaces/:workspace_id/realtime", get(websocket))
