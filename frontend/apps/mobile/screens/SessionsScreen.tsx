@@ -149,7 +149,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const agents = agentsQuery.data ?? [];
   const artifacts = artifactsQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
-  const [chats, setChats] = useState<Chat[]>([]);
+  const chatsQuery = useQuery({ queryKey: queryKeys.chats(user.uid, selected?.id ?? "none"), queryFn: () => request<Chat[]>(`/api/v1/workspaces/${selected!.id}/chats`), enabled: Boolean(selected?.id) });
+  const chats = chatsQuery.data ?? [];
+  const setChats = (updater: Chat[] | ((current: Chat[]) => Chat[])) => {
+    queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, selected?.id ?? "none"), current =>
+      typeof updater === "function" ? updater(current ?? []) : updater
+    );
+  };
   const [activeTab, setActiveTab] = useState<"chats" | "explore">("chats");
   const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -248,7 +254,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       queryClient.fetchQuery({ queryKey: queryKeys.artifacts(user.uid, workspace.id), queryFn: () => request<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`) }),
       queryClient.fetchQuery({ queryKey: queryKeys.tasks(user.uid, workspace.id), queryFn: () => request<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`) })
     ]);
-    const chatItems = await request<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`);
+    const chatItems = await queryClient.fetchQuery({ queryKey: queryKeys.chats(user.uid, workspace.id), queryFn: () => request<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`) });
     setChats(chatItems);
     setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : chatItems[0]?.id ?? "");
     if (activeChat && !chatItems.some(chat => chat.id === activeChat)) setChatDetail(null);
