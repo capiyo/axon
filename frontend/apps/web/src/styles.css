@@ -822,3 +822,9 @@ body {
 .chat-author-avatar { display: inline-grid; place-items: center; width: 26px; height: 26px; flex: 0 0 26px; border-radius: 50%; overflow: hidden; background: var(--future-color-surface-strong, #2a2f3a); color: var(--future-color-text); font-size: 10px; font-weight: 700; }
 .chat-author-avatar img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .chat-author-role { padding: 1px 6px; border-radius: 999px; border: 1px solid var(--future-color-border, #3a4050); font-size: 10px; text-transform: capitalize; }
+
+.profile-agent-access { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 0; border-top:1px solid var(--future-color-border); border-bottom:1px solid var(--future-color-border); }
+.profile-agent-access strong,.profile-agent-access small { display:block; }
+.profile-agent-access strong { color:var(--future-color-text); font-size:12px; }
+.profile-agent-access small { color:var(--future-color-text-muted); font-size:10px; margin-top:4px; }
+.profile-agent-access button { border:0; border-radius:999px; padding:9px 12px; background:var(--future-color-surface-raised); color:var(--future-color-text-muted); font-size:10px; cursor:not-allowed; opacity:.65; }
