@@ -17,7 +17,7 @@ pub enum ConfigError {
     #[error("FUTURE_MONGODB_URI is required; MongoDB is the only supported backend")]
     MissingMongoUri,
     #[error(
-        "FUTURE_QOIN_MEMORY_SCORING_CONFIG must contain a valid versioned Qoin scoring configuration"
+        "AXON_QOIN_MEMORY_SCORING_CONFIG must contain a valid versioned Qoin scoring configuration"
     )]
     InvalidQoinScoringConfig,
 }
@@ -98,14 +98,17 @@ impl BackendConfig {
             None => None,
         };
 
-        let (qoin_memory_scoring, qoin_algorithm_scoring) =
-            match env::var(crate::qoin_algorithm::SCORING_CONFIG_ENV) {
-                Ok(serialized) => parse_qoin_memory_configs(&serialized)?,
-                Err(_) => (
-                    QoinScoringConfig::default(),
-                    QoinMemoryScoringConfig::default(),
-                ),
-            };
+        // AXON_QOIN_MEMORY_SCORING_CONFIG is the canonical Qoin algorithm
+        // contract. Keep the prior FUTURE_ name as a migration fallback only.
+        let scoring_config = env::var(crate::qoin_algorithm::SCORING_CONFIG_ENV)
+            .or_else(|_| env::var(crate::qoin_algorithm::LEGACY_SCORING_CONFIG_ENV));
+        let (qoin_memory_scoring, qoin_algorithm_scoring) = match scoring_config {
+            Ok(serialized) => parse_qoin_memory_configs(&serialized)?,
+            Err(_) => (
+                QoinScoringConfig::default(),
+                QoinMemoryScoringConfig::default(),
+            ),
+        };
 
         Ok(Self {
             mongo,
