@@ -45,7 +45,7 @@ cd frontend
 npm run build --workspace @future/desktop
 ```
 
-Desktop uses the same React web application and shared query client. Until a Tauri OS-keychain persistence plugin is configured, the desktop runtime deliberately uses memory-only cache persistence rather than writing private data to ordinary browser storage.
+Desktop uses the same React web application and shared query client. The Tauri runtime encrypts its IndexedDB snapshot with AES-GCM using a random 256-bit key held in the OS credential store (macOS Keychain, Windows Credential Manager, or Linux Secret Service). If the OS credential store or Web Crypto is unavailable, it falls back to memory-only cache persistence; it never writes a plaintext snapshot.
 
 ## Contract rule
 
