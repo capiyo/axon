@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import type { Persister } from "@tanstack/query-persist-client-core";
-import { futureQueryClient, futureDehydrateOptions } from "./queryClient";
+import { useEffect } from "react";
+import { futureQueryClient, futureDehydrateOptions, subscribeToCacheBoundary } from "./queryClient";
 
 const DAY = 24 * 60 * 60 * 1000;
 
 export function FutureQueryProvider({ children, persister }: { children: ReactNode; persister: Persister }) {
+  useEffect(() => subscribeToCacheBoundary(futureQueryClient, persister), [persister]);
   return (
     <PersistQueryClientProvider
       client={futureQueryClient}
