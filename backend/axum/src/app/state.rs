@@ -31,7 +31,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Weak},
 };
-use tokio::sync::RwLock;
+use tokio::sync::{broadcast, RwLock};
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -94,9 +94,58 @@ pub struct AppState {
     pub firebase_verifier: Option<FirebaseVerifier>,
     pub firebase_messaging: Option<Arc<FirebaseMessagingSender>>,
     pub simulator_enabled: bool,
+    /// Workspace-scoped realtime events; subscribers are ephemeral and reconnect from HTTP state.
+    pub realtime_events: Arc<RwLock<Option<broadcast::Sender<crate::realtime::RealtimeEvent>>>>,
+    /// Short-lived, single-use WebSocket tickets avoid putting Firebase ID tokens in URLs.
+    pub realtime_tickets: Arc<RwLock<HashMap<String, RealtimeTicket>>>,
 }
 
 impl AppState {
+    pub async fn publish_realtime(&self, event: crate::realtime::RealtimeEvent) {
+        let sender = {
+            let mut slot = self.realtime_events.write().await;
+            slot.get_or_insert_with(|| tokio::sync::broadcast::channel(512).0).clone()
+        };
+        let _ = sender.send(event);
+    }
+
+    pub async fn subscribe_realtime(&self) -> tokio::sync::broadcast::Receiver<crate::realtime::RealtimeEvent> {
+        let sender = {
+            let mut slot = self.realtime_events.write().await;
+            slot.get_or_insert_with(|| tokio::sync::broadcast::channel(512).0).clone()
+        };
+        sender.subscribe()
+    }
+
+    pub async fn issue_realtime_ticket(
+        &self,
+        user: Arc<crate::auth_middleware::AuthenticatedUser>,
+        workspace_id: Uuid,
+    ) -> String {
+        let now = chrono::Utc::now();
+        let mut tickets = self.realtime_tickets.write().await;
+        tickets.retain(|_, ticket| ticket.expires_at > now);
+        let ticket = format!("wst_{}", Uuid::new_v4().simple());
+        tickets.insert(ticket.clone(), RealtimeTicket {
+            user,
+            workspace_id,
+            expires_at: now + chrono::Duration::seconds(45),
+        });
+        ticket
+    }
+
+    pub async fn consume_realtime_ticket(
+        &self,
+        ticket: &str,
+        workspace_id: Uuid,
+    ) -> Option<Arc<crate::auth_middleware::AuthenticatedUser>> {
+        let mut tickets = self.realtime_tickets.write().await;
+        let issued = tickets.remove(ticket)?;
+        if issued.workspace_id != workspace_id || issued.expires_at <= chrono::Utc::now() {
+            return None;
+        }
+        Some(issued.user)
+    }
     pub fn with_task_graph_store(mut self, store: Arc<MongoTaskGraphStore>) -> Self {
         self.task_graph_store = Some(store);
         self.execution_disabled_reason = None;
