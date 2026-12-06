@@ -156,7 +156,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         Duration::from_secs(5),
         20,
     ).await.expect("live MongoDB must connect");
-    let mut repository = MongoEntityRepository::new(backend.clone());
+    let repository = MongoEntityRepository::new(backend.clone());
 
     let workspace_id = Uuid::new_v4();
     let owner_id = Uuid::new_v4();
