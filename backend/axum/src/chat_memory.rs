@@ -1073,6 +1073,7 @@ impl ChatMemoryStore {
         &self,
         message_id: Uuid,
         started: bool,
+        retryable: bool,
         error_code: Option<&str>,
         attempts: u32,
     ) -> Result<(), ChatMemoryError> {
@@ -1089,7 +1090,7 @@ impl ChatMemoryStore {
                     "supervisor_intake_last_error": ""
                 }
             }
-        } else {
+        } else if retryable {
             let delay = 30_u64.saturating_mul(1_u64 << attempts.min(5)).min(900);
             let next = now + chrono::Duration::seconds(delay as i64);
             doc! {
@@ -1101,6 +1102,17 @@ impl ChatMemoryStore {
                         .chars().take(80).collect::<String>(),
                     "supervisor_intake_updated_at": now.to_rfc3339()
                 }
+            }
+        } else {
+            doc! {
+                "$set": {
+                    "supervisor_intake_status": "blocked",
+                    "supervisor_intake_attempts": i64::from(attempts),
+                    "supervisor_intake_last_error": error_code.unwrap_or("unknown")
+                        .chars().take(80).collect::<String>(),
+                    "supervisor_intake_updated_at": now.to_rfc3339()
+                },
+                "$unset": { "supervisor_intake_next_attempt_at": "" }
             }
         };
         // The message may have been archived after acceptance; its outbox state
