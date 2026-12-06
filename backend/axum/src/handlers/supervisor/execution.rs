@@ -1175,17 +1175,30 @@ async fn post_agent_message(
                 state.memory_store.as_ref(),
                 state.memory_vector_provider.as_deref(),
             ) {
-                if let Err(error) = memory_store.index_chat_message(
+                let status = match memory_store.index_chat_message(
                     run.workspace_id,
                     run.created_by,
                     chat_id,
                     message.id,
                     &message.role,
                     &message.content,
-                    message.created_at,
+                    message.created_at.clone(),
                     provider,
                 ).await {
-                    tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message vector indexing failed; backfill will retry");
+                    Ok(()) => "indexed",
+                    Err(error) => {
+                        tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message vector indexing failed; backfill will retry");
+                        "failed"
+                    }
+                };
+                if let Err(error) = chat_store.set_message_index_status(
+                    run.workspace_id,
+                    chat_id,
+                    run.created_by,
+                    message.id,
+                    status,
+                ).await {
+                    tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message index status could not be persisted");
                 }
             }
         }
