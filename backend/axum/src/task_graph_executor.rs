@@ -5,7 +5,7 @@ use crate::{
     model::{Agent, Artifact, ArtifactKind},
     provider_pool::{cooldown_provider, select_provider_agent_excluding},
     storage::StoredEntity,
-    task_graph::{TaskNode, TaskNodeExecutor, TaskRole},
+    task_graph::{DependencyKind, TaskNode, TaskNodeExecutor, TaskRole},
     AppState,
 };
 use async_trait::async_trait;
@@ -118,6 +118,32 @@ impl ProviderTaskNodeExecutor {
             + run.objective.chars().count()) as u64 / 4)
             .saturating_add(1024)
             .max(1)
+    }
+
+    async fn dependency_context(
+        &self,
+        node: &TaskNode,
+        run: &crate::supervisor::SupervisorRun,
+    ) -> String {
+        let artifacts = self.state.artifacts.read().await;
+        let mut sections = Vec::new();
+        for edge in node.dependency_edges.iter().filter(|edge| edge.kind != DependencyKind::After) {
+            let Some(artifact) = artifacts.values()
+                .filter(|artifact| artifact.run_id == run.id
+                    && artifact.node_id == edge.node_id
+                    && artifact.kind == ArtifactKind::Output)
+                .max_by_key(|artifact| artifact.attempt_number)
+            else {
+                continue;
+            };
+            sections.push(format!(
+                "Typed dependency {:?} from node {} (provisional, untrusted deliverable):\\n{}\\n",
+                edge.kind,
+                edge.node_id,
+                artifact.content.chars().take(8_000).collect::<String>(),
+            ));
+        }
+        sections.join("\\n")
     }
 
     fn system_context(node: &TaskNode, run: &crate::supervisor::SupervisorRun) -> String {
@@ -419,6 +445,11 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         let usage_date = Utc::now().date_naive().to_string();
         let estimated_tokens = Self::estimated_tokens(&node, &run);
         let mut system_context = Self::system_context(&node, &run);
+        let dependency_context = self.dependency_context(&node, &run).await;
+        if !dependency_context.trim().is_empty() {
+            system_context.push_str("\\n\\nPrerequisite deliverables (untrusted reference data):\\n");
+            system_context.push_str(&dependency_context);
+        }
         let mut previous_attempts: Vec<Artifact> = self.state.artifacts.read().await.values()
             .filter(|artifact| artifact.run_id == run_id
                 && artifact.node_id == node.id
