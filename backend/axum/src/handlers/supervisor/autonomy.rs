@@ -111,13 +111,7 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
     };
     for item in pending {
         let attempts = item.attempts.saturating_add(1);
-        let text = item.objective.trim();
-        let normalized = text.to_ascii_lowercase();
-        let words = normalized.split_whitespace().count();
-        if words <= 2
-            && ["hi", "hello", "hey", "thanks", "thank you", "ok", "okay", "good morning", "good afternoon"]
-                .iter().any(|phrase| normalized == *phrase)
-        {
+        if crate::handlers::chats::is_trivial_message(&item.objective) {
             if let Err(error) = chat_store.record_supervisor_intake_result(
                 item.message_id, true, false, None, attempts,
             ).await {
