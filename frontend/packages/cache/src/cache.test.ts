@@ -73,6 +73,20 @@ describe("cache serialization and security", () => {
     expect(estimatedBytes).toBeLessThanOrEqual(2_000_000);
   });
 
+  it("preserves full numeric Qoin vectors while trimming record lists", () => {
+    const vector = Array.from({ length: 128 }, (_, index) => index / 128);
+    const compacted = compactPersistedClient({
+      timestamp: Date.now(), buster: "test",
+      clientState: { mutations: [], queries: [{
+        queryKey: ["qoinVector", "u1", "w1", "BTCUSDT"],
+        state: { data: { vector, messages: Array.from({ length: 70 }, (_, id) => ({ id })) } },
+      }] },
+    } as never);
+    const data = compacted.clientState.queries[0].state.data as { vector: number[]; messages: unknown[] };
+    expect(data.vector).toEqual(vector);
+    expect(data.messages).toHaveLength(50);
+  });
+
   it("omits binary media and oversized content from durable snapshots", () => {
     const compacted = compactPersistedClient({
       timestamp: Date.now(), buster: "test",
