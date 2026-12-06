@@ -749,6 +749,7 @@ mod tests {
         object.remove("assigned_model_id");
         object.remove("implemented_contract_items");
         object.remove("completed_summary");
+        object.remove("dependency_edges");
         let decoded: TaskNode = serde_json::from_value(value).unwrap();
         assert_eq!(decoded.role, TaskRole::General);
         assert_eq!(decoded.specialist_role, SpecialistRole::Generic);
@@ -759,6 +760,7 @@ mod tests {
         assert_eq!(decoded.assigned_model_id, None);
         assert!(decoded.implemented_contract_items.is_empty());
         assert_eq!(decoded.completed_summary, None);
+        assert!(decoded.dependency_edges.is_empty());
     }
 
     #[test]
