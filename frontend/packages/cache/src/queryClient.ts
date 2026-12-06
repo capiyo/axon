@@ -76,6 +76,7 @@ export function invalidateCachesForMutation(client: QueryClient, path: string, m
       prefixes.push(["workspaces"]);
     } else if (resource === "agents") {
       prefixes.push(["agents"], ["agent"], ["workspaces"]);
+      if (route.some(part => part.startsWith("memory"))) prefixes.push(["qoinMemory"], ["qoinRetrievalTrace"], ["qoinIndexStatus"]);
     } else if (resource === "artifacts") {
       prefixes.push(["artifacts"], ["tasks"], ["taskGraph"]);
     } else if (resource === "tasks") {

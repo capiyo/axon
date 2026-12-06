@@ -46,6 +46,14 @@ describe("Future canonical query keys", () => {
     expect(client.getQueryState(artifactsKey)?.isInvalidated).toBe(true);
   });
 
+  it("invalidates Qoin memory caches for agent memory-session mutations", () => {
+    const client = new QueryClient();
+    const key = queryKeys.qoinRetrievalTrace("u1", "w1", "c1");
+    client.setQueryData(key, { session_id: "s1" });
+    invalidateCachesForMutation(client, "/api/v1/workspaces/w1/agents/a1/memory-sessions/s1/context", "POST");
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   it("does not invalidate cache entries for read-only requests", () => {
     const client = new QueryClient();
     const key = queryKeys.notifications("u1");
