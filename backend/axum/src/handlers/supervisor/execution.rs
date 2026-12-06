@@ -728,7 +728,7 @@ async fn execute_discussion_stage(
                     None,
                     &format!("planning_supervisor_round_{round}"),
                     &query,
-                ).await;
+                ).await?;
                 if let Some(trace) = trace {
                     run.record_retrieval_trace(trace);
                     run = persist_run(state, user, run, "supervisor_run.planning_debate_retrieval").await?;
@@ -1027,7 +1027,7 @@ async fn execute_discussion_stage(
                 Some(node.id),
                 "discussion",
                 &node_query,
-            ).await;
+            ).await?;
             if let Some(trace) = node_trace {
                 run.record_retrieval_trace(trace);
                 run = persist_run(state, user, run, "supervisor_run.discussion_retrieval_trace").await?;
@@ -1292,14 +1292,20 @@ async fn retrieve_for_agent(
     node_id: Option<Uuid>,
     stage: &str,
     query: &str,
-) -> (String, Option<crate::supervisor::RetrievalTrace>) {
+) -> ApiResult<(String, Option<crate::supervisor::RetrievalTrace>)> {
     const BUDGET_CHARS: usize = 6_000;
-    let (Some(memory_store), Some(vector_provider)) = (
-        state.memory_store.as_ref(),
-        state.memory_vector_provider.as_deref(),
-    ) else {
-        return (String::new(), None);
-    };
+    let memory_store = state.memory_store.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Continuous geometry retrieval is unavailable; agent execution is blocked.",
+        )
+    })?;
+    let vector_provider = state.memory_vector_provider.as_deref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The Qoin vector provider is unavailable; agent execution is blocked.",
+        )
+    })?;
     let query: String = query.chars().take(1_000).collect();
     let mut sections: Vec<String> = Vec::new();
     let mut sources: Vec<crate::supervisor::RetrievalTraceSource> = Vec::new();
@@ -1314,36 +1320,49 @@ async fn retrieve_for_agent(
         granted_memory_ids: Default::default(),
         now: chrono::Utc::now(),
     };
-    match memory_store.allocate_attended(&retrieval, &query, 4_000, vector_provider, 2).await {
-        Ok(allocation) => {
-            let ids = allocation.selected.iter().map(|item| item.memory_id).collect::<Vec<_>>();
-            if let Ok(records) = memory_store.selected_records(&retrieval, &ids).await {
-                for record in records.iter().take(3) {
-                    let text = format!(
-                        "<verified-prior-work source=\"{}\">\n{}\n</verified-prior-work>",
-                        record.source.replace(['<', '>', '"'], ""),
-                        truncate(&record.content, 2_000),
-                    );
-                    if used + text.len() > BUDGET_CHARS {
-                        break;
-                    }
-                    used += text.len();
-                    sections.push(text);
-                }
-            }
-            for item in allocation.selected.iter().take(3) {
-                sources.push(crate::supervisor::RetrievalTraceSource {
-                    kind: "accepted_work".into(),
-                    id: item.memory_id.to_string(),
-                    weight_milli: (item.utility * 1000.0).round() as i64,
-                });
-            }
+    let allocation = memory_store
+        .allocate_attended(&retrieval, &query, 4_000, vector_provider, 2)
+        .await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, run_id = %run.id, stage, "continuous Qoin memory allocation failed");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Continuous Qoin geometry retrieval failed; this agent step has been blocked.",
+            )
+        })?;
+    let ids = allocation.selected.iter().map(|item| item.memory_id).collect::<Vec<_>>();
+    let records = memory_store
+        .selected_records(&retrieval, &ids)
+        .await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, run_id = %run.id, stage, "continuous Qoin memory records could not be loaded");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Retrieved Qoin memory could not be loaded; this agent step has been blocked.",
+            )
+        })?;
+    for record in records.iter().take(3) {
+        let text = format!(
+            "<verified-prior-work source=\"{}\">\n{}\n</verified-prior-work>",
+            record.source.replace(['<', '>', '"'], ""),
+            truncate(&record.content, 2_000),
+        );
+        if used + text.len() > BUDGET_CHARS {
+            break;
         }
-        Err(error) => tracing::warn!(%error, run_id = %run.id, stage, "agent memory allocation failed"),
+        used += text.len();
+        sections.push(text);
+    }
+    for item in allocation.selected.iter().take(3) {
+        sources.push(crate::supervisor::RetrievalTraceSource {
+            kind: "accepted_work".into(),
+            id: item.memory_id.to_string(),
+            weight_milli: (item.utility * 1000.0).round() as i64,
+        });
     }
 
     if let Some(source_chat_id) = run.source_chat_id {
-        match memory_store
+        let hits = memory_store
             .retrieve_chat_history(
                 run.workspace_id,
                 run.created_by,
@@ -1354,37 +1373,39 @@ async fn retrieve_for_agent(
                 4,
             )
             .await
-        {
-            Ok(hits) => {
-                for hit in hits.iter().take(8) {
-                    let text = format!(
-                        "<centroid-connected-chat chat_id=\"{}\" role=\"{}\" attention=\"{:.4}\">\n{}\n</centroid-connected-chat>",
-                        hit.chat_id,
-                        hit.role.replace(['<', '>', '"'], ""),
-                        hit.attention,
-                        truncate(&hit.content, 1_500),
-                    );
-                    if used + text.len() > BUDGET_CHARS {
-                        break;
-                    }
-                    used += text.len();
-                    sections.push(text);
-                    sources.push(crate::supervisor::RetrievalTraceSource {
-                        kind: "chat_history".into(),
-                        id: hit.chat_id.to_string(),
-                        weight_milli: (hit.attention * 1000.0).round() as i64,
-                    });
-                    for link in &hit.followed_links {
-                        links_followed += 1;
-                        sources.push(crate::supervisor::RetrievalTraceSource {
-                            kind: "linked_chat".into(),
-                            id: link.to_id.to_string(),
-                            weight_milli: (link.score * 1000.0).round() as i64,
-                        });
-                    }
-                }
+            .map_err(|cause| {
+                tracing::error!(error = %cause, run_id = %run.id, stage, source_chat_id = %source_chat_id, "continuous Session geometry retrieval failed");
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Continuous Session memory retrieval failed; this agent step has been blocked.",
+                )
+            })?;
+        for hit in hits.iter().take(8) {
+            let text = format!(
+                "<centroid-connected-chat chat_id=\"{}\" role=\"{}\" attention=\"{:.4}\">\n{}\n</centroid-connected-chat>",
+                hit.chat_id,
+                hit.role.replace(['<', '>', '"'], ""),
+                hit.attention,
+                truncate(&hit.content, 1_500),
+            );
+            if used + text.len() > BUDGET_CHARS {
+                break;
             }
-            Err(error) => tracing::warn!(%error, run_id = %run.id, stage, "agent chat history retrieval failed"),
+            used += text.len();
+            sections.push(text);
+            sources.push(crate::supervisor::RetrievalTraceSource {
+                kind: "chat_history".into(),
+                id: hit.chat_id.to_string(),
+                weight_milli: (hit.attention * 1000.0).round() as i64,
+            });
+            for link in &hit.followed_links {
+                links_followed += 1;
+                sources.push(crate::supervisor::RetrievalTraceSource {
+                    kind: "linked_chat".into(),
+                    id: link.to_id.to_string(),
+                    weight_milli: (link.score * 1000.0).round() as i64,
+                });
+            }
         }
     }
 
@@ -1399,7 +1420,7 @@ async fn retrieve_for_agent(
         used_chars: used,
         created_at: chrono::Utc::now(),
     };
-    (sections.join("\n"), Some(trace))
+    Ok((sections.join("\n"), Some(trace)))
 }
 
 /// Plain-language checker verdict for one deliverable, for the session.
@@ -1633,7 +1654,7 @@ async fn execute_specialist_workers(
     let heartbeat_store = Arc::clone(store);
     let heartbeat = tokio::spawn(async move {
         loop {
-            tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await;
+            tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await?;
             match heartbeat_store
                 .renew_run_lease(run_id, owner_id, fencing_token, lease_duration)
                 .await
@@ -1870,7 +1891,7 @@ async fn execute_specialist_workers_fenced(
                 Some(planned.id),
                 "worker",
                 &node_query,
-            ).await;
+            ).await?;
             if let Some(trace) = node_trace {
                 run.record_retrieval_trace(trace);
                 run = persist_run(state, user, run, "supervisor_run.worker_retrieval_trace").await?;
@@ -2246,7 +2267,7 @@ async fn execute_independent_deliverable_check(
             .join(" "),
     );
     let (checker_context, checker_trace) =
-        retrieve_for_agent(state, &run, checker_id, None, "checker", &checker_query).await;
+        retrieve_for_agent(state, &run, checker_id, None, "checker", &checker_query).await?;
     if let Some(trace) = checker_trace {
         run.record_retrieval_trace(trace);
         run = persist_run(state, user, run, "supervisor_run.checker_retrieval_trace").await?;
@@ -2978,7 +2999,7 @@ async fn execute_assigned_run(
                     None,
                     &format!("supervisor_debate_round_{round}"),
                     &supervisor_query,
-                ).await;
+                ).await?;
                 if let Some(trace) = supervisor_trace {
                     run.record_retrieval_trace(trace);
                     run = persist_run(state, &user, run, "supervisor_run.supervisor_retrieval_trace").await?;
