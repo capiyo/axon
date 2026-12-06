@@ -551,83 +551,12 @@ pub async fn create_run(
         }
     }
     if !run.assignment_decisions.is_empty() {
-        let background_state = state.clone();
-        let background_user = user.clone();
-        let background_workspace_id = workspace_id;
-        let background_run_id = run.id;
-        tokio::spawn(async move {
-            if let Err((status, _)) = execute_assigned_run(
-                &background_state,
-                background_user.clone(),
-                background_workspace_id,
-                background_run_id,
-            )
-            .await
-            {
-                tracing::warn!(
-                    %status,
-                    run_id = %background_run_id,
-                    "automatic supervisor execution paused; the persisted run can be resumed through its execute endpoint"
-                );
-                let run_lock = background_state.lock_supervisor_run(background_run_id).await;
-                let _guard = run_lock.lock().await;
-                if let Ok(mut paused_run) =
-                    find_run(&background_state, background_workspace_id, background_run_id).await
-                {
-                    let pause_notice = format!(
-                        "Automatic agent execution paused ({status}). Check the assigned provider credentials and retry this run."
-                    );
-                    let session_notice = pause_notice.clone();
-                    let source_chat_id = paused_run.source_chat_id;
-                    paused_run.assignment_notice = Some(match paused_run.assignment_notice.take() {
-                        Some(existing) if !existing.trim().is_empty() => {
-                            format!("{existing} | {pause_notice}")
-                        }
-                        _ => pause_notice,
-                    });
-                    if let Err((persist_status, _)) = persist_run(
-                        &background_state,
-                        &background_user,
-                        paused_run,
-                        "supervisor_run.execution_paused",
-                    )
-                    .await
-                    {
-                        tracing::warn!(
-                            %persist_status,
-                            run_id = %background_run_id,
-                            "could not persist supervisor execution pause notice"
-                        );
-                    }
-                    if let (Some(chat_id), Some(chat_store)) =
-                        (source_chat_id, background_state.chat_memory.as_ref())
-                    {
-                        if let Err(error) = chat_store
-                            .append_supervisor_response(
-                                background_workspace_id,
-                                chat_id,
-                                background_user.user_id,
-                                background_run_id,
-                                session_notice,
-                            )
-                            .await
-                        {
-                            tracing::warn!(%error, run_id = %background_run_id, "could not publish pause notice to source Session");
-                        }
-                        if let Some(cache) = &background_state.cache {
-                            let namespace = format!(
-                                "chat-detail:{}:{}",
-                                background_workspace_id,
-                                background_user.user_id
-                            );
-                            if let Err(error) = cache.invalidate_namespace(&namespace).await {
-                                tracing::warn!(%error, run_id = %background_run_id, "source Session cache invalidation failed after pause");
-                            }
-                        }
-                    }
-                }
-            }
-        });
+        tokio::spawn(drive_run_autonomously(
+            state.clone(),
+            user.clone(),
+            workspace_id,
+            run.id,
+        ));
     }
     Ok((StatusCode::CREATED, Json(run)))
 }

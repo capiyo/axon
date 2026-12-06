@@ -245,12 +245,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             "interrupted supervisor DAG nodes recovered from MongoDB"
         );
         future_api::resume_pending_supervisor_runs(state.clone()).await;
+        tokio::spawn(future_api::run_supervisor_watchdog(state.clone()));
     } else {
         tracing::warn!(
             reason = "mongodb_not_replica_set",
             "autonomous supervisor execution recovery is disabled; chat and other API features remain available"
         );
     }
+
+    // Records baseline evaluations for candidate models of human-reviewed
+    // providers and, only when FUTURE_AUTO_APPROVE_QUALIFIED_MODELS=true,
+    // promotes the ones that clear the admin approval gates.
+    tokio::spawn(future_api::model_qualification::run_qualification_loop(state.clone()));
 
     let platform_port = env::var("PORT").ok();
     let host = env::var("FUTURE_HOST").ok().unwrap_or_else(|| {

@@ -41,6 +41,7 @@ pub mod memory_system;
 #[path = "memory/vector_provider.rs"]
 pub mod memory_vector_provider;
 pub mod model_discovery;
+pub mod model_qualification;
 pub mod model_registry;
 pub mod models;
 pub mod mongo_backend;
@@ -136,6 +137,12 @@ pub async fn resume_pending_task_graphs(state: AppState) {
 }
 
 /// Resume assigned supervisor runs and all incomplete provider task graphs.
+/// Background watchdog that keeps supervisor runs moving: it re-drives stalled
+/// runs and assigns runs saved while no approved model was available.
+pub async fn run_supervisor_watchdog(state: AppState) {
+    handlers::supervisor::run_supervisor_watchdog(state).await;
+}
+
 pub async fn resume_pending_supervisor_runs(state: AppState) {
     handlers::supervisor::resume_pending_runs(state.clone()).await;
     resume_pending_task_graphs(state).await;

@@ -1,0 +1,6 @@
+<resources>
+  <color name="colorPrimary">#023c69</color>
+  <color name="colorPrimaryDark">#ffffff</color>
+  <color name="splashscreen_background">#eaf1fc</color>
+  <color name="iconBackground">#0E1612</color>
+</resources>

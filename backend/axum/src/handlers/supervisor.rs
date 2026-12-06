@@ -1,6 +1,7 @@
 include!("supervisor/base.rs");
 include!("supervisor/create.rs");
 include!("supervisor/execution.rs");
+include!("supervisor/autonomy.rs");
 include!("supervisor/task_graph.rs");
 include!("supervisor/runs.rs");
 include!("supervisor/read.rs");

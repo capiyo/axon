@@ -1,0 +1,478 @@
+// Autonomous driving of supervisor runs.
+//
+// `execute_assigned_run` makes one pass and returns an error on any provider,
+// storage or lease problem. Without a driver, one transient failure paused the
+// run until a person pressed retry, a restart raced the previous worker's still
+// valid lease, and a run created before any model was approved was never
+// reconsidered. This file adds:
+//   * `drive_run_autonomously`: bounded retries with backoff, patient about
+//     lease conflicts, and at most two chat notices per streak.
+//   * `run_supervisor_watchdog`: periodically re-drives stalled runs and
+//     assigns runs that were saved while no approved model was available.
+// Execution still runs only against approved, healthy models and budgets.
+
+static ACTIVE_DRIVERS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Uuid>>> =
+    std::sync::OnceLock::new();
+static REVIVALS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Uuid, (std::time::Instant, u32)>>> =
+    std::sync::OnceLock::new();
+static ASSIGNMENT_TRIES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Uuid, std::time::Instant>>> =
+    std::sync::OnceLock::new();
+
+fn autonomy_env_u64(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(default)
+}
+
+fn run_is_terminal(run: &SupervisorRun) -> bool {
+    matches!(
+        run.status,
+        SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed | SupervisorRunStatus::NeedsHuman
+    )
+}
+
+/// Exponential backoff: 5s, 10s, 20s ... capped at five minutes.
+fn autonomy_backoff(attempt: u32) -> std::time::Duration {
+    std::time::Duration::from_secs((5u64 << attempt.min(6)).min(300))
+}
+
+struct DriverGuard(Uuid);
+
+impl DriverGuard {
+    fn acquire(run_id: Uuid) -> Option<Self> {
+        let drivers = ACTIVE_DRIVERS.get_or_init(Default::default);
+        let mut active = drivers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        active.insert(run_id).then(|| Self(run_id))
+    }
+}
+
+impl Drop for DriverGuard {
+    fn drop(&mut self) {
+        if let Some(drivers) = ACTIVE_DRIVERS.get() {
+            drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&self.0);
+        }
+    }
+}
+
+fn is_driven(run_id: Uuid) -> bool {
+    ACTIVE_DRIVERS
+        .get()
+        .is_some_and(|drivers| drivers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).contains(&run_id))
+}
+
+fn recovery_user(run: &SupervisorRun) -> Arc<AuthenticatedUser> {
+    Arc::new(AuthenticatedUser {
+        user_id: run.created_by,
+        identity_subject: format!("axon:supervisor-autonomy:{}", run.id),
+        email: None,
+        personal_workspace_id: run.workspace_id,
+        is_platform_admin: false,
+    })
+}
+
+async fn publish_autonomy_notice(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    workspace_id: Uuid,
+    run_id: Uuid,
+    notice: String,
+) {
+    let run_lock = state.lock_supervisor_run(run_id).await;
+    let _guard = run_lock.lock().await;
+    let Ok(mut run) = find_run(state, workspace_id, run_id).await else {
+        return;
+    };
+    if run_is_terminal(&run) {
+        return;
+    }
+    let source_chat_id = run.source_chat_id;
+    run.assignment_notice = Some(notice.clone());
+    if let Err((status, _)) = persist_run(state, user, run, "supervisor_run.autonomy_notice").await {
+        tracing::warn!(%status, %run_id, "could not persist autonomy notice");
+    }
+    if let (Some(chat_id), Some(chat_store)) = (source_chat_id, state.chat_memory.as_ref()) {
+        if let Err(error) = chat_store
+            .append_supervisor_response(workspace_id, chat_id, user.user_id, run_id, notice)
+            .await
+        {
+            tracing::warn!(%error, %run_id, "could not publish autonomy notice to the source Session");
+        }
+        if let Some(cache) = &state.cache {
+            let namespace = format!("chat-detail:{workspace_id}:{}", user.user_id);
+            if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                tracing::warn!(%error, %run_id, "source Session cache invalidation failed after autonomy notice");
+            }
+        }
+    }
+}
+
+/// Drive one assigned run to a terminal state, retrying transient failures.
+/// Idempotent per process: a second caller for the same run returns at once.
+pub(crate) async fn drive_run_autonomously(
+    state: AppState,
+    user: Arc<AuthenticatedUser>,
+    workspace_id: Uuid,
+    run_id: Uuid,
+) {
+    let Some(_guard) = DriverGuard::acquire(run_id) else {
+        return;
+    };
+    let max_attempts = autonomy_env_u64("FUTURE_SUPERVISOR_MAX_ATTEMPTS", 6).clamp(1, 50) as u32;
+    // The worker lease lasts 120s; waiting 12 x 15s outlasts a crashed owner.
+    let max_conflict_waits = autonomy_env_u64("FUTURE_SUPERVISOR_CONFLICT_WAITS", 12).clamp(1, 120) as u32;
+    let mut attempt = 0u32;
+    let mut conflict_waits = 0u32;
+    let mut notified = false;
+    let mut last_status = StatusCode::INTERNAL_SERVER_ERROR;
+
+    loop {
+        match execute_assigned_run(&state, user.clone(), workspace_id, run_id).await {
+            Ok(run) if run_is_terminal(&run) => {
+                if let Some(revivals) = REVIVALS.get() {
+                    revivals.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&run_id);
+                }
+                return;
+            }
+            Ok(_) => {
+                attempt += 1;
+            }
+            Err((status, _)) => {
+                last_status = status;
+                if status == StatusCode::CONFLICT && conflict_waits < max_conflict_waits {
+                    conflict_waits += 1;
+                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                    if find_run(&state, workspace_id, run_id).await.is_ok_and(|run| run_is_terminal(&run)) {
+                        return;
+                    }
+                    continue;
+                }
+                attempt += 1;
+                if !notified && attempt < max_attempts {
+                    notified = true;
+                    publish_autonomy_notice(
+                        &state,
+                        &user,
+                        workspace_id,
+                        run_id,
+                        format!(
+                            "Automatic agent execution hit a problem ({status}). Future is retrying automatically; no action is needed."
+                        ),
+                    )
+                    .await;
+                }
+            }
+        }
+        if attempt >= max_attempts {
+            let cooldown_minutes = autonomy_env_u64("FUTURE_SUPERVISOR_COOLDOWN_SECS", 900) / 60;
+            REVIVALS
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(run_id)
+                .and_modify(|entry| entry.0 = std::time::Instant::now())
+                .or_insert((std::time::Instant::now(), 0));
+            tracing::warn!(%run_id, %last_status, attempts = attempt, "autonomous supervisor execution exhausted its retries");
+            publish_autonomy_notice(
+                &state,
+                &user,
+                workspace_id,
+                run_id,
+                format!(
+                    "Automatic execution could not complete after {attempt} attempts (last error {last_status}). Future will try again in about {cooldown_minutes} minutes; the saved run keeps all progress."
+                ),
+            )
+            .await;
+            return;
+        }
+        tokio::time::sleep(autonomy_backoff(attempt)).await;
+        if find_run(&state, workspace_id, run_id).await.is_ok_and(|run| run_is_terminal(&run)) {
+            return;
+        }
+    }
+}
+
+fn revival_allowed(run_id: Uuid) -> bool {
+    let cooldown = std::time::Duration::from_secs(autonomy_env_u64("FUTURE_SUPERVISOR_COOLDOWN_SECS", 900));
+    let max_revivals = autonomy_env_u64("FUTURE_SUPERVISOR_MAX_REVIVALS", 4) as u32;
+    let mut revivals = REVIVALS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match revivals.get_mut(&run_id) {
+        None => true,
+        Some((last_exhausted, count)) => {
+            if last_exhausted.elapsed() < cooldown || *count >= max_revivals {
+                return false;
+            }
+            *count += 1;
+            true
+        }
+    }
+}
+
+fn assignment_try_allowed(run_id: Uuid) -> bool {
+    let spacing = std::time::Duration::from_secs(autonomy_env_u64("FUTURE_SUPERVISOR_ASSIGN_RETRY_SECS", 60));
+    let mut tries = ASSIGNMENT_TRIES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match tries.get(&run_id) {
+        Some(last) if last.elapsed() < spacing => false,
+        _ => {
+            tries.insert(run_id, std::time::Instant::now());
+            true
+        }
+    }
+}
+
+/// A saved run that never received an agent team (for example because no model
+/// was approved yet) is eligible while it is recent and still has its profile.
+fn awaiting_assignment(run: &SupervisorRun, window: chrono::Duration) -> bool {
+    run.created_by != Uuid::nil()
+        && run.source_chat_id.is_some()
+        && run.assignment_level.is_none()
+        && run.assignment_decisions.is_empty()
+        && run.assignment_profile.is_some()
+        && !run_is_terminal(run)
+        && Utc::now().signed_duration_since(run.created_at) <= window
+}
+
+/// Try to assign an agent team to a run that was saved without one.
+/// Returns true when execution was started.
+async fn assign_waiting_run(state: &AppState, workspace_id: Uuid, run_id: Uuid) -> bool {
+    let run_lock = state.lock_supervisor_run(run_id).await;
+    let guard = run_lock.lock().await;
+    let Ok(mut run) = find_run(state, workspace_id, run_id).await else {
+        return false;
+    };
+    if run.assignment_level.is_some() || !run.assignment_decisions.is_empty() || run_is_terminal(&run) {
+        return false;
+    }
+    let Some(mut profile) = run.assignment_profile.clone() else {
+        return false;
+    };
+    let providers: Vec<ModelProvider> = match state.list_entities(EntityKind::Provider, None).await {
+        Ok(entities) => entities
+            .into_iter()
+            .filter_map(|entity| match entity {
+                StoredEntity::Provider(item) => Some(item),
+                _ => None,
+            })
+            .collect(),
+        Err(_) => return false,
+    };
+    let models: Vec<ModelRecord> = match state.list_entities(EntityKind::Model, None).await {
+        Ok(entities) => entities
+            .into_iter()
+            .filter_map(|entity| match entity {
+                StoredEntity::Model(item) => Some(item),
+                _ => None,
+            })
+            .collect(),
+        Err(_) => return false,
+    };
+    let stats: Vec<ModelStat> = match state.list_entities(EntityKind::ModelStat, None).await {
+        Ok(entities) => entities
+            .into_iter()
+            .filter_map(|entity| match entity {
+                StoredEntity::ModelStat(item) => Some(item),
+                _ => None,
+            })
+            .collect(),
+        Err(_) => return false,
+    };
+    let usage_date = Utc::now().date_naive().to_string();
+    let daily_budget_limit = autonomy_env_u64("FUTURE_DAILY_BUDGET_MICROS", 10_000_000);
+    let Ok(spent_today) = state.daily_model_spend(run.created_by, &usage_date).await else {
+        return false;
+    };
+    profile.daily_budget_remaining_micros = daily_budget_limit.saturating_sub(spent_today);
+    let Ok(plan) = state.assignment_engine().assign(&profile, &providers, &models, &stats) else {
+        return false;
+    };
+    if matches!(
+        state
+            .reserve_model_spend(
+                run.created_by,
+                workspace_id,
+                &usage_date,
+                plan.estimated_cost_micros,
+                daily_budget_limit,
+            )
+            .await,
+        Ok(false) | Err(_)
+    ) {
+        return false;
+    }
+
+    run.assignment_level = Some(plan.level);
+    run.planner_model_id = plan
+        .decisions
+        .iter()
+        .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
+        .map(|decision| decision.chosen_model_id);
+    run.assignment_notice = if plan.notices.is_empty() {
+        None
+    } else {
+        Some(plan.notices.join(" "))
+    };
+    run.assignment_decisions = plan.decisions;
+    run.assignment_profile = Some(profile);
+    run.updated_at = Utc::now();
+    let related_entities = run
+        .assignment_decisions
+        .iter()
+        .cloned()
+        .map(StoredEntity::AssignmentDecision)
+        .collect();
+    if state
+        .persist_entity(
+            StoredEntity::SupervisorRun(run.clone()),
+            related_entities,
+            AuditEvent::attributed(
+                "system:supervisor-autonomy",
+                Some(workspace_id),
+                "supervisor_run.assignment_recovered",
+                "supervisor_run",
+                run.id.to_string(),
+                json!({
+                    "assignment_level": run.assignment_level,
+                    "assignment_decisions": run.assignment_decisions.len(),
+                }),
+            ),
+        )
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    state.supervisor_runs.write().await.insert(run.id, run.clone());
+    if let (Some(chat_id), Some(chat_store)) = (run.source_chat_id, state.chat_memory.as_ref()) {
+        if let Err(error) = chat_store
+            .append_supervisor_response(
+                workspace_id,
+                chat_id,
+                run.created_by,
+                run.id,
+                "An approved agent team is now available. Future has started coordinating this request automatically."
+                    .to_owned(),
+            )
+            .await
+        {
+            tracing::warn!(%error, %run_id, "could not publish late assignment notice to the source Session");
+        }
+        if let Some(cache) = &state.cache {
+            let namespace = format!("chat-detail:{workspace_id}:{}", run.created_by);
+            if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                tracing::warn!(%error, %run_id, "source Session cache invalidation failed after late assignment");
+            }
+        }
+    }
+    drop(guard);
+    tracing::info!(%run_id, "assigned an agent team to a previously unassigned run");
+    true
+}
+
+/// One watchdog pass over every persisted run.
+pub(crate) async fn watchdog_sweep(state: &AppState) {
+    let window = chrono::Duration::seconds(autonomy_env_u64("FUTURE_SUPERVISOR_ASSIGN_WINDOW_SECS", 86_400) as i64);
+    let runs: Vec<SupervisorRun> = state.supervisor_runs.read().await.values().cloned().collect();
+    for run in runs {
+        if run.created_by == Uuid::nil() || run_is_terminal(&run) || is_driven(run.id) {
+            continue;
+        }
+        if run.assignment_level.is_some() {
+            if revival_allowed(run.id) {
+                let state = state.clone();
+                let user = recovery_user(&run);
+                tokio::spawn(drive_run_autonomously(state, user, run.workspace_id, run.id));
+            }
+        } else if awaiting_assignment(&run, window) && assignment_try_allowed(run.id) {
+            if assign_waiting_run(state, run.workspace_id, run.id).await {
+                let state = state.clone();
+                let user = recovery_user(&run);
+                tokio::spawn(drive_run_autonomously(state, user, run.workspace_id, run.id));
+            }
+        }
+    }
+}
+
+/// Background watchdog. `FUTURE_SUPERVISOR_WATCHDOG_SECS=0` disables it.
+pub async fn run_supervisor_watchdog(state: AppState) {
+    let interval = autonomy_env_u64("FUTURE_SUPERVISOR_WATCHDOG_SECS", 30);
+    if interval == 0 {
+        tracing::info!("supervisor autonomy watchdog is disabled");
+        return;
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+    loop {
+        watchdog_sweep(&state).await;
+        tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
+    }
+}
+
+#[cfg(test)]
+mod autonomy_tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_and_caps_at_five_minutes() {
+        assert_eq!(autonomy_backoff(0), std::time::Duration::from_secs(5));
+        assert_eq!(autonomy_backoff(1), std::time::Duration::from_secs(10));
+        assert_eq!(autonomy_backoff(3), std::time::Duration::from_secs(40));
+        assert_eq!(autonomy_backoff(6), std::time::Duration::from_secs(300));
+        assert_eq!(autonomy_backoff(40), std::time::Duration::from_secs(300));
+    }
+
+    #[test]
+    fn only_one_driver_may_own_a_run() {
+        let run_id = Uuid::new_v4();
+        let first = DriverGuard::acquire(run_id).expect("first driver acquires the run");
+        assert!(is_driven(run_id));
+        assert!(DriverGuard::acquire(run_id).is_none());
+        drop(first);
+        assert!(!is_driven(run_id));
+        assert!(DriverGuard::acquire(run_id).is_some());
+    }
+
+    #[test]
+    fn revivals_respect_cooldown_and_a_lifetime_cap() {
+        let run_id = Uuid::new_v4();
+        assert!(revival_allowed(run_id), "a run that never exhausted retries may be driven");
+        REVIVALS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap()
+            .insert(run_id, (std::time::Instant::now(), 0));
+        assert!(!revival_allowed(run_id), "cooldown has not elapsed");
+        REVIVALS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap()
+            .insert(run_id, (std::time::Instant::now() - std::time::Duration::from_secs(3_600), 4));
+        assert!(!revival_allowed(run_id), "lifetime revival cap reached");
+    }
+
+    #[test]
+    fn assignment_attempts_are_spaced() {
+        let run_id = Uuid::new_v4();
+        assert!(assignment_try_allowed(run_id));
+        assert!(!assignment_try_allowed(run_id));
+    }
+
+    #[test]
+    fn chat_delivery_prefers_the_full_artifact_and_bounds_its_size() {
+        assert_eq!(deliverable_for_chat("short summary", "the full answer"), "the full answer");
+        assert_eq!(deliverable_for_chat("short summary", "   "), "short summary");
+        let long = "x".repeat(CHAT_DELIVERABLE_LIMIT + 500);
+        let delivered = deliverable_for_chat("summary", &long);
+        assert!(delivered.contains("Shortened for chat"));
+        assert!(delivered.chars().count() < long.chars().count());
+        let exact = "y".repeat(CHAT_DELIVERABLE_LIMIT);
+        assert_eq!(deliverable_for_chat("summary", &exact), exact);
+    }
+}

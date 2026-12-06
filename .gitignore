@@ -20,6 +20,17 @@ dist/
 key.properties
 *service-account*.json
 *-firebase-adminsdk-*.json
+# Android / Gradle generated files
+**/android/.gradle/
+**/android/build/
+**/android/app/build/
+**/android/local.properties
+
+# Kotlin and native build outputs
+**/android/.kotlin/
+
+# TypeScript incremental build metadata
+*.tsbuildinfo
 
 # Editors / OS
 .DS_Store
@@ -30,3 +41,6 @@ key.properties
 providers.json
 !backend/axum/config/providers.json
 config/*.local.json
+
+# Local Netlify folder
+.netlify

@@ -91,6 +91,19 @@ The worker DAG lease does not yet fence every planning/discussion checkpoint acr
 - Deploy to staging, exercise the full user workflow, then separately approve production rollout.
 - Acceptance: publish exact commit SHA, CI run links, test matrix, deployment revision and unresolved risks. Do not mark complete without these artifacts.
 
+## Autonomy loop closure (model qualification, retry driver, delivery)
+
+Three gaps kept a prompt from reaching a delivered answer without a person:
+
+1. **No model could ever be approved.** Admin approval requires a passing `ModelEvaluation` for every claimed category, but no production code recorded evaluations (`record_evaluation` was only called from tests). `model_qualification.rs` now runs a deterministic, machine-graded baseline suite (`future-baseline-v1`, 8 probes, no user data, no model-graded scoring) against `Candidate` models of providers whose data terms a human has already reviewed, and records the result. A model clears the gate at 7/8.
+   - `FUTURE_AUTO_APPROVE_QUALIFIED_MODELS=true` additionally promotes qualified models with the same gates as the admin path (terms reviewed, linked agents canary-passed, every category at or above 0.80, no open flag). The audit actor is `system:model-qualification`. It is **off by default**; provider terms review is always a human decision.
+   - `FUTURE_QUALIFICATION_INTERVAL_SECS` (default 300, `0` disables), `FUTURE_QUALIFY_MAX_MODELS_PER_PASS` (3), `FUTURE_QUALIFY_COOLDOWN_SECS` (86400).
+2. **Execution made one attempt.** `drive_run_autonomously` retries with exponential backoff (5s to 5min, `FUTURE_SUPERVISOR_MAX_ATTEMPTS`, default 6), waits out a previous worker's 120s lease on conflict instead of pausing (`FUTURE_SUPERVISOR_CONFLICT_WAITS`, default 12 x 15s), and posts at most two chat notices per streak. Restart recovery uses the same driver. A watchdog (`FUTURE_SUPERVISOR_WATCHDOG_SECS`, default 30, `0` disables) re-drives stalled runs after `FUTURE_SUPERVISOR_COOLDOWN_SECS` (900) up to `FUTURE_SUPERVISOR_MAX_REVIVALS` (4), and assigns an agent team to chat runs saved while no approved model existed (`FUTURE_SUPERVISOR_ASSIGN_WINDOW_SECS`, default 24h).
+3. **Delivery clipped the answer.** The chat now receives the full accepted artifact text (bounded to 24,000 characters per deliverable with an explicit note), not the 4,000-character worker summary.
+
+Verified: `cargo check`, and `cargo test -p future-api --lib` (218 passed) including new tests for probe grading, approval gating, backoff, single-driver ownership, revival caps and delivery bounding.
+Not verified: behavior against a live MongoDB replica set, real provider credentials, a deployed Render service, or the web/mobile clients. Artifact writes are still not fenced by the lease token (`handlers/supervisor/base.rs`), and agents still have no tool layer.
+
 ## Non-goals
 
 - Unrestricted autonomous internet crawling or hidden access to private provider sessions.
