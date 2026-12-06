@@ -673,7 +673,7 @@ async fn persist_run(
     event_type: &'static str,
 ) -> ApiResult<SupervisorRun> {
     persist_contract_memory(state, &mut run).await?;
-    match run.status {
+    match &run.status {
         SupervisorRunStatus::Accepted => persist_terminal_run_memory_fenced(state, &run).await?,
         SupervisorRunStatus::NeedsHuman => persist_terminal_run_memory(state, &run, None).await?,
         _ => {}
