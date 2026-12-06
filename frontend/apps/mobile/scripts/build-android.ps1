@@ -208,6 +208,29 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "Expo prebuild failed with exit code $LASTEXITCODE" }
     }
 
+    # Expo prebuild can leave launcher assets in both PNG and WebP formats
+    # when a native project is reused with -SkipPrebuild. Android resource
+    # merging treats equal resource names across extensions as duplicates.
+    # app.json points at a PNG source, so retain PNG launchers and remove only
+    # same-name WebP duplicates from generated mipmap density directories.
+    $mipmapRoot = Join-Path $MobileRoot "android\\app\\src\\main\\res"
+    if (Test-Path -LiteralPath $mipmapRoot -PathType Container) {
+        $removedLauncherDuplicates = 0
+        Get-ChildItem -LiteralPath $mipmapRoot -Directory -Filter "mipmap-*" | ForEach-Object {
+            $densityDirectory = $_.FullName
+            Get-ChildItem -LiteralPath $densityDirectory -File -Filter "ic_launcher*.webp" | ForEach-Object {
+                $pngCounterpart = [System.IO.Path]::ChangeExtension($_.FullName, ".png")
+                if (Test-Path -LiteralPath $pngCounterpart -PathType Leaf) {
+                    Remove-Item -LiteralPath $_.FullName -Force
+                    $removedLauncherDuplicates++
+                }
+            }
+        }
+        if ($removedLauncherDuplicates -gt 0) {
+            Write-Step "Removed $removedLauncherDuplicates stale WebP launcher duplicates; keeping the configured PNG icons."
+        }
+    }
+
     # Gradle does not reliably inherit Android Studio SDK discovery on Windows.
     # Persist the SDK path in the generated project for every Gradle invocation.
     $sdkPathForGradle = $env:ANDROID_HOME.Replace("\", "/")
