@@ -50,6 +50,9 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 - `70c9949e6493cee1757acec70d9df85bef28963d` — fix mobile Qoin memory cache updater typing.
 - `f5ae0acb9527c04505e5a3bf9188dd387fd9c0f4` — merge partial server rows without dropping existing fields.
 - `d81868df13ed9529fcf37d04c3dcece5eae4172e` — preserve full numeric Qoin vectors while bounding record lists.
+- `35fb3b0ce1fd692783ca5c1bff264c70cc73a501` — restore profile cache state in web and mobile.
+- `135b8cda844571867cfadf693cc6d4ddea616bbd` — Tauri OS credential-store command for desktop cache encryption.
+- `75dea8caba73c8c45a42f13c73727fdc2590e4c6` — AES-GCM desktop snapshot persistence backed by OS keyring.
 
 ## Known blockers / remaining work
 
@@ -57,7 +60,7 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 2. Wire every mutation to canonical cache updates and optimistic rollback, including chats/messages, Explore reactions/comments, tasks, artifacts, notifications, and workspace changes.
 3. Account/logout/expired-session clearing is wired in both AuthGate implementations and broadcasts to sibling web tabs. Continue auditing workspace transitions, delayed API responses and multi-tab persistence races.
 4. Add domain-specific pagination, partial-response merge and stale-data UI; current shared list query wiring does not yet implement complete page merging.
-5. Add a Tauri OS secure-storage adapter; until then desktop is memory-only by design and is not durable-cache parity.
+5. Verify Tauri keyring behavior on packaged macOS, Windows and Linux builds. If the OS credential store or Web Crypto is unavailable, the desktop cache deliberately falls back to memory-only.
 6. Add integration tests for cold/warm/offline startup, reconnect, account/workspace switches, logout during pending writes and agent identity preservation.
 7. Run web build, mobile typecheck, desktop build and CI on the final commit. Latest observed mobile typecheck passed after its Qoin cache updater fix; the full run was cancelled by subsequent master pushes before the remaining platform jobs completed. Physical Android/iOS and multi-tab browser tests remain external verification gates.
 8. The cache is not an authority for Qoin indexing, task execution, balances, transactions or provider credentials. Do not persist credentials or mutation queues.
