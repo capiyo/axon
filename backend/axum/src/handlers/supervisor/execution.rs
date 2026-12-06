@@ -779,7 +779,21 @@ async fn execute_discussion_stage(
                     tracing::error!(error = %cause, module = module_path!(), "planning supervisor runtime unavailable");
                     api_error(StatusCode::SERVICE_UNAVAILABLE, "A planning supervisor runtime is unavailable.")
                 })?;
-                let query = format!("{} {} planning graph review", run.title, run.objective);
+                let prior_debate = run.planning_supervisor_debate.iter()
+                    .filter(|turn| turn.round < round)
+                    .map(|turn| format!(
+                        "Round {} supervisor {}: {}",
+                        turn.round, turn.supervisor_id, truncate(&turn.response, 300)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let query = truncate(
+                    &format!(
+                        "{} {} planning graph review Previous debate evidence: {}",
+                        run.title, run.objective, prior_debate
+                    ),
+                    1_000,
+                );
                 let (memory_context, trace) = retrieve_for_agent(
                     state,
                     &run,
@@ -3232,7 +3246,21 @@ async fn execute_assigned_run(
                         serde_json::to_string(&run.deliverable_verdicts).unwrap_or_default()
                     ));
                 }
-                let supervisor_query = format!("{} {} {}", run.title, run.objective, checklist_text);
+                let prior_debate = run.supervisor_debate.iter()
+                    .filter(|turn| turn.round < round)
+                    .map(|turn| format!(
+                        "Round {} supervisor {}: {}",
+                        turn.round, turn.supervisor_id, truncate(&turn.response, 300)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                let supervisor_query = truncate(
+                    &format!(
+                        "{} {} {} Previous debate evidence: {}",
+                        run.title, run.objective, checklist_text, prior_debate
+                    ),
+                    1_000,
+                );
                 let (supervisor_context, supervisor_trace) = retrieve_for_agent(
                     state,
                     &run,
