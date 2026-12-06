@@ -111,6 +111,7 @@ pub struct AgentRuntime {
     model: String,
     provider: String,
     anthropic: bool,
+    web_search_endpoint: Url,
 }
 
 impl std::fmt::Debug for AgentRuntime {
@@ -225,6 +226,7 @@ impl AgentRuntime {
             model,
             provider: provider.to_owned(),
             anthropic,
+            web_search_endpoint: Url::parse("https://api.tavily.com/search").expect("static search endpoint is valid"),
         })
     }
 
@@ -288,6 +290,7 @@ impl AgentRuntime {
             model: model.to_owned(),
             provider: provider.to_owned(),
             anthropic,
+            web_search_endpoint: Url::parse("https://api.tavily.com/search").expect("static search endpoint is valid"),
         })
     }
 
@@ -358,6 +361,7 @@ impl AgentRuntime {
             model: model.model_name.clone(),
             provider: provider.name.clone(),
             anthropic,
+            web_search_endpoint: Url::parse("https://api.tavily.com/search").expect("static search endpoint is valid"),
         })
     }
 
@@ -727,7 +731,7 @@ impl AgentRuntime {
                     let name = call["name"].as_str().unwrap_or_default();
                     let result = if name == "web_search" {
                         let query = call["input"]["query"].as_str().unwrap_or_default();
-                        execute_web_search(&self.client, &search_key, query).await
+                        execute_web_search(&self.client, &self.web_search_endpoint, &search_key, query).await
                     } else {
                         Ok("Tool rejected: unsupported tool name.".to_owned())
                     }.unwrap_or_else(|error| format!("Tool error: {error}"));
@@ -763,7 +767,7 @@ impl AgentRuntime {
                     let parsed: serde_json::Value = serde_json::from_str(arguments).unwrap_or(json!({}));
                     let result = if name == "web_search" {
                         let query = parsed["query"].as_str().unwrap_or_default();
-                        execute_web_search(&self.client, &search_key, query).await
+                        execute_web_search(&self.client, &self.web_search_endpoint, &search_key, query).await
                     } else {
                         Ok("Tool rejected: unsupported tool name.".to_owned())
                     }.unwrap_or_else(|error| format!("Tool error: {error}"));
@@ -793,6 +797,7 @@ struct TavilySearchResponse {
 
 async fn execute_web_search(
     client: &reqwest::Client,
+    endpoint: &Url,
     api_key: &str,
     query: &str,
 ) -> Result<String, ProviderError> {
@@ -801,7 +806,7 @@ async fn execute_web_search(
         return Ok("Search rejected: query must contain 1–400 characters.".to_owned());
     }
     let response = client
-        .post("https://api.tavily.com/search")
+        .post(endpoint.clone())
         .timeout(Duration::from_secs(15))
         .json(&json!({
             "api_key": api_key,
@@ -902,6 +907,98 @@ mod tests {
             parsed.choices[0].message.content.as_deref(),
             Some("  completed  ")
         );
+    }
+
+    #[tokio::test]
+    async fn openai_compatible_adapter_executes_web_search_tool_and_returns_final_answer() {
+        use axum::extract::State;
+        use std::sync::{atomic::{AtomicUsize, Ordering}, Arc};
+
+        async fn deterministic_provider(
+            State(calls): State<Arc<AtomicUsize>>,
+            headers: axum::http::HeaderMap,
+            axum::Json(body): axum::Json<serde_json::Value>,
+        ) -> axum::Json<serde_json::Value> {
+            assert_eq!(headers.get("authorization").and_then(|value| value.to_str().ok()), Some("Bearer test-secret"));
+            let call = calls.fetch_add(1, Ordering::SeqCst);
+            if call == 0 {
+                assert_eq!(body["tools"][0]["function"]["name"], "web_search");
+                axum::Json(json!({
+                    "choices": [{
+                        "message": {
+                            "role": "assistant",
+                            "content": null,
+                            "tool_calls": [{
+                                "id": "search-1",
+                                "type": "function",
+                                "function": {
+                                    "name": "web_search",
+                                    "arguments": "{\"query\":\"MongoDB transaction fencing tokens\"}"
+                                }
+                            }]
+                        }
+                    }],
+                    "usage": {"prompt_tokens": 30, "completion_tokens": 8}
+                }))
+            } else {
+                assert!(body["messages"].as_array().unwrap().iter().any(|message|
+                    message["role"] == "tool"
+                    && message["tool_call_id"] == "search-1"
+                    && message["content"].as_str().unwrap_or_default().contains("Fenced writes")
+                ));
+                axum::Json(json!({
+                    "choices": [{"message": {"content": "The result uses a fenced MongoDB transaction."}}],
+                    "usage": {"prompt_tokens": 45, "completion_tokens": 12}
+                }))
+            }
+        }
+
+        async fn deterministic_search(
+            axum::Json(body): axum::Json<serde_json::Value>,
+        ) -> axum::Json<serde_json::Value> {
+            assert_eq!(body["api_key"], "tool-test-secret");
+            assert_eq!(body["query"], "MongoDB transaction fencing tokens");
+            axum::Json(json!({
+                "results": [{
+                    "title": "Fenced writes",
+                    "url": "https://example.test/fencing",
+                    "content": "Fenced writes reject stale lease holders."
+                }]
+            }))
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let app = axum::Router::new()
+            .route("/v1/chat/completions", axum::routing::post(deterministic_provider))
+            .route("/search", axum::routing::post(deterministic_search))
+            .with_state(calls.clone());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut runtime = AgentRuntime::from_credentials(
+            "deterministic-openai-compatible",
+            &format!("http://{address}/v1"),
+            Some("test-secret".into()),
+            "fixture-model",
+        ).unwrap();
+        runtime.web_search_endpoint = Url::parse(&format!("http://{address}/search")).unwrap();
+        env::set_var("FUTURE_TOOL_WEB_SEARCH_API_KEY", "tool-test-secret");
+        let result = runtime.execute_with_tools(
+            "system instructions",
+            "Research MongoDB transaction fencing",
+            "tool-loop-test",
+            Duration::from_secs(5),
+            1024,
+        ).await;
+        env::remove_var("FUTURE_TOOL_WEB_SEARCH_API_KEY");
+        server.abort();
+
+        let result = result.expect("tool-enabled provider round trip must succeed");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(result.content, "The result uses a fenced MongoDB transaction.");
+        assert_eq!(result.input_tokens, 75);
+        assert_eq!(result.output_tokens, 20);
+        assert!(!result.tokens_estimated);
     }
 
     #[tokio::test]
