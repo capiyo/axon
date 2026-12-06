@@ -2423,9 +2423,8 @@ async fn execute_assigned_run(
         })
         .collect();
     decisions.sort_by_key(|item| (item.role, item.slot));
-    if decisions.is_empty() {
-        return Err(api_error(StatusCode::CONFLICT, "This run has no persisted model assignments."));
-    }
+    // Even when the registry cannot currently supply a planner or supervisor,
+    // the meaningful prompt must pass through geometry and be durably blocked.
     run.assignment_decisions = decisions.clone();
 
     let provider_entities = state.list_entities(EntityKind::Provider, None).await
