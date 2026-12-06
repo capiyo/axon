@@ -97,6 +97,8 @@ pub struct AppState {
     pub qoin_memory_scoring: QoinScoringConfig,
     pub qoin_algorithm_scoring: QoinMemoryScoringConfig,
     pub memory_vector_provider: Option<Arc<dyn MemoryVectorProvider>>,
+    /// Append-only MongoDB event history used for Session replay after reconnect/restart.
+    pub realtime_event_store: Option<Arc<crate::realtime_store::MongoRealtimeEventStore>>,
     pub google_verifier: Option<GoogleVerifier>,
     pub firebase_verifier: Option<FirebaseVerifier>,
     pub firebase_messaging: Option<Arc<FirebaseMessagingSender>>,
@@ -108,7 +110,16 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub async fn publish_realtime(&self, event: crate::realtime::RealtimeEvent) {
+    pub async fn publish_realtime(&self, mut event: crate::realtime::RealtimeEvent) {
+        if let Some(store) = &self.realtime_event_store {
+            match store.append(&event).await {
+                Ok(sequence) => event.sequence = Some(sequence),
+                Err(error) => {
+                    tracing::error!(%error, event_id = %event.id, workspace_id = %event.workspace_id, "durable Session event append failed; event was not broadcast");
+                    return;
+                }
+            }
+        }
         let sender = {
             let mut slot = self.realtime_events.write().await;
             slot.get_or_insert_with(|| tokio::sync::broadcast::channel(512).0).clone()
@@ -153,6 +164,14 @@ impl AppState {
         }
         Some(issued.user)
     }
+    pub fn with_realtime_event_store(
+        mut self,
+        store: Arc<crate::realtime_store::MongoRealtimeEventStore>,
+    ) -> Self {
+        self.realtime_event_store = Some(store);
+        self
+    }
+
     pub fn with_task_graph_store(mut self, store: Arc<MongoTaskGraphStore>) -> Self {
         self.task_graph_store = Some(store);
         self.execution_disabled_reason = None;
