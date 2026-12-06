@@ -749,6 +749,7 @@ async fn execute_discussion_stage(
             ).await;
             if let Some(trace) = node_trace {
                 run.record_retrieval_trace(trace);
+                run = persist_run(state, user, run, "supervisor_run.discussion_retrieval_trace").await?;
             }
             if !node_context.trim().is_empty() {
                 references.push(format!("Relevant prior work and connected chats for this task:\n{node_context}"));
@@ -1578,6 +1579,7 @@ async fn execute_specialist_workers_fenced(
             ).await;
             if let Some(trace) = node_trace {
                 run.record_retrieval_trace(trace);
+                run = persist_run(state, user, run, "supervisor_run.worker_retrieval_trace").await?;
             }
             if !node_context.trim().is_empty() {
                 references.push(format!("Relevant prior work and connected chats for this task:\n{node_context}"));
@@ -1953,6 +1955,7 @@ async fn execute_independent_deliverable_check(
         retrieve_for_agent(state, &run, checker_id, None, "checker", &checker_query).await;
     if let Some(trace) = checker_trace {
         run.record_retrieval_trace(trace);
+        run = persist_run(state, user, run, "supervisor_run.checker_retrieval_trace").await?;
     }
     if !checker_context.trim().is_empty() {
         references.push(format!("Relevant prior work and connected chats:\n{checker_context}"));
