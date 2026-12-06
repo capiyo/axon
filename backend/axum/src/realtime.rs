@@ -23,6 +23,8 @@ pub struct RealtimeEvent {
     pub kind: String,
     pub payload: serde_json::Value,
     pub emitted_at: chrono::DateTime<chrono::Utc>,
+    #[serde(default)]
+    pub sequence: Option<i64>,
 }
 
 impl RealtimeEvent {
@@ -35,6 +37,7 @@ impl RealtimeEvent {
             kind: kind.into(),
             payload,
             emitted_at: chrono::Utc::now(),
+            sequence: None,
         }
     }
 
