@@ -1025,16 +1025,28 @@ impl ChatMemoryStore {
         &self,
         limit: usize,
     ) -> Result<Vec<PendingSupervisorIntake>, ChatMemoryError> {
-        let now = Utc::now().to_rfc3339();
+        let now = Utc::now();
+        let now_text = now.to_rfc3339();
+        // Backfill the last day of pre-outbox messages so a deployment that
+        // interrupted intake before this schema existed can still recover it.
+        let legacy_cutoff = (now - chrono::Duration::hours(24)).to_rfc3339();
         let collection = self.backend.collection::<ChatMessageDocument>("chat_messages");
         let mut cursor = collection.find(
             doc! {
                 "role": "user",
-                "supervisor_intake_status": { "$in": ["pending", "retry"] },
                 "$or": [
-                    { "supervisor_intake_next_attempt_at": { "$exists": false } },
-                    { "supervisor_intake_next_attempt_at": Bson::Null },
-                    { "supervisor_intake_next_attempt_at": { "$lte": &now } }
+                    {
+                        "supervisor_intake_status": { "$in": ["pending", "retry"] },
+                        "$or": [
+                            { "supervisor_intake_next_attempt_at": { "$exists": false } },
+                            { "supervisor_intake_next_attempt_at": Bson::Null },
+                            { "supervisor_intake_next_attempt_at": { "$lte": &now_text } }
+                        ]
+                    },
+                    {
+                        "supervisor_intake_status": { "$exists": false },
+                        "created_at": { "$gte": &legacy_cutoff }
+                    }
                 ]
             },
             mongodb::options::FindOptions::builder()
