@@ -256,7 +256,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Reconcile durable user-message intake records before starting the
     // ordinary supervisor watchdog. This also recovers the narrow crash window
     // between accepting a chat message and creating its supervisor run.
-    future_api::resume_pending_chat_intakes(state.clone()).await;
     tokio::spawn(future_api::run_chat_intake_recovery(state.clone()));
 
     // Resume assigned supervisor runs from their last MongoDB checkpoint.
