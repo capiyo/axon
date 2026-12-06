@@ -1253,7 +1253,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 function AuthGate() {
   const queryClient = useQueryClient();
   const previousUserId = useRef<string | null>(null);
-  const [user, setUser] = useState<GoogleUser | null>(null);
+  const [user, setUser] = useState(null as GoogleUser | null);
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState("");
   const [working, setWorking] = useState(false);
