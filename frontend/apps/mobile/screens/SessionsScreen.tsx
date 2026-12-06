@@ -219,6 +219,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       return detail;
     },
     enabled: Boolean(selected?.id && activeChat),
+    // Agent messages are persisted into the originating Session as execution
+    // progresses; refresh while the Session is open so mobile sees them live.
+    refetchInterval: 2_500,
+    refetchIntervalInBackground: false,
   });
   const chatDetail = chatDetailQuery.data ?? null;
   const chatMessagesQuery = useQuery<ChatMessage[]>({
