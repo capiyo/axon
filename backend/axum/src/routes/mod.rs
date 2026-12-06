@@ -6,7 +6,6 @@ mod chats;
 mod explore;
 mod memory;
 mod projects;
-mod realtime;
 mod push_devices;
 mod robotics;
 mod supervisor;
@@ -47,7 +46,7 @@ pub fn app(state: AppState) -> Router {
         .merge(supervisor::router())
         .merge(explore::router())
         .merge(chats::router())
-        .merge(realtime::router())
+        .merge(crate::realtime::router())
         .merge(memory::router())
         .merge(agents::router())
         .merge(projects::router())
