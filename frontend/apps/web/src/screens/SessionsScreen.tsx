@@ -143,7 +143,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const notificationUnread = notificationsQuery.data?.unread_count ?? 0;
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [activeChat, setActiveChat] = useState<string>("");
-  const [chatDetail, setChatDetail] = useState<ChatDetail | null>(null);
+  const chatDetailQuery = useQuery({
+    queryKey: queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none"),
+    queryFn: () => api<ChatDetail>(`/api/v1/workspaces/${selected!.id}/chats/${activeChat}`),
+    enabled: Boolean(selected?.id && activeChat),
+  });
+  const chatDetail = chatDetailQuery.data ?? null;
+  const setChatDetail = (value: ChatDetail | null) => {
+    const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
+    if (value) queryClient.setQueryData(key, value);
+    else queryClient.removeQueries({ queryKey: key, exact: true });
+  };
   const [chatTitle, setChatTitle] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
   const [memoryDraft, setMemoryDraft] = useState("");
@@ -451,8 +461,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     const refreshSession = async () => {
       await api(`/api/v1/workspaces/${workspaceId}/chats/${chatId}/read`, { method: "POST" });
       const [detail, items] = await Promise.all([
-        api<ChatDetail>(`/api/v1/workspaces/${workspaceId}/chats/${chatId}`),
-        api<Chat[]>(`/api/v1/workspaces/${workspaceId}/chats`)
+        queryClient.fetchQuery({ queryKey: queryKeys.chat(user.uid, workspaceId, chatId), queryFn: () => api<ChatDetail>(`/api/v1/workspaces/${workspaceId}/chats/${chatId}`) }),
+        queryClient.fetchQuery({ queryKey: queryKeys.chats(user.uid, workspaceId), queryFn: () => api<Chat[]>(`/api/v1/workspaces/${workspaceId}/chats`) })
       ]);
       setChatDetail(detail);
       setChats(items);
