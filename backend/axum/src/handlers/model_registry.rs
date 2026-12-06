@@ -921,3 +921,239 @@ pub async fn clear_flag(
         })?;
     Ok(Json(updated_flag))
 }
+
+const MAX_MODEL_ABILITIES: usize = 16;
+const MAX_ABILITY_LENGTH: usize = 40;
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateModelAbilities {
+    pub abilities: Vec<String>,
+    pub note: String,
+}
+
+/// Normalize an operator-supplied ability list: lowercase snake_case tokens,
+/// de-duplicated, bounded. Rejects anything else rather than silently fixing it.
+pub fn normalize_abilities(input: &[String]) -> Result<BTreeSet<String>, &'static str> {
+    if input.is_empty() {
+        return Err("At least one ability is required.");
+    }
+    let mut abilities = BTreeSet::new();
+    for raw in input {
+        let value = raw.trim().to_lowercase();
+        let valid = !value.is_empty()
+            && value.chars().count() <= MAX_ABILITY_LENGTH
+            && value
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        if !valid {
+            return Err("Abilities must be lowercase letters, digits or underscores, up to 40 characters.");
+        }
+        abilities.insert(value);
+    }
+    if abilities.len() > MAX_MODEL_ABILITIES {
+        return Err("A model can carry at most 16 abilities.");
+    }
+    Ok(abilities)
+}
+
+/// Replace the abilities of one registered model. Specialist roles
+/// (frontend, backend, design, database_schema, security) are assigned only to
+/// models carrying the matching ability, and approval does not grant them, so
+/// this is the operator's explicit, audited attestation of what a model is for.
+pub async fn update_model_abilities(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Path(model_id): Path<Uuid>,
+    Json(input): Json<UpdateModelAbilities>,
+) -> AdminResult<Json<ModelRecord>> {
+    require_admin(&user)?;
+    if input.note.trim().is_empty() || input.note.len() > 2000 {
+        return Err(error(StatusCode::BAD_REQUEST, "A reason note of up to 2000 characters is required."));
+    }
+    let abilities = normalize_abilities(&input.abilities)
+        .map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
+    let mut model = state
+        .list_entities(EntityKind::Model, None)
+        .await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Models could not be loaded.")
+        })?
+        .into_iter()
+        .find_map(|entity| match entity {
+            StoredEntity::Model(item) if item.id == model_id => Some(item),
+            _ => None,
+        })
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Model not found."))?;
+    if model.status == RegistryStatus::Disabled {
+        return Err(error(StatusCode::CONFLICT, "A disabled model cannot be updated."));
+    }
+    let previous = model.abilities.clone();
+    model.abilities = abilities.clone();
+    model.updated_at = Utc::now();
+    persist(
+        &state,
+        &user,
+        StoredEntity::Model(model.clone()),
+        "model.abilities_updated",
+        "model",
+        model.id,
+        json!({
+            "previous": previous,
+            "abilities": abilities,
+            "note": input.note.trim(),
+        }),
+    )
+    .await?;
+    Ok(Json(model))
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct RoleCoverage {
+    pub role: &'static str,
+    pub capability: String,
+    pub eligible_models: usize,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct SpecialistCoverage {
+    pub eligible_models: usize,
+    pub roles: Vec<RoleCoverage>,
+    pub unstaffed_roles: Vec<&'static str>,
+    pub ready: bool,
+}
+
+/// What the registry can staff right now. A model counts only when it is
+/// approved, healthy and not flagged, and carries the role's capability.
+pub fn compute_specialist_coverage(models: &[ModelRecord]) -> SpecialistCoverage {
+    use crate::task_graph::SpecialistRole;
+    let eligible: Vec<&ModelRecord> = models
+        .iter()
+        .filter(|model| model.status == RegistryStatus::Approved && model.healthy && !model.flagged_for_review)
+        .collect();
+    let roles = [
+        ("frontend", SpecialistRole::Frontend),
+        ("backend", SpecialistRole::Backend),
+        ("design", SpecialistRole::Design),
+        ("database_schema", SpecialistRole::DatabaseSchema),
+        ("security", SpecialistRole::Security),
+    ]
+    .into_iter()
+    .map(|(name, role)| {
+        let required = role.required_capabilities();
+        RoleCoverage {
+            role: name,
+            capability: required.iter().cloned().collect::<Vec<_>>().join(","),
+            eligible_models: eligible
+                .iter()
+                .filter(|model| required.iter().all(|capability| model.abilities.contains(capability)))
+                .count(),
+        }
+    })
+    .collect::<Vec<_>>();
+    let unstaffed_roles = roles
+        .iter()
+        .filter(|item| item.eligible_models == 0)
+        .map(|item| item.role)
+        .collect::<Vec<_>>();
+    SpecialistCoverage {
+        eligible_models: eligible.len(),
+        ready: unstaffed_roles.is_empty() && !eligible.is_empty(),
+        roles,
+        unstaffed_roles,
+    }
+}
+
+pub async fn specialist_coverage(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+) -> AdminResult<Json<SpecialistCoverage>> {
+    require_admin(&user)?;
+    let models: Vec<ModelRecord> = state
+        .list_entities(EntityKind::Model, None)
+        .await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Models could not be loaded.")
+        })?
+        .into_iter()
+        .filter_map(|entity| match entity {
+            StoredEntity::Model(item) => Some(item),
+            _ => None,
+        })
+        .collect();
+    Ok(Json(compute_specialist_coverage(&models)))
+}
+
+#[cfg(test)]
+mod ability_tests {
+    use super::*;
+
+    fn model(name: &str, status: RegistryStatus, healthy: bool, flagged: bool, abilities: &[&str]) -> ModelRecord {
+        let now = Utc::now();
+        ModelRecord {
+            id: Uuid::new_v4(),
+            provider_id: Uuid::new_v4(),
+            model_name: name.into(),
+            status,
+            abilities: abilities.iter().map(|item| (*item).to_owned()).collect(),
+            categories: ["general".to_owned()].into_iter().collect(),
+            context_length: 8000,
+            input_cost_per_million: 0,
+            output_cost_per_million: 0,
+            typical_latency_ms: 0,
+            regions: Default::default(),
+            version: None,
+            last_seen_at: now,
+            notes: String::new(),
+            curated_rank: Default::default(),
+            healthy,
+            flagged_for_review: flagged,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn abilities_are_normalized_deduplicated_and_bounded() {
+        let ok = normalize_abilities(&[" Frontend ".into(), "frontend".into(), "database_schema".into()]).unwrap();
+        assert_eq!(ok.len(), 2);
+        assert!(ok.contains("frontend") && ok.contains("database_schema"));
+        assert!(normalize_abilities(&[]).is_err());
+        assert!(normalize_abilities(&["front end".into()]).is_err());
+        assert!(normalize_abilities(&["a-b".into()]).is_err());
+        assert!(normalize_abilities(&["<script>".into()]).is_err());
+        assert!(normalize_abilities(&["x".repeat(41)]).is_err());
+        let many: Vec<String> = (0..17).map(|index| format!("ability_{index}")).collect();
+        assert!(normalize_abilities(&many).is_err());
+    }
+
+    #[test]
+    fn coverage_counts_only_approved_healthy_unflagged_models_with_the_capability() {
+        let models = vec![
+            model("a", RegistryStatus::Approved, true, false, &["frontend", "design"]),
+            model("b", RegistryStatus::Approved, true, false, &["backend", "database_schema", "security"]),
+            model("c", RegistryStatus::Candidate, false, false, &["frontend"]),
+            model("d", RegistryStatus::Approved, false, false, &["security"]),
+            model("e", RegistryStatus::Approved, true, true, &["design"]),
+        ];
+        let coverage = compute_specialist_coverage(&models);
+        assert_eq!(coverage.eligible_models, 2);
+        let count = |role: &str| coverage.roles.iter().find(|item| item.role == role).unwrap().eligible_models;
+        assert_eq!((count("frontend"), count("backend"), count("design")), (1, 1, 1));
+        assert_eq!((count("database_schema"), count("security")), (1, 1));
+        assert!(coverage.unstaffed_roles.is_empty());
+        assert!(coverage.ready);
+    }
+
+    #[test]
+    fn missing_capabilities_are_reported_as_unstaffed_and_not_ready() {
+        let models = vec![model("a", RegistryStatus::Approved, true, false, &["frontend", "backend"])];
+        let coverage = compute_specialist_coverage(&models);
+        assert_eq!(coverage.unstaffed_roles, vec!["design", "database_schema", "security"]);
+        assert!(!coverage.ready);
+        let empty = compute_specialist_coverage(&[]);
+        assert!(!empty.ready);
+        assert_eq!(empty.eligible_models, 0);
+    }
+}

@@ -23,6 +23,14 @@ pub(super) fn router() -> Router<AppState> {
                 .post(handlers::model_registry::create_model),
         )
         .route(
+            "/api/v1/admin/models/:model_id/abilities",
+            routing::put(handlers::model_registry::update_model_abilities),
+        )
+        .route(
+            "/api/v1/admin/specialist-coverage",
+            routing::get(handlers::model_registry::specialist_coverage),
+        )
+        .route(
             "/api/v1/admin/models/:model_id/review",
             routing::post(handlers::model_registry::review_candidate),
         )

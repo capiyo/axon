@@ -197,3 +197,10 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **WRITTEN, NOT RUN AGAINST MONGODB OR A LIVE PROVIDER:** workers may return `change_requests`; accepted requests are recorded on the run and posted into the session as that agent; the independent checker receives them as untrusted claims and adjudicates through the existing targeted-repair path; the checker now retrieves context for its own agent id (traced) and posts one verdict message per deliverable as itself.
 - **DESIGN NOTE:** a change request never edits another agent's output or the contract. It only informs the independent checker, which marks the upstream deliverable failed (and so triggers the existing bounded repair) when the concern is genuine.
 - **STILL NOT IMPLEMENTED:** automatic re-run of an already-accepted upstream node outside the repair path, `review_by` blocking edges, a provisional in-run vector tier, per-agent retrieval for the planner and the two supervisors, agent avatar upload and defaults, a live end-to-end run.
+
+## Slice 6 — 2026-12-06 (blocker 2: specialist abilities)
+
+- **FOUND:** abilities could only be set when a model was created by hand; discovered models carry none, and approval grants none, so specialist roles could not be staffed.
+- **TESTED (unit):** ability normalization and bounds; coverage counts only approved, healthy, unflagged models with the capability. `cargo test --lib`: 227 passed, 0 failed.
+- **WRITTEN, NOT RUN AGAINST MONGODB:** `PUT /api/v1/admin/models/:model_id/abilities` (audited with previous and new lists and a required note) and `GET /api/v1/admin/specialist-coverage`. See `docs/SPECIALIST_ABILITIES.md`.
+- **STILL BLOCKING:** abilities are an operator attestation, not a measured result; no specialist-specific evaluation exists.
