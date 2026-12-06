@@ -33,6 +33,8 @@ pub enum MemoryStoreError {
     Vector(#[from] MemoryVectorProviderError),
     #[error(transparent)]
     Attention(#[from] crate::memory_architecture::AttentionError),
+    #[error(transparent)]
+    Qoin(#[from] crate::qoin_algorithm::AlgorithmError),
     #[error("memory record was not found in this workspace")]
     NotFound,
 }
@@ -406,9 +408,10 @@ impl MemoryStore {
         token_budget: usize,
         vector_provider: &dyn MemoryVectorProvider,
         heads: usize,
+        qoin_config: &crate::qoin_algorithm::QoinMemoryScoringConfig,
     ) -> Result<MemoryAllocation, MemoryStoreError> {
         self.repository
-            .allocate_attended(context, query, token_budget, vector_provider, heads)
+            .allocate_attended(context, query, token_budget, vector_provider, heads, qoin_config)
             .await
     }
 
@@ -1791,6 +1794,7 @@ impl MongoMemoryRepository {
         token_budget: usize,
         vector_provider: &dyn MemoryVectorProvider,
         heads: usize,
+        qoin_config: &crate::qoin_algorithm::QoinMemoryScoringConfig,
     ) -> Result<MemoryAllocation, MemoryStoreError> {
         self.purge_expired(context.workspace_id, context.now).await?;
         let mut cursor = self.backend.collection::<MongoAgentMemoryDocument>("agent_memories")
@@ -1820,6 +1824,23 @@ impl MongoMemoryRepository {
         }
 
         let query_key = vector_provider.key_for_text(query).await?;
+        query_key.validate().map_err(|_| crate::qoin_algorithm::AlgorithmError::InvalidVector)?;
+        // Register the active provider's actual vector width by model version.
+        // An explicitly configured width is never silently overwritten.
+        let mut scoring_config = qoin_config.clone();
+        match scoring_config.model_dimensions.get(&query_key.model_version) {
+            Some(expected) if *expected != query_key.values.len() => {
+                return Err(crate::qoin_algorithm::AlgorithmError::DimensionMismatch.into());
+            }
+            Some(_) => {}
+            None => {
+                scoring_config.model_dimensions.insert(
+                    query_key.model_version.clone(),
+                    query_key.values.len(),
+                );
+            }
+        }
+        scoring_config.validate()?;
         let candidate_ids = records
             .iter()
             .filter(|record| crate::memory_system::can_read(record, &scoped_context))
@@ -1846,6 +1867,7 @@ impl MongoMemoryRepository {
             }
         }
         let mut memories = Vec::new();
+        let mut qoin_scores = std::collections::BTreeMap::new();
         for record in records.iter().filter(|record| crate::memory_system::can_read(record, &scoped_context)) {
             let key = if let Some(key) = indexed_vectors.get(&record.id) {
                 key.clone()
@@ -1856,6 +1878,38 @@ impl MongoMemoryRepository {
                 self.persist_vector(context.workspace_id, record.id, key.clone()).await?;
                 key
             };
+            key.validate().map_err(|_| crate::qoin_algorithm::AlgorithmError::InvalidVector)?;
+            let age_seconds = context.now.signed_duration_since(record.created_at).num_seconds().max(0) as f64;
+            let outcome = match record.verification {
+                crate::memory_system::Verification::Verified => Some(crate::qoin_algorithm::OutcomeState::Supported),
+                crate::memory_system::Verification::Rejected => Some(crate::qoin_algorithm::OutcomeState::Refuted),
+                crate::memory_system::Verification::Proposed | crate::memory_system::Verification::Unverified => Some(crate::qoin_algorithm::OutcomeState::Unknown),
+            };
+            let features = crate::qoin_algorithm::normalize_features(
+                &crate::qoin_algorithm::MemoryFeatureInput {
+                    age_seconds: Some(age_seconds),
+                    evidence_score: Some(record.authority),
+                    outcome,
+                    dependency_links: None,
+                    source_reliability: None,
+                    importance: Some(record.confidence),
+                    message_role: None,
+                },
+                &scoring_config,
+                None,
+            )?;
+            let qoin = crate::qoin_algorithm::score_memory(
+                &query_key,
+                &key,
+                &features,
+                &scoring_config,
+            )?;
+            // The vector gates are authoritative: weak or dimensionally
+            // incompatible memories cannot enter the agent's context.
+            if !qoin.accepted {
+                continue;
+            }
+            qoin_scores.insert(record.id, qoin);
             let mut tags = std::collections::BTreeSet::new();
             tags.insert(scope_label(record.scope).to_owned());
             tags.insert(sensitivity_label(record.sensitivity).to_owned());
@@ -1885,7 +1939,25 @@ impl MongoMemoryRepository {
             tags: std::collections::BTreeSet::new(),
             dependency_ids: std::collections::BTreeSet::new(),
         };
-        let scores = qkv_attention(&query_vector, &memories)?;
+        let mut scores = qkv_attention(&query_vector, &memories)?;
+        for score in &mut scores {
+            if let Some(qoin) = qoin_scores.get(&score.memory_id) {
+                let semantic_alignment = ((qoin.semantic_alignment + 1.0) * 0.5).clamp(0.0, 1.0);
+                let feature_attention = qoin.feature_score.clamp(0.0, 1.0);
+                // Preserve multi-head QKV ranking while making the internal
+                // Qoin semantic geometry and feature attention materially
+                // affect the final memory ordering.
+                score.total = (0.60 * score.total
+                    + 0.30 * semantic_alignment
+                    + 0.10 * feature_attention)
+                    .clamp(0.0, 1.0);
+            }
+        }
+        scores.sort_by(|left, right| {
+            right.total.total_cmp(&left.total)
+                .then_with(|| right.source_event_sequence.cmp(&left.source_event_sequence))
+                .then_with(|| left.memory_id.as_bytes().cmp(right.memory_id.as_bytes()))
+        });
         let pareto = pareto_select(&scores, &ParetoPolicy::default())?;
         let initial_ids = pareto
             .initial
@@ -1951,6 +2023,7 @@ impl MongoMemoryRepository {
             "utility": item.utility,
             "rank": item.rank,
             "qkv_attention": attention_by_id.get(&item.memory_id).copied().unwrap_or(0.0),
+            "qoin_score": qoin_scores.get(&item.memory_id),
         })).collect::<Vec<_>>();
         let allocation_id = Uuid::new_v4();
         let occurred_at = Utc::now().to_rfc3339();
@@ -1989,6 +2062,10 @@ impl MongoMemoryRepository {
                 "excluded_count": allocation.excluded.len(),
                 "qkv_heads": head_count,
                 "qkv_model_version": query_vector.query.model_version,
+                "qoin_algorithm_version": crate::qoin_algorithm::MEMORY_MODEL_VERSION,
+                "qoin_feature_version": scoring_config.feature_version,
+                "qoin_template_version": scoring_config.template_version,
+                "qoin_scored_memory_count": qoin_scores.len(),
                 "pareto_achieved_coverage": pareto.achieved_coverage,
             }),
         ).await?;
