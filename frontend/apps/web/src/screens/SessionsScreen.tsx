@@ -120,6 +120,63 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => api<Workspace[]>("/api/v1/workspaces") });
   const workspaces = workspacesQuery.data ?? [];
   const [selected, setSelected] = useState<Workspace | null>(null);
+
+  // Workspace event stream: one-use tickets keep Firebase tokens out of WebSocket URLs.
+  useEffect(() => {
+    const workspaceId = selected?.id;
+    if (!workspaceId) return;
+    let stopped = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | undefined;
+    let attempt = 0;
+    const invalidateWorkspace = () => {
+      void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+    };
+    const connect = async () => {
+      if (stopped || document.visibilityState === "hidden") return;
+      try {
+        const ticket = await api<{ ticket: string }>(`/api/v1/workspaces/${workspaceId}/realtime/ticket`, { method: "POST" });
+        if (stopped) return;
+        const base = API_BASE_URL || window.location.origin;
+        const wsBase = base.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
+        socket = new WebSocket(`${wsBase}/api/v1/workspaces/${workspaceId}/realtime?ticket=${encodeURIComponent(ticket.ticket)}`);
+        socket.onopen = () => { attempt = 0; invalidateWorkspace(); };
+        socket.onmessage = event => {
+          try {
+            const message = JSON.parse(String(event.data)) as { kind?: string; workspace_id?: string };
+            if (message.workspace_id === workspaceId || message.kind === "stream.gap") invalidateWorkspace();
+          } catch { invalidateWorkspace(); }
+        };
+        socket.onclose = () => {
+          if (stopped || document.visibilityState === "hidden") return;
+          const delay = Math.min(15000, 500 * (2 ** Math.min(attempt++, 5))) + Math.floor(Math.random() * 300);
+          reconnectTimer = window.setTimeout(() => { void connect(); }, delay);
+        };
+        socket.onerror = () => socket?.close();
+      } catch {
+        if (!stopped) {
+          const delay = Math.min(15000, 700 * (2 ** Math.min(attempt++, 5)));
+          reconnectTimer = window.setTimeout(() => { void connect(); }, delay);
+        }
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        socket?.close();
+      } else if (!socket || socket.readyState === WebSocket.CLOSED) {
+        void connect();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    void connect();
+    return () => {
+      stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [selected?.id, user.uid, queryClient]);
   const agentsQuery = useQuery({ queryKey: queryKeys.agents(user.uid, selected?.id ?? "none"), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${selected!.id}/agents`), enabled: Boolean(selected?.id) });
   const artifactsQuery = useQuery({ queryKey: queryKeys.artifacts(user.uid, selected?.id ?? "none"), queryFn: () => api<Artifact[]>(`/api/v1/workspaces/${selected!.id}/artifacts`), enabled: Boolean(selected?.id) });
   const tasksQuery = useQuery({ queryKey: queryKeys.tasks(user.uid, selected?.id ?? "none"), queryFn: () => api<Task[]>(`/api/v1/workspaces/${selected!.id}/tasks`), enabled: Boolean(selected?.id) });
