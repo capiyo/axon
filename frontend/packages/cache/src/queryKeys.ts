@@ -21,6 +21,7 @@ export const queryKeys = {
   qoinVector: (userId: string, workspaceId: string, symbol: string) => ["qoinVector", userId, workspaceId, symbol] as const,
   qoinMemory: (userId: string, workspaceId: string, chatId: string) => ["qoinMemory", userId, workspaceId, chatId] as const,
   qoinRetrievalTrace: (userId: string, workspaceId: string, chatId: string) => ["qoinRetrievalTrace", userId, workspaceId, chatId] as const,
+  qoinIndexStatus: (userId: string, workspaceId: string, chatId: string, recordId: string) => ["qoinIndexStatus", userId, workspaceId, chatId, recordId] as const,
 } as const;
 
 export type FutureQueryKeys = typeof queryKeys;
