@@ -200,13 +200,31 @@ pub async fn list_providers(
     let blocked_nodes = match &state.task_graph_store {
         Some(store) => store.list_blocked_nodes().await.map_err(|cause| {
             tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-            error(StatusCode::INTERNAL_SERVER_ERROR, "Blocked task nodes could not be loaded.")
+            error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Blocked task nodes could not be loaded.",
+            )
         })?,
         None => Vec::new(),
     };
-    let runtime_ids: std::collections::HashSet<Uuid> = state.provider_runtimes.read().await.keys().copied().collect();
-    let agents = state.agents.read().await.values()
-        .filter(|agent| matches!(&agent.connection_mode, crate::model::ConnectionMode::Configured))
+    let runtime_ids: std::collections::HashSet<Uuid> = state
+        .provider_runtimes
+        .read()
+        .await
+        .keys()
+        .copied()
+        .collect();
+    let agents = state
+        .agents
+        .read()
+        .await
+        .values()
+        .filter(|agent| {
+            matches!(
+                &agent.connection_mode,
+                crate::model::ConnectionMode::Configured
+            )
+        })
         .map(|agent| ProviderAgentStatus {
             id: agent.id,
             provider_id: agent.external_provider_id.clone(),
@@ -241,7 +259,18 @@ pub async fn list_providers(
             .collect(),
         execution_enabled: state.execution_enabled(),
         reason: state.execution_disabled_reason.clone(),
-        configured_agents: state.agents.read().await.values().filter(|agent| matches!(&agent.connection_mode, crate::model::ConnectionMode::Configured)).count(),
+        configured_agents: state
+            .agents
+            .read()
+            .await
+            .values()
+            .filter(|agent| {
+                matches!(
+                    &agent.connection_mode,
+                    crate::model::ConnectionMode::Configured
+                )
+            })
+            .count(),
         active_runtimes: state.provider_runtimes.read().await.len(),
         warnings: state.provider_reload_warnings.read().await.clone(),
         blocked_nodes,
@@ -253,10 +282,15 @@ pub async fn reload_provider_configuration(
     Extension(user): Extension<Arc<AuthenticatedUser>>,
 ) -> AdminResult<Json<crate::provider_pool::ProviderReloadSummary>> {
     require_admin(&user)?;
-    let summary = crate::provider_pool::reload_providers(&state).await.map_err(|cause| {
+    let summary = crate::provider_pool::reload_providers(&state)
+        .await
+        .map_err(|cause| {
             tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-        error(StatusCode::INTERNAL_SERVER_ERROR, "Provider configuration could not be reloaded.")
-    })?;
+            error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Provider configuration could not be reloaded.",
+            )
+        })?;
     crate::resume_pending_task_graphs(state.clone()).await;
     Ok(Json(summary))
 }
@@ -279,9 +313,10 @@ pub async fn create_provider(
             .as_deref()
             .is_some_and(|url| !valid_configured_url(url))
         || input.discovery_enabled && input.model_discovery_url.is_none()
-        || input.api_key_env.as_deref().is_some_and(|name| {
-            !crate::config::is_future_environment_name(name)
-        })
+        || input
+            .api_key_env
+            .as_deref()
+            .is_some_and(|name| !crate::config::is_future_environment_name(name))
         || input.status != "active" && input.status != "disabled"
     {
         return Err(error(
@@ -525,11 +560,20 @@ pub async fn review_candidate(
     let linked_agents: Vec<Agent> = state
         .list_entities(EntityKind::Agent, None)
         .await
-        .map_err(|cause| { tracing::error!(error = %cause, module = module_path!(), "API operation failed"); error(StatusCode::INTERNAL_SERVER_ERROR, "Linked provider agents could not be loaded.") })?
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+            error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Linked provider agents could not be loaded.",
+            )
+        })?
         .into_iter()
         .filter_map(|entity| match entity {
             StoredEntity::Agent(agent)
-                if agent.discovered && agent.registry_model_id == Some(model_id) => Some(agent),
+                if agent.discovered && agent.registry_model_id == Some(model_id) =>
+            {
+                Some(agent)
+            }
             _ => None,
         })
         .collect();
@@ -544,7 +588,7 @@ pub async fn review_candidate(
             .list_entities(EntityKind::Provider, None)
             .await
             .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+                tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Provider terms could not be loaded.",
@@ -562,7 +606,7 @@ pub async fn review_candidate(
             .list_entities(EntityKind::ModelEvaluation, None)
             .await
             .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+                tracing::error!(error = %cause, module = module_path!(), "API operation failed");
                 error(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "Model evaluations could not be loaded.",
@@ -600,7 +644,12 @@ pub async fn review_candidate(
     let mut related_agents = Vec::new();
     let mut updated_agents = Vec::new();
     for mut agent in linked_agents {
-        agent.status = if input.action == "approve" { "active" } else { "disabled" }.into();
+        agent.status = if input.action == "approve" {
+            "active"
+        } else {
+            "disabled"
+        }
+        .into();
         related_agents.push(StoredEntity::Agent(agent.clone()));
         updated_agents.push(agent);
     }

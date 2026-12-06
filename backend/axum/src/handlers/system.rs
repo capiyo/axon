@@ -39,12 +39,9 @@ pub async fn list_audit_events(
             }),
         ));
     }
-    Ok(Json(
-        state
-            .list_audit_events(workspace_id)
-            .await
-            .map_err(|cause| storage_failure("loading audit events", cause))?,
-    ))
+    Ok(Json(state.list_audit_events(workspace_id).await.map_err(
+        |cause| storage_failure("loading audit events", cause),
+    )?))
 }
 
 #[derive(Debug, Serialize)]

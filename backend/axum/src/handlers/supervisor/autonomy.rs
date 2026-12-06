@@ -1,3 +1,23 @@
+pub(super) const CHAT_DELIVERABLE_LIMIT: usize = 60_000;
+
+/// Prefer the complete saved artifact over a short worker summary.
+/// Only the Session copy is bounded; persisted artifacts remain unchanged.
+pub(super) fn deliverable_for_chat(summary: &str, artifact: &str) -> String {
+    let source = if artifact.trim().is_empty() {
+        summary
+    } else {
+        artifact
+    };
+
+    if source.chars().count() <= CHAT_DELIVERABLE_LIMIT {
+        return source.to_owned();
+    }
+
+    let marker = "\n\n[Shortened for chat. The complete artifact remains saved in Future.]";
+    let available = CHAT_DELIVERABLE_LIMIT.saturating_sub(marker.chars().count());
+    let prefix = source.chars().take(available).collect::<String>();
+    format!("{prefix}{marker}")
+}
 // Autonomous driving of supervisor runs.
 //
 // `execute_assigned_run` makes one pass and returns an error on any provider,

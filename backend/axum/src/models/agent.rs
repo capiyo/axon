@@ -60,7 +60,9 @@ pub struct Agent {
     pub data_may_be_trained_on: bool,
 }
 
-fn training_allowed_by_default() -> bool { true }
+fn training_allowed_by_default() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

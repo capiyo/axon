@@ -1,7 +1,9 @@
 //! MongoDB persistence and bounded concurrent dispatch for supervisor task DAGs.
 use crate::{
     mongo_backend::MongoBackend,
-    task_graph::{NodeState, TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor, TaskPrivacy, TaskRole},
+    task_graph::{
+        NodeState, TaskGraph, TaskGraphError, TaskNode, TaskNodeExecutor, TaskPrivacy, TaskRole,
+    },
 };
 use futures_util::StreamExt;
 use mongodb::{
@@ -139,7 +141,9 @@ impl MongoTaskGraphStore {
         Ok(Self { backend })
     }
 
-    pub async fn list_blocked_nodes(&self) -> Result<Vec<BlockedTaskNodeSummary>, TaskGraphStoreError> {
+    pub async fn list_blocked_nodes(
+        &self,
+    ) -> Result<Vec<BlockedTaskNodeSummary>, TaskGraphStoreError> {
         let collection = self
             .backend
             .database()
@@ -152,12 +156,18 @@ impl MongoTaskGraphStore {
             let document = raw?;
             let run_id = Uuid::parse_str(&document.run_id)
                 .map_err(|_| TaskGraphStoreError::InvalidDocument)?;
-            for node in document.nodes.into_iter().filter(|node| node.state == NodeState::BlockedNoEligibleAgent) {
+            for node in document
+                .nodes
+                .into_iter()
+                .filter(|node| node.state == NodeState::BlockedNoEligibleAgent)
+            {
                 blocked.push(BlockedTaskNodeSummary {
                     run_id,
                     node_id: node.id,
                     key: node.key,
-                    reason: node.blocked_reason.unwrap_or_else(|| "blocked_no_eligible_agent".into()),
+                    reason: node
+                        .blocked_reason
+                        .unwrap_or_else(|| "blocked_no_eligible_agent".into()),
                     role: node.role,
                     privacy: node.privacy,
                 });
@@ -475,7 +485,9 @@ impl MongoTaskGraphStore {
         let mut unblocked = false;
         let mut preselected_agents = HashMap::new();
         for node_id in blocked_ids {
-            let node = graph.nodes.get(&node_id)
+            let node = graph
+                .nodes
+                .get(&node_id)
                 .ok_or(TaskGraphStoreError::InvalidDocument)?;
             if let Ok(agent_id) = executor.select_agent(node).await {
                 graph.unblock_agent_eligible_node(node_id)?;

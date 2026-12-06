@@ -1,8 +1,8 @@
+pub use crate::model_registry::TaskLevel;
 use crate::{
     model_registry::{AssignmentDecision, AssignmentProfile},
     task_graph::{PlannerTaskNode, SpecialistRole, TaskGraph},
 };
-pub use crate::model_registry::TaskLevel;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -246,7 +246,6 @@ pub struct EvidenceReference {
     pub observation: String,
 }
 
-
 /// A criterion verdict is fail-closed: missing or unverifiable evidence cannot
 /// be treated as a pass.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -465,7 +464,9 @@ pub enum SupervisorError {
     MissingContract,
     #[error("the shared contract is immutable once installed or worker execution begins")]
     ContractImmutable,
-    #[error("contract conflict resolution requires a different model from all discussion participants")]
+    #[error(
+        "contract conflict resolution requires a different model from all discussion participants"
+    )]
     ArbiterMustBeIndependent,
     #[error("the arbiter must resolve every open contract conflict with a rationale")]
     IncompleteConflictResolution,
@@ -616,8 +617,10 @@ impl SupervisorRun {
         &mut self,
         nodes: Vec<PlannerTaskNode>,
     ) -> Result<(), SupervisorError> {
-        if !matches!(self.status, SupervisorRunStatus::Discussing | SupervisorRunStatus::ReadyForWorkers)
-            || self.contract.is_some()
+        if !matches!(
+            self.status,
+            SupervisorRunStatus::Discussing | SupervisorRunStatus::ReadyForWorkers
+        ) || self.contract.is_some()
             || !self.worker_results.is_empty()
             || nodes.is_empty()
             || nodes.len() > crate::task_graph::DEFAULT_MAX_NODES
@@ -656,7 +659,11 @@ impl SupervisorRun {
             return Err(SupervisorError::InvalidDiscussionProposal);
         }
 
-        let Some(node) = self.planned_nodes.iter().find(|node| node.id == proposal.node_id) else {
+        let Some(node) = self
+            .planned_nodes
+            .iter()
+            .find(|node| node.id == proposal.node_id)
+        else {
             return Err(SupervisorError::InvalidDiscussionProposal);
         };
         if node.specialist_role != proposal.specialist_role {
@@ -736,7 +743,11 @@ impl SupervisorRun {
             return Err(SupervisorError::ArbiterMustBeIndependent);
         }
 
-        let expected = draft.open_conflicts.iter().cloned().collect::<BTreeSet<_>>();
+        let expected = draft
+            .open_conflicts
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>();
         let mut actual = BTreeSet::new();
         if resolutions.iter().any(|resolution| {
             resolution.decided_by_model_id != arbiter_model_id
@@ -902,25 +913,46 @@ impl SupervisorRun {
             if !seen_nodes.insert(verdict.node_id) {
                 return Err(SupervisorError::InvalidDeliverableVerdict);
             }
-            let planned = self.planned_nodes.iter()
+            let planned = self
+                .planned_nodes
+                .iter()
                 .find(|node| node.id == verdict.node_id)
                 .ok_or(SupervisorError::InvalidDeliverableVerdict)?;
-            let deliverable = planned.deliverable.as_ref()
+            let deliverable = planned
+                .deliverable
+                .as_ref()
                 .ok_or(SupervisorError::InvalidDeliverableVerdict)?;
             if deliverable.key != verdict.deliverable_key
                 || verdict.artifact_id.trim().is_empty()
-                || !self.worker_results.iter().any(|result| result.artifact_ids.iter().any(|id| id == &verdict.artifact_id))
+                || !self.worker_results.iter().any(|result| {
+                    result
+                        .artifact_ids
+                        .iter()
+                        .any(|id| id == &verdict.artifact_id)
+                })
             {
                 return Err(SupervisorError::InvalidDeliverableVerdict);
             }
-            let expected = deliverable.acceptance_criteria.iter().collect::<BTreeSet<_>>();
-            let actual = verdict.criteria.iter().map(|item| &item.criterion).collect::<BTreeSet<_>>();
+            let expected = deliverable
+                .acceptance_criteria
+                .iter()
+                .collect::<BTreeSet<_>>();
+            let actual = verdict
+                .criteria
+                .iter()
+                .map(|item| &item.criterion)
+                .collect::<BTreeSet<_>>();
             if expected.len() != deliverable.acceptance_criteria.len()
                 || actual.len() != verdict.criteria.len()
                 || expected != actual
-                || verdict.criteria.iter().any(|item| item.criterion.trim().is_empty()
-                    || item.evidence.is_empty()
-                    || item.evidence.iter().any(|evidence| evidence.source.trim().is_empty() || evidence.observation.trim().is_empty()))
+                || verdict.criteria.iter().any(|item| {
+                    item.criterion.trim().is_empty()
+                        || item.evidence.is_empty()
+                        || item.evidence.iter().any(|evidence| {
+                            evidence.source.trim().is_empty()
+                                || evidence.observation.trim().is_empty()
+                        })
+                })
             {
                 return Err(SupervisorError::InvalidDeliverableVerdict);
             }
@@ -960,7 +992,11 @@ impl SupervisorRun {
         to_node: Uuid,
         reason: &str,
     ) -> Result<(), SupervisorError> {
-        let reason: String = reason.trim().chars().take(MAX_CHANGE_REQUEST_REASON_CHARS).collect();
+        let reason: String = reason
+            .trim()
+            .chars()
+            .take(MAX_CHANGE_REQUEST_REASON_CHARS)
+            .collect();
         let from = self.planned_nodes.iter().find(|node| node.id == from_node);
         let upstream_ok = from.is_some_and(|node| node.dependencies.contains(&to_node))
             && self.planned_nodes.iter().any(|node| node.id == to_node);
@@ -1012,7 +1048,8 @@ impl SupervisorRun {
         }
         self.supervisor_debate.push(turn);
         self.supervisor_debate.sort_by(|left, right| {
-            left.round.cmp(&right.round)
+            left.round
+                .cmp(&right.round)
                 .then_with(|| left.supervisor_id.cmp(&right.supervisor_id))
         });
         self.touch();
@@ -1067,13 +1104,20 @@ impl SupervisorRun {
             required_supervisors,
         )?;
         self.reviews = reviews;
-        let deliverable_failures = self.deliverable_verdicts.iter().flat_map(|verdict| {
-            verdict.criteria.iter().filter_map(move |criterion| {
-                (criterion.status != CriterionVerdictStatus::Met).then(|| {
-                    format!("{}: {} — {:?}", verdict.deliverable_key, criterion.criterion, criterion.status)
+        let deliverable_failures = self
+            .deliverable_verdicts
+            .iter()
+            .flat_map(|verdict| {
+                verdict.criteria.iter().filter_map(move |criterion| {
+                    (criterion.status != CriterionVerdictStatus::Met).then(|| {
+                        format!(
+                            "{}: {} — {:?}",
+                            verdict.deliverable_key, criterion.criterion, criterion.status
+                        )
+                    })
                 })
             })
-        }).collect::<Vec<_>>();
+            .collect::<Vec<_>>();
         if !deliverable_failures.is_empty() {
             for reason in &deliverable_failures {
                 if !decision.reasons.contains(reason) {
@@ -1090,15 +1134,19 @@ impl SupervisorRun {
         }
         self.needs_human_report = (decision.outcome == SupervisionOutcome::Failed
             && !self.deliverable_verdicts.is_empty())
-            .then(|| format!(
+        .then(|| {
+            format!(
                 "Human review required after {} repair rounds. {}",
                 self.repair_rounds_used,
                 decision.reasons.join("; ")
-            ));
+            )
+        });
         self.status = match decision.outcome {
             SupervisionOutcome::Accepted => SupervisorRunStatus::Accepted,
             SupervisionOutcome::RepairRequired => SupervisorRunStatus::RepairRequired,
-            SupervisionOutcome::Failed if !self.needs_human_report.is_none() => SupervisorRunStatus::NeedsHuman,
+            SupervisionOutcome::Failed if !self.needs_human_report.is_none() => {
+                SupervisorRunStatus::NeedsHuman
+            }
             SupervisionOutcome::Failed => SupervisorRunStatus::Failed,
         };
         self.decision = Some(decision.clone());
@@ -1126,9 +1174,14 @@ impl SupervisorRun {
             // Legacy/manual runs do not have node-scoped verdicts.
             self.worker_results.clear();
         } else {
-            let targets = self.repair_target_node_ids.iter().copied().collect::<BTreeSet<_>>();
+            let targets = self
+                .repair_target_node_ids
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>();
             self.worker_results.retain(|result| {
-                Uuid::parse_str(&result.worker_id).map_or(true, |node_id| !targets.contains(&node_id))
+                Uuid::parse_str(&result.worker_id)
+                    .map_or(true, |node_id| !targets.contains(&node_id))
             });
         }
         self.deterministic_checks.clear();
@@ -1152,9 +1205,7 @@ fn bounded_text(value: &str, maximum: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= maximum
 }
 
-fn validate_discussion_proposal(
-    proposal: &DiscussionProposal,
-) -> Result<(), SupervisorError> {
+fn validate_discussion_proposal(proposal: &DiscussionProposal) -> Result<(), SupervisorError> {
     let valid_list = |values: &[String]| {
         values.len() <= 64 && values.iter().all(|value| bounded_text(value, 512))
     };
@@ -1182,7 +1233,10 @@ fn validate_discussion_proposal(
             .unwrap_or(usize::MAX);
         if !bounded_text(&endpoint.key, 100)
             || !bounded_text(&endpoint.method, 12)
-            || !endpoint.method.bytes().all(|byte| byte.is_ascii_alphabetic())
+            || !endpoint
+                .method
+                .bytes()
+                .all(|byte| byte.is_ascii_alphabetic())
             || !endpoint.path.starts_with('/')
             || endpoint.path.len() > 200
             || endpoint.owner_role != proposal.specialist_role
@@ -1210,10 +1264,7 @@ fn validate_discussion_proposal(
 
 /// Merge one complete round in stable node/key order. Conflicts are explicit
 /// identifiers so a later independent arbiter can resolve every one.
-fn merge_discussion_round(
-    proposals: &[DiscussionProposal],
-    round: u8,
-) -> ContractDraft {
+fn merge_discussion_round(proposals: &[DiscussionProposal], round: u8) -> ContractDraft {
     let mut round_proposals = proposals
         .iter()
         .filter(|proposal| proposal.round == round)
@@ -1258,7 +1309,9 @@ fn merge_discussion_round(
         }
 
         for mut schema in proposal.data_schema {
-            schema.fields.sort_by(|left, right| left.name.cmp(&right.name));
+            schema
+                .fields
+                .sort_by(|left, right| left.name.cmp(&right.name));
             if let Some(existing) = schemas.get(&schema.name) {
                 if existing != &schema {
                     conflicts.insert(format!("schema:{}", schema.name));
@@ -1628,8 +1681,22 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        assert!(run.submit_review(review_for_check("supervisor-a", SupervisorVerdict::Approve, "format")).unwrap().is_none());
-        let decision = run.submit_review(review_for_check("supervisor-b", SupervisorVerdict::Approve, "format")).unwrap().unwrap();
+        assert!(run
+            .submit_review(review_for_check(
+                "supervisor-a",
+                SupervisorVerdict::Approve,
+                "format"
+            ))
+            .unwrap()
+            .is_none());
+        let decision = run
+            .submit_review(review_for_check(
+                "supervisor-b",
+                SupervisorVerdict::Approve,
+                "format",
+            ))
+            .unwrap()
+            .unwrap();
         assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
         assert_eq!(run.reviews.len(), REQUIRED_SUPERVISOR_COUNT);
     }
@@ -1653,15 +1720,28 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        run.submit_review(review_for_check("supervisor-a", SupervisorVerdict::Approve, "format")).unwrap();
-        let decision = run.submit_review(review_for_check("supervisor-b", SupervisorVerdict::Approve, "format")).unwrap().unwrap();
+        run.submit_review(review_for_check(
+            "supervisor-a",
+            SupervisorVerdict::Approve,
+            "format",
+        ))
+        .unwrap();
+        let decision = run
+            .submit_review(review_for_check(
+                "supervisor-b",
+                SupervisorVerdict::Approve,
+                "format",
+            ))
+            .unwrap()
+            .unwrap();
         assert_eq!(decision.outcome, SupervisionOutcome::RepairRequired);
     }
 
     #[test]
     fn two_supervisor_debate_turns_are_checkpointed_once_per_round() {
         let mut run =
-            SupervisorRun::new(Uuid::new_v4(), "Debate".into(), "Review the result".into()).unwrap();
+            SupervisorRun::new(Uuid::new_v4(), "Debate".into(), "Review the result".into())
+                .unwrap();
         run.assignment_level = Some(TaskLevel::Normal);
         run.status = SupervisorRunStatus::AwaitingReviews;
         let make_turn = |round, supervisor_id: &str| SupervisorDebateTurn {
@@ -1671,14 +1751,32 @@ mod tests {
             response: format!("Round {round} assessment from {supervisor_id}"),
             created_at: Utc::now(),
         };
-        run.record_supervisor_debate_turn(make_turn(1, "supervisor-a")).unwrap();
-        assert!(run.record_supervisor_debate_turn(make_turn(1, "supervisor-a")).is_err());
-        run.record_supervisor_debate_turn(make_turn(1, "supervisor-b")).unwrap();
-        run.record_supervisor_debate_turn(make_turn(2, "supervisor-a")).unwrap();
-        run.record_supervisor_debate_turn(make_turn(2, "supervisor-b")).unwrap();
+        run.record_supervisor_debate_turn(make_turn(1, "supervisor-a"))
+            .unwrap();
+        assert!(run
+            .record_supervisor_debate_turn(make_turn(1, "supervisor-a"))
+            .is_err());
+        run.record_supervisor_debate_turn(make_turn(1, "supervisor-b"))
+            .unwrap();
+        run.record_supervisor_debate_turn(make_turn(2, "supervisor-a"))
+            .unwrap();
+        run.record_supervisor_debate_turn(make_turn(2, "supervisor-b"))
+            .unwrap();
         assert_eq!(run.supervisor_debate.len(), 4);
-        assert_eq!(run.supervisor_debate.iter().filter(|turn| turn.round == 1).count(), 2);
-        assert_eq!(run.supervisor_debate.iter().filter(|turn| turn.round == 2).count(), 2);
+        assert_eq!(
+            run.supervisor_debate
+                .iter()
+                .filter(|turn| turn.round == 1)
+                .count(),
+            2
+        );
+        assert_eq!(
+            run.supervisor_debate
+                .iter()
+                .filter(|turn| turn.round == 2)
+                .count(),
+            2
+        );
     }
 
     #[test]
@@ -1837,7 +1935,12 @@ mod tests {
     }
 
     fn specialist_verdict_run() -> (SupervisorRun, Uuid, Uuid) {
-        let mut run = SupervisorRun::new(Uuid::new_v4(), "Ecommerce".into(), "Build an ecommerce site".into()).unwrap();
+        let mut run = SupervisorRun::new(
+            Uuid::new_v4(),
+            "Ecommerce".into(),
+            "Build an ecommerce site".into(),
+        )
+        .unwrap();
         let node_id = Uuid::new_v4();
         let artifact_id = Uuid::new_v4();
         run.status = SupervisorRunStatus::AwaitingReviews;
@@ -1850,7 +1953,10 @@ mod tests {
             deliverable: Some(crate::task_graph::Deliverable {
                 key: "api".into(),
                 summary: "API".into(),
-                acceptance_criteria: vec!["Routes are authenticated".into(), "Errors use the shared shape".into()],
+                acceptance_criteria: vec![
+                    "Routes are authenticated".into(),
+                    "Errors use the shared shape".into(),
+                ],
                 owner_role: crate::task_graph::SpecialistRole::Backend,
             }),
             required_skills: vec![],
@@ -1881,12 +1987,17 @@ mod tests {
             evidence: vec![EvidenceReference {
                 check_id: "artifact-exists".into(),
                 source: "axon://artifact-verifier".into(),
-                observation: "The independent deliverable and deterministic evidence were reviewed.".into(),
+                observation:
+                    "The independent deliverable and deterministic evidence were reviewed.".into(),
             }],
         }
     }
 
-    fn specialist_verdict(node_id: Uuid, artifact_id: Uuid, status: CriterionVerdictStatus) -> Vec<DeliverableVerdict> {
+    fn specialist_verdict(
+        node_id: Uuid,
+        artifact_id: Uuid,
+        status: CriterionVerdictStatus,
+    ) -> Vec<DeliverableVerdict> {
         vec![DeliverableVerdict {
             node_id,
             deliverable_key: "api".into(),
@@ -1920,13 +2031,29 @@ mod tests {
         run.record_deliverable_verdicts(
             specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::NotMet),
             true,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        assert!(run.submit_review(specialist_supervisor_review("supervisor-a", SupervisorVerdict::Approve)).unwrap().is_none());
-        let decision = run.submit_review(specialist_supervisor_review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        assert!(run
+            .submit_review(specialist_supervisor_review(
+                "supervisor-a",
+                SupervisorVerdict::Approve
+            ))
+            .unwrap()
+            .is_none());
+        let decision = run
+            .submit_review(specialist_supervisor_review(
+                "supervisor-b",
+                SupervisorVerdict::Approve,
+            ))
+            .unwrap()
+            .unwrap();
         assert_eq!(decision.outcome, SupervisionOutcome::RepairRequired);
         assert_eq!(run.repair_target_node_ids, vec![node_id]);
-        assert!(decision.reasons.iter().any(|reason| reason.contains("Routes are authenticated")));
+        assert!(decision
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("Routes are authenticated")));
     }
 
     #[test]
@@ -1944,12 +2071,26 @@ mod tests {
         run.record_deliverable_verdicts(
             specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Unverifiable),
             true,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        run.submit_review(specialist_supervisor_review("supervisor-a", SupervisorVerdict::Approve)).unwrap();
-        let decision = run.submit_review(specialist_supervisor_review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        run.submit_review(specialist_supervisor_review(
+            "supervisor-a",
+            SupervisorVerdict::Approve,
+        ))
+        .unwrap();
+        let decision = run
+            .submit_review(specialist_supervisor_review(
+                "supervisor-b",
+                SupervisorVerdict::Approve,
+            ))
+            .unwrap()
+            .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::NeedsHuman);
-        assert!(run.needs_human_report.as_deref().is_some_and(|report| report.contains("Human review required")));
+        assert!(run
+            .needs_human_report
+            .as_deref()
+            .is_some_and(|report| report.contains("Human review required")));
         assert_eq!(decision.outcome, SupervisionOutcome::Failed);
     }
 
@@ -1959,14 +2100,24 @@ mod tests {
         run.record_deliverable_verdicts(
             specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Met),
             true,
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        run.submit_review(specialist_supervisor_review("supervisor-a", SupervisorVerdict::Approve)).unwrap();
-        let decision = run.submit_review(specialist_supervisor_review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        run.submit_review(specialist_supervisor_review(
+            "supervisor-a",
+            SupervisorVerdict::Approve,
+        ))
+        .unwrap();
+        let decision = run
+            .submit_review(specialist_supervisor_review(
+                "supervisor-b",
+                SupervisorVerdict::Approve,
+            ))
+            .unwrap()
+            .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::Accepted);
         assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
     }
-
 }
 
 #[cfg(test)]
@@ -1979,7 +2130,11 @@ mod retrieval_trace_tests {
             agent_id: Uuid::new_v4(),
             stage: stage.into(),
             query_hash: RetrievalTrace::hash_query("build checkout"),
-            sources: vec![RetrievalTraceSource { kind: "chat_history".into(), id: "c1".into(), weight_milli: 500 }],
+            sources: vec![RetrievalTraceSource {
+                kind: "chat_history".into(),
+                id: "c1".into(),
+                weight_milli: 500,
+            }],
             links_followed: 1,
             budget_chars: 6_000,
             used_chars: 120,
@@ -2025,21 +2180,40 @@ mod change_request_tests {
     #[test]
     fn downstream_node_can_only_ask_its_own_upstream_dependency() {
         let (mut run, frontend, backend) = run_with_edge();
-        assert!(run.open_change_request(frontend, backend, "  orders endpoint lacks sku  ").is_ok());
+        assert!(run
+            .open_change_request(frontend, backend, "  orders endpoint lacks sku  ")
+            .is_ok());
         assert_eq!(run.change_requests[0].reason, "orders endpoint lacks sku");
         // Reverse direction, unknown nodes and empty reasons are rejected.
-        assert_eq!(run.open_change_request(backend, frontend, "x"), Err(SupervisorError::InvalidChangeRequest));
-        assert_eq!(run.open_change_request(frontend, Uuid::new_v4(), "x"), Err(SupervisorError::InvalidChangeRequest));
-        assert_eq!(run.open_change_request(frontend, backend, "   "), Err(SupervisorError::InvalidChangeRequest));
+        assert_eq!(
+            run.open_change_request(backend, frontend, "x"),
+            Err(SupervisorError::InvalidChangeRequest)
+        );
+        assert_eq!(
+            run.open_change_request(frontend, Uuid::new_v4(), "x"),
+            Err(SupervisorError::InvalidChangeRequest)
+        );
+        assert_eq!(
+            run.open_change_request(frontend, backend, "   "),
+            Err(SupervisorError::InvalidChangeRequest)
+        );
     }
 
     #[test]
     fn requests_are_capped_per_edge_and_per_run_and_reasons_are_clipped() {
         let (mut run, frontend, backend) = run_with_edge();
-        run.open_change_request(frontend, backend, &"x".repeat(5_000)).unwrap();
-        assert_eq!(run.change_requests[0].reason.chars().count(), MAX_CHANGE_REQUEST_REASON_CHARS);
-        run.open_change_request(frontend, backend, "second").unwrap();
-        assert_eq!(run.open_change_request(frontend, backend, "third"), Err(SupervisorError::ChangeRequestLimit));
+        run.open_change_request(frontend, backend, &"x".repeat(5_000))
+            .unwrap();
+        assert_eq!(
+            run.change_requests[0].reason.chars().count(),
+            MAX_CHANGE_REQUEST_REASON_CHARS
+        );
+        run.open_change_request(frontend, backend, "second")
+            .unwrap();
+        assert_eq!(
+            run.open_change_request(frontend, backend, "third"),
+            Err(SupervisorError::ChangeRequestLimit)
+        );
 
         // Run-wide cap across several edges.
         let mut run = SupervisorRun::new(Uuid::new_v4(), "T".into(), "O".into()).unwrap();
@@ -2058,6 +2232,9 @@ mod change_request_tests {
             run.open_change_request(*id, up, "b").unwrap();
         }
         assert_eq!(run.change_requests.len(), MAX_CHANGE_REQUESTS_PER_RUN);
-        assert_eq!(run.open_change_request(ids[3], up, "c"), Err(SupervisorError::ChangeRequestLimit));
+        assert_eq!(
+            run.open_change_request(ids[3], up, "c"),
+            Err(SupervisorError::ChangeRequestLimit)
+        );
     }
 }

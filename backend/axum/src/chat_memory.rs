@@ -62,7 +62,12 @@ pub struct MessageAuthor {
 impl MessageAuthor {
     /// Idempotency key: one message per (run, node, stage).
     pub fn key(&self) -> String {
-        format!("{}:{}:{}", self.run_id, self.node_id.as_deref().unwrap_or("-"), self.stage)
+        format!(
+            "{}:{}:{}",
+            self.run_id,
+            self.node_id.as_deref().unwrap_or("-"),
+            self.stage
+        )
     }
 
     /// Bound lengths and accept only https avatars, so stored identity can
@@ -434,20 +439,26 @@ impl ChatMemoryStore {
     }
 
     pub async fn ensure_supervisor_memory_indexes(&self) -> Result<(), ChatMemoryError> {
-        let collection = self.backend.collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items");
-        collection.create_index(
-            IndexModel::builder()
-                .keys(doc! { "id": 1 })
-                .options(IndexOptions::builder().unique(true).build())
-                .build(),
-            None,
-        ).await?;
-        collection.create_index(
-            IndexModel::builder()
-                .keys(doc! { "created_at": 1, "id": 1 })
-                .build(),
-            None,
-        ).await?;
+        let collection = self
+            .backend
+            .collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items");
+        collection
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! { "id": 1 })
+                    .options(IndexOptions::builder().unique(true).build())
+                    .build(),
+                None,
+            )
+            .await?;
+        collection
+            .create_index(
+                IndexModel::builder()
+                    .keys(doc! { "created_at": 1, "id": 1 })
+                    .build(),
+                None,
+            )
+            .await?;
         Ok(())
     }
 
@@ -484,16 +495,30 @@ impl ChatMemoryStore {
         {
             return Err(ChatMemoryError::InvalidSupervisorMemoryItem);
         }
-        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
             return Ok(None);
         }
 
         let id = supervisor_memory_item_id(run_id, source_kind, source_id);
         let content_hash = supervisor_memory_content_hash(&content);
-        let collection = self.backend.collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items");
-        if let Some(existing) = collection.find_one(doc! { "id": id.to_string() }, None).await? {
+        let collection = self
+            .backend
+            .collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items");
+        if let Some(existing) = collection
+            .find_one(doc! { "id": id.to_string() }, None)
+            .await?
+        {
             let scope = SupervisorMemoryIndexScope {
-                workspace_id, owner_id, chat_id, run_id, source_id, source_kind,
+                workspace_id,
+                owner_id,
+                chat_id,
+                run_id,
+                source_id,
+                source_kind,
                 content_hash: &content_hash,
             };
             if supervisor_memory_item_is_current(&existing, &scope) {
@@ -509,17 +534,21 @@ impl ChatMemoryStore {
                 return Ok(None);
             }
             let now = Utc::now();
-            collection.update_one(
-                doc! { "id": id.to_string() },
-                doc! { "$set": {
-                    "content": &content,
-                    "content_hash": &content_hash,
-                    "created_at": now.to_rfc3339(),
-                    "index_status": "pending"
-                }},
-                None,
-            ).await?;
-            return Ok(collection.find_one(doc! { "id": id.to_string() }, None).await?
+            collection
+                .update_one(
+                    doc! { "id": id.to_string() },
+                    doc! { "$set": {
+                        "content": &content,
+                        "content_hash": &content_hash,
+                        "created_at": now.to_rfc3339(),
+                        "index_status": "pending"
+                    }},
+                    None,
+                )
+                .await?;
+            return Ok(collection
+                .find_one(doc! { "id": id.to_string() }, None)
+                .await?
                 .and_then(supervisor_memory_item_from_document));
         }
 
@@ -537,12 +566,18 @@ impl ChatMemoryStore {
             created_at: now.to_rfc3339(),
             index_status: "pending".to_owned(),
         };
-        collection.replace_one(
-            doc! { "id": id.to_string() },
-            document,
-            mongodb::options::ReplaceOptions::builder().upsert(true).build(),
-        ).await?;
-        Ok(collection.find_one(doc! { "id": id.to_string() }, None).await?
+        collection
+            .replace_one(
+                doc! { "id": id.to_string() },
+                document,
+                mongodb::options::ReplaceOptions::builder()
+                    .upsert(true)
+                    .build(),
+            )
+            .await?;
+        Ok(collection
+            .find_one(doc! { "id": id.to_string() }, None)
+            .await?
             .and_then(supervisor_memory_item_from_document))
     }
 
@@ -551,7 +586,8 @@ impl ChatMemoryStore {
         offset: u64,
         limit: i64,
     ) -> Result<Vec<SupervisorMemoryIndexItem>, ChatMemoryError> {
-        let mut cursor = self.backend
+        let mut cursor = self
+            .backend
             .collection::<SupervisorMemoryIndexDocument>("supervisor_memory_items")
             .find(
                 doc! {},
@@ -560,7 +596,8 @@ impl ChatMemoryStore {
                     .skip(Some(offset))
                     .limit(Some(limit.clamp(1, 500)))
                     .build(),
-            ).await?;
+            )
+            .await?;
         let mut items = Vec::new();
         while let Some(document) = cursor.try_next().await? {
             if let Some(item) = supervisor_memory_item_from_document(document) {
@@ -582,21 +619,28 @@ impl ChatMemoryStore {
         if !["pending", "indexed", "failed"].contains(&status) {
             return Ok(false);
         }
-        if self.chat_for_owner(workspace_id, chat_id, owner_id).await?.is_none() {
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
             return Ok(false);
         }
-        let result = self.backend.update_one(
-            "supervisor_memory_items",
-            doc! {
-                "id": item_id.to_string(),
-                "workspace_id": workspace_id.to_string(),
-                "owner_id": owner_id.to_string(),
-                "chat_id": chat_id.to_string(),
-                "run_id": run_id.to_string(),
-            },
-            doc! { "$set": { "index_status": status } },
-            false,
-        ).await?;
+        let result = self
+            .backend
+            .update_one(
+                "supervisor_memory_items",
+                doc! {
+                    "id": item_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                    "chat_id": chat_id.to_string(),
+                    "run_id": run_id.to_string(),
+                },
+                doc! { "$set": { "index_status": status } },
+                false,
+            )
+            .await?;
         Ok(result.matched_count > 0)
     }
 
@@ -1046,7 +1090,7 @@ impl ChatMemoryStore {
                 answered_by: Some("Future".into()),
                 source_run_id: Some(run_id),
                 index_status: default_index_status(),
-            author: None,
+                author: None,
             }));
         }
 
@@ -1330,14 +1374,19 @@ impl ChatMemoryStore {
                 .map_err(|_| ChatMemoryError::InvalidTrace)?,
             task_id: Uuid::parse_str(&document.task_id)
                 .map_err(|_| ChatMemoryError::InvalidTrace)?,
-            source_chat_id: document.source_chat_id
+            source_chat_id: document
+                .source_chat_id
                 .map(|id| Uuid::parse_str(&id))
                 .transpose()
                 .map_err(|_| ChatMemoryError::InvalidTrace)?,
             prompt_fingerprint: document.prompt_fingerprint,
             created_at: parse_time(&document.created_at),
             memories: serde_json::from_str(&document.memories_json)?,
-            followed_links: if document.followed_links_json.is_empty() { Vec::new() } else { serde_json::from_str(&document.followed_links_json)? },
+            followed_links: if document.followed_links_json.is_empty() {
+                Vec::new()
+            } else {
+                serde_json::from_str(&document.followed_links_json)?
+            },
         }))
     }
 
@@ -1477,7 +1526,6 @@ impl ChatMemoryStore {
     }
 }
 
-
 #[cfg(test)]
 mod retrieval_trace_scope_tests {
     use super::*;
@@ -1488,14 +1536,25 @@ mod retrieval_trace_scope_tests {
         let task = Uuid::new_v4();
         let requester = Uuid::new_v4();
         let expected = task_trace_scope_filter(workspace, task, requester);
-        assert_eq!(expected.get_str("workspace_id").unwrap(), workspace.to_string());
+        assert_eq!(
+            expected.get_str("workspace_id").unwrap(),
+            workspace.to_string()
+        );
         assert_eq!(expected.get_str("task_id").unwrap(), task.to_string());
-        assert_eq!(expected.get_str("requester_user_id").unwrap(), requester.to_string());
-        assert_ne!(expected, task_trace_scope_filter(Uuid::new_v4(), task, requester));
-        assert_ne!(expected, task_trace_scope_filter(workspace, task, Uuid::new_v4()));
+        assert_eq!(
+            expected.get_str("requester_user_id").unwrap(),
+            requester.to_string()
+        );
+        assert_ne!(
+            expected,
+            task_trace_scope_filter(Uuid::new_v4(), task, requester)
+        );
+        assert_ne!(
+            expected,
+            task_trace_scope_filter(workspace, task, Uuid::new_v4())
+        );
     }
 }
-
 
 #[cfg(test)]
 mod supervisor_memory_index_tests {
@@ -1535,20 +1594,31 @@ mod supervisor_memory_index_tests {
         };
 
         let scope = SupervisorMemoryIndexScope {
-            workspace_id, owner_id, chat_id, run_id, source_id,
-            source_kind: "supervisor_output", content_hash: &content_hash,
+            workspace_id,
+            owner_id,
+            chat_id,
+            run_id,
+            source_id,
+            source_kind: "supervisor_output",
+            content_hash: &content_hash,
         };
         assert!(supervisor_memory_item_is_current(&document, &scope));
         let changed_scope = SupervisorMemoryIndexScope {
             content_hash: &supervisor_memory_content_hash("corrected output"),
             ..scope
         };
-        assert!(!supervisor_memory_item_is_current(&document, &changed_scope));
+        assert!(!supervisor_memory_item_is_current(
+            &document,
+            &changed_scope
+        ));
         let other_owner_scope = SupervisorMemoryIndexScope {
             owner_id: Uuid::new_v4(),
             ..scope
         };
-        assert!(!supervisor_memory_item_is_current(&document, &other_owner_scope));
+        assert!(!supervisor_memory_item_is_current(
+            &document,
+            &other_owner_scope
+        ));
     }
 }
 
@@ -1570,20 +1640,45 @@ mod message_author_tests {
 
     #[test]
     fn key_is_unique_per_run_node_and_stage() {
-        assert_eq!(author(None, Some("n1"), "deliverable").key(), "r1:n1:deliverable");
-        assert_eq!(author(None, None, "debate_round_1_a").key(), "r1:-:debate_round_1_a");
-        assert_ne!(author(None, Some("n1"), "a").key(), author(None, Some("n2"), "a").key());
+        assert_eq!(
+            author(None, Some("n1"), "deliverable").key(),
+            "r1:n1:deliverable"
+        );
+        assert_eq!(
+            author(None, None, "debate_round_1_a").key(),
+            "r1:-:debate_round_1_a"
+        );
+        assert_ne!(
+            author(None, Some("n1"), "a").key(),
+            author(None, Some("n2"), "a").key()
+        );
     }
 
     #[test]
     fn sanitize_trims_clips_and_allows_only_https_avatars() {
         let ok = author(Some("https://cdn.example.com/a.png"), None, "s").sanitized();
         assert_eq!(ok.display_name, "Backend Agent");
-        assert_eq!(ok.avatar_url.as_deref(), Some("https://cdn.example.com/a.png"));
-        for bad in ["http://x/a.png", "javascript:alert(1)", "data:image/png;base64,AA", "https://x/a b.png"] {
-            assert_eq!(author(Some(bad), None, "s").sanitized().avatar_url, None, "{bad}");
+        assert_eq!(
+            ok.avatar_url.as_deref(),
+            Some("https://cdn.example.com/a.png")
+        );
+        for bad in [
+            "http://x/a.png",
+            "javascript:alert(1)",
+            "data:image/png;base64,AA",
+            "https://x/a b.png",
+        ] {
+            assert_eq!(
+                author(Some(bad), None, "s").sanitized().avatar_url,
+                None,
+                "{bad}"
+            );
         }
-        let long = MessageAuthor { display_name: "x".repeat(500), ..author(None, None, "s") }.sanitized();
+        let long = MessageAuthor {
+            display_name: "x".repeat(500),
+            ..author(None, None, "s")
+        }
+        .sanitized();
         assert_eq!(long.display_name.chars().count(), 80);
     }
 }

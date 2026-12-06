@@ -11,7 +11,6 @@ use crate::{
     memory_architecture::MemoryEpochCoordinator,
     memory_documents::MemoryDocumentRepository,
     memory_intelligence::QoinScoringConfig,
-    qoin_algorithm::QoinMemoryScoringConfig,
     memory_outbox::MemoryOutbox,
     memory_vector_provider::MemoryVectorProvider,
     model::{
@@ -19,6 +18,7 @@ use crate::{
         WorkspaceMembership,
     },
     model_registry::{DeterministicModelAssigner, ModelAssigner},
+    qoin_algorithm::QoinMemoryScoringConfig,
     robotics::TelemetryEvent,
     storage::{
         mongo_entities::MongoEntityRepository, AgentCredentialIdentity, EntityKind,
@@ -64,7 +64,8 @@ pub struct AppState {
     pub provider_cooldown_seconds: Arc<RwLock<u64>>,
     pub provider_parallel_limits: Arc<RwLock<HashMap<String, Arc<tokio::sync::Semaphore>>>>,
     /// Process-local minute windows; daily counters remain durable in MongoDB.
-    pub provider_minute_usage: Arc<tokio::sync::Mutex<HashMap<Uuid, crate::provider_pool::ProviderMinuteUsage>>>,
+    pub provider_minute_usage:
+        Arc<tokio::sync::Mutex<HashMap<Uuid, crate::provider_pool::ProviderMinuteUsage>>>,
     /// Selection counts used to spread concurrent work across providers.
     pub provider_selection_counts: Arc<RwLock<HashMap<String, u64>>>,
     /// Per-run process-local locks allow independent projects to execute concurrently.
@@ -296,7 +297,10 @@ impl AppState {
         self
     }
 
-    pub fn with_memory_epoch_coordinator(mut self, coordinator: Option<MemoryEpochCoordinator>) -> Self {
+    pub fn with_memory_epoch_coordinator(
+        mut self,
+        coordinator: Option<MemoryEpochCoordinator>,
+    ) -> Self {
         self.memory_epochs = coordinator;
         self
     }
@@ -315,11 +319,14 @@ impl AppState {
         task_attempt: u8,
         passed: bool,
     ) -> Result<Option<u64>, StorageError> {
-        let repository = self.mongo_entities.as_ref()
+        let repository = self
+            .mongo_entities
+            .as_ref()
             .ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.mark_latest_provider_attempt_verified(
-            run_id, node_id, agent_id, task_attempt, passed
-        ).await.map_err(StorageError::from)
+        repository
+            .mark_latest_provider_attempt_verified(run_id, node_id, agent_id, task_attempt, passed)
+            .await
+            .map_err(StorageError::from)
     }
 
     pub async fn mark_provider_attempt_verified(
@@ -330,11 +337,14 @@ impl AppState {
         provider_attempt: u8,
         passed: bool,
     ) -> Result<bool, StorageError> {
-        let repository = self.mongo_entities.as_ref()
+        let repository = self
+            .mongo_entities
+            .as_ref()
             .ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.mark_provider_attempt_verified(
-            run_id, node_id, agent_id, provider_attempt, passed
-        ).await.map_err(StorageError::from)
+        repository
+            .mark_provider_attempt_verified(run_id, node_id, agent_id, provider_attempt, passed)
+            .await
+            .map_err(StorageError::from)
     }
 
     pub async fn record_provider_attempt(
@@ -349,12 +359,24 @@ impl AppState {
         error_kind: Option<&str>,
         latency_ms: Option<u64>,
     ) -> Result<(), StorageError> {
-        let repository = self.mongo_entities.as_ref()
+        let repository = self
+            .mongo_entities
+            .as_ref()
             .ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.record_provider_attempt(
-            run_id, node_id, agent_id, provider_id, model_id,
-            provider_attempt, outcome, error_kind, latency_ms
-        ).await.map_err(StorageError::from)
+        repository
+            .record_provider_attempt(
+                run_id,
+                node_id,
+                agent_id,
+                provider_id,
+                model_id,
+                provider_attempt,
+                outcome,
+                error_kind,
+                latency_ms,
+            )
+            .await
+            .map_err(StorageError::from)
     }
 
     pub async fn provider_daily_usage(
@@ -362,9 +384,14 @@ impl AppState {
         agent_id: Uuid,
         usage_date: &str,
     ) -> Result<(u64, u64), StorageError> {
-        let repository = self.mongo_entities.as_ref()
+        let repository = self
+            .mongo_entities
+            .as_ref()
             .ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.provider_daily_usage(agent_id, usage_date).await.map_err(StorageError::from)
+        repository
+            .provider_daily_usage(agent_id, usage_date)
+            .await
+            .map_err(StorageError::from)
     }
 
     pub async fn reserve_provider_daily_quota(
@@ -375,11 +402,20 @@ impl AppState {
         token_limit: Option<u64>,
         estimated_tokens: u64,
     ) -> Result<bool, StorageError> {
-        let repository = self.mongo_entities.as_ref()
+        let repository = self
+            .mongo_entities
+            .as_ref()
             .ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.reserve_provider_daily_quota(
-            agent_id, usage_date, request_limit, token_limit, estimated_tokens
-        ).await.map_err(StorageError::from)
+        repository
+            .reserve_provider_daily_quota(
+                agent_id,
+                usage_date,
+                request_limit,
+                token_limit,
+                estimated_tokens,
+            )
+            .await
+            .map_err(StorageError::from)
     }
 
     pub async fn reconcile_provider_daily_tokens(
@@ -389,11 +425,14 @@ impl AppState {
         reserved_tokens: u64,
         actual_tokens: u64,
     ) -> Result<(), StorageError> {
-        let repository = self.mongo_entities.as_ref()
+        let repository = self
+            .mongo_entities
+            .as_ref()
             .ok_or(StorageError::IdentityStorageUnavailable)?;
-        repository.reconcile_provider_daily_tokens(
-            agent_id, usage_date, reserved_tokens, actual_tokens
-        ).await.map_err(StorageError::from)
+        repository
+            .reconcile_provider_daily_tokens(agent_id, usage_date, reserved_tokens, actual_tokens)
+            .await
+            .map_err(StorageError::from)
     }
 
     pub async fn daily_model_spend(
@@ -529,10 +568,7 @@ impl AppState {
         self
     }
 
-    pub fn with_qoin_algorithm_scoring_config(
-        mut self,
-        config: QoinMemoryScoringConfig,
-    ) -> Self {
+    pub fn with_qoin_algorithm_scoring_config(mut self, config: QoinMemoryScoringConfig) -> Self {
         self.qoin_algorithm_scoring = config;
         self
     }

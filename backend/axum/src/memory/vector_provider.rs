@@ -62,7 +62,9 @@ pub struct LexicalMemoryVectorProvider {
 
 impl Default for LexicalMemoryVectorProvider {
     fn default() -> Self {
-        Self { dimension: crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION }
+        Self {
+            dimension: crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION,
+        }
     }
 }
 
@@ -294,7 +296,10 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first.values, second.values);
-        assert_eq!(first.values.len(), crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION);
+        assert_eq!(
+            first.values.len(),
+            crate::qoin_algorithm::DEFAULT_EMBEDDING_DIMENSION
+        );
         assert_eq!(first.model_version, LEXICAL_MEMORY_VECTOR_VERSION);
         let norm = first
             .values
@@ -308,7 +313,10 @@ mod tests {
     #[tokio::test]
     async fn lexical_dimension_is_configurable_for_a_model_version() {
         let provider = LexicalMemoryVectorProvider::with_dimension(128).unwrap();
-        let vector = provider.key_for_text("configurable memory vector").await.unwrap();
+        let vector = provider
+            .key_for_text("configurable memory vector")
+            .await
+            .unwrap();
         assert_eq!(vector.values.len(), 128);
         assert_eq!(vector.model_version, LEXICAL_MEMORY_VECTOR_VERSION);
         assert!(LexicalMemoryVectorProvider::with_dimension(0).is_err());

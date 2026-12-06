@@ -12,9 +12,7 @@ use future_api::{
     chat_memory::{ChatMemoryStore, CreateMessage},
     memory_architecture::QoinVector,
     memory_indexing::run_vector_backfill_pass,
-    memory_intelligence::{
-        geometry_neighbour_boosts, GeometryNeighbourEdge, QoinScoringConfig,
-    },
+    memory_intelligence::{geometry_neighbour_boosts, GeometryNeighbourEdge, QoinScoringConfig},
     memory_store::{ChatHistoryHit, MemoryStore},
     memory_vector_provider::{
         validate_memory_key, LexicalMemoryVectorProvider, MemoryVectorProvider,
@@ -104,10 +102,7 @@ impl MemoryVectorProvider for FixtureVectorProvider {
         self.model_version
     }
 
-    async fn key_for_text(
-        &self,
-        text: &str,
-    ) -> Result<QoinVector, MemoryVectorProviderError> {
+    async fn key_for_text(&self, text: &str) -> Result<QoinVector, MemoryVectorProviderError> {
         if self.model_version == LEXICAL_MEMORY_VECTOR_VERSION {
             return LexicalMemoryVectorProvider::default()
                 .key_for_text(text)
@@ -215,28 +210,44 @@ async fn assert_stats(
         .ok_or_else(|| format!("missing embedding stats for {model_version}"))?;
 
     ensure!(
-        stats.get_bool("neural_eligible").map_err(|error| error.to_string())?
+        stats
+            .get_bool("neural_eligible")
+            .map_err(|error| error.to_string())?
             == neural_eligible,
         "unexpected neural_eligible value for {model_version}"
     );
     ensure!(
-        stats.get_i64("chat_count").map_err(|error| error.to_string())? == chat_count,
+        stats
+            .get_i64("chat_count")
+            .map_err(|error| error.to_string())?
+            == chat_count,
         "unexpected chat_count for {model_version}"
     );
     ensure!(
-        stats.get_i64("vector_count").map_err(|error| error.to_string())? == vector_count,
+        stats
+            .get_i64("vector_count")
+            .map_err(|error| error.to_string())?
+            == vector_count,
         "unexpected vector_count for {model_version}"
     );
     ensure!(
-        stats.get_i64("dimension").map_err(|error| error.to_string())? == dimension,
+        stats
+            .get_i64("dimension")
+            .map_err(|error| error.to_string())?
+            == dimension,
         "unexpected embedding dimension for {model_version}"
     );
     ensure!(
-        stats.get_str("edge_status").map_err(|error| error.to_string())? == edge_status,
+        stats
+            .get_str("edge_status")
+            .map_err(|error| error.to_string())?
+            == edge_status,
         "unexpected edge status for {model_version}"
     );
     ensure!(
-        stats.get_str("coordinate_status").map_err(|error| error.to_string())?
+        stats
+            .get_str("coordinate_status")
+            .map_err(|error| error.to_string())?
             == coordinate_status,
         "unexpected coordinate status for {model_version}"
     );
@@ -308,7 +319,10 @@ async fn assert_coordinates(
     for document in documents {
         let x = document.get_f64("x").map_err(|error| error.to_string())?;
         let y = document.get_f64("y").map_err(|error| error.to_string())?;
-        ensure!(x.is_finite() && y.is_finite(), "non-finite coordinate for {model_version}");
+        ensure!(
+            x.is_finite() && y.is_finite(),
+            "non-finite coordinate for {model_version}"
+        );
     }
     Ok(())
 }
@@ -379,35 +393,15 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
     let foreign_owner_id = Uuid::new_v4();
     let foreign_workspace_id = Uuid::new_v4();
 
-    let source_chat = create_fixture_chat(
-        &chat_store,
-        workspace_id,
-        owner_id,
-        "retrieval-source",
-    )
-    .await?;
-    let neighbor_chat = create_fixture_chat(
-        &chat_store,
-        workspace_id,
-        owner_id,
-        "retrieval-neighbor",
-    )
-    .await?;
-    let control_chat = create_fixture_chat(
-        &chat_store,
-        workspace_id,
-        owner_id,
-        "retrieval-control",
-    )
-    .await?;
+    let source_chat =
+        create_fixture_chat(&chat_store, workspace_id, owner_id, "retrieval-source").await?;
+    let neighbor_chat =
+        create_fixture_chat(&chat_store, workspace_id, owner_id, "retrieval-neighbor").await?;
+    let control_chat =
+        create_fixture_chat(&chat_store, workspace_id, owner_id, "retrieval-control").await?;
 
-    let top8_hub = create_fixture_chat(
-        &chat_store,
-        top8_workspace_id,
-        owner_id,
-        "top8-hub",
-    )
-    .await?;
+    let top8_hub =
+        create_fixture_chat(&chat_store, top8_workspace_id, owner_id, "top8-hub").await?;
     let mut top8_neighbors = Vec::new();
     for index in 0..9 {
         top8_neighbors.push(
@@ -421,13 +415,8 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         );
     }
 
-    let foreign_owner_chat = create_fixture_chat(
-        &chat_store,
-        workspace_id,
-        foreign_owner_id,
-        "foreign-owner",
-    )
-    .await?;
+    let foreign_owner_chat =
+        create_fixture_chat(&chat_store, workspace_id, foreign_owner_id, "foreign-owner").await?;
     let foreign_workspace_chat = create_fixture_chat(
         &chat_store,
         foreign_workspace_id,
@@ -456,8 +445,7 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         .map_err(|error| format!("reload source chat: {error}"))?
         .ok_or_else(|| "source chat disappeared after backfill".to_owned())?;
     ensure!(
-        source_detail.messages.len() == 1
-            && source_detail.messages[0].index_status == "indexed",
+        source_detail.messages.len() == 1 && source_detail.messages[0].index_status == "indexed",
         "source message did not reach indexed status"
     );
 
@@ -490,12 +478,10 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         .key_for_text("retrieval-control")
         .await
         .map_err(|error| error.to_string())?;
-    let source_neighbor_similarity =
-        cosine_similarity(&source_key.values, &neighbor_key.values)
-            .ok_or_else(|| "source-neighbor cosine was undefined".to_owned())?;
-    let source_control_similarity =
-        cosine_similarity(&source_key.values, &control_key.values)
-            .ok_or_else(|| "source-control cosine was undefined".to_owned())?;
+    let source_neighbor_similarity = cosine_similarity(&source_key.values, &neighbor_key.values)
+        .ok_or_else(|| "source-neighbor cosine was undefined".to_owned())?;
+    let source_control_similarity = cosine_similarity(&source_key.values, &control_key.values)
+        .ok_or_else(|| "source-control cosine was undefined".to_owned())?;
     ensure!(
         source_neighbor_similarity > 0.72,
         "fixture source-neighbor cosine {} did not exceed 0.72",
@@ -602,7 +588,14 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
     .await?;
 
     assert_coordinates(backend, workspace_id, owner_id, NEURAL_MODEL_VERSION, 3).await?;
-    assert_coordinates(backend, top8_workspace_id, owner_id, NEURAL_MODEL_VERSION, 10).await?;
+    assert_coordinates(
+        backend,
+        top8_workspace_id,
+        owner_id,
+        NEURAL_MODEL_VERSION,
+        10,
+    )
+    .await?;
     assert_coordinates(
         backend,
         workspace_id,
@@ -778,11 +771,19 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         "neural retrieval leaked another owner, workspace or model partition"
     );
     ensure!(
-        neural_hits.iter().filter(|hit| hit.message_id.is_some()).count() == 3,
+        neural_hits
+            .iter()
+            .filter(|hit| hit.message_id.is_some())
+            .count()
+            == 3,
         "neural retrieval did not return exactly three original messages"
     );
     ensure!(
-        neural_hits.iter().filter(|hit| hit.message_id.is_none()).count() == 3,
+        neural_hits
+            .iter()
+            .filter(|hit| hit.message_id.is_none())
+            .count()
+            == 3,
         "neural retrieval did not return exactly three indexed chat summaries"
     );
 
@@ -825,9 +826,9 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         .map_err(|error| format!("retrieve lexical chat history: {error}"))?;
     ensure!(
         lexical_hits.len() == 6
-            && lexical_hits
-                .iter()
-                .all(|hit| hit.workspace_id == workspace_id && expected_chats.contains(&hit.chat_id)),
+            && lexical_hits.iter().all(
+                |hit| hit.workspace_id == workspace_id && expected_chats.contains(&hit.chat_id)
+            ),
         "lexical retrieval mixed another workspace, owner or model version"
     );
 

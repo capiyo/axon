@@ -150,8 +150,14 @@ impl QoinMemoryScoringConfig {
         if self.feature_version.trim().is_empty()
             || self.template_version.trim().is_empty()
             || self.features.is_empty()
-            || self.features.iter().any(|name| !self.directional_weights.contains_key(name))
-            || self.directional_weights.values().any(|weight| !weight.is_finite())
+            || self
+                .features
+                .iter()
+                .any(|name| !self.directional_weights.contains_key(name))
+            || self
+                .directional_weights
+                .values()
+                .any(|weight| !weight.is_finite())
             || !self.recency_half_life_seconds.is_finite()
             || self.recency_half_life_seconds <= 0.0
             || !self.connectivity_saturation_links.is_finite()
@@ -215,7 +221,9 @@ pub enum AlgorithmError {
 }
 
 fn clamp_optional(value: Option<f64>) -> Option<f64> {
-    value.filter(|value| value.is_finite()).map(|value| value.clamp(0.0, 1.0))
+    value
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.0, 1.0))
 }
 
 pub fn normalize_features(
@@ -234,28 +242,67 @@ pub fn normalize_features(
         }
         _ => None,
     };
-    values.insert(FEATURE_RECENCY, (recency, "exp(-ln(2)*age_seconds/half_life_seconds)"));
-    values.insert(FEATURE_EVIDENCE, (clamp_optional(input.evidence_score), "clamp(evidence_score,0,1)"));
-    values.insert(FEATURE_OUTCOME, (input.outcome.map(OutcomeState::normalized), "supported=1; refuted=0; unknown=0.5"));
+    values.insert(
+        FEATURE_RECENCY,
+        (recency, "exp(-ln(2)*age_seconds/half_life_seconds)"),
+    );
+    values.insert(
+        FEATURE_EVIDENCE,
+        (
+            clamp_optional(input.evidence_score),
+            "clamp(evidence_score,0,1)",
+        ),
+    );
+    values.insert(
+        FEATURE_OUTCOME,
+        (
+            input.outcome.map(OutcomeState::normalized),
+            "supported=1; refuted=0; unknown=0.5",
+        ),
+    );
     values.insert(
         FEATURE_CONNECTIVITY,
         (
-            input.dependency_links.map(|links| (links as f64 / config.connectivity_saturation_links).clamp(0.0, 1.0)),
+            input
+                .dependency_links
+                .map(|links| (links as f64 / config.connectivity_saturation_links).clamp(0.0, 1.0)),
             "clamp(dependency_links/connectivity_saturation_links,0,1)",
         ),
     );
-    values.insert(FEATURE_SOURCE_RELIABILITY, (clamp_optional(input.source_reliability), "observed_agent_reliability_clamped_0_1"));
-    values.insert(FEATURE_IMPORTANCE, (clamp_optional(input.importance), "clamp(importance,0,1)"));
-    values.insert(FEATURE_MESSAGE_ROLE, (input.message_role.map(MessageRole::normalized), "user=1; assistant=0.75; system=0.5; tool=0.25"));
-    config.features.iter().map(|name| {
-        let (value, scaling) = values.get(name.as_str()).copied().ok_or(AlgorithmError::InvalidFeature)?;
-        Ok(NormalizedFeature {
-            name: name.clone(),
-            value,
-            missing: value.is_none(),
-            scaling: scaling.to_owned(),
+    values.insert(
+        FEATURE_SOURCE_RELIABILITY,
+        (
+            clamp_optional(input.source_reliability),
+            "observed_agent_reliability_clamped_0_1",
+        ),
+    );
+    values.insert(
+        FEATURE_IMPORTANCE,
+        (clamp_optional(input.importance), "clamp(importance,0,1)"),
+    );
+    values.insert(
+        FEATURE_MESSAGE_ROLE,
+        (
+            input.message_role.map(MessageRole::normalized),
+            "user=1; assistant=0.75; system=0.5; tool=0.25",
+        ),
+    );
+    config
+        .features
+        .iter()
+        .map(|name| {
+            let (value, scaling) = values
+                .get(name.as_str())
+                .copied()
+                .ok_or(AlgorithmError::InvalidFeature)?;
+            Ok(NormalizedFeature {
+                name: name.clone(),
+                value,
+                missing: value.is_none(),
+                scaling: scaling.to_owned(),
+            })
         })
-    }).collect()
+        .collect()
 }
 
 fn softmax(values: &[f64]) -> Vec<f64> {
@@ -263,9 +310,15 @@ fn softmax(values: &[f64]) -> Vec<f64> {
         return Vec::new();
     }
     let maximum = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let exponentials = values.iter().map(|value| (value - maximum).exp()).collect::<Vec<_>>();
+    let exponentials = values
+        .iter()
+        .map(|value| (value - maximum).exp())
+        .collect::<Vec<_>>();
     let total = exponentials.iter().sum::<f64>();
-    exponentials.into_iter().map(|value| value / total).collect()
+    exponentials
+        .into_iter()
+        .map(|value| value / total)
+        .collect()
 }
 
 /// Qoin Attend mechanics over available memory features only:
@@ -275,37 +328,78 @@ pub fn attend_features(
     config: &QoinMemoryScoringConfig,
 ) -> Result<FeatureAttention, AlgorithmError> {
     config.validate()?;
-    let present = normalized.iter().filter_map(|feature| {
-        feature.value.map(|value| (feature.name.clone(), value.clamp(0.0, 1.0)))
-    }).collect::<Vec<_>>();
-    let names = present.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    let present = normalized
+        .iter()
+        .filter_map(|feature| {
+            feature
+                .value
+                .map(|value| (feature.name.clone(), value.clamp(0.0, 1.0)))
+        })
+        .collect::<Vec<_>>();
+    let names = present
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
     let clipped = present.iter().map(|(_, value)| *value).collect::<Vec<_>>();
     let mut matrix = vec![vec![0.0; clipped.len()]; clipped.len()];
     let mut attended = vec![0.0; clipped.len()];
     for row in 0..clipped.len() {
-        let logits = clipped.iter().map(|value| clipped[row] * *value * config.attention_scale).collect::<Vec<_>>();
+        let logits = clipped
+            .iter()
+            .map(|value| clipped[row] * *value * config.attention_scale)
+            .collect::<Vec<_>>();
         matrix[row] = softmax(&logits);
-        attended[row] = clipped[row] + matrix[row].iter().zip(&clipped).map(|(weight, value)| weight * value).sum::<f64>();
+        attended[row] = clipped[row]
+            + matrix[row]
+                .iter()
+                .zip(&clipped)
+                .map(|(weight, value)| weight * value)
+                .sum::<f64>();
     }
-    let signed_score = names.iter().zip(&attended).map(|(name, value)| {
-        config.directional_weights.get(name).copied().unwrap_or(0.0) * value
-    }).sum();
-    Ok(FeatureAttention { names, normalized: normalized.to_vec(), matrix, attended, signed_score })
+    let signed_score = names
+        .iter()
+        .zip(&attended)
+        .map(|(name, value)| config.directional_weights.get(name).copied().unwrap_or(0.0) * value)
+        .sum();
+    Ok(FeatureAttention {
+        names,
+        normalized: normalized.to_vec(),
+        matrix,
+        attended,
+        signed_score,
+    })
 }
 
 fn cosine(query: &[f32], memory: &[f32]) -> Result<(f64, f64, f64), AlgorithmError> {
-    if query.is_empty() || query.len() != memory.len()
+    if query.is_empty()
+        || query.len() != memory.len()
         || query.iter().chain(memory).any(|value| !value.is_finite())
     {
         return Err(AlgorithmError::InvalidVector);
     }
-    let dot = query.iter().zip(memory).map(|(left, right)| *left as f64 * *right as f64).sum::<f64>();
-    let query_norm = query.iter().map(|value| (*value as f64).powi(2)).sum::<f64>().sqrt();
-    let memory_norm = memory.iter().map(|value| (*value as f64).powi(2)).sum::<f64>().sqrt();
+    let dot = query
+        .iter()
+        .zip(memory)
+        .map(|(left, right)| *left as f64 * *right as f64)
+        .sum::<f64>();
+    let query_norm = query
+        .iter()
+        .map(|value| (*value as f64).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let memory_norm = memory
+        .iter()
+        .map(|value| (*value as f64).powi(2))
+        .sum::<f64>()
+        .sqrt();
     if query_norm <= f64::EPSILON || memory_norm <= f64::EPSILON {
         return Ok((0.0, query_norm, memory_norm));
     }
-    Ok(((dot / (query_norm * memory_norm)).clamp(-1.0, 1.0), query_norm, memory_norm))
+    Ok((
+        (dot / (query_norm * memory_norm)).clamp(-1.0, 1.0),
+        query_norm,
+        memory_norm,
+    ))
 }
 
 /// Build a bounded, explicitly untrusted reference-data block. The limit
@@ -349,7 +443,9 @@ pub fn score_memory(
     if query.model_version != memory.model_version {
         return Err(AlgorithmError::ModelVersionMismatch);
     }
-    let expected = config.dimension_for(&query.model_version).ok_or(AlgorithmError::MissingModelDimension)?;
+    let expected = config
+        .dimension_for(&query.model_version)
+        .ok_or(AlgorithmError::MissingModelDimension)?;
     if query.values.len() != expected || memory.values.len() != expected {
         return Err(AlgorithmError::DimensionMismatch);
     }
@@ -382,7 +478,10 @@ mod tests {
     use super::*;
 
     fn vector(values: Vec<f32>, version: &str) -> QoinVector {
-        QoinVector { values, model_version: version.to_owned() }
+        QoinVector {
+            values,
+            model_version: version.to_owned(),
+        }
     }
 
     fn sample_features() -> MemoryFeatureInput {
@@ -417,7 +516,10 @@ mod tests {
     fn identical_inputs_produce_identical_attended_features() {
         let config = QoinMemoryScoringConfig::default();
         let input = normalize_features(&sample_features(), &config, None).unwrap();
-        assert_eq!(attend_features(&input, &config).unwrap(), attend_features(&input, &config).unwrap());
+        assert_eq!(
+            attend_features(&input, &config).unwrap(),
+            attend_features(&input, &config).unwrap()
+        );
     }
 
     #[test]
@@ -427,8 +529,21 @@ mod tests {
         input.outcome = Some(OutcomeState::Unknown);
         input.evidence_score = None;
         let normalized = normalize_features(&input, &config, None).unwrap();
-        assert_eq!(normalized.iter().find(|item| item.name == FEATURE_OUTCOME).unwrap().value, Some(0.5));
-        assert!(normalized.iter().find(|item| item.name == FEATURE_EVIDENCE).unwrap().missing);
+        assert_eq!(
+            normalized
+                .iter()
+                .find(|item| item.name == FEATURE_OUTCOME)
+                .unwrap()
+                .value,
+            Some(0.5)
+        );
+        assert!(
+            normalized
+                .iter()
+                .find(|item| item.name == FEATURE_EVIDENCE)
+                .unwrap()
+                .missing
+        );
         let attended = attend_features(&normalized, &config).unwrap();
         assert!(!attended.names.contains(&FEATURE_EVIDENCE.to_owned()));
     }
@@ -437,11 +552,25 @@ mod tests {
     fn pairwise_attention_and_directional_score_match_small_hand_case() {
         let mut config = QoinMemoryScoringConfig::default();
         config.features = vec![FEATURE_RECENCY.into(), FEATURE_EVIDENCE.into()];
-        config.directional_weights.insert(FEATURE_RECENCY.into(), 1.0);
-        config.directional_weights.insert(FEATURE_EVIDENCE.into(), -1.0);
+        config
+            .directional_weights
+            .insert(FEATURE_RECENCY.into(), 1.0);
+        config
+            .directional_weights
+            .insert(FEATURE_EVIDENCE.into(), -1.0);
         let input = vec![
-            NormalizedFeature { name: FEATURE_RECENCY.into(), value: Some(1.0), missing: false, scaling: "test".into() },
-            NormalizedFeature { name: FEATURE_EVIDENCE.into(), value: Some(0.0), missing: false, scaling: "test".into() },
+            NormalizedFeature {
+                name: FEATURE_RECENCY.into(),
+                value: Some(1.0),
+                missing: false,
+                scaling: "test".into(),
+            },
+            NormalizedFeature {
+                name: FEATURE_EVIDENCE.into(),
+                value: Some(0.0),
+                missing: false,
+                scaling: "test".into(),
+            },
         ];
         let result = attend_features(&input, &config).unwrap();
         assert!((result.matrix[0][0] - (1.0_f64.exp() / (1.0_f64.exp() + 1.0))).abs() < 1e-10);
@@ -453,8 +582,24 @@ mod tests {
     fn vector_versions_and_dimensions_are_isolated() {
         let config = QoinMemoryScoringConfig::default();
         let features = normalize_features(&sample_features(), &config, None).unwrap();
-        assert_eq!(score_memory(&vector(vec![1.0; 64], MEMORY_MODEL_VERSION), &vector(vec![1.0; 64], "other"), &features, &config), Err(AlgorithmError::ModelVersionMismatch));
-        assert_eq!(score_memory(&vector(vec![1.0; 6], MEMORY_MODEL_VERSION), &vector(vec![1.0; 6], MEMORY_MODEL_VERSION), &features, &config), Err(AlgorithmError::DimensionMismatch));
+        assert_eq!(
+            score_memory(
+                &vector(vec![1.0; 64], MEMORY_MODEL_VERSION),
+                &vector(vec![1.0; 64], "other"),
+                &features,
+                &config
+            ),
+            Err(AlgorithmError::ModelVersionMismatch)
+        );
+        assert_eq!(
+            score_memory(
+                &vector(vec![1.0; 6], MEMORY_MODEL_VERSION),
+                &vector(vec![1.0; 6], MEMORY_MODEL_VERSION),
+                &features,
+                &config
+            ),
+            Err(AlgorithmError::DimensionMismatch)
+        );
     }
 
     #[test]
@@ -464,7 +609,13 @@ mod tests {
         config.maximum_angle_radians = 0.5;
         config.minimum_magnitude = 2.0;
         let features = normalize_features(&sample_features(), &config, None).unwrap();
-        let score = score_memory(&vector(vec![0.125; 64], MEMORY_MODEL_VERSION), &vector(vec![0.125; 64], MEMORY_MODEL_VERSION), &features, &config).unwrap();
+        let score = score_memory(
+            &vector(vec![0.125; 64], MEMORY_MODEL_VERSION),
+            &vector(vec![0.125; 64], MEMORY_MODEL_VERSION),
+            &features,
+            &config,
+        )
+        .unwrap();
         assert!(score.alignment_gate_passed);
         assert!(score.angle_gate_passed);
         assert!(!score.magnitude_gate_passed);

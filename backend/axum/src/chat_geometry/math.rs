@@ -69,7 +69,11 @@ pub fn normalized_centroid(vectors: &[Vec<f32>]) -> Result<Vec<f32>, GeometryMat
     for value in &mut centroid {
         *value /= count;
     }
-    let norm = centroid.iter().map(|value| value * value).sum::<f64>().sqrt();
+    let norm = centroid
+        .iter()
+        .map(|value| value * value)
+        .sum::<f64>()
+        .sqrt();
     if norm > f64::EPSILON {
         for value in &mut centroid {
             *value /= norm;
@@ -148,9 +152,7 @@ pub fn pca_2d(
         let pivot = column
             .iter()
             .enumerate()
-            .max_by(|(ia, a), (ib, b)| {
-                a.abs().total_cmp(&b.abs()).then_with(|| ib.cmp(ia))
-            })
+            .max_by(|(ia, a), (ib, b)| a.abs().total_cmp(&b.abs()).then_with(|| ib.cmp(ia)))
             .map(|(_, value)| *value)
             .unwrap_or(1.0);
         let sign = if pivot < 0.0 { -1.0 } else { 1.0 };
@@ -228,7 +230,6 @@ fn symmetric_jacobi(mut matrix: Vec<Vec<f64>>) -> (Vec<f64>, Vec<Vec<f64>>) {
     ((0..size).map(|i| matrix[i][i]).collect(), eigenvectors)
 }
 
-
 /// Adaptive deterministic PCA. Uses dense Jacobi eigendecomposition up to
 /// dense_limit chats and a matrix-free iterative solver above that threshold.
 pub fn pca_2d_adaptive(
@@ -254,50 +255,98 @@ fn pca_2d_iterative(vectors: &[Vec<f32>]) -> Result<Vec<[f64; 2]>, GeometryMathE
         return Ok(vec![[0.0, 0.0]]);
     }
     let means = (0..dimension)
-        .map(|column| vectors.iter().map(|row| f64::from(row[column])).sum::<f64>() / count as f64)
+        .map(|column| {
+            vectors
+                .iter()
+                .map(|row| f64::from(row[column]))
+                .sum::<f64>()
+                / count as f64
+        })
         .collect::<Vec<_>>();
-    let centered = vectors.iter().map(|row| row.iter().zip(&means)
-        .map(|(&value, mean)| f64::from(value) - mean).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let centered = vectors
+        .iter()
+        .map(|row| {
+            row.iter()
+                .zip(&means)
+                .map(|(&value, mean)| f64::from(value) - mean)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
 
     let apply_covariance = |axis: &[f64]| -> Vec<f64> {
-        let projections = centered.iter().map(|row|
-            row.iter().zip(axis).map(|(a, b)| a * b).sum::<f64>()
-        ).collect::<Vec<_>>();
-        (0..dimension).map(|column| centered.iter().zip(&projections)
-            .map(|(row, projection)| row[column] * projection).sum::<f64>()).collect()
+        let projections = centered
+            .iter()
+            .map(|row| row.iter().zip(axis).map(|(a, b)| a * b).sum::<f64>())
+            .collect::<Vec<_>>();
+        (0..dimension)
+            .map(|column| {
+                centered
+                    .iter()
+                    .zip(&projections)
+                    .map(|(row, projection)| row[column] * projection)
+                    .sum::<f64>()
+            })
+            .collect()
     };
     let normalize = |values: &mut [f64]| -> bool {
         let norm = values.iter().map(|value| value * value).sum::<f64>().sqrt();
-        if norm <= 1e-12 || !norm.is_finite() { return false; }
-        for value in values { *value /= norm; }
+        if norm <= 1e-12 || !norm.is_finite() {
+            return false;
+        }
+        for value in values {
+            *value /= norm;
+        }
         true
     };
     let mut axes: Vec<Vec<f64>> = Vec::new();
     for component in 0..2 {
-        let mut axis = (0..dimension).map(|index| {
-            let seed = (index + 1) as f64;
-            if component == 0 { seed.sin() + 0.5 } else { seed.cos() - 0.25 }
-        }).collect::<Vec<_>>();
+        let mut axis = (0..dimension)
+            .map(|index| {
+                let seed = (index + 1) as f64;
+                if component == 0 {
+                    seed.sin() + 0.5
+                } else {
+                    seed.cos() - 0.25
+                }
+            })
+            .collect::<Vec<_>>();
         for existing in &axes {
             let projection = axis.iter().zip(existing).map(|(a, b)| a * b).sum::<f64>();
-            for (value, basis) in axis.iter_mut().zip(existing) { *value -= projection * basis; }
+            for (value, basis) in axis.iter_mut().zip(existing) {
+                *value -= projection * basis;
+            }
         }
-        if !normalize(&mut axis) { continue; }
+        if !normalize(&mut axis) {
+            continue;
+        }
         for _ in 0..96 {
             let mut next = apply_covariance(&axis);
             for existing in &axes {
                 let projection = next.iter().zip(existing).map(|(a, b)| a * b).sum::<f64>();
-                for (value, basis) in next.iter_mut().zip(existing) { *value -= projection * basis; }
+                for (value, basis) in next.iter_mut().zip(existing) {
+                    *value -= projection * basis;
+                }
             }
-            if !normalize(&mut next) { break; }
+            if !normalize(&mut next) {
+                break;
+            }
             let alignment = axis.iter().zip(&next).map(|(a, b)| a * b).sum::<f64>();
             axis = next;
-            if alignment.abs() > 1.0 - 1e-10 { break; }
+            if alignment.abs() > 1.0 - 1e-10 {
+                break;
+            }
         }
-        let pivot = axis.iter().enumerate().max_by(|(ia, a), (ib, b)|
-            a.abs().total_cmp(&b.abs()).then_with(|| ib.cmp(ia)))
-            .map(|(_, value)| *value).unwrap_or(1.0);
-        if pivot < 0.0 { for value in &mut axis { *value = -*value; } }
+        let pivot = axis
+            .iter()
+            .enumerate()
+            .max_by(|(ia, a), (ib, b)| a.abs().total_cmp(&b.abs()).then_with(|| ib.cmp(ia)))
+            .map(|(_, value)| *value)
+            .unwrap_or(1.0);
+        if pivot < 0.0 {
+            for value in &mut axis {
+                *value = -*value;
+            }
+        }
         axes.push(axis);
     }
     let mut coordinates = vec![[0.0_f64; 2]; count];
@@ -361,9 +410,15 @@ mod tests {
     fn pca_enforces_dense_limit() {
         assert_eq!(
             pca_2d(&[vec![1.0], vec![0.0]], 1),
-            Err(GeometryMathError::DenseLimitExceeded { limit: 1, actual: 2 })
+            Err(GeometryMathError::DenseLimitExceeded {
+                limit: 1,
+                actual: 2
+            })
         );
-        assert_eq!(pca_2d(&[vec![1.0]], 0), Err(GeometryMathError::InvalidDenseLimit));
+        assert_eq!(
+            pca_2d(&[vec![1.0]], 0),
+            Err(GeometryMathError::InvalidDenseLimit)
+        );
     }
 
     #[test]

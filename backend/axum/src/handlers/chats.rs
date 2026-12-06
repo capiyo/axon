@@ -82,22 +82,27 @@ async fn index_chat_message_epoch(
     message: &crate::chat_memory::ChatMessage,
     provider: &dyn crate::memory_vector_provider::MemoryVectorProvider,
 ) -> Result<(), String> {
-    let coordinator = coordinator
-        .ok_or_else(|| "memory epoch coordinator is unavailable".to_owned())?;
-    let vector = provider.key_for_text(&message.content).await
+    let coordinator =
+        coordinator.ok_or_else(|| "memory epoch coordinator is unavailable".to_owned())?;
+    let vector = provider
+        .key_for_text(&message.content)
+        .await
         .map_err(|error| format!("chat message embedding failed: {error}"))?;
-    coordinator.index_chat_message(
-        crate::memory_architecture::IndexChatMessageInput {
-            workspace_id,
-            chat_id: message.chat_id,
-            message_id: message.id,
-            vector,
-            tags: std::collections::BTreeSet::new(),
-            dependency_ids: std::collections::BTreeSet::new(),
-            evidence_score: 0.5,
-        },
-        owner_id,
-    ).await.map_err(|error| format!("chat memory epoch indexing failed: {error}"))
+    coordinator
+        .index_chat_message(
+            crate::memory_architecture::IndexChatMessageInput {
+                workspace_id,
+                chat_id: message.chat_id,
+                message_id: message.id,
+                vector,
+                tags: std::collections::BTreeSet::new(),
+                dependency_ids: std::collections::BTreeSet::new(),
+                evidence_score: 0.5,
+            },
+            owner_id,
+        )
+        .await
+        .map_err(|error| format!("chat memory epoch indexing failed: {error}"))
 }
 
 async fn index_chat_history(
@@ -127,8 +132,14 @@ async fn index_chat_history(
             .await
         {
             Ok(()) => match index_chat_message_epoch(
-                state.memory_epochs.clone(), workspace_id, owner_id, message, vector_provider.as_ref()
-            ).await {
+                state.memory_epochs.clone(),
+                workspace_id,
+                owner_id,
+                message,
+                vector_provider.as_ref(),
+            )
+            .await
+            {
                 Ok(()) => "indexed",
                 Err(index_error) => {
                     tracing::warn!(
@@ -173,15 +184,50 @@ async fn index_chat_history(
 /// supervisor run. Anything else, including very short task requests, does.
 fn is_trivial_message(content: &str) -> bool {
     const TRIVIAL: &[&str] = &[
-        "hi", "hello", "hey", "yo", "thanks", "thank you", "thank you so much", "thanks a lot",
-        "thx", "ty", "ok", "okay", "k", "cool", "great", "nice", "good", "awesome", "perfect",
-        "yes", "no", "yep", "nope", "sure", "bye", "goodbye", "good morning", "good evening",
-        "good night", "got it", "noted", "alright", "lol",
+        "hi",
+        "hello",
+        "hey",
+        "yo",
+        "thanks",
+        "thank you",
+        "thank you so much",
+        "thanks a lot",
+        "thx",
+        "ty",
+        "ok",
+        "okay",
+        "k",
+        "cool",
+        "great",
+        "nice",
+        "good",
+        "awesome",
+        "perfect",
+        "yes",
+        "no",
+        "yep",
+        "nope",
+        "sure",
+        "bye",
+        "goodbye",
+        "good morning",
+        "good evening",
+        "good night",
+        "got it",
+        "noted",
+        "alright",
+        "lol",
     ];
     let normalized = content
         .to_lowercase()
         .chars()
-        .map(|character| if character.is_alphanumeric() { character } else { ' ' })
+        .map(|character| {
+            if character.is_alphanumeric() {
+                character
+            } else {
+                ' '
+            }
+        })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -218,8 +264,14 @@ fn schedule_chat_message_index(
             .await
         {
             Ok(()) => match index_chat_message_epoch(
-                memory_epochs, workspace_id, owner_id, &message, vector_provider.as_ref()
-            ).await {
+                memory_epochs,
+                workspace_id,
+                owner_id,
+                &message,
+                vector_provider.as_ref(),
+            )
+            .await
+            {
                 Ok(()) => "indexed",
                 Err(index_error) => {
                     tracing::warn!(
@@ -244,13 +296,7 @@ fn schedule_chat_message_index(
             }
         };
         if let Err(status_error) = chat_store
-            .set_message_index_status(
-                workspace_id,
-                message.chat_id,
-                owner_id,
-                message.id,
-                status,
-            )
+            .set_message_index_status(workspace_id, message.chat_id, owner_id, message.id, status)
             .await
         {
             tracing::warn!(%status_error, message_id = %message.id, "chat message index status could not be updated");
@@ -390,7 +436,13 @@ pub async fn create_chat(
     let chat = store(&state)?
         .create_chat(workspace_id, user.user_id, &actor(&user), title.to_owned())
         .await
-        .map_err(|cause| internal_error("creating a chat", cause, "Future could not create the conversation."))?;
+        .map_err(|cause| {
+            internal_error(
+                "creating a chat",
+                cause,
+                "Future could not create the conversation.",
+            )
+        })?;
     Ok((StatusCode::CREATED, Json(chat)))
 }
 
@@ -419,7 +471,13 @@ pub async fn get_chat(
     let detail = store(&state)?
         .get_chat_for_user(workspace_id, chat_id, user.user_id)
         .await
-        .map_err(|cause| internal_error("loading a chat", cause, "Future could not load this conversation."))?;
+        .map_err(|cause| {
+            internal_error(
+                "loading a chat",
+                cause,
+                "Future could not load this conversation.",
+            )
+        })?;
     let mut detail = detail.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
     attach_supervisor_runs(&state, user.user_id, &mut detail).await;
     index_chat_history(&state, workspace_id, user.user_id, &detail.messages).await;
@@ -450,7 +508,13 @@ pub async fn mark_chat_read(
     let updated = store(&state)?
         .mark_chat_read(workspace_id, chat_id, user.user_id)
         .await
-        .map_err(|cause| internal_error("updating chat read state", cause, "Future could not update the read status."))?;
+        .map_err(|cause| {
+            internal_error(
+                "updating chat read state",
+                cause,
+                "Future could not update the read status.",
+            )
+        })?;
     if updated {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -467,7 +531,13 @@ pub async fn toggle_chat_like(
     let is_liked = store(&state)?
         .toggle_chat_like(workspace_id, chat_id, user.user_id, &actor(&user))
         .await
-        .map_err(|cause| internal_error("updating a chat reaction", cause, "Future could not update your reaction."))?
+        .map_err(|cause| {
+            internal_error(
+                "updating a chat reaction",
+                cause,
+                "Future could not update your reaction.",
+            )
+        })?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
     Ok(Json(serde_json::json!({"is_liked": is_liked})))
 }
@@ -502,7 +572,13 @@ pub async fn append_message(
     let message = store(&state)?
         .append_message(workspace_id, chat_id, &actor(&user), input)
         .await
-        .map_err(|cause| internal_error("saving a chat message", cause, "Future could not save your message."))?;
+        .map_err(|cause| {
+            internal_error(
+                "saving a chat message",
+                cause,
+                "Future could not save your message.",
+            )
+        })?;
     let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
     if let Ok(Some(detail)) = store(&state)?
         .get_chat_for_user(workspace_id, chat_id, user.user_id)
@@ -597,7 +673,13 @@ pub async fn archive_chat(
     let archived = store(&state)?
         .archive_chat(workspace_id, chat_id, &actor(&user))
         .await
-        .map_err(|cause| internal_error("archiving a chat", cause, "Future could not archive this conversation."))?;
+        .map_err(|cause| {
+            internal_error(
+                "archiving a chat",
+                cause,
+                "Future could not archive this conversation.",
+            )
+        })?;
     if archived {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -630,7 +712,13 @@ pub async fn create_memory_entry(
     let entry = store(&state)?
         .create_memory_entry(workspace_id, chat_id, &actor(&user), input)
         .await
-        .map_err(|cause| internal_error("creating a chat memory entry", cause, "Future could not save this memory entry."))?;
+        .map_err(|cause| {
+            internal_error(
+                "creating a chat memory entry",
+                cause,
+                "Future could not save this memory entry.",
+            )
+        })?;
     entry
         .map(|item| (StatusCode::CREATED, Json(item)))
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))
@@ -677,7 +765,13 @@ pub async fn mutate_memory_entry(
             edit,
         )
         .await
-        .map_err(|cause| internal_error("updating a chat memory entry", cause, "Future could not update this memory entry."))?;
+        .map_err(|cause| {
+            internal_error(
+                "updating a chat memory entry",
+                cause,
+                "Future could not update this memory entry.",
+            )
+        })?;
     entry
         .map(Json)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Memory entry not found."))
@@ -689,14 +783,27 @@ mod trivial_message_tests {
 
     #[test]
     fn greetings_and_acknowledgements_are_trivial() {
-        for text in ["Thanks!", "  hi ", "Thank you.", "OK", "good morning!!", "🙂", ""] {
+        for text in [
+            "Thanks!",
+            "  hi ",
+            "Thank you.",
+            "OK",
+            "good morning!!",
+            "🙂",
+            "",
+        ] {
             assert!(is_trivial_message(text), "{text:?} should be trivial");
         }
     }
 
     #[test]
     fn real_requests_start_runs_even_when_short() {
-        for text in ["need ecommerce", "build a todo app", "Hi, I need an ecommerce site", "fix login bug"] {
+        for text in [
+            "need ecommerce",
+            "build a todo app",
+            "Hi, I need an ecommerce site",
+            "fix login bug",
+        ] {
             assert!(!is_trivial_message(text), "{text:?} must start a run");
         }
     }

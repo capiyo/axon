@@ -14,8 +14,8 @@ mod auth_middleware_tests;
 pub mod cache;
 #[path = "capabilities/domain.rs"]
 pub mod capability;
-pub mod chat_memory;
 pub mod chat_geometry;
+pub mod chat_memory;
 #[path = "config/mod.rs"]
 pub mod config;
 pub mod explore;
@@ -31,9 +31,9 @@ pub mod identity;
 pub mod memory;
 pub mod memory_architecture;
 pub mod memory_documents;
+pub mod memory_indexing;
 pub mod memory_intelligence;
 pub mod memory_outbox;
-pub mod memory_indexing;
 #[path = "memory/store.rs"]
 pub mod memory_store;
 #[path = "memory/system.rs"]
@@ -46,8 +46,8 @@ pub mod model_registry;
 pub mod models;
 pub mod mongo_backend;
 pub mod provider_pool;
-pub mod request_context;
 pub mod qoin_algorithm;
+pub mod request_context;
 pub mod robotics;
 pub mod routes;
 pub mod storage;
@@ -99,7 +99,7 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                 let run_id = graph.run_id;
                 tokio::spawn(async move {
                     let executor = std::sync::Arc::new(
-                        crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone())
+                        crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone()),
                     );
                     match store.execute_ready(
                         run_id,
@@ -132,7 +132,9 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                 });
             }
         }
-        Err(error) => tracing::error!(%error, "persisted provider task graphs could not be loaded for recovery"),
+        Err(error) => {
+            tracing::error!(%error, "persisted provider task graphs could not be loaded for recovery")
+        }
     }
 }
 

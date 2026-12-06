@@ -8,7 +8,10 @@ use crate::ai_provider::{AiProvider, AiProviderError, AiRequest, AiResponse, AiU
 use reqwest::{header, Url};
 use serde::Deserialize;
 use serde_json::json;
-use std::{env, time::{Duration, Instant}};
+use std::{
+    env,
+    time::{Duration, Instant},
+};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -70,7 +73,9 @@ fn parse_retry_after(headers: &header::HeaderMap) -> Option<Duration> {
     if let Ok(seconds) = value.parse::<u64>() {
         return Some(Duration::from_secs(seconds));
     }
-    let retry_at = chrono::DateTime::parse_from_rfc2822(value).ok()?.with_timezone(&chrono::Utc);
+    let retry_at = chrono::DateTime::parse_from_rfc2822(value)
+        .ok()?
+        .with_timezone(&chrono::Utc);
     let remaining = retry_at.signed_duration_since(chrono::Utc::now());
     remaining.to_std().ok()
 }
@@ -92,7 +97,10 @@ fn provider_error_for_status(
 }
 
 fn response_header(headers: &header::HeaderMap, name: &str) -> Option<String> {
-    headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_owned)
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
 }
 
 #[derive(Clone)]
@@ -261,7 +269,11 @@ impl AgentRuntime {
         let path = endpoint.path().trim_end_matches('/').to_owned();
         endpoint.set_path(&format!(
             "{path}/{}",
-            if anthropic { "messages" } else { "chat/completions" }
+            if anthropic {
+                "messages"
+            } else {
+                "chat/completions"
+            }
         ));
         endpoint.set_query(None);
         endpoint.set_fragment(None);
@@ -303,7 +315,9 @@ impl AgentRuntime {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("FUTURE_AGENT_{slug}_API_KEY"));
         if !crate::config::is_future_environment_name(&key_name) {
-            return Err(AgentRuntimeError::MissingConfiguration(provider.name.clone()));
+            return Err(AgentRuntimeError::MissingConfiguration(
+                provider.name.clone(),
+            ));
         }
         let api_key = env::var(&key_name)
             .map_err(|_| AgentRuntimeError::MissingConfiguration(provider.name.clone()))?;
@@ -380,7 +394,8 @@ impl AgentRuntime {
             objective,
             idempotency_key,
             Duration::from_secs(120),
-        ).await
+        )
+        .await
     }
 
     /// Detailed execution with an explicit request timeout, used by bounded canary probes.
@@ -391,7 +406,8 @@ impl AgentRuntime {
         idempotency_key: &str,
         timeout: Duration,
     ) -> Result<AgentExecutionResult, ProviderError> {
-        self.execute_detailed_with_limits(system_context, objective, idempotency_key, timeout, 8192).await
+        self.execute_detailed_with_limits(system_context, objective, idempotency_key, timeout, 8192)
+            .await
     }
 
     pub async fn execute_detailed_with_limits(
@@ -423,7 +439,13 @@ impl AgentRuntime {
                 }))
                 .send()
                 .await
-                .map_err(|error| if error.is_timeout() { ProviderError::Timeout } else { ProviderError::Other("network request failed".into()) })?
+                .map_err(|error| {
+                    if error.is_timeout() {
+                        ProviderError::Timeout
+                    } else {
+                        ProviderError::Other("network request failed".into())
+                    }
+                })?
         } else {
             let request = if let Some(api_key) = &self.api_key {
                 request.header(header::AUTHORIZATION, format!("Bearer {api_key}"))
@@ -444,7 +466,13 @@ impl AgentRuntime {
                 }))
                 .send()
                 .await
-                .map_err(|error| if error.is_timeout() { ProviderError::Timeout } else { ProviderError::Other("network request failed".into()) })?
+                .map_err(|error| {
+                    if error.is_timeout() {
+                        ProviderError::Timeout
+                    } else {
+                        ProviderError::Other("network request failed".into())
+                    }
+                })?
         };
 
         let headers = response.headers().clone();
@@ -465,8 +493,13 @@ impl AgentRuntime {
         }
 
         let (content, input_tokens, output_tokens, tokens_estimated) = if self.anthropic {
-            let body: AnthropicResponse = response.json().await.map_err(|_| ProviderError::Malformed)?;
-            let content = body.content.into_iter()
+            let body: AnthropicResponse = response
+                .json()
+                .await
+                .map_err(|_| ProviderError::Malformed)?;
+            let content = body
+                .content
+                .into_iter()
                 .filter_map(|block| block.text)
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -475,15 +508,21 @@ impl AgentRuntime {
             let (input, output, estimated) = match body.usage {
                 Some(usage) => (usage.input_tokens, usage.output_tokens, false),
                 None => (
-                    ((system_context.chars().count() + objective.chars().count()) as u64 / 4).max(1),
+                    ((system_context.chars().count() + objective.chars().count()) as u64 / 4)
+                        .max(1),
                     (content.chars().count() as u64 / 4).max(1),
                     true,
                 ),
             };
             (content, input, output, estimated)
         } else {
-            let body: CompletionResponse = response.json().await.map_err(|_| ProviderError::Malformed)?;
-            let content = body.choices.into_iter()
+            let body: CompletionResponse = response
+                .json()
+                .await
+                .map_err(|_| ProviderError::Malformed)?;
+            let content = body
+                .choices
+                .into_iter()
                 .next()
                 .and_then(|choice| choice.message.content)
                 .unwrap_or_default()
@@ -492,7 +531,8 @@ impl AgentRuntime {
             let (input, output, estimated) = match body.usage {
                 Some(usage) => (usage.prompt_tokens, usage.completion_tokens, false),
                 None => (
-                    ((system_context.chars().count() + objective.chars().count()) as u64 / 4).max(1),
+                    ((system_context.chars().count() + objective.chars().count()) as u64 / 4)
+                        .max(1),
                     (content.chars().count() as u64 / 4).max(1),
                     true,
                 ),
@@ -520,7 +560,6 @@ impl AgentRuntime {
             },
         })
     }
-
 }
 
 #[cfg(test)]
@@ -540,12 +579,30 @@ mod tests {
     #[test]
     fn provider_http_statuses_map_to_structured_errors() {
         let headers = header::HeaderMap::new();
-        assert_eq!(provider_error_for_status(reqwest::StatusCode::UNAUTHORIZED, &headers), ProviderError::Unauthorized);
-        assert_eq!(provider_error_for_status(reqwest::StatusCode::FORBIDDEN, &headers), ProviderError::Unauthorized);
-        assert_eq!(provider_error_for_status(reqwest::StatusCode::REQUEST_TIMEOUT, &headers), ProviderError::Timeout);
-        assert_eq!(provider_error_for_status(reqwest::StatusCode::PAYLOAD_TOO_LARGE, &headers), ProviderError::ContextTooLong);
-        assert_eq!(provider_error_for_status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, &headers), ProviderError::ServerError);
-        assert_eq!(provider_error_for_status(reqwest::StatusCode::BAD_REQUEST, &headers), ProviderError::Other("http_status_400".into()));
+        assert_eq!(
+            provider_error_for_status(reqwest::StatusCode::UNAUTHORIZED, &headers),
+            ProviderError::Unauthorized
+        );
+        assert_eq!(
+            provider_error_for_status(reqwest::StatusCode::FORBIDDEN, &headers),
+            ProviderError::Unauthorized
+        );
+        assert_eq!(
+            provider_error_for_status(reqwest::StatusCode::REQUEST_TIMEOUT, &headers),
+            ProviderError::Timeout
+        );
+        assert_eq!(
+            provider_error_for_status(reqwest::StatusCode::PAYLOAD_TOO_LARGE, &headers),
+            ProviderError::ContextTooLong
+        );
+        assert_eq!(
+            provider_error_for_status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, &headers),
+            ProviderError::ServerError
+        );
+        assert_eq!(
+            provider_error_for_status(reqwest::StatusCode::BAD_REQUEST, &headers),
+            ProviderError::Other("http_status_400".into())
+        );
     }
 
     #[test]
@@ -554,7 +611,9 @@ mod tests {
         headers.insert(header::RETRY_AFTER, header::HeaderValue::from_static("17"));
         assert_eq!(
             provider_error_for_status(reqwest::StatusCode::TOO_MANY_REQUESTS, &headers),
-            ProviderError::RateLimited { retry_after: Some(Duration::from_secs(17)) }
+            ProviderError::RateLimited {
+                retry_after: Some(Duration::from_secs(17))
+            }
         );
     }
 
@@ -573,8 +632,12 @@ mod tests {
 
 #[async_trait::async_trait]
 impl AiProvider for AgentRuntime {
-    fn provider_id(&self) -> &str { self.provider() }
-    fn model_id(&self) -> &str { self.model_name() }
+    fn provider_id(&self) -> &str {
+        self.provider()
+    }
+    fn model_id(&self) -> &str {
+        self.model_name()
+    }
 
     async fn generate(&self, request: AiRequest) -> Result<AiResponse, AiProviderError> {
         if request.model_name != self.model_name()
@@ -583,24 +646,31 @@ impl AiProvider for AgentRuntime {
             || request.input.trim().is_empty()
             || request.max_output_tokens == 0
         {
-            return Err(AiProviderError::Rejected("invalid or mismatched inference request".into()));
+            return Err(AiProviderError::Rejected(
+                "invalid or mismatched inference request".into(),
+            ));
         }
-        let result = self.execute_detailed_with_limits(
-            &request.system_prompt,
-            &request.input,
-            &request.idempotency_key,
-            Duration::from_secs(90),
-            request.max_output_tokens,
-        ).await.map_err(|error| match error {
-            ProviderError::Timeout => AiProviderError::Timeout,
-            ProviderError::RateLimited { retry_after } => AiProviderError::RateLimited {
-                retry_after_seconds: retry_after.map(|duration| duration.as_secs()),
-            },
-            ProviderError::Unauthorized => AiProviderError::Unauthorized,
-            ProviderError::ContextTooLong => AiProviderError::ContextTooLong,
-            ProviderError::ServerError | ProviderError::Other(_) => AiProviderError::Unavailable,
-            ProviderError::Malformed => AiProviderError::InvalidResponse,
-        })?;
+        let result = self
+            .execute_detailed_with_limits(
+                &request.system_prompt,
+                &request.input,
+                &request.idempotency_key,
+                Duration::from_secs(90),
+                request.max_output_tokens,
+            )
+            .await
+            .map_err(|error| match error {
+                ProviderError::Timeout => AiProviderError::Timeout,
+                ProviderError::RateLimited { retry_after } => AiProviderError::RateLimited {
+                    retry_after_seconds: retry_after.map(|duration| duration.as_secs()),
+                },
+                ProviderError::Unauthorized => AiProviderError::Unauthorized,
+                ProviderError::ContextTooLong => AiProviderError::ContextTooLong,
+                ProviderError::ServerError | ProviderError::Other(_) => {
+                    AiProviderError::Unavailable
+                }
+                ProviderError::Malformed => AiProviderError::InvalidResponse,
+            })?;
         Ok(AiResponse {
             provider_id: self.provider.clone(),
             model_id: self.model.clone(),

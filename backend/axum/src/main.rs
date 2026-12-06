@@ -31,8 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Load local backend settings when present; hosted environments use injected secrets.
-    let _ = dotenvy::from_path("backend/axum/.env")
-        .or_else(|_| dotenvy::dotenv().map(|_| ()));
+    let _ = dotenvy::from_path("backend/axum/.env").or_else(|_| dotenvy::dotenv().map(|_| ()));
 
     tracing_subscriber::registry()
         .with(
@@ -110,10 +109,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         {
                             tracing::warn!(%error, "embedding model catalog persistence failed");
                         } else {
-                            tracing::info!(discovered, "embedding model catalog discovery completed");
+                            tracing::info!(
+                                discovered,
+                                "embedding model catalog discovery completed"
+                            );
                         }
                     }
-                    Err(error) => tracing::warn!(%error, "embedding model catalog discovery unavailable"),
+                    Err(error) => {
+                        tracing::warn!(%error, "embedding model catalog discovery unavailable")
+                    }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
             }
@@ -136,7 +140,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let simulator_enabled = env::var("FUTURE_ENABLE_SIMULATOR").ok()
+    let simulator_enabled = env::var("FUTURE_ENABLE_SIMULATOR")
+        .ok()
         .map(|value| value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
@@ -174,7 +179,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Keep the registry's provider/model catalog fresh without relying on a
     // user message or an open browser tab. Newly discovered records remain
     // candidates until the existing approval, privacy and canary gates pass.
-    tokio::spawn(future_api::model_discovery::run_discovery_scheduler(state.clone()));
+    tokio::spawn(future_api::model_discovery::run_discovery_scheduler(
+        state.clone(),
+    ));
 
     match reload_providers(&state).await {
         Ok(summary) => {
@@ -208,7 +215,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         warnings = ?summary.warnings,
                         "scheduled provider runtime refresh completed"
                     ),
-                    Err(error) => tracing::warn!(%error, "scheduled provider runtime refresh failed; previous runtime snapshot retained"),
+                    Err(error) => {
+                        tracing::warn!(%error, "scheduled provider runtime refresh failed; previous runtime snapshot retained")
+                    }
                 }
             }
         });
@@ -230,7 +239,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     vector_provider.as_ref(),
                 )
                 .await;
-                tracing::info!(indexed_messages, "chat and supervisor memory vector retry/backfill pass completed");
+                tracing::info!(
+                    indexed_messages,
+                    "chat and supervisor memory vector retry/backfill pass completed"
+                );
                 tokio::time::sleep(std::time::Duration::from_secs(300)).await;
             }
         });
@@ -256,7 +268,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Records baseline evaluations for candidate models of human-reviewed
     // providers and, only when FUTURE_AUTO_APPROVE_QUALIFIED_MODELS=true,
     // promotes the ones that clear the admin approval gates.
-    tokio::spawn(future_api::model_qualification::run_qualification_loop(state.clone()));
+    tokio::spawn(future_api::model_qualification::run_qualification_loop(
+        state.clone(),
+    ));
 
     let platform_port = env::var("PORT").ok();
     let host = env::var("FUTURE_HOST").ok().unwrap_or_else(|| {
@@ -266,7 +280,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             "127.0.0.1".to_owned()
         }
     });
-    let port = env::var("FUTURE_PORT").ok()
+    let port = env::var("FUTURE_PORT")
+        .ok()
         .or(platform_port)
         .unwrap_or_else(|| "8080".to_owned())
         .parse::<u16>()?;

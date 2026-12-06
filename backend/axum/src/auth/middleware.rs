@@ -1,3 +1,4 @@
+use crate::request_context::RequestId;
 use crate::state::AppState;
 use axum::{
     body::Body,
@@ -6,7 +7,6 @@ use axum::{
     middleware::Next,
 };
 use std::sync::Arc;
-use crate::request_context::RequestId;
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -54,7 +54,13 @@ pub async fn authenticate(
         .get(AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
     else {
-        return response_with_details(StatusCode::UNAUTHORIZED, request_id, "AUTHENTICATION_REQUIRED", "Your sign-in could not be verified.", "Sign out and sign in again with Google.");
+        return response_with_details(
+            StatusCode::UNAUTHORIZED,
+            request_id,
+            "AUTHENTICATION_REQUIRED",
+            "Your sign-in could not be verified.",
+            "Sign out and sign in again with Google.",
+        );
     };
     let Some(token) = value.strip_prefix("Bearer ") else {
         return response(StatusCode::UNAUTHORIZED, request_id);
@@ -69,10 +75,22 @@ pub async fn authenticate(
                     || *endpoint == "memory-context"
             });
         if !allowed_agent_endpoint {
-            return response_with_details(StatusCode::FORBIDDEN, request_id, "AGENT_CREDENTIAL_SCOPE_MISMATCH", "This agent credential cannot access the requested resource.", "Use a credential issued for this workspace and agent.");
+            return response_with_details(
+                StatusCode::FORBIDDEN,
+                request_id,
+                "AGENT_CREDENTIAL_SCOPE_MISMATCH",
+                "This agent credential cannot access the requested resource.",
+                "Use a credential issued for this workspace and agent.",
+            );
         }
         let Some(workspace_text) = segments.get(4) else {
-            return response_with_details(StatusCode::NOT_FOUND, request_id, "RESOURCE_NOT_FOUND", "The requested resource could not be found.", "Check the workspace and agent identifiers.");
+            return response_with_details(
+                StatusCode::NOT_FOUND,
+                request_id,
+                "RESOURCE_NOT_FOUND",
+                "The requested resource could not be found.",
+                "Check the workspace and agent identifiers.",
+            );
         };
         let Some(agent_text) = segments.get(6) else {
             return response(StatusCode::NOT_FOUND, request_id);
@@ -87,7 +105,13 @@ pub async fn authenticate(
             Ok(None) => return response(StatusCode::UNAUTHORIZED, request_id),
             Err(error) => {
                 tracing::error!(error = %error, "Agent credential authentication failed");
-                return response_with_details(StatusCode::INTERNAL_SERVER_ERROR, request_id, "AGENT_AUTHENTICATION_FAILED", "Future could not complete agent authentication.", "Retry the request. If it continues, share the request ID with support.");
+                return response_with_details(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    request_id,
+                    "AGENT_AUTHENTICATION_FAILED",
+                    "Future could not complete agent authentication.",
+                    "Retry the request. If it continues, share the request ID with support.",
+                );
             }
         };
         if credential.workspace_id != request_workspace_id
@@ -117,7 +141,13 @@ pub async fn authenticate(
 
     let Some(verifier) = state.firebase_verifier.as_ref() else {
         tracing::error!("Firebase authentication middleware has no configured verifier");
-        return response_with_details(StatusCode::SERVICE_UNAVAILABLE, request_id, "AUTHENTICATION_NOT_CONFIGURED", "Future authentication is not configured on this service.", "Contact the service administrator.");
+        return response_with_details(
+            StatusCode::SERVICE_UNAVAILABLE,
+            request_id,
+            "AUTHENTICATION_NOT_CONFIGURED",
+            "Future authentication is not configured on this service.",
+            "Contact the service administrator.",
+        );
     };
     let identity = match verifier.verify(token).await {
         Ok(identity) => identity,
@@ -225,10 +255,26 @@ pub async fn authenticate(
 
 fn response(status: StatusCode, request_id: Option<Uuid>) -> Response<Body> {
     let (code, message, action) = match status {
-        StatusCode::UNAUTHORIZED => ("AUTHENTICATION_REQUIRED", "Your sign-in could not be verified.", "Sign out and sign in again."),
-        StatusCode::FORBIDDEN => ("ACCESS_DENIED", "You do not have permission to access this resource.", "Check that you are using the correct account and workspace."),
-        StatusCode::NOT_FOUND => ("RESOURCE_NOT_FOUND", "The requested resource could not be found.", "Check the resource identifier and try again."),
-        _ => ("REQUEST_FAILED", "Future could not complete the request.", "Retry the request. If it continues, share the request ID with support."),
+        StatusCode::UNAUTHORIZED => (
+            "AUTHENTICATION_REQUIRED",
+            "Your sign-in could not be verified.",
+            "Sign out and sign in again.",
+        ),
+        StatusCode::FORBIDDEN => (
+            "ACCESS_DENIED",
+            "You do not have permission to access this resource.",
+            "Check that you are using the correct account and workspace.",
+        ),
+        StatusCode::NOT_FOUND => (
+            "RESOURCE_NOT_FOUND",
+            "The requested resource could not be found.",
+            "Check the resource identifier and try again.",
+        ),
+        _ => (
+            "REQUEST_FAILED",
+            "Future could not complete the request.",
+            "Retry the request. If it continues, share the request ID with support.",
+        ),
     };
     response_with_details(status, request_id, code, message, action)
 }
@@ -246,7 +292,8 @@ fn response_with_details(
         "message": message,
         "action": action,
         "request_id": request_id.map(|id| id.to_string()),
-    }).to_string();
+    })
+    .to_string();
     let mut response = Response::new(Body::from(body));
     *response.status_mut() = status;
     response.headers_mut().insert(

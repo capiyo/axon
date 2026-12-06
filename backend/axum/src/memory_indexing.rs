@@ -1,7 +1,6 @@
 //! Recover and backfill persisted chat and supervisor-memory vectors.
 use crate::{
-    chat_memory::ChatMemoryStore,
-    memory_store::MemoryStore,
+    chat_memory::ChatMemoryStore, memory_store::MemoryStore,
     memory_vector_provider::MemoryVectorProvider,
 };
 

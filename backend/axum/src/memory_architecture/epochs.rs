@@ -2,7 +2,9 @@
 //! MongoDB is the sole durable store. Epoch snapshots pin exact index records so
 //! later lifecycle changes cannot silently rewrite an agent's existing context.
 use crate::{
-    memory_architecture::{pareto_select, qkv_attention, AttentionMemory, AttentionQuery, ParetoPolicy, QoinVector},
+    memory_architecture::{
+        pareto_select, qkv_attention, AttentionMemory, AttentionQuery, ParetoPolicy, QoinVector,
+    },
     mongo_backend::{MongoBackend, MongoBackendError},
 };
 use chrono::{DateTime, Utc};
@@ -13,7 +15,10 @@ use mongodb::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeSet, HashSet}, time::Duration};
+use std::{
+    collections::{BTreeSet, HashSet},
+    time::Duration,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -204,7 +209,6 @@ struct SessionDocument {
     created_at: DateTime<Utc>,
 }
 
-
 /// Latest complete Qoin prompt-to-prompt map for one private chat session.
 /// Each successful message index rebuilds this document from all indexed
 /// messages for the same workspace, owner, chat, and embedding model.
@@ -229,7 +233,10 @@ pub struct MemoryEpochCoordinator {
 
 impl MemoryEpochCoordinator {
     pub fn new(backend: MongoBackend) -> Self {
-        Self { backend, qoin_scoring_version: "qoin-memory-default-v1".to_owned() }
+        Self {
+            backend,
+            qoin_scoring_version: "qoin-memory-default-v1".to_owned(),
+        }
     }
 
     pub fn with_qoin_scoring_version(mut self, version: String) -> Self {
@@ -240,22 +247,45 @@ impl MemoryEpochCoordinator {
     pub async fn ensure_indexes(&self) -> Result<(), MemoryArchitectureError> {
         use mongodb::IndexModel;
         let indexes = [
-            ("memory_vector_index", doc! { "workspace_id": 1, "status": 1, "source_event_sequence": -1 }),
-            ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": -1 }),
-            ("memory_epoch_items", doc! { "epoch_id": 1, "workspace_id": 1, "item.memory_id": 1 }),
-            ("agent_memory_sessions", doc! { "workspace_id": 1, "agent_id": 1, "session_id": 1, "owner_user_id": 1 }),
-            ("qoin_session_maps", doc! { "workspace_id": 1, "owner_user_id": 1, "session_id": 1, "model_version": 1, "revision": -1 }),
+            (
+                "memory_vector_index",
+                doc! { "workspace_id": 1, "status": 1, "source_event_sequence": -1 },
+            ),
+            (
+                "memory_epochs",
+                doc! { "epoch.workspace_id": 1, "epoch.epoch_number": -1 },
+            ),
+            (
+                "memory_epoch_items",
+                doc! { "epoch_id": 1, "workspace_id": 1, "item.memory_id": 1 },
+            ),
+            (
+                "agent_memory_sessions",
+                doc! { "workspace_id": 1, "agent_id": 1, "session_id": 1, "owner_user_id": 1 },
+            ),
+            (
+                "qoin_session_maps",
+                doc! { "workspace_id": 1, "owner_user_id": 1, "session_id": 1, "model_version": 1, "revision": -1 },
+            ),
         ];
         for (collection, keys) in indexes {
-            self.backend.collection::<Document>(collection)
-                .create_index(IndexModel::builder().keys(keys).build(), None).await?;
+            self.backend
+                .collection::<Document>(collection)
+                .create_index(IndexModel::builder().keys(keys).build(), None)
+                .await?;
         }
         // A workspace sequence is an audit identity, not merely a sort key.
         // Unique indexes prevent concurrent writers from creating ambiguous
         // event or epoch histories.
         let unique_indexes = [
-            ("memory_index_events", doc! { "workspace_id": 1, "sequence": 1 }),
-            ("memory_epochs", doc! { "epoch.workspace_id": 1, "epoch.epoch_number": 1 }),
+            (
+                "memory_index_events",
+                doc! { "workspace_id": 1, "sequence": 1 },
+            ),
+            (
+                "memory_epochs",
+                doc! { "epoch.workspace_id": 1, "epoch.epoch_number": 1 },
+            ),
         ];
         for (collection, keys) in unique_indexes {
             let documents = self.backend.collection::<Document>(collection);
@@ -268,11 +298,14 @@ impl MemoryEpochCoordinator {
                     if existing.keys != keys {
                         continue;
                     }
-                    let is_unique = existing.options.as_ref()
+                    let is_unique = existing
+                        .options
+                        .as_ref()
                         .and_then(|options| options.unique)
                         .unwrap_or(false);
                     if !is_unique {
-                        matching_non_unique_name = existing.options.and_then(|options| options.name);
+                        matching_non_unique_name =
+                            existing.options.and_then(|options| options.name);
                     }
                     break;
                 }
@@ -285,61 +318,105 @@ impl MemoryEpochCoordinator {
                 for (field, _) in &keys {
                     grouped_fields.insert(field, format!("${field}"));
                 }
-                let mut duplicates = documents.aggregate(vec![
-                    doc! { "$group": {
-                        "_id": grouped_fields,
-                        "count": { "$sum": 1 }
-                    }},
-                    doc! { "$match": { "count": { "$gt": 1 } } },
-                    doc! { "$limit": 1 },
-                ], None).await?;
+                let mut duplicates = documents
+                    .aggregate(
+                        vec![
+                            doc! { "$group": {
+                                "_id": grouped_fields,
+                                "count": { "$sum": 1 }
+                            }},
+                            doc! { "$match": { "count": { "$gt": 1 } } },
+                            doc! { "$limit": 1 },
+                        ],
+                        None,
+                    )
+                    .await?;
                 if duplicates.try_next().await?.is_some() {
                     return Err(MemoryArchitectureError::DuplicateUniqueIndexValues);
                 }
                 documents.drop_index(index_name.as_str(), None).await?;
             }
 
-            documents.create_index(
-                IndexModel::builder()
-                    .keys(keys)
-                    .options(mongodb::options::IndexOptions::builder().unique(true).build())
-                    .build(),
-                None,
-            ).await?;
+            documents
+                .create_index(
+                    IndexModel::builder()
+                        .keys(keys)
+                        .options(
+                            mongodb::options::IndexOptions::builder()
+                                .unique(true)
+                                .build(),
+                        )
+                        .build(),
+                    None,
+                )
+                .await?;
         }
         Ok(())
     }
 
     async fn next_sequence(&self, workspace_id: Uuid) -> Result<i64, MemoryArchitectureError> {
-        let counter = self.backend.collection::<EpochCounter>("memory_event_sequences")
+        let counter = self
+            .backend
+            .collection::<EpochCounter>("memory_event_sequences")
             .find_one_and_update(
                 doc! { "_id": workspace_id.to_string() },
                 doc! { "$inc": { "sequence": 1_i64 } },
-                FindOneAndUpdateOptions::builder().upsert(true).return_document(ReturnDocument::After).build(),
-            ).await?.ok_or(MemoryArchitectureError::InvalidMetadata)?;
+                FindOneAndUpdateOptions::builder()
+                    .upsert(true)
+                    .return_document(ReturnDocument::After)
+                    .build(),
+            )
+            .await?
+            .ok_or(MemoryArchitectureError::InvalidMetadata)?;
         Ok(counter.sequence)
     }
 
-    pub async fn index_approved_memory(&self, input: IndexMemoryInput, actor_user_id: Uuid) -> Result<(), MemoryArchitectureError> {
+    pub async fn index_approved_memory(
+        &self,
+        input: IndexMemoryInput,
+        actor_user_id: Uuid,
+    ) -> Result<(), MemoryArchitectureError> {
         input.vector.validate()?;
-        if !["agent_private", "task_shared", "project_shared", "workspace_shared"].contains(&input.visibility.as_str())
-            || !input.outcome_score.is_finite() || !(0.0..=1.0).contains(&input.outcome_score)
-            || !input.evidence_score.is_finite() || !(0.0..=1.0).contains(&input.evidence_score)
+        if ![
+            "agent_private",
+            "task_shared",
+            "project_shared",
+            "workspace_shared",
+        ]
+        .contains(&input.visibility.as_str())
+            || !input.outcome_score.is_finite()
+            || !(0.0..=1.0).contains(&input.outcome_score)
+            || !input.evidence_score.is_finite()
+            || !(0.0..=1.0).contains(&input.evidence_score)
             || (input.visibility == "agent_private" && input.owner_agent_id.is_none())
             || (input.visibility == "task_shared" && input.task_id.is_none())
-            || (input.visibility == "project_shared" && input.project_id.is_none()) {
+            || (input.visibility == "project_shared" && input.project_id.is_none())
+        {
             return Err(MemoryArchitectureError::InvalidMetadata);
         }
         let chat = self.backend.collection::<Document>("chats").find_one(doc! {
             "id": input.chat_id.to_string(), "workspace_id": input.workspace_id.to_string(), "owner_id": actor_user_id.to_string()
         }, None).await?.ok_or(MemoryArchitectureError::UnauthorizedSource)?;
-        let entry = self.backend.collection::<Document>("chat_memory_entries").find_one(doc! {
-            "id": input.memory_id.to_string(), "chat_id": input.chat_id.to_string()
-        }, None).await?.ok_or(MemoryArchitectureError::UnauthorizedSource)?;
-        if entry.get_str("status").ok() != Some("approved") { return Err(MemoryArchitectureError::UnauthorizedSource); }
+        let entry = self
+            .backend
+            .collection::<Document>("chat_memory_entries")
+            .find_one(
+                doc! {
+                    "id": input.memory_id.to_string(), "chat_id": input.chat_id.to_string()
+                },
+                None,
+            )
+            .await?
+            .ok_or(MemoryArchitectureError::UnauthorizedSource)?;
+        if entry.get_str("status").ok() != Some("approved") {
+            return Err(MemoryArchitectureError::UnauthorizedSource);
+        }
         let sequence = self.next_sequence(input.workspace_id).await?;
         let payload_json = serde_json::to_string(&entry)?;
-        let owner_user_id = chat.get_str("owner_id").map_err(|_| MemoryArchitectureError::InvalidMetadata)?.to_owned();
+        let owner_user_id = chat
+            .get_str("owner_id")
+            .map_err(|_| MemoryArchitectureError::InvalidMetadata)?
+            .to_owned();
         let record = IndexedMemory {
             id: format!("{}:memory_entry", input.memory_id),
             memory_id: input.memory_id.to_string(),
@@ -361,21 +438,36 @@ impl MemoryEpochCoordinator {
             source_kind: "memory_entry".into(),
             indexed_at: Utc::now(),
         };
-        self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record.clone()).await?;
-        self.backend.insert_one("memory_index_events", MemoryIndexEvent {
-            id: Uuid::new_v4().to_string(),
-            workspace_id: input.workspace_id.to_string(),
-            sequence,
-            memory_id: input.memory_id.to_string(),
-            source_kind: "memory_entry".into(),
-            actor_user_id: actor_user_id.to_string(),
-            event_type: "approved_memory_indexed".into(),
-            occurred_at: Utc::now(),
-        }).await?;
+        self.backend
+            .replace_one(
+                "memory_vector_index",
+                doc! { "_id": &record.id },
+                record.clone(),
+            )
+            .await?;
+        self.backend
+            .insert_one(
+                "memory_index_events",
+                MemoryIndexEvent {
+                    id: Uuid::new_v4().to_string(),
+                    workspace_id: input.workspace_id.to_string(),
+                    sequence,
+                    memory_id: input.memory_id.to_string(),
+                    source_kind: "memory_entry".into(),
+                    actor_user_id: actor_user_id.to_string(),
+                    event_type: "approved_memory_indexed".into(),
+                    occurred_at: Utc::now(),
+                },
+            )
+            .await?;
         Ok(())
     }
 
-    pub async fn index_chat_message(&self, input: IndexChatMessageInput, actor_user_id: Uuid) -> Result<(), MemoryArchitectureError> {
+    pub async fn index_chat_message(
+        &self,
+        input: IndexChatMessageInput,
+        actor_user_id: Uuid,
+    ) -> Result<(), MemoryArchitectureError> {
         input.vector.validate()?;
         if !input.evidence_score.is_finite() || !(0.0..=1.0).contains(&input.evidence_score) {
             return Err(MemoryArchitectureError::InvalidMetadata);
@@ -383,20 +475,35 @@ impl MemoryEpochCoordinator {
         let chat = self.backend.collection::<Document>("chats").find_one(doc! {
             "id": input.chat_id.to_string(), "workspace_id": input.workspace_id.to_string(), "owner_id": actor_user_id.to_string()
         }, None).await?.ok_or(MemoryArchitectureError::UnauthorizedSource)?;
-        let message = self.backend.collection::<Document>("chat_messages").find_one(doc! {
-            "id": input.message_id.to_string(), "chat_id": input.chat_id.to_string()
-        }, None).await?.ok_or(MemoryArchitectureError::UnauthorizedSource)?;
-        let owner = chat.get_str("owner_id").map_err(|_| MemoryArchitectureError::InvalidMetadata)?.to_owned();
+        let message = self
+            .backend
+            .collection::<Document>("chat_messages")
+            .find_one(
+                doc! {
+                    "id": input.message_id.to_string(), "chat_id": input.chat_id.to_string()
+                },
+                None,
+            )
+            .await?
+            .ok_or(MemoryArchitectureError::UnauthorizedSource)?;
+        let owner = chat
+            .get_str("owner_id")
+            .map_err(|_| MemoryArchitectureError::InvalidMetadata)?
+            .to_owned();
         let role = message.get_str("role").unwrap_or("unknown");
         let content = message.get_str("content").unwrap_or("");
         let created_at = message.get_str("created_at").unwrap_or("");
         let payload_json = serde_json::json!({
             "id": input.message_id, "chat_id": input.chat_id, "role": role,
             "content": content, "created_at": created_at, "source_kind": "chat_message"
-        }).to_string();
+        })
+        .to_string();
         let record_id = format!("{}:chat_message", input.message_id);
-        let existing = self.backend.collection::<IndexedMemory>("memory_vector_index")
-            .find_one(doc! { "_id": &record_id }, None).await?;
+        let existing = self
+            .backend
+            .collection::<IndexedMemory>("memory_vector_index")
+            .find_one(doc! { "_id": &record_id }, None)
+            .await?;
         let unchanged = existing.as_ref().is_some_and(|record| {
             record.workspace_id == input.workspace_id.to_string()
                 && record.chat_id == input.chat_id.to_string()
@@ -410,7 +517,9 @@ impl MemoryEpochCoordinator {
                 && (record.evidence_score - input.evidence_score).abs() <= f32::EPSILON
         });
         let sequence = if unchanged {
-            existing.as_ref().map(|record| record.source_event_sequence)
+            existing
+                .as_ref()
+                .map(|record| record.source_event_sequence)
                 .ok_or(MemoryArchitectureError::InvalidMetadata)?
         } else {
             self.next_sequence(input.workspace_id).await?
@@ -421,40 +530,63 @@ impl MemoryEpochCoordinator {
                 memory_id: input.message_id.to_string(),
                 workspace_id: input.workspace_id.to_string(),
                 chat_id: input.chat_id.to_string(),
-                task_id: None, project_id: None, owner_agent_id: None, owner_user_id: owner.clone(),
-                visibility: "agent_private".into(), status: "approved".into(),
-                vector: input.vector.clone(), payload_json, tags: input.tags.clone(),
-                dependency_ids: input.dependency_ids.clone(), outcome_score: 0.5,
-                evidence_score: input.evidence_score, source_event_sequence: sequence,
-                source_kind: "chat_message".into(), indexed_at: Utc::now(),
-            };
-            self.backend.replace_one("memory_vector_index", doc! { "_id": &record.id }, record).await?;
-            self.backend.insert_one("memory_index_events", MemoryIndexEvent {
-                id: Uuid::new_v4().to_string(),
-                workspace_id: input.workspace_id.to_string(),
-                sequence,
-                memory_id: input.message_id.to_string(),
+                task_id: None,
+                project_id: None,
+                owner_agent_id: None,
+                owner_user_id: owner.clone(),
+                visibility: "agent_private".into(),
+                status: "approved".into(),
+                vector: input.vector.clone(),
+                payload_json,
+                tags: input.tags.clone(),
+                dependency_ids: input.dependency_ids.clone(),
+                outcome_score: 0.5,
+                evidence_score: input.evidence_score,
+                source_event_sequence: sequence,
                 source_kind: "chat_message".into(),
-                actor_user_id: actor_user_id.to_string(),
-                event_type: "chat_message_indexed".into(),
-                occurred_at: Utc::now(),
-            }).await?;
+                indexed_at: Utc::now(),
+            };
+            self.backend
+                .replace_one("memory_vector_index", doc! { "_id": &record.id }, record)
+                .await?;
+            self.backend
+                .insert_one(
+                    "memory_index_events",
+                    MemoryIndexEvent {
+                        id: Uuid::new_v4().to_string(),
+                        workspace_id: input.workspace_id.to_string(),
+                        sequence,
+                        memory_id: input.message_id.to_string(),
+                        source_kind: "chat_message".into(),
+                        actor_user_id: actor_user_id.to_string(),
+                        event_type: "chat_message_indexed".into(),
+                        occurred_at: Utc::now(),
+                    },
+                )
+                .await?;
         }
 
         // Rebuild the complete session relationship map from every indexed
         // prompt in this chat. The owner and model version are part of the
         // query/key so no other user's vectors can enter this representation.
-        let mut cursor = self.backend.collection::<IndexedMemory>("memory_vector_index")
-            .find(doc! {
-                "workspace_id": input.workspace_id.to_string(),
-                "chat_id": input.chat_id.to_string(),
-                "owner_user_id": &owner,
-                "source_kind": "chat_message",
-                "status": "approved",
-                "vector.model_version": &input.vector.model_version,
-            }, Some(mongodb::options::FindOptions::builder()
-                .sort(doc! { "source_event_sequence": 1 })
-                .build()))
+        let mut cursor = self
+            .backend
+            .collection::<IndexedMemory>("memory_vector_index")
+            .find(
+                doc! {
+                    "workspace_id": input.workspace_id.to_string(),
+                    "chat_id": input.chat_id.to_string(),
+                    "owner_user_id": &owner,
+                    "source_kind": "chat_message",
+                    "status": "approved",
+                    "vector.model_version": &input.vector.model_version,
+                },
+                Some(
+                    mongodb::options::FindOptions::builder()
+                        .sort(doc! { "source_event_sequence": 1 })
+                        .build(),
+                ),
+            )
             .await?;
         let mut prompts = Vec::new();
         while let Some(item) = cursor.try_next().await? {
@@ -469,81 +601,153 @@ impl MemoryEpochCoordinator {
                 &input.chat_id.to_string(),
                 &prompts,
                 crate::qoin_algorithm::SessionQoinConfig::default(),
-            ).map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
+            )
+            .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
             let map_id = format!(
                 "{}:{}:{}:{}",
                 input.workspace_id, owner, input.chat_id, input.vector.model_version
             );
-            let collection = self.backend.collection::<SessionQoinDocument>("qoin_session_maps");
+            let collection = self
+                .backend
+                .collection::<SessionQoinDocument>("qoin_session_maps");
             let current = collection.find_one(doc! { "_id": &map_id }, None).await?;
             let revision = current.map(|document| document.revision + 1).unwrap_or(1);
-            self.backend.replace_one("qoin_session_maps", doc! { "_id": &map_id }, SessionQoinDocument {
-                id: map_id,
-                workspace_id: input.workspace_id.to_string(),
-                owner_user_id: owner,
-                session_id: input.chat_id.to_string(),
-                model_version: input.vector.model_version.clone(),
-                revision,
-                updated_at: Utc::now(),
-                representation,
-            }).await?;
+            self.backend
+                .replace_one(
+                    "qoin_session_maps",
+                    doc! { "_id": &map_id },
+                    SessionQoinDocument {
+                        id: map_id,
+                        workspace_id: input.workspace_id.to_string(),
+                        owner_user_id: owner,
+                        session_id: input.chat_id.to_string(),
+                        model_version: input.vector.model_version.clone(),
+                        revision,
+                        updated_at: Utc::now(),
+                        representation,
+                    },
+                )
+                .await?;
         }
         Ok(())
     }
 
     pub async fn publish_due_epochs(&self) -> Result<usize, MemoryArchitectureError> {
-        let indexes = self.backend.collection::<IndexedMemory>("memory_vector_index");
-        let workspaces = indexes.distinct("workspace_id", doc! { "status": "approved" }, None).await?;
+        let indexes = self
+            .backend
+            .collection::<IndexedMemory>("memory_vector_index");
+        let workspaces = indexes
+            .distinct("workspace_id", doc! { "status": "approved" }, None)
+            .await?;
         let mut published = 0;
         for workspace in workspaces {
-            let Some(workspace_id) = workspace.as_str().and_then(|s| Uuid::parse_str(s).ok()) else { continue; };
+            let Some(workspace_id) = workspace.as_str().and_then(|s| Uuid::parse_str(s).ok())
+            else {
+                continue;
+            };
             let latest = self.latest_epoch(workspace_id).await?;
-            if latest.as_ref().is_some_and(|epoch| Utc::now().signed_duration_since(epoch.published_at.clone()).num_seconds() < 3600) { continue; }
-            let mut cursor = indexes.find(doc! { "workspace_id": workspace_id.to_string(), "status": "approved" }, None).await?;
+            if latest.as_ref().is_some_and(|epoch| {
+                Utc::now()
+                    .signed_duration_since(epoch.published_at.clone())
+                    .num_seconds()
+                    < 3600
+            }) {
+                continue;
+            }
+            let mut cursor = indexes
+                .find(
+                    doc! { "workspace_id": workspace_id.to_string(), "status": "approved" },
+                    None,
+                )
+                .await?;
             let mut items = Vec::new();
-            while let Some(item) = cursor.try_next().await? { items.push(item); }
-            if items.is_empty() { continue; }
-            let counter = self.backend.collection::<EpochCounter>("memory_epoch_sequences")
+            while let Some(item) = cursor.try_next().await? {
+                items.push(item);
+            }
+            if items.is_empty() {
+                continue;
+            }
+            let counter = self
+                .backend
+                .collection::<EpochCounter>("memory_epoch_sequences")
                 .find_one_and_update(
                     doc! { "_id": workspace_id.to_string() },
                     doc! { "$inc": { "sequence": 1_i64 } },
-                    FindOneAndUpdateOptions::builder().upsert(true).return_document(ReturnDocument::After).build(),
-                ).await?.ok_or(MemoryArchitectureError::InvalidMetadata)?;
+                    FindOneAndUpdateOptions::builder()
+                        .upsert(true)
+                        .return_document(ReturnDocument::After)
+                        .build(),
+                )
+                .await?
+                .ok_or(MemoryArchitectureError::InvalidMetadata)?;
             items.sort_by(|left, right| left.id.cmp(&right.id));
-            let max_sequence = items.iter().map(|item| item.source_event_sequence).max().unwrap_or(0);
+            let max_sequence = items
+                .iter()
+                .map(|item| item.source_event_sequence)
+                .max()
+                .unwrap_or(0);
             let id = Uuid::new_v4();
             let canonical_snapshot = serde_json::to_vec(&items)?;
             let digest_bytes = Sha256::digest(&canonical_snapshot);
-            let digest = digest_bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            let digest = digest_bytes
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
             let epoch = MemoryEpoch {
-                id, workspace_id, epoch_number: counter.sequence, published_at: Utc::now(),
-                source_event_sequence: max_sequence, indexed_memory_count: items.len() as i64,
+                id,
+                workspace_id,
+                epoch_number: counter.sequence,
+                published_at: Utc::now(),
+                source_event_sequence: max_sequence,
+                indexed_memory_count: items.len() as i64,
                 snapshot_digest: digest,
                 qoin_scoring_version: self.qoin_scoring_version.clone(),
             };
             let epoch_id = id.to_string();
-            let snapshot_items = items.into_iter().map(|item| EpochItemDocument {
-                id: format!("{}:{}", epoch_id, item.id),
-                epoch_id: epoch_id.clone(),
-                workspace_id: workspace_id.to_string(),
-                item,
-            }).collect::<Vec<_>>();
+            let snapshot_items = items
+                .into_iter()
+                .map(|item| EpochItemDocument {
+                    id: format!("{}:{}", epoch_id, item.id),
+                    epoch_id: epoch_id.clone(),
+                    workspace_id: workspace_id.to_string(),
+                    item,
+                })
+                .collect::<Vec<_>>();
             // Write all immutable snapshot rows first and publish the epoch
             // manifest last. Readers only discover complete manifests.
-            self.backend.collection::<EpochItemDocument>("memory_epoch_items")
-                .insert_many(snapshot_items, None).await?;
-            self.backend.insert_one("memory_epochs", EpochDocument {
-                id: epoch_id, epoch,
-            }).await?;
+            self.backend
+                .collection::<EpochItemDocument>("memory_epoch_items")
+                .insert_many(snapshot_items, None)
+                .await?;
+            self.backend
+                .insert_one(
+                    "memory_epochs",
+                    EpochDocument {
+                        id: epoch_id,
+                        epoch,
+                    },
+                )
+                .await?;
             published += 1;
         }
         Ok(published)
     }
 
-    pub async fn latest_epoch(&self, workspace_id: Uuid) -> Result<Option<MemoryEpoch>, MemoryArchitectureError> {
-        let latest = self.backend.collection::<EpochDocument>("memory_epochs")
-            .find_one(doc! { "epoch.workspace_id": workspace_id.to_string() },
-                Some(mongodb::options::FindOneOptions::builder().sort(doc! { "epoch.epoch_number": -1 }).build()))
+    pub async fn latest_epoch(
+        &self,
+        workspace_id: Uuid,
+    ) -> Result<Option<MemoryEpoch>, MemoryArchitectureError> {
+        let latest = self
+            .backend
+            .collection::<EpochDocument>("memory_epochs")
+            .find_one(
+                doc! { "epoch.workspace_id": workspace_id.to_string() },
+                Some(
+                    mongodb::options::FindOneOptions::builder()
+                        .sort(doc! { "epoch.epoch_number": -1 })
+                        .build(),
+                ),
+            )
             .await?;
         Ok(latest.map(|document| document.epoch))
     }
@@ -556,28 +760,46 @@ impl MemoryEpochCoordinator {
         workspace_id: Uuid,
         owner_user_id: Uuid,
         chat_id: Uuid,
-    ) -> Result<Option<crate::qoin_algorithm::SessionQoinRepresentation>, MemoryArchitectureError> {
-        let document = self.backend.collection::<SessionQoinDocument>("qoin_session_maps")
+    ) -> Result<Option<crate::qoin_algorithm::SessionQoinRepresentation>, MemoryArchitectureError>
+    {
+        let document = self
+            .backend
+            .collection::<SessionQoinDocument>("qoin_session_maps")
             .find_one(
                 doc! {
                     "workspace_id": workspace_id.to_string(),
                     "owner_user_id": owner_user_id.to_string(),
                     "session_id": chat_id.to_string(),
                 },
-                Some(mongodb::options::FindOneOptions::builder()
-                    .sort(doc! { "updated_at": -1 })
-                    .build()),
+                Some(
+                    mongodb::options::FindOneOptions::builder()
+                        .sort(doc! { "updated_at": -1 })
+                        .build(),
+                ),
             )
             .await?;
         Ok(document.map(|document| document.representation))
     }
 
-    pub async fn prepare_handover(&self, request: HandoverRequest, requester_user_id: Uuid) -> Result<HandoverContext, MemoryArchitectureError> {
+    pub async fn prepare_handover(
+        &self,
+        request: HandoverRequest,
+        requester_user_id: Uuid,
+    ) -> Result<HandoverContext, MemoryArchitectureError> {
         request.query.validate()?;
-        let epoch_doc = self.backend.collection::<EpochDocument>("memory_epochs")
-            .find_one(doc! { "epoch.workspace_id": request.workspace_id.to_string() },
-                Some(mongodb::options::FindOneOptions::builder().sort(doc! { "epoch.epoch_number": -1 }).build()))
-            .await?.ok_or(MemoryArchitectureError::NotFound)?;
+        let epoch_doc = self
+            .backend
+            .collection::<EpochDocument>("memory_epochs")
+            .find_one(
+                doc! { "epoch.workspace_id": request.workspace_id.to_string() },
+                Some(
+                    mongodb::options::FindOneOptions::builder()
+                        .sort(doc! { "epoch.epoch_number": -1 })
+                        .build(),
+                ),
+            )
+            .await?
+            .ok_or(MemoryArchitectureError::NotFound)?;
         let mut candidates = Vec::new();
         let agent_id_text = request.agent_id.to_string();
         let mut payloads = std::collections::HashMap::new();
@@ -586,45 +808,100 @@ impl MemoryEpochCoordinator {
         while let Some(snapshot) = snapshot_cursor.try_next().await? {
             let item = snapshot.item;
             let visible = item.visibility == "workspace_shared"
-                || (item.visibility == "agent_private" && item.owner_user_id == requester_user_id.to_string()
-                    && item.owner_agent_id.as_deref().map_or(true, |owner| owner == agent_id_text.as_str()))
-                || (item.visibility == "task_shared" && item.task_id == request.task_id.map(|v| v.to_string()))
-                || (item.visibility == "project_shared" && item.project_id == request.project_id.map(|v| v.to_string()));
-            if !visible || item.vector.model_version != request.query.model_version { continue; }
-            let id = Uuid::parse_str(&item.memory_id).map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
+                || (item.visibility == "agent_private"
+                    && item.owner_user_id == requester_user_id.to_string()
+                    && item
+                        .owner_agent_id
+                        .as_deref()
+                        .map_or(true, |owner| owner == agent_id_text.as_str()))
+                || (item.visibility == "task_shared"
+                    && item.task_id == request.task_id.map(|v| v.to_string()))
+                || (item.visibility == "project_shared"
+                    && item.project_id == request.project_id.map(|v| v.to_string()));
+            if !visible || item.vector.model_version != request.query.model_version {
+                continue;
+            }
+            let id = Uuid::parse_str(&item.memory_id)
+                .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
             payloads.insert(id, (item.payload_json.clone(), item.source_event_sequence));
             candidates.push(AttentionMemory {
-                memory_id: id, source_kind: item.source_kind.clone(), key: item.vector.clone(),
-                value: id.to_string(), outcome_score: item.outcome_score, evidence_score: item.evidence_score,
-                source_event_sequence: item.source_event_sequence, tags: item.tags.clone(),
+                memory_id: id,
+                source_kind: item.source_kind.clone(),
+                key: item.vector.clone(),
+                value: id.to_string(),
+                outcome_score: item.outcome_score,
+                evidence_score: item.evidence_score,
+                source_event_sequence: item.source_event_sequence,
+                tags: item.tags.clone(),
                 dependency_ids: item.dependency_ids.clone(),
             });
         }
-        let ranked = qkv_attention(&AttentionQuery {
-            query: request.query, heads: request.heads, tags: request.tags,
-            dependency_ids: request.dependency_ids,
-        }, &candidates)?;
+        let ranked = qkv_attention(
+            &AttentionQuery {
+                query: request.query,
+                heads: request.heads,
+                tags: request.tags,
+                dependency_ids: request.dependency_ids,
+            },
+            &candidates,
+        )?;
         let selection = pareto_select(&ranked, &request.pareto)?;
         let session_id = Uuid::new_v4();
-        let initial_ids = selection.initial.iter().map(|score| score.memory_id.to_string()).collect::<Vec<_>>();
-        let deferred_ids = selection.deferred.iter().map(|score| score.memory_id.to_string()).collect::<Vec<_>>();
-        self.backend.insert_one("agent_memory_sessions", SessionDocument {
-            id: session_id.to_string(), session_id: session_id.to_string(),
-            workspace_id: request.workspace_id.to_string(), agent_id: request.agent_id.to_string(),
-            owner_user_id: requester_user_id.to_string(), task_id: request.task_id.map(|v| v.to_string()), project_id: request.project_id.map(|v| v.to_string()),
-            epoch_id: epoch_doc.id.clone(), initial_memory_ids: initial_ids, deferred_memory_ids: deferred_ids,
-            retrieved_memory_ids: Vec::new(), created_at: Utc::now(),
-        }).await?;
-        let initial = selection.initial.iter().filter_map(|score| {
-            payloads.get(&score.memory_id).map(|(payload, sequence)| HandoverMemory {
-                memory_id: score.memory_id,
-                source_kind: candidates.iter().find(|m| m.memory_id == score.memory_id).map(|m| m.source_kind.clone()).unwrap_or_else(|| "memory_entry".into()),
-                source_event_sequence: *sequence, payload_json: payload.clone(), attention_score: score.total,
+        let initial_ids = selection
+            .initial
+            .iter()
+            .map(|score| score.memory_id.to_string())
+            .collect::<Vec<_>>();
+        let deferred_ids = selection
+            .deferred
+            .iter()
+            .map(|score| score.memory_id.to_string())
+            .collect::<Vec<_>>();
+        self.backend
+            .insert_one(
+                "agent_memory_sessions",
+                SessionDocument {
+                    id: session_id.to_string(),
+                    session_id: session_id.to_string(),
+                    workspace_id: request.workspace_id.to_string(),
+                    agent_id: request.agent_id.to_string(),
+                    owner_user_id: requester_user_id.to_string(),
+                    task_id: request.task_id.map(|v| v.to_string()),
+                    project_id: request.project_id.map(|v| v.to_string()),
+                    epoch_id: epoch_doc.id.clone(),
+                    initial_memory_ids: initial_ids,
+                    deferred_memory_ids: deferred_ids,
+                    retrieved_memory_ids: Vec::new(),
+                    created_at: Utc::now(),
+                },
+            )
+            .await?;
+        let initial = selection
+            .initial
+            .iter()
+            .filter_map(|score| {
+                payloads
+                    .get(&score.memory_id)
+                    .map(|(payload, sequence)| HandoverMemory {
+                        memory_id: score.memory_id,
+                        source_kind: candidates
+                            .iter()
+                            .find(|m| m.memory_id == score.memory_id)
+                            .map(|m| m.source_kind.clone())
+                            .unwrap_or_else(|| "memory_entry".into()),
+                        source_event_sequence: *sequence,
+                        payload_json: payload.clone(),
+                        attention_score: score.total,
+                    })
             })
-        }).collect();
+            .collect();
         Ok(HandoverContext {
-            session_id, epoch: epoch_doc.epoch, initial, deferred_count: selection.deferred.len(),
-            achieved_coverage: selection.achieved_coverage, budget_exhausted: selection.budget_exhausted,
+            session_id,
+            epoch: epoch_doc.epoch,
+            initial,
+            deferred_count: selection.deferred.len(),
+            achieved_coverage: selection.achieved_coverage,
+            budget_exhausted: selection.budget_exhausted,
         })
     }
 
@@ -635,51 +912,102 @@ impl MemoryEpochCoordinator {
         session_id: Uuid,
         requester_user_id: Uuid,
     ) -> Result<Option<(Option<Uuid>, Option<Uuid>)>, MemoryArchitectureError> {
-        let session = self.backend.collection::<SessionDocument>("agent_memory_sessions")
-            .find_one(doc! {
-                "_id": session_id.to_string(),
-                "workspace_id": workspace_id.to_string(),
-                "agent_id": agent_id.to_string(),
-                "owner_user_id": requester_user_id.to_string(),
-            }, None).await?;
-        let Some(session) = session else { return Ok(None); };
-        let task_id = session.task_id.as_deref().map(Uuid::parse_str).transpose()
+        let session = self
+            .backend
+            .collection::<SessionDocument>("agent_memory_sessions")
+            .find_one(
+                doc! {
+                    "_id": session_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "agent_id": agent_id.to_string(),
+                    "owner_user_id": requester_user_id.to_string(),
+                },
+                None,
+            )
+            .await?;
+        let Some(session) = session else {
+            return Ok(None);
+        };
+        let task_id = session
+            .task_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()
             .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
-        let project_id = session.project_id.as_deref().map(Uuid::parse_str).transpose()
+        let project_id = session
+            .project_id
+            .as_deref()
+            .map(Uuid::parse_str)
+            .transpose()
             .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
         Ok(Some((task_id, project_id)))
     }
 
     pub async fn retrieve_progressive(
-        &self, workspace_id: Uuid, agent_id: Uuid, session_id: Uuid, requester_user_id: Uuid, request: ProgressiveRetrievalRequest,
+        &self,
+        workspace_id: Uuid,
+        agent_id: Uuid,
+        session_id: Uuid,
+        requester_user_id: Uuid,
+        request: ProgressiveRetrievalRequest,
     ) -> Result<ProgressiveRetrieval, MemoryArchitectureError> {
         request.query.validate()?;
         let session = self.backend.collection::<SessionDocument>("agent_memory_sessions")
             .find_one(doc! { "_id": session_id.to_string(), "workspace_id": workspace_id.to_string(), "agent_id": agent_id.to_string(), "owner_user_id": requester_user_id.to_string() }, None)
             .await?.ok_or(MemoryArchitectureError::NotFound)?;
-        let epoch = self.backend.collection::<EpochDocument>("memory_epochs")
-            .find_one(doc! { "_id": &session.epoch_id }, None).await?.ok_or(MemoryArchitectureError::NotFound)?;
-        let retrieved = session.retrieved_memory_ids.iter().cloned().collect::<HashSet<_>>();
+        let epoch = self
+            .backend
+            .collection::<EpochDocument>("memory_epochs")
+            .find_one(doc! { "_id": &session.epoch_id }, None)
+            .await?
+            .ok_or(MemoryArchitectureError::NotFound)?;
+        let retrieved = session
+            .retrieved_memory_ids
+            .iter()
+            .cloned()
+            .collect::<HashSet<_>>();
         let mut candidates = Vec::new();
         let mut payloads = std::collections::HashMap::new();
-        let mut snapshot_cursor = self.backend.collection::<EpochItemDocument>("memory_epoch_items")
-            .find(doc! { "epoch_id": &epoch.id, "workspace_id": workspace_id.to_string() }, None).await?;
+        let mut snapshot_cursor = self
+            .backend
+            .collection::<EpochItemDocument>("memory_epoch_items")
+            .find(
+                doc! { "epoch_id": &epoch.id, "workspace_id": workspace_id.to_string() },
+                None,
+            )
+            .await?;
         while let Some(snapshot) = snapshot_cursor.try_next().await? {
             let item = snapshot.item;
-            if !session.deferred_memory_ids.contains(&item.memory_id) || retrieved.contains(&item.memory_id)
-                || item.vector.model_version != request.query.model_version { continue; }
-            let id = Uuid::parse_str(&item.memory_id).map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
+            if !session.deferred_memory_ids.contains(&item.memory_id)
+                || retrieved.contains(&item.memory_id)
+                || item.vector.model_version != request.query.model_version
+            {
+                continue;
+            }
+            let id = Uuid::parse_str(&item.memory_id)
+                .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
             payloads.insert(id, (item.payload_json.clone(), item.source_event_sequence));
             candidates.push(AttentionMemory {
-                memory_id: id, source_kind: item.source_kind.clone(), key: item.vector.clone(),
-                value: id.to_string(), outcome_score: item.outcome_score, evidence_score: item.evidence_score,
-                source_event_sequence: item.source_event_sequence, tags: item.tags.clone(),
+                memory_id: id,
+                source_kind: item.source_kind.clone(),
+                key: item.vector.clone(),
+                value: id.to_string(),
+                outcome_score: item.outcome_score,
+                evidence_score: item.evidence_score,
+                source_event_sequence: item.source_event_sequence,
+                tags: item.tags.clone(),
                 dependency_ids: item.dependency_ids.clone(),
             });
         }
-        let ranked = qkv_attention(&AttentionQuery {
-            query: request.query, heads: request.heads, tags: request.tags, dependency_ids: request.dependency_ids,
-        }, &candidates)?;
+        let ranked = qkv_attention(
+            &AttentionQuery {
+                query: request.query,
+                heads: request.heads,
+                tags: request.tags,
+                dependency_ids: request.dependency_ids,
+            },
+            &candidates,
+        )?;
         let limit = request.limit.clamp(1, 100);
         let remaining_candidates = ranked.len().saturating_sub(limit);
         let selected = ranked.into_iter().take(limit).collect::<Vec<_>>();
@@ -690,8 +1018,14 @@ impl MemoryEpochCoordinator {
                 ids.push(score.memory_id.to_string());
                 memories.push(HandoverMemory {
                     memory_id: score.memory_id,
-                    source_kind: candidates.iter().find(|m| m.memory_id == score.memory_id).map(|m| m.source_kind.clone()).unwrap_or_else(|| "memory_entry".into()),
-                    source_event_sequence: *sequence, payload_json: payload.clone(), attention_score: score.total,
+                    source_kind: candidates
+                        .iter()
+                        .find(|m| m.memory_id == score.memory_id)
+                        .map(|m| m.source_kind.clone())
+                        .unwrap_or_else(|| "memory_entry".into()),
+                    source_event_sequence: *sequence,
+                    payload_json: payload.clone(),
+                    attention_score: score.total,
                 });
             }
         }
@@ -700,7 +1034,11 @@ impl MemoryEpochCoordinator {
                 doc! { "_id": session_id.to_string(), "workspace_id": workspace_id.to_string(), "agent_id": agent_id.to_string(), "owner_user_id": requester_user_id.to_string() },
                 doc! { "$addToSet": { "retrieved_memory_ids": { "$each": ids } } }, false).await?;
         }
-        Ok(ProgressiveRetrieval { session_id, memories, remaining_candidates })
+        Ok(ProgressiveRetrieval {
+            session_id,
+            memories,
+            remaining_candidates,
+        })
     }
 
     pub async fn run_hourly(self) {
@@ -708,9 +1046,14 @@ impl MemoryEpochCoordinator {
         loop {
             interval.tick().await;
             match self.publish_due_epochs().await {
-                Ok(count) if count > 0 => tracing::info!(published_workspaces = count, "published MongoDB memory epochs"),
-                Ok(_) => {},
-                Err(error) => tracing::error!(%error, "MongoDB memory epoch publication failed; will retry"),
+                Ok(count) if count > 0 => tracing::info!(
+                    published_workspaces = count,
+                    "published MongoDB memory epochs"
+                ),
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::error!(%error, "MongoDB memory epoch publication failed; will retry")
+                }
             }
         }
     }

@@ -31,7 +31,6 @@ pub struct MongoBackend {
     transactions_supported: bool,
 }
 
-
 /// Build a bounded aggregation that detects whether a compound key contains
 /// duplicate values before replacing a non-unique index with a unique one.
 fn duplicate_key_pipeline(keys: &Document) -> Vec<Document> {
@@ -236,7 +235,10 @@ impl MongoBackend {
     }
 
     async fn ensure_core_indexes(&self) -> Result<(), MongoBackendError> {
-        tracing::info!(phase = "ensure_core_indexes", "MongoDB index bootstrap phase started");
+        tracing::info!(
+            phase = "ensure_core_indexes",
+            "MongoDB index bootstrap phase started"
+        );
         // Stable natural keys make retryable writes idempotent across restarts.
         self.ensure_index("entities", doc! { "kind": 1, "id": 1 }, true)
             .await?;
@@ -335,12 +337,18 @@ impl MongoBackend {
         )
         .await?;
 
-        tracing::info!(phase = "ensure_core_indexes", "MongoDB index bootstrap phase completed");
+        tracing::info!(
+            phase = "ensure_core_indexes",
+            "MongoDB index bootstrap phase completed"
+        );
         Ok(())
     }
 
     async fn ensure_chat_event_indexes(&self) -> Result<(), MongoBackendError> {
-        tracing::info!(phase = "ensure_chat_event_indexes", "MongoDB index bootstrap phase started");
+        tracing::info!(
+            phase = "ensure_chat_event_indexes",
+            "MongoDB index bootstrap phase started"
+        );
         // Chat and long-term memory collections.
         self.ensure_index(
             "chats",
@@ -394,7 +402,10 @@ impl MongoBackend {
         // backfills.
         let vector_collection = self.database.collection::<Document>("chat_message_vectors");
         let existing_collections = self.database.list_collection_names(None).await?;
-        if existing_collections.iter().any(|name| name == "chat_message_vectors") {
+        if existing_collections
+            .iter()
+            .any(|name| name == "chat_message_vectors")
+        {
             let mut indexes = vector_collection.list_indexes(None).await?;
             let legacy_keys = doc! { "workspace_id": 1, "owner_id": 1, "message_id": 1 };
             while let Some(index) = indexes.try_next().await? {
@@ -429,12 +440,18 @@ impl MongoBackend {
         self.ensure_index("resume_brief_cache", doc! { "chat_id": 1 }, true)
             .await?;
 
-        tracing::info!(phase = "ensure_chat_event_indexes", "MongoDB index bootstrap phase completed");
+        tracing::info!(
+            phase = "ensure_chat_event_indexes",
+            "MongoDB index bootstrap phase completed"
+        );
         Ok(())
     }
 
     async fn ensure_agent_memory_indexes(&self) -> Result<(), MongoBackendError> {
-        tracing::info!(phase = "ensure_agent_memory_indexes", "MongoDB index bootstrap phase started");
+        tracing::info!(
+            phase = "ensure_agent_memory_indexes",
+            "MongoDB index bootstrap phase started"
+        );
         self.ensure_index("agent_memories", doc! { "workspace_id": 1, "id": 1 }, true)
             .await?;
         self.ensure_index(
@@ -518,12 +535,18 @@ impl MongoBackend {
         )
         .await?;
 
-        tracing::info!(phase = "ensure_agent_memory_indexes", "MongoDB index bootstrap phase completed");
+        tracing::info!(
+            phase = "ensure_agent_memory_indexes",
+            "MongoDB index bootstrap phase completed"
+        );
         Ok(())
     }
 
     async fn ensure_explore_social_indexes(&self) -> Result<(), MongoBackendError> {
-        tracing::info!(phase = "ensure_explore_indexes", "MongoDB index bootstrap phase started");
+        tracing::info!(
+            phase = "ensure_explore_indexes",
+            "MongoDB index bootstrap phase started"
+        );
         // Explore/community and model-registry collections.
         self.ensure_index("agent_listings", doc! { "agent_id": 1 }, true)
             .await?;
@@ -594,12 +617,18 @@ impl MongoBackend {
         )
         .await?;
 
-        tracing::info!(phase = "ensure_explore_social_indexes", "MongoDB index bootstrap phase completed");
+        tracing::info!(
+            phase = "ensure_explore_social_indexes",
+            "MongoDB index bootstrap phase completed"
+        );
         Ok(())
     }
 
     async fn ensure_explore_collection_indexes(&self) -> Result<(), MongoBackendError> {
-        tracing::info!(phase = "ensure_explore_collection_indexes", "MongoDB index bootstrap phase started");
+        tracing::info!(
+            phase = "ensure_explore_collection_indexes",
+            "MongoDB index bootstrap phase started"
+        );
         self.ensure_index("explore_agent_listings", doc! { "agent_id": 1 }, true)
             .await?;
         self.ensure_index("explore_agent_listings", doc! { "id": 1 }, true)
@@ -659,12 +688,18 @@ impl MongoBackend {
         )
         .await?;
 
-        tracing::info!(phase = "ensure_explore_collection_indexes", "MongoDB index bootstrap phase completed");
+        tracing::info!(
+            phase = "ensure_explore_collection_indexes",
+            "MongoDB index bootstrap phase completed"
+        );
         Ok(())
     }
 
     async fn ensure_model_registry_indexes(&self) -> Result<(), MongoBackendError> {
-        tracing::info!(phase = "ensure_model_registry_indexes", "MongoDB index bootstrap phase started");
+        tracing::info!(
+            phase = "ensure_model_registry_indexes",
+            "MongoDB index bootstrap phase started"
+        );
         self.ensure_index("model_providers", doc! { "id": 1 }, true)
             .await?;
         self.ensure_index("models", doc! { "id": 1 }, true).await?;
@@ -682,15 +717,34 @@ impl MongoBackend {
             .await?;
         // Memory relationship edges are workspace scoped. The unique natural
         // key makes both similarity backfills and supervisor retries idempotent.
-        self.ensure_index("memory_links", doc! { "from_id": 1, "to_id": 1, "kind": 1 }, true)
-            .await?;
-        self.ensure_index("memory_links", doc! { "workspace_id": 1, "owner_id": 1, "from_id": 1 }, false)
-            .await?;
-        self.ensure_index("memory_links", doc! { "workspace_id": 1, "owner_id": 1, "to_id": 1 }, false)
-            .await?;
-        self.ensure_index("memory_links", doc! { "workspace_id": 1, "model_version": 1, "kind": 1 }, false)
-            .await?;
-        tracing::info!(phase = "ensure_model_registry_indexes", "MongoDB index bootstrap phase completed");
+        self.ensure_index(
+            "memory_links",
+            doc! { "from_id": 1, "to_id": 1, "kind": 1 },
+            true,
+        )
+        .await?;
+        self.ensure_index(
+            "memory_links",
+            doc! { "workspace_id": 1, "owner_id": 1, "from_id": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "memory_links",
+            doc! { "workspace_id": 1, "owner_id": 1, "to_id": 1 },
+            false,
+        )
+        .await?;
+        self.ensure_index(
+            "memory_links",
+            doc! { "workspace_id": 1, "model_version": 1, "kind": 1 },
+            false,
+        )
+        .await?;
+        tracing::info!(
+            phase = "ensure_model_registry_indexes",
+            "MongoDB index bootstrap phase completed"
+        );
         Ok(())
     }
 
@@ -788,17 +842,17 @@ mod index_migration_tests {
         });
 
         assert_eq!(
-            pipeline[0].get_document("$group").unwrap()
-                .get_document("_id").unwrap(),
+            pipeline[0]
+                .get_document("$group")
+                .unwrap()
+                .get_document("_id")
+                .unwrap(),
             &doc! {
                 "workspace_id": "$workspace_id",
                 "sequence": "$sequence"
             }
         );
-        assert_eq!(
-            pipeline[1],
-            doc! { "$match": { "count": { "$gt": 1 } } }
-        );
+        assert_eq!(pipeline[1], doc! { "$match": { "count": { "$gt": 1 } } });
         assert_eq!(pipeline[2], doc! { "$limit": 1 });
     }
 }

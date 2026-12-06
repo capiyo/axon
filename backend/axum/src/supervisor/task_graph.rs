@@ -47,7 +47,9 @@ pub enum TaskRole {
     General,
 }
 impl Default for TaskRole {
-    fn default() -> Self { Self::General }
+    fn default() -> Self {
+        Self::General
+    }
 }
 
 /// Product-specialist ownership is explicit planner data. It is deliberately
@@ -64,7 +66,9 @@ pub enum SpecialistRole {
 }
 
 impl Default for SpecialistRole {
-    fn default() -> Self { Self::Generic }
+    fn default() -> Self {
+        Self::Generic
+    }
 }
 
 /// Meaning of a planner-declared dependency edge.
@@ -116,7 +120,9 @@ pub enum TaskPrivacy {
     Public,
 }
 impl Default for TaskPrivacy {
-    fn default() -> Self { Self::Private }
+    fn default() -> Self {
+        Self::Private
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -297,27 +303,27 @@ impl TaskGraph {
                 dependencies.insert(edge.node_id);
             }
             nodes.push(TaskNode {
-            id: planned.id,
-            key: planned.key,
-            objective: planned.objective,
-            role: planned.role,
-            specialist_role: planned.specialist_role,
-            deliverable: planned.deliverable,
-            required_skills: planned.required_skills,
-            min_context_tokens: planned.min_context_tokens,
-            privacy: planned.privacy,
-            blocked_reason: None,
-            dependencies,
-            dependency_edges: planned.dependency_edges,
-            state: NodeState::Pending,
-            attempts: 0,
-            max_attempts: DEFAULT_MAX_ATTEMPTS,
-            assigned_agent_id: None,
-            assigned_model_id: None,
-            implemented_contract_items: Vec::new(),
-            completed_summary: None,
-            output_artifact_ids: Vec::new(),
-            last_error: None,
+                id: planned.id,
+                key: planned.key,
+                objective: planned.objective,
+                role: planned.role,
+                specialist_role: planned.specialist_role,
+                deliverable: planned.deliverable,
+                required_skills: planned.required_skills,
+                min_context_tokens: planned.min_context_tokens,
+                privacy: planned.privacy,
+                blocked_reason: None,
+                dependencies,
+                dependency_edges: planned.dependency_edges,
+                state: NodeState::Pending,
+                attempts: 0,
+                max_attempts: DEFAULT_MAX_ATTEMPTS,
+                assigned_agent_id: None,
+                assigned_model_id: None,
+                implemented_contract_items: Vec::new(),
+                completed_summary: None,
+                output_artifact_ids: Vec::new(),
+                last_error: None,
             });
         }
         Self::new(run_id, nodes)
@@ -339,18 +345,28 @@ impl TaskGraph {
                 || node.objective.len() > 20_000
                 || node.max_attempts == 0
                 || node.max_attempts > DEFAULT_MAX_ATTEMPTS
-                || node.required_skills.iter().any(|skill| skill.trim().is_empty() || skill.len() > 100)
-                || node.implemented_contract_items.iter().any(|item| item.trim().is_empty() || item.len() > 200)
-                || node.completed_summary.as_ref().is_some_and(|summary| summary.trim().is_empty() || summary.len() > 2_000)
+                || node
+                    .required_skills
+                    .iter()
+                    .any(|skill| skill.trim().is_empty() || skill.len() > 100)
+                || node
+                    .implemented_contract_items
+                    .iter()
+                    .any(|item| item.trim().is_empty() || item.len() > 200)
+                || node
+                    .completed_summary
+                    .as_ref()
+                    .is_some_and(|summary| summary.trim().is_empty() || summary.len() > 2_000)
                 || node.deliverable.as_ref().is_some_and(|deliverable| {
                     deliverable.key.trim().is_empty()
                         || deliverable.key.len() > 100
                         || deliverable.summary.trim().is_empty()
                         || deliverable.summary.len() > 2_000
                         || deliverable.acceptance_criteria.is_empty()
-                        || deliverable.acceptance_criteria.iter().any(|criterion| {
-                            criterion.trim().is_empty() || criterion.len() > 2_000
-                        })
+                        || deliverable
+                            .acceptance_criteria
+                            .iter()
+                            .any(|criterion| criterion.trim().is_empty() || criterion.len() > 2_000)
                         || deliverable.owner_role != node.specialist_role
                 })
             {
@@ -389,7 +405,8 @@ impl TaskGraph {
                             || !node.dependencies.contains(&edge.node_id)
                             || !self.nodes.contains_key(&edge.node_id)
                             || edge.node_id == node.id
-                            || (edge.kind == DependencyKind::ReviewBy && node.role != TaskRole::Reviewer)
+                            || (edge.kind == DependencyKind::ReviewBy
+                                && node.role != TaskRole::Reviewer)
                     })
                 }
             {
@@ -450,11 +467,13 @@ impl TaskGraph {
     }
 
     pub fn blocked_node_ids(&self) -> Vec<Uuid> {
-        self.nodes.values()
+        self.nodes
+            .values()
             .filter(|node| {
                 node.state == NodeState::BlockedNoEligibleAgent
                     && node.dependencies.iter().all(|dependency| {
-                        self.nodes.get(dependency)
+                        self.nodes
+                            .get(dependency)
                             .is_some_and(|parent| parent.state == NodeState::Succeeded)
                     })
             })
@@ -496,7 +515,10 @@ impl TaskGraph {
         node_id: Uuid,
         reason: impl Into<String>,
     ) -> Result<(), TaskGraphError> {
-        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotReady)?;
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or(TaskGraphError::NotReady)?;
         match node.state {
             NodeState::Pending => {}
             NodeState::Running => {
@@ -514,7 +536,10 @@ impl TaskGraph {
 
     /// Requeue a blocked node after a provider reload or policy change.
     pub fn unblock_agent_eligible_node(&mut self, node_id: Uuid) -> Result<(), TaskGraphError> {
-        let node = self.nodes.get_mut(&node_id).ok_or(TaskGraphError::NotReady)?;
+        let node = self
+            .nodes
+            .get_mut(&node_id)
+            .ok_or(TaskGraphError::NotReady)?;
         if node.state != NodeState::BlockedNoEligibleAgent {
             return Err(TaskGraphError::NotReady);
         }
@@ -597,8 +622,11 @@ impl TaskGraph {
         repair_round: u8,
         target_node_ids: &BTreeSet<Uuid>,
     ) -> Result<bool, TaskGraphError> {
-        if repair_round == 0 || target_node_ids.is_empty()
-            || target_node_ids.iter().any(|id| !self.nodes.contains_key(id))
+        if repair_round == 0
+            || target_node_ids.is_empty()
+            || target_node_ids
+                .iter()
+                .any(|id| !self.nodes.contains_key(id))
         {
             return Err(TaskGraphError::InvalidNode);
         }
@@ -606,7 +634,10 @@ impl TaskGraph {
             return Ok(false);
         }
         for node_id in target_node_ids {
-            let node = self.nodes.get_mut(node_id).ok_or(TaskGraphError::InvalidNode)?;
+            let node = self
+                .nodes
+                .get_mut(node_id)
+                .ok_or(TaskGraphError::InvalidNode)?;
             node.state = NodeState::Pending;
             node.attempts = 0;
             node.assigned_agent_id = None;
@@ -770,7 +801,9 @@ mod tests {
         let mut graph = TaskGraph::new(Uuid::new_v4(), vec![node]).unwrap();
         graph.mark_running(id).unwrap();
         assert_eq!(graph.nodes[&id].attempts, 1);
-        graph.mark_blocked_no_eligible_agent(id, "blocked_no_eligible_agent: cooling down").unwrap();
+        graph
+            .mark_blocked_no_eligible_agent(id, "blocked_no_eligible_agent: cooling down")
+            .unwrap();
         assert_eq!(graph.nodes[&id].attempts, 0);
         assert_eq!(graph.nodes[&id].state, NodeState::BlockedNoEligibleAgent);
         graph.unblock_agent_eligible_node(id).unwrap();
@@ -798,7 +831,10 @@ mod tests {
         let restored = decoded.nodes.values().next().unwrap();
         assert_eq!(restored.role, TaskRole::Reviewer);
         assert_eq!(restored.specialist_role, SpecialistRole::Security);
-        assert_eq!(restored.deliverable.as_ref().unwrap().owner_role, SpecialistRole::Security);
+        assert_eq!(
+            restored.deliverable.as_ref().unwrap().owner_role,
+            SpecialistRole::Security
+        );
         assert_eq!(restored.required_skills, vec!["rust", "security-review"]);
         assert_eq!(restored.min_context_tokens, Some(32_000));
         assert_eq!(restored.privacy, TaskPrivacy::Public);
@@ -840,9 +876,16 @@ mod tests {
             kind: DependencyKind::ReviewBy,
         });
         let graph = TaskGraph::from_planner(Uuid::new_v4(), vec![upstream, reviewer]).unwrap();
-        let review_node = graph.nodes.values().find(|node| node.role == TaskRole::Reviewer).unwrap();
+        let review_node = graph
+            .nodes
+            .values()
+            .find(|node| node.role == TaskRole::Reviewer)
+            .unwrap();
         assert!(review_node.dependencies.contains(&upstream_id));
-        assert_eq!(review_node.dependency_edges[0].kind, DependencyKind::ReviewBy);
+        assert_eq!(
+            review_node.dependency_edges[0].kind,
+            DependencyKind::ReviewBy
+        );
         assert_eq!(graph.ready_nodes().len(), 1);
 
         let mut invalid = PlannerTaskNode::new("not-reviewer", "Do unrelated work");
@@ -883,7 +926,6 @@ mod tests {
         assert!(TaskGraph::new(Uuid::new_v4(), vec![TaskNode::new("empty", " ")]).is_err());
     }
 
-
     #[test]
     fn ecommerce_plan_preserves_all_five_explicit_specialist_roles() {
         let roles = [
@@ -898,7 +940,8 @@ mod tests {
             .enumerate()
             .map(|(index, role)| {
                 let key = format!("specialist-{index}");
-                let mut node = PlannerTaskNode::new(key.clone(), format!("Build the ecommerce site: {key}"));
+                let mut node =
+                    PlannerTaskNode::new(key.clone(), format!("Build the ecommerce site: {key}"));
                 node.specialist_role = role;
                 node.deliverable = Some(Deliverable {
                     key: key.clone(),

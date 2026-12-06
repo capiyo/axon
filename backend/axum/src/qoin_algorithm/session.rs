@@ -73,9 +73,17 @@ pub enum SessionQoinError {
 }
 
 fn cosine(left: &[f32], right: &[f32]) -> f64 {
-    let dot = left.iter().zip(right).map(|(a, b)| *a as f64 * *b as f64).sum::<f64>();
+    let dot = left
+        .iter()
+        .zip(right)
+        .map(|(a, b)| *a as f64 * *b as f64)
+        .sum::<f64>();
     let left_norm = left.iter().map(|v| (*v as f64).powi(2)).sum::<f64>().sqrt();
-    let right_norm = right.iter().map(|v| (*v as f64).powi(2)).sum::<f64>().sqrt();
+    let right_norm = right
+        .iter()
+        .map(|v| (*v as f64).powi(2))
+        .sum::<f64>()
+        .sqrt();
     (dot / (left_norm * right_norm)).clamp(-1.0, 1.0)
 }
 
@@ -84,7 +92,10 @@ fn softmax(logits: &[f64]) -> Vec<f64> {
         return Vec::new();
     }
     let max = logits.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let exp = logits.iter().map(|value| (value - max).exp()).collect::<Vec<_>>();
+    let exp = logits
+        .iter()
+        .map(|value| (value - max).exp())
+        .collect::<Vec<_>>();
     let sum = exp.iter().sum::<f64>();
     exp.into_iter().map(|value| value / sum).collect()
 }
@@ -106,16 +117,26 @@ pub fn map_session(
         return Err(SessionQoinError::InvalidTemperature);
     }
     let mut ids = std::collections::HashSet::with_capacity(prompts.len());
-    if prompts.iter().any(|prompt| prompt.prompt_id.trim().is_empty() || !ids.insert(&prompt.prompt_id)) {
+    if prompts
+        .iter()
+        .any(|prompt| prompt.prompt_id.trim().is_empty() || !ids.insert(&prompt.prompt_id))
+    {
         return Err(SessionQoinError::InvalidPromptIds);
     }
     let dimension = prompts[0].vector.len();
-    if dimension == 0 || prompts.iter().any(|prompt| prompt.vector.len() != dimension) {
+    if dimension == 0
+        || prompts
+            .iter()
+            .any(|prompt| prompt.vector.len() != dimension)
+    {
         return Err(SessionQoinError::DimensionMismatch);
     }
     if prompts.iter().any(|prompt| {
         prompt.vector.iter().any(|value| !value.is_finite())
-            || prompt.vector.iter().all(|value| value.abs() <= f32::EPSILON)
+            || prompt
+                .vector
+                .iter()
+                .all(|value| value.abs() <= f32::EPSILON)
     }) {
         return Err(SessionQoinError::InvalidVector);
     }
@@ -127,11 +148,19 @@ pub fn map_session(
         if count == 1 {
             continue;
         }
-        let targets = (0..count).filter(|target| *target != source).collect::<Vec<_>>();
-        let similarities = targets.iter()
+        let targets = (0..count)
+            .filter(|target| *target != source)
+            .collect::<Vec<_>>();
+        let similarities = targets
+            .iter()
             .map(|target| cosine(&prompts[source].vector, &prompts[*target].vector))
             .collect::<Vec<_>>();
-        let weights = softmax(&similarities.iter().map(|score| score / config.temperature).collect::<Vec<_>>());
+        let weights = softmax(
+            &similarities
+                .iter()
+                .map(|score| score / config.temperature)
+                .collect::<Vec<_>>(),
+        );
         for ((target, similarity), weight) in targets.into_iter().zip(similarities).zip(weights) {
             matrix[source][target] = weight;
             relationships.push(PromptRelationship {
@@ -173,7 +202,10 @@ pub fn map_session(
         schema_version: "qoin-session-map-v1".to_owned(),
         session_id: session_id.to_owned(),
         prompt_count: count,
-        prompt_ids: prompts.iter().map(|prompt| prompt.prompt_id.clone()).collect(),
+        prompt_ids: prompts
+            .iter()
+            .map(|prompt| prompt.prompt_id.clone())
+            .collect(),
         dimension,
         relationship_matrix: matrix,
         relationships,
@@ -187,7 +219,11 @@ mod session_tests {
     use super::*;
 
     fn prompt(id: &str, sequence: u64, vector: &[f32]) -> SessionPromptVector {
-        SessionPromptVector { prompt_id: id.to_owned(), sequence, vector: vector.to_vec() }
+        SessionPromptVector {
+            prompt_id: id.to_owned(),
+            sequence,
+            vector: vector.to_vec(),
+        }
     }
 
     #[test]
@@ -209,7 +245,12 @@ mod session_tests {
 
     #[test]
     fn one_prompt_has_a_defined_self_context_without_nan() {
-        let mapped = map_session("s1", &[prompt("p1", 1, &[2.0, 1.0])], SessionQoinConfig::default()).unwrap();
+        let mapped = map_session(
+            "s1",
+            &[prompt("p1", 1, &[2.0, 1.0])],
+            SessionQoinConfig::default(),
+        )
+        .unwrap();
         assert_eq!(mapped.relationships.len(), 0);
         assert_eq!(mapped.prompt_influence, vec![1.0]);
         assert_eq!(mapped.session_vector, vec![2.0, 1.0]);
@@ -218,9 +259,15 @@ mod session_tests {
     #[test]
     fn rejects_duplicate_ids_and_invalid_vectors() {
         let duplicate = vec![prompt("p", 1, &[1.0]), prompt("p", 2, &[1.0])];
-        assert_eq!(map_session("s", &duplicate, SessionQoinConfig::default()).unwrap_err(), SessionQoinError::InvalidPromptIds);
+        assert_eq!(
+            map_session("s", &duplicate, SessionQoinConfig::default()).unwrap_err(),
+            SessionQoinError::InvalidPromptIds
+        );
         let zero = vec![prompt("p", 1, &[0.0])];
-        assert_eq!(map_session("s", &zero, SessionQoinConfig::default()).unwrap_err(), SessionQoinError::InvalidVector);
+        assert_eq!(
+            map_session("s", &zero, SessionQoinConfig::default()).unwrap_err(),
+            SessionQoinError::InvalidVector
+        );
     }
 
     #[test]
@@ -233,6 +280,9 @@ mod session_tests {
         ];
         let mapped = map_session("session", &prompts, SessionQoinConfig::default()).unwrap();
         assert!((mapped.prompt_influence.iter().sum::<f64>() - 1.0).abs() < 1e-10);
-        assert!(mapped.prompt_influence.iter().all(|value| value.is_finite() && *value >= 0.0));
+        assert!(mapped
+            .prompt_influence
+            .iter()
+            .all(|value| value.is_finite() && *value >= 0.0));
     }
 }

@@ -306,7 +306,9 @@ impl ChatGeometryWorker {
                         },
                         "$set": { "last_seen_at": &now }
                     },
-                    mongodb::options::UpdateOptions::builder().upsert(true).build(),
+                    mongodb::options::UpdateOptions::builder()
+                        .upsert(true)
+                        .build(),
                 )
                 .await?;
         }
@@ -345,7 +347,10 @@ impl ChatGeometryWorker {
                 owner_id: vector.owner_id.clone(),
                 model_version: vector.model_version.clone(),
             };
-            if active_partition.as_ref().is_some_and(|active| active != &key) {
+            if active_partition
+                .as_ref()
+                .is_some_and(|active| active != &key)
+            {
                 if let Some(completed) = active_partition.take() {
                     self.process_partition(&completed, std::mem::take(&mut active_chats))
                         .await?;
@@ -375,10 +380,9 @@ impl ChatGeometryWorker {
     pub async fn run(self) {
         loop {
             match self.process_once().await {
-                Ok(partitions) => tracing::info!(
-                    partitions,
-                    "chat geometry derivation pass completed"
-                ),
+                Ok(partitions) => {
+                    tracing::info!(partitions, "chat geometry derivation pass completed")
+                }
                 Err(error) => tracing::error!(%error, "chat geometry derivation pass failed"),
             }
             tokio::time::sleep(Duration::from_secs(300)).await;
@@ -433,9 +437,12 @@ impl ChatGeometryWorker {
     ) -> Result<(), ChatGeometryError> {
         let scope = partition_filter(partition);
         let now = Utc::now().to_rfc3339();
-        let neural_eligible = is_neural_model_version(&partition.model_version, &self.neural_model_versions);
+        let neural_eligible =
+            is_neural_model_version(&partition.model_version, &self.neural_model_versions);
         let source_digest = digest_partition(&source_chats);
-        let stats_collection = self.backend.collection::<EmbeddingStatsDocument>("embedding_stats");
+        let stats_collection = self
+            .backend
+            .collection::<EmbeddingStatsDocument>("embedding_stats");
         let model_registry_collection = self
             .backend
             .collection::<DiscoveredEmbeddingModelDocument>("embedding_model_registry");
@@ -443,13 +450,9 @@ impl ChatGeometryWorker {
             .find_one(doc! { "model_version": &partition.model_version }, None)
             .await?
             .is_some_and(|model| {
-                model.discovery_state == "observed_vectors"
-                    && model.semantic == neural_eligible
+                model.discovery_state == "observed_vectors" && model.semantic == neural_eligible
             });
-        if let Some(existing) = stats_collection
-            .find_one(scope.clone(), None)
-            .await?
-        {
+        if let Some(existing) = stats_collection.find_one(scope.clone(), None).await? {
             if existing.source_digest == source_digest
                 && existing.neural_eligible == neural_eligible
                 && existing.geometry_version == 2
@@ -463,7 +466,9 @@ impl ChatGeometryWorker {
         let mut centroids = Vec::new();
         let mut vector_count = 0_i64;
         let mut dimension = 0_i64;
-        let centroid_collection = self.backend.collection::<ChatCentroidDocument>("chat_centroids");
+        let centroid_collection = self
+            .backend
+            .collection::<ChatCentroidDocument>("chat_centroids");
 
         for (chat_id, vectors) in source_chats {
             let usable = vectors
@@ -576,8 +581,9 @@ impl ChatGeometryWorker {
 
         if neural_eligible && chat_count > 0 {
             let coordinates = pca_2d_adaptive(&centroids, self.dense_limit)?;
-            let coordinate_collection =
-                self.backend.collection::<ChatCoordinateDocument>("chat_coords");
+            let coordinate_collection = self
+                .backend
+                .collection::<ChatCoordinateDocument>("chat_coords");
             for (chat_id, [x, y]) in chat_ids.iter().zip(coordinates) {
                 coordinate_collection
                     .replace_one(
@@ -603,14 +609,14 @@ impl ChatGeometryWorker {
             }
             coordinate_status = "ready".to_owned();
 
-            let (edges, components) =
-                build_graph(partition, &chat_ids, &centroids, &now);
+            let (edges, components) = build_graph(partition, &chat_ids, &centroids, &now);
             let edge_collection = self.backend.collection::<ChatEdgeDocument>("chat_edges");
             if !edges.is_empty() {
                 edge_collection.insert_many(edges, None).await?;
             }
-            let cluster_collection =
-                self.backend.collection::<ChatClusterDocument>("chat_clusters");
+            let cluster_collection = self
+                .backend
+                .collection::<ChatClusterDocument>("chat_clusters");
             if !components.is_empty() {
                 let documents = components
                     .into_iter()
@@ -630,8 +636,7 @@ impl ChatGeometryWorker {
                             owner_id: partition.owner_id.clone(),
                             model_version: partition.model_version.clone(),
                             chat_ids: component_ids,
-                            centroid: normalized_centroid(&component_vectors)
-                                .unwrap_or_default(),
+                            centroid: normalized_centroid(&component_vectors).unwrap_or_default(),
                             updated_at: now.clone(),
                         }
                     })
@@ -660,7 +665,9 @@ impl ChatGeometryWorker {
                         "last_seen_at": &now
                     }
                 },
-                mongodb::options::UpdateOptions::builder().upsert(true).build(),
+                mongodb::options::UpdateOptions::builder()
+                    .upsert(true)
+                    .build(),
             )
             .await?;
 
@@ -703,8 +710,7 @@ fn is_neural_model_version(model_version: &str, allowlist: &HashSet<String>) -> 
         || model_version.starts_with("lexical:")
         || model_version.starts_with("qoin-algorithm-memory-");
     !excluded
-        && (model_version.starts_with("openai-compatible:")
-            || allowlist.contains(model_version))
+        && (model_version.starts_with("openai-compatible:") || allowlist.contains(model_version))
 }
 
 fn model_identity(model_version: &str) -> (&str, &str) {
@@ -793,13 +799,11 @@ fn graph_candidate_pairs(centroids: &[Vec<f32>]) -> BTreeSet<(usize, usize)> {
                 // Sparse hyperplanes keep signature generation linear with a
                 // small fixed constant even for high-dimensional embeddings.
                 for sample in 0..64_u64 {
-                    let seed = ((table as u64) << 56)
-                        ^ ((bit as u64) << 48)
-                        ^ sample;
+                    let seed = ((table as u64) << 56) ^ ((bit as u64) << 48) ^ sample;
                     let random = splitmix64(seed);
                     let dimension = (random as usize) % vector.len();
-                    projection += f64::from(vector[dimension])
-                        * if random >> 63 == 0 { 1.0 } else { -1.0 };
+                    projection +=
+                        f64::from(vector[dimension]) * if random >> 63 == 0 { 1.0 } else { -1.0 };
                 }
                 if projection >= 0.0 {
                     signature |= 1_u16 << bit;
@@ -856,7 +860,10 @@ fn build_graph(
     }
     for neighbors in &mut candidates {
         neighbors.sort_by(|left, right| {
-            right.1.total_cmp(&left.1).then_with(|| left.0.cmp(&right.0))
+            right
+                .1
+                .total_cmp(&left.1)
+                .then_with(|| left.0.cmp(&right.0))
         });
         neighbors.truncate(MAX_NEIGHBORS_PER_CHAT);
     }
@@ -936,7 +943,10 @@ mod tests {
             crate::memory_vector_provider::LEXICAL_MEMORY_VECTOR_VERSION,
             &allowlist
         ));
-        assert!(!is_neural_model_version("qoin-algorithm-memory-v2", &allowlist));
+        assert!(!is_neural_model_version(
+            "qoin-algorithm-memory-v2",
+            &allowlist
+        ));
         assert!(is_neural_model_version("neural:approved-v1", &allowlist));
         assert!(!is_neural_model_version("neural:not-approved", &allowlist));
     }
@@ -947,7 +957,10 @@ mod tests {
             "openai-compatible:text-embedding-3-small",
             &HashSet::new()
         ));
-        assert!(!is_neural_model_version("local:custom-embedder", &HashSet::new()));
+        assert!(!is_neural_model_version(
+            "local:custom-embedder",
+            &HashSet::new()
+        ));
         assert!(is_neural_model_version(
             "local:custom-embedder",
             &HashSet::from(["local:custom-embedder".to_owned()])
@@ -1001,18 +1014,16 @@ mod tests {
         let second = graph_candidate_pairs(&vectors);
         assert_eq!(first, second);
         assert!(first.len() < vectors.len() * 8 * 128);
-        assert!(first.iter().all(|(left, right)| left < right && *right < vectors.len()));
+        assert!(first
+            .iter()
+            .all(|(left, right)| left < right && *right < vectors.len()));
     }
 
     #[test]
     fn graph_is_deterministic_and_emits_only_thresholded_neighbors() {
         let key = partition();
         let ids = vec!["a".into(), "b".into(), "c".into()];
-        let vectors = vec![
-            vec![1.0, 0.0],
-            vec![0.99, 0.1],
-            vec![0.0, 1.0],
-        ];
+        let vectors = vec![vec![1.0, 0.0], vec![0.99, 0.1], vec![0.0, 1.0]];
         let first = build_graph(&key, &ids, &vectors, "2026-01-01T00:00:00Z");
         let second = build_graph(&key, &ids, &vectors, "2026-01-01T00:00:00Z");
         assert_eq!(first.0.len(), 1);

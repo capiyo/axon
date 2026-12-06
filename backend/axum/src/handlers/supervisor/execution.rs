@@ -46,6 +46,44 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
             sections.push(format!("Review findings:\n{}", decision.reasons.join("\n")));
         }
     }
+    // Include complete accepted outputs in the originating Session.
+    // The MongoDB artifacts themselves remain unchanged.
+    if accepted {
+        let full_artifact = {
+            let artifacts = state.artifacts.read().await;
+
+            run.worker_results
+                .iter()
+                .flat_map(|worker| worker.artifact_ids.iter())
+                .filter_map(|id| Uuid::parse_str(id).ok())
+                .filter_map(|id| artifacts.get(&id))
+                .filter(|artifact| {
+                    artifact.workspace_id == run.workspace_id
+                        && artifact.run_id == run.id
+                        && artifact.kind == crate::model::ArtifactKind::Output
+                })
+                .map(|artifact| {
+                    format!("### {}\n\n{}", artifact.title, artifact.content)
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+
+        let summary = run.worker_results
+            .iter()
+            .map(|worker| worker.summary.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+
+        let deliverable =
+            deliverable_for_chat(&summary, &full_artifact);
+
+        if !deliverable.trim().is_empty() {
+            sections.push(format!(
+                "Full accepted deliverables:\n\n{deliverable}"
+            ));
+        }
+    }
     let content = sections.join("\n\n");
     if let Err(error) = chat_store
         .append_supervisor_response(

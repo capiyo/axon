@@ -209,23 +209,35 @@ impl MongoEntityRepository {
     }
 
     pub async fn ensure_provider_usage_indexes(&self) -> Result<(), MongoEntityError> {
-        self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+        self.backend
+            .collection::<ProviderAttemptDocument>("provider_attempts")
             .create_index(
                 mongodb::IndexModel::builder()
                     .keys(doc! { "run_id": 1, "node_id": 1, "provider_attempt": 1, "agent_id": 1 })
-                    .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                    .options(
+                        mongodb::options::IndexOptions::builder()
+                            .unique(true)
+                            .build(),
+                    )
                     .build(),
                 None,
-            ).await?;
+            )
+            .await?;
 
-        self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage")
+        self.backend
+            .collection::<ProviderDailyUsageDocument>("provider_daily_usage")
             .create_index(
                 mongodb::IndexModel::builder()
                     .keys(doc! { "agent_id": 1, "usage_date": 1 })
-                    .options(mongodb::options::IndexOptions::builder().unique(true).build())
+                    .options(
+                        mongodb::options::IndexOptions::builder()
+                            .unique(true)
+                            .build(),
+                    )
                     .build(),
                 None,
-            ).await?;
+            )
+            .await?;
         Ok(())
     }
 
@@ -234,15 +246,23 @@ impl MongoEntityRepository {
         agent_id: Uuid,
         usage_date: &str,
     ) -> Result<(u64, u64), MongoEntityError> {
-        let collection = self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage");
-        let usage = collection.find_one(
-            doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date },
-            None,
-        ).await?;
-        Ok(usage.map(|item| (
-            u64::try_from(item.requests).unwrap_or(0),
-            u64::try_from(item.tokens).unwrap_or(0),
-        )).unwrap_or((0, 0)))
+        let collection = self
+            .backend
+            .collection::<ProviderDailyUsageDocument>("provider_daily_usage");
+        let usage = collection
+            .find_one(
+                doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date },
+                None,
+            )
+            .await?;
+        Ok(usage
+            .map(|item| {
+                (
+                    u64::try_from(item.requests).unwrap_or(0),
+                    u64::try_from(item.tokens).unwrap_or(0),
+                )
+            })
+            .unwrap_or((0, 0)))
     }
 
     /// Atomically reserve one daily request and its estimated token budget.
@@ -255,20 +275,25 @@ impl MongoEntityRepository {
         token_limit: Option<u64>,
         estimated_tokens: u64,
     ) -> Result<bool, MongoEntityError> {
-        let collection = self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage");
+        let collection = self
+            .backend
+            .collection::<ProviderDailyUsageDocument>("provider_daily_usage");
         let key = doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date };
         let now = Utc::now().to_rfc3339();
-        if let Err(error) = collection.update_one(
-            key.clone(),
-            doc! { "$setOnInsert": {
-                "agent_id": agent_id.to_string(),
-                "usage_date": usage_date,
-                "requests": 0_i64,
-                "tokens": 0_i64,
-                "updated_at": &now
-            }},
-            UpdateOptions::builder().upsert(true).build(),
-        ).await {
+        if let Err(error) = collection
+            .update_one(
+                key.clone(),
+                doc! { "$setOnInsert": {
+                    "agent_id": agent_id.to_string(),
+                    "usage_date": usage_date,
+                    "requests": 0_i64,
+                    "tokens": 0_i64,
+                    "updated_at": &now
+                }},
+                UpdateOptions::builder().upsert(true).build(),
+            )
+            .await
+        {
             // A concurrent first reservation may win the unique-key insert.
             if !error.to_string().contains("E11000") {
                 return Err(error.into());
@@ -293,16 +318,18 @@ impl MongoEntityRepository {
         if !conditions.is_empty() {
             filter.insert("$expr", doc! { "$and": conditions });
         }
-        let reserved = collection.find_one_and_update(
-            filter,
-            doc! { "$inc": {
-                "requests": 1_i64,
-                "tokens": estimated_tokens.min(i64::MAX as u64) as i64
-            }, "$set": { "updated_at": now }},
-            FindOneAndUpdateOptions::builder()
-                .return_document(ReturnDocument::After)
-                .build(),
-        ).await?;
+        let reserved = collection
+            .find_one_and_update(
+                filter,
+                doc! { "$inc": {
+                    "requests": 1_i64,
+                    "tokens": estimated_tokens.min(i64::MAX as u64) as i64
+                }, "$set": { "updated_at": now }},
+                FindOneAndUpdateOptions::builder()
+                    .return_document(ReturnDocument::After)
+                    .build(),
+            )
+            .await?;
         Ok(reserved.is_some())
     }
 
@@ -314,8 +341,8 @@ impl MongoEntityRepository {
         reserved_tokens: u64,
         actual_tokens: u64,
     ) -> Result<(), MongoEntityError> {
-        let delta = actual_tokens.min(i64::MAX as u64) as i64
-            - reserved_tokens.min(i64::MAX as u64) as i64;
+        let delta =
+            actual_tokens.min(i64::MAX as u64) as i64 - reserved_tokens.min(i64::MAX as u64) as i64;
         self.backend.collection::<ProviderDailyUsageDocument>("provider_daily_usage")
             .update_one(
                 doc! { "agent_id": agent_id.to_string(), "usage_date": usage_date },
@@ -335,7 +362,9 @@ impl MongoEntityRepository {
     ) -> Result<Option<u64>, MongoEntityError> {
         let first_attempt = i32::from(task_attempt).saturating_mul(8).saturating_add(1);
         let last_attempt = first_attempt.saturating_add(7);
-        let updated = self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+        let updated = self
+            .backend
+            .collection::<ProviderAttemptDocument>("provider_attempts")
             .find_one_and_update(
                 doc! {
                     "run_id": run_id.to_string(),
@@ -350,8 +379,10 @@ impl MongoEntityRepository {
                     .sort(doc! { "provider_attempt": -1 })
                     .return_document(ReturnDocument::After)
                     .build(),
-            ).await?;
-        Ok(updated.and_then(|attempt| attempt.latency_ms)
+            )
+            .await?;
+        Ok(updated
+            .and_then(|attempt| attempt.latency_ms)
             .map(|latency| u64::try_from(latency).unwrap_or(0)))
     }
 
@@ -363,7 +394,9 @@ impl MongoEntityRepository {
         provider_attempt: u8,
         passed: bool,
     ) -> Result<bool, MongoEntityError> {
-        let result = self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+        let result = self
+            .backend
+            .collection::<ProviderAttemptDocument>("provider_attempts")
             .update_one(
                 doc! {
                     "run_id": run_id.to_string(),
@@ -375,7 +408,8 @@ impl MongoEntityRepository {
                 },
                 doc! { "$set": { "verified_outcome": passed } },
                 None,
-            ).await?;
+            )
+            .await?;
         Ok(result.modified_count == 1)
     }
 
@@ -391,7 +425,8 @@ impl MongoEntityRepository {
         error_kind: Option<&str>,
         latency_ms: Option<u64>,
     ) -> Result<(), MongoEntityError> {
-        self.backend.collection::<ProviderAttemptDocument>("provider_attempts")
+        self.backend
+            .collection::<ProviderAttemptDocument>("provider_attempts")
             .replace_one(
                 doc! {
                     "run_id": run_id.to_string(),
@@ -412,8 +447,11 @@ impl MongoEntityRepository {
                     verified_outcome: None,
                     occurred_at: Utc::now().to_rfc3339(),
                 },
-                mongodb::options::ReplaceOptions::builder().upsert(true).build(),
-            ).await?;
+                mongodb::options::ReplaceOptions::builder()
+                    .upsert(true)
+                    .build(),
+            )
+            .await?;
         Ok(())
     }
 
