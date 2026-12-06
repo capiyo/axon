@@ -1455,9 +1455,9 @@ function AuthGate() {
         if (!active) return;
         setUser({
           uid: result.user.uid,
-          displayName: result.profile.displayName,
-          email: result.profile.email,
-          photoURL: result.profile.photoURL
+          displayName: result.user.displayName,
+          email: result.user.email,
+          photoURL: result.user.photoURL
         });
       } catch (cause) {
         if (active) setAuthError(cause instanceof Error ? cause.message : "Firebase sign-in failed.");
