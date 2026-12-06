@@ -718,6 +718,7 @@ async fn upsert_provider_agents(
                 created_by_user_id: existing.as_ref().and_then(|agent| agent.created_by_user_id),
                 display_name: model.id.clone(),
                 provider: provider.config.kind.clone(),
+                avatar_url: existing.as_ref().and_then(|agent| agent.avatar_url.clone()),
                 connection_mode: ConnectionMode::Configured,
                 created_at: existing
                     .as_ref()
@@ -1239,6 +1240,7 @@ mod routing_policy_tests {
             created_by_user_id: None,
             display_name: "test-model".into(),
             provider: "openai_compatible".into(),
+            avatar_url: None,
             connection_mode: ConnectionMode::Configured,
             created_at: Utc::now(),
             external_provider_id: "test-provider".into(),
