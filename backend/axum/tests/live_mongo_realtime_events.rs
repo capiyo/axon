@@ -3,7 +3,9 @@ use future_api::{
     realtime::RealtimeEvent,
     realtime_store::MongoRealtimeEventStore,
 };
+use futures_util::future::join_all;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -63,6 +65,22 @@ async fn live_mongo_session_event_replay_is_idempotent_ordered_and_private() {
         json!({"kind":"member_activity"}),
     );
     let third_sequence = store.append(&workspace_event).await.unwrap();
+
+    let concurrent_events = (0..24).map(|index| RealtimeEvent::new_for_user(
+        workspace_id,
+        Some(session_b),
+        user_b,
+        "supervisor.run.updated",
+        json!({"concurrent_index":index}),
+    )).collect::<Vec<_>>();
+    let concurrent_sequences = join_all(
+        concurrent_events.iter().map(|event| store.append(event))
+    ).await.into_iter().collect::<Result<Vec<_>, _>>().unwrap();
+    assert_eq!(
+        concurrent_sequences.iter().copied().collect::<BTreeSet<_>>().len(),
+        concurrent_events.len(),
+        "concurrent Session publishers must receive unique workspace sequence numbers"
+    );
 
     let foreign_event = RealtimeEvent::new_for_user(
         foreign_workspace_id,
