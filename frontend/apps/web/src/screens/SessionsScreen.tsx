@@ -1323,9 +1323,9 @@ function AuthGate() {
       await verifyFirebaseToken(token);
       setUser({
         uid: result.user.uid,
-        displayName: result.profile.displayName,
-        email: result.profile.email,
-        photoURL: result.profile.photoURL
+        displayName: result.user.displayName,
+        email: result.user.email,
+        photoURL: result.user.photoURL
       });
     } catch (cause) {
       setAuthError(cause instanceof Error ? cause.message : "Firebase sign-in failed.");
