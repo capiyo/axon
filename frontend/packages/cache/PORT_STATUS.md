@@ -8,9 +8,9 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 
 | Funspot source | Domain | Future destination | Screens / mutations | Status |
 |---|---|---|---|---|
-| `packages/core/src/queryClient.ts` | Shared query client, offline-first defaults, allowlist | `frontend/packages/cache/src/queryClient.ts` | Provider mounted at web/mobile roots; domain consumers not yet migrated | Foundation wired |
-| `packages/core/src/queries/queryKeys.ts` | Canonical keys and merge helpers | `frontend/packages/cache/src/queryKeys.ts` | Account/workspace-scoped keys exist; screen adoption pending | Foundation wired |
-| `packages/core/src/persistence/serialization.ts` | Date/undefined serialization, bounded snapshots | `frontend/packages/cache/src/serialization.ts` | Unit tests added; runtime verification pending | Implemented, CI pending |
+| `packages/core/src/queryClient.ts` | Shared query client, offline-first defaults, allowlist | `frontend/packages/cache/src/queryClient.ts` | Provider mounted at web/mobile roots; shared policy includes successful allowlisted queries, recursive credential rejection and mutation exclusion | Foundation wired |
+| `packages/core/src/queries/queryKeys.ts` | Canonical keys and merge helpers | `frontend/packages/cache/src/queryKeys.ts` | Account/workspace-scoped keys, partial-row merge and bounded-list helpers; adopted by SessionsScreen on both clients | Partial |
+| `packages/core/src/persistence/serialization.ts` | Date/undefined serialization, bounded snapshots | `frontend/packages/cache/src/serialization.ts` | Date/undefined roundtrip, query/byte/list bounds, media/binary omission and numeric-vector preservation covered by unit tests | Implemented; CI pending |
 | `packages/storage/src/types.ts` | Platform-neutral persistence contract | TanStack `Persister` contract in `frontend/packages/cache/src/QueryProvider.tsx` | Shared provider consumes platform persister | Implemented |
 | `apps/web/src/lib/query-persistence.ts` | AES-GCM IndexedDB persistence and key race protection | `frontend/packages/cache/src/persistence/webPersister.ts` | Web app root wired; desktop deliberately memory-only pending OS-keychain integration | Web wired; desktop partial |
 | `packages/storage/src/mobile.ts` | SecureStore-protected AES-128 MMKV | `frontend/packages/cache/src/persistence/nativePersister.ts` | Android/iOS app root wired; physical-device verification pending | Wired; device verification pending |
@@ -29,7 +29,7 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 |---|---|---|---|---|---|
 | React web | Yes | AES-GCM encrypted IndexedDB with non-extractable CryptoKey and add()-based concurrent key creation | Browser focus/reconnect defaults | Firebase logout, expired session and account change clear memory + encrypted snapshot; BroadcastChannel notifies sibling tabs | Partial |
 | Android | Yes | AES-128 encrypted MMKV; random key stored with Expo SecureStore | NetInfo and AppState wired | AuthGate clears memory + encrypted snapshot on logout/expired session/account change | Partial |
-| iOS | Yes | AES-128 encrypted MMKV; SecureStore uses device-only Keychain accessibility | NetInfo and AppState wired | Not yet wired to auth/logout | Partial |
+| iOS | Yes | AES-128 encrypted MMKV; SecureStore uses device-only Keychain accessibility | NetInfo and AppState wired | Shared React Native auth listener clears memory and encrypted snapshot on logout, expiry and account switch | Wired; physical-device verification pending |
 | Tauri desktop | Yes, same React web entry and client | Memory-only until an OS-backed Tauri secure-storage adapter is configured | Browser focus/reconnect defaults | Memory-only runtime; no persisted private snapshot | Partial |
 
 ## Current implementation commits
@@ -42,6 +42,14 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 - `bfd23ee2fcedd28f75abf70b94b2089bce9f9892` — shared persisted query provider.
 - `7bdd72f3695c780278d207fd74be93e40e51cf02` — web startup integration.
 - `9810675678e11fffae3720a22e1cceb66d7f5309` — mobile startup, NetInfo and AppState integration.
+- `0f29c3c3da90dd98d39703d9ddfa60ae44a95b19` — first screen query wiring and parity status update.
+- `341c68072cecab1e9d96297b483d52f06bf3c8d0` — workspace npm integration and CI workspace setup.
+- `95cfd550264325c5f0a34b7b69d7f6fef63f67a9` — safe memory-only fallback on native persistence failures.
+- `750edd5aa5aaf6ce80261e19ed026da5c38c2e67` — omit binary and oversized media content from snapshots.
+- `af88e20cb0cab1745b5f4b3a3d9f98a6a334ccdb` — recursive credential filtering.
+- `70c9949e6493cee1757acec70d9df85bef28963d` — fix mobile Qoin memory cache updater typing.
+- `f5ae0acb9527c04505e5a3bf9188dd387fd9c0f4` — merge partial server rows without dropping existing fields.
+- `d81868df13ed9529fcf37d04c3dcece5eae4172e` — preserve full numeric Qoin vectors while bounding record lists.
 
 ## Known blockers / remaining work
 
@@ -51,5 +59,5 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 4. Add domain-specific pagination, partial-response merge and stale-data UI; current shared list query wiring does not yet implement complete page merging.
 5. Add a Tauri OS secure-storage adapter; until then desktop is memory-only by design and is not durable-cache parity.
 6. Add integration tests for cold/warm/offline startup, reconnect, account/workspace switches, logout during pending writes and agent identity preservation.
-7. Run web build, mobile typecheck, desktop build and CI on the final commit. Physical Android/iOS and multi-tab browser tests remain external verification gates.
+7. Run web build, mobile typecheck, desktop build and CI on the final commit. Latest observed mobile typecheck passed after its Qoin cache updater fix; the full run was cancelled by subsequent master pushes before the remaining platform jobs completed. Physical Android/iOS and multi-tab browser tests remain external verification gates.
 8. The cache is not an authority for Qoin indexing, task execution, balances, transactions or provider credentials. Do not persist credentials or mutation queues.
