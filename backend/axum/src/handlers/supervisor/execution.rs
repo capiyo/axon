@@ -5,6 +5,17 @@ fn truncate(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
 
+async fn persist_geometry_failure(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    mut run: SupervisorRun,
+    reason: &str,
+) -> ApiResult<SupervisorRun> {
+    run.geometry_completed = false;
+    run.geometry_failure = Some(truncate(reason, 1_000));
+    persist_run(state, user, run, "supervisor_run.geometry_failed").await
+}
+
 async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
     if !matches!(
         &run.status,
@@ -2450,21 +2461,32 @@ async fn execute_assigned_run(
         ));
     }
 
-    // Geometry-first hard gate: the planner and supervisors must never run with
-    // silently empty memory. Both the Mongo-backed memory store and the Qoin
-    // vector provider are required for the initial attended retrieval.
-    let memory_store = state.memory_store.as_ref().ok_or_else(|| {
-        api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Geometry-first execution is blocked because persistent memory is unavailable. The run remains recoverable.",
-        )
-    })?;
-    let vector_provider = state.memory_vector_provider.as_ref().ok_or_else(|| {
-        api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Geometry-first execution is blocked because the Qoin vector provider is unavailable. The run remains recoverable.",
-        )
-    })?;
+    // Geometry-first hard gate: persist every recoverable failure and never
+    // allow a planner or supervisor to run with silently empty memory.
+    let memory_store = match state.memory_store.as_ref() {
+        Some(store) => store,
+        None => {
+            let _ = persist_geometry_failure(
+                state, &user, run, "Persistent MongoDB memory store is unavailable.",
+            ).await?;
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Geometry-first execution is blocked because persistent memory is unavailable. The run is checkpointed for recovery.",
+            ));
+        }
+    };
+    let vector_provider = match state.memory_vector_provider.as_ref() {
+        Some(provider) => provider,
+        None => {
+            let _ = persist_geometry_failure(
+                state, &user, run, "The Qoin vector provider is unavailable.",
+            ).await?;
+            return Err(api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Geometry-first execution is blocked because the Qoin vector provider is unavailable. The run is checkpointed for recovery.",
+            ));
+        }
+    };
     let retrieval = crate::memory_system::RetrievalContext {
         workspace_id: run.workspace_id,
         task_id: None,
@@ -2477,16 +2499,22 @@ async fn execute_assigned_run(
         now: chrono::Utc::now(),
     };
     let query = format!("{} {}", run.title, run.objective);
-    let allocation = memory_store
+    let allocation = match memory_store
         .allocate_attended(&retrieval, &query, 4_000, vector_provider.as_ref(), 2)
         .await
-        .map_err(|cause| {
+    {
+        Ok(allocation) => allocation,
+        Err(cause) => {
             tracing::error!(error = %cause, run_id = %run.id, "initial Qoin geometry retrieval failed; planner execution blocked");
-            api_error(
+            let _ = persist_geometry_failure(
+                state, &user, run, &format!("Initial Qoin attended retrieval failed: {cause}"),
+            ).await?;
+            return Err(api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Initial Qoin geometry and memory retrieval failed. Planning has been blocked and the run can be retried.",
-            )
-        })?;
+            ));
+        }
+    };
     let memory_ids = allocation
         .selected
         .iter()
@@ -2499,16 +2527,19 @@ async fn execute_assigned_run(
             weight_milli: (item.utility * 1_000.0).round() as i64,
         }
     }).collect::<Vec<_>>();
-    let records = memory_store
-        .selected_records(&retrieval, &memory_ids)
-        .await
-        .map_err(|cause| {
+    let records = match memory_store.selected_records(&retrieval, &memory_ids).await {
+        Ok(records) => records,
+        Err(cause) => {
             tracing::error!(error = %cause, run_id = %run.id, "initial Qoin memory records could not be loaded; planner execution blocked");
-            api_error(
+            let _ = persist_geometry_failure(
+                state, &user, run, &format!("Initial Qoin selected records failed: {cause}"),
+            ).await?;
+            return Err(api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Initial Qoin memory records could not be loaded. Planning has been blocked and the run can be retried.",
-            )
-        })?;
+            ));
+        }
+    };
     let mut prior_work_context = records
         .iter()
         .take(3)
@@ -2526,7 +2557,7 @@ async fn execute_assigned_run(
     // complete before planning. This preserves the same owner/workspace
     // partitioning and QKV attention used by specialist retrieval.
     if let Some(source_chat_id) = run.source_chat_id {
-        let hits = memory_store
+        let hits = match memory_store
             .retrieve_chat_history(
                 run.workspace_id,
                 run.created_by,
@@ -2537,13 +2568,19 @@ async fn execute_assigned_run(
                 4,
             )
             .await
-            .map_err(|cause| {
+        {
+            Ok(hits) => hits,
+            Err(cause) => {
                 tracing::error!(error = %cause, run_id = %run.id, source_chat_id = %source_chat_id, "initial Session geometry retrieval failed; planner execution blocked");
-                api_error(
+                let _ = persist_geometry_failure(
+                    state, &user, run, &format!("Initial Session memory retrieval failed: {cause}"),
+                ).await?;
+                return Err(api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Initial Session memory retrieval failed. Planning has been blocked and the run can be retried.",
-                )
-            })?;
+                ));
+            }
+        };
         geometry_sources.extend(hits.iter().take(12).map(|hit| {
             crate::supervisor::RetrievalTraceSource {
                 kind: "chat_history".to_owned(),
@@ -2570,6 +2607,8 @@ async fn execute_assigned_run(
         }
     }
 
+    run.geometry_completed = true;
+    run.geometry_failure = None;
     run.record_retrieval_trace(crate::supervisor::RetrievalTrace {
         node_id: None,
         agent_id: decisions.first().map(|decision| decision.chosen_model_id).unwrap_or_else(Uuid::nil),
