@@ -505,6 +505,12 @@ async fn execute_discussion_stage(
     if run.status != SupervisorRunStatus::Discussing {
         return Ok(run);
     }
+    if !run.geometry_completed {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "Planner execution is blocked because the initial Qoin geometry checkpoint is incomplete.",
+        ));
+    }
     let profile = run.assignment_profile.clone().ok_or_else(|| {
         api_error(
             StatusCode::CONFLICT,
