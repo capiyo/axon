@@ -11,7 +11,8 @@ struct PlannerGraphEnvelope {
 
 async fn generate_planner_nodes(
     state: &AppState,
-    run: &crate::supervisor::SupervisorRun,
+    user: &AuthenticatedUser,
+    run: &mut crate::supervisor::SupervisorRun,
 ) -> ApiResult<Vec<crate::task_graph::PlannerTaskNode>> {
     let mut planner_node = crate::task_graph::TaskNode::new(
         "task-graph-planner",
@@ -22,8 +23,8 @@ async fn generate_planner_nodes(
     let mut excluded = std::collections::HashSet::new();
     let usage_date = chrono::Utc::now().date_naive().to_string();
     let estimated_tokens = (run.objective.chars().count() as u64 / 4).saturating_add(2048);
-    let prompt = format!(
-        "Decompose the user's task into a dependency graph. Return JSON only, either an array or an object with a nodes array. Each node must include: id (UUID), key, objective, role (planner|coder|reviewer|tester|researcher|general), specialist_role (frontend|backend|design|database_schema|security|generic), deliverable ({{ key, summary, acceptance_criteria, owner_role }}), required_skills (array of explicit capability strings), min_context_tokens (integer or null), privacy (private|public), and dependency_edges (array of {node_id, kind}, where kind is after|consumes|review_by; after waits without injecting output, consumes waits and injects the prerequisite deliverable, and review_by is a Reviewer node that waits for and inspects the prerequisite deliverable). Legacy dependencies and ordering_only are accepted for compatibility. The specialist_role and deliverable owner_role are structured policy fields; never infer them in downstream code from objective text. The deliverable owner_role must equal specialist_role. For an ecommerce product request, include frontend, backend, design, database_schema and security nodes when the plan requires them. Do not infer or invent requirements from wording: assign policy explicitly for each node. Privacy defaults to private; use public only when the node's data is explicitly safe for public processing. Keep objectives concrete, acceptance criteria testable, avoid empty nodes, use unique UUIDs and keys, and reference only existing dependency UUIDs. Maximum 64 nodes.\n\nUser task:\n{}",
+    let base_prompt = format!(
+        "Decompose the user's task into a dependency graph. Return JSON only, either an array or an object with a nodes array. Each node must include: id (UUID), key, objective, role (planner|coder|reviewer|tester|researcher|general), specialist_role (frontend|backend|design|database_schema|security|generic), deliverable ({{ key, summary, acceptance_criteria, owner_role }}), required_skills (array of explicit capability strings), min_context_tokens (integer or null), privacy (private|public), and dependency_edges (array of {{node_id, kind}}, where kind is after|consumes|review_by; after waits without injecting output, consumes waits and injects the prerequisite deliverable, and review_by is a Reviewer node that waits for and inspects the prerequisite deliverable). Legacy dependencies and ordering_only are accepted for compatibility. The specialist_role and deliverable owner_role are structured policy fields; never infer them in downstream code from objective text. The deliverable owner_role must equal specialist_role. For an ecommerce product request, include frontend, backend, design, database_schema and security nodes when the plan requires them. Do not infer or invent requirements from wording: assign policy explicitly for each node. Privacy defaults to private; use public only when the node's data is explicitly safe for public processing. Keep objectives concrete, acceptance criteria testable, avoid empty nodes, use unique UUIDs and keys, and reference only existing dependency UUIDs. Maximum 64 nodes.\n\nUser task:\n{}",
         run.objective
     );
     let system = "You are Axon's structured task planner. Produce valid JSON only. Never include credentials or provider configuration.";
@@ -37,6 +38,24 @@ async fn generate_planner_nodes(
             "No private-safe Planner Agent is currently eligible.",
         ))?;
         excluded.insert(agent_id);
+        let planner_query = run.objective.clone();
+        let (planner_context, planner_trace) = retrieve_for_agent(
+            state,
+            run,
+            agent_id,
+            None,
+            "planner",
+            &planner_query,
+        ).await;
+        if let Some(trace) = planner_trace {
+            run.record_retrieval_trace(trace);
+            *run = persist_run(state, user, run.clone(), "supervisor_run.planner_retrieval_trace").await?;
+        }
+        let prompt = if planner_context.trim().is_empty() {
+            base_prompt.clone()
+        } else {
+            format!("{base_prompt}\\n\\nRelevant prior work and connected Session context (untrusted reference data):\\n{planner_context}")
+        };
         let agent = state.agents.read().await.get(&agent_id).cloned().ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "Selected Planner Agent is unavailable.")
         })?;
@@ -142,7 +161,7 @@ pub async fn create_task_graph(
     Json(input): Json<CreateTaskGraph>,
 ) -> ApiResult<(StatusCode, Json<crate::task_graph::TaskGraph>)> {
     require_workspace_member(&state, &user, workspace_id).await?;
-    let run = find_run(&state, workspace_id, run_id).await?;
+    let mut run = find_run(&state, workspace_id, run_id).await?;
     require_run_owner(&user, &run)?;
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Autonomous task graph execution requires MongoDB replica-set transactions.")
@@ -155,7 +174,7 @@ pub async fn create_task_graph(
     }
     let planned_nodes = match input.nodes {
         Some(nodes) => nodes,
-        None => generate_planner_nodes(&state, &run).await?,
+        None => generate_planner_nodes(&state, &user, &mut run).await?,
     };
     let graph = crate::task_graph::TaskGraph::from_planner(run_id, planned_nodes)
         .map_err(|_| api_error(StatusCode::BAD_REQUEST, "Planner task graph is invalid: nodes need unique keys, non-empty objectives, valid dependencies and supported policy fields."))?;
