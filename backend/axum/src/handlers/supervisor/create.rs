@@ -114,6 +114,46 @@ pub(crate) async fn discover_models_for_task(
     Ok(discovered_count)
 }
 
+/// A duplicate intake is also a recovery opportunity: the process may
+/// have crashed after persisting the run but before publishing its Session
+/// status or launching the driver. Reconcile both idempotently.
+async fn recover_existing_source_run(
+    state: &AppState,
+    user: Arc<AuthenticatedUser>,
+    run: &SupervisorRun,
+) {
+    if run_is_terminal(run) {
+        return;
+    }
+    if let (Some(chat_id), Some(chat_store)) = (run.source_chat_id, state.chat_memory.as_ref()) {
+        let notice = "Future recovered this request from its saved checkpoint and is continuing execution.".to_owned();
+        match chat_store.append_supervisor_response(
+            run.workspace_id, chat_id, user.user_id, run.id, notice,
+        ).await {
+            Ok(Some(message)) => {
+                state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
+                    run.workspace_id,
+                    Some(chat_id),
+                    user.user_id,
+                    "supervisor.session.updated",
+                    serde_json::json!({"run_id":run.id,"status":run.status,"message_id":message.id}),
+                )).await;
+            }
+            Ok(None) => tracing::warn!(run_id = %run.id, "recovered run has no accessible source Session"),
+            Err(error) => tracing::error!(%error, run_id = %run.id, "recovered run Session status could not be reconciled"),
+        }
+        if let Some(cache) = &state.cache {
+            let namespace = format!("chat-detail:{}:{}", run.workspace_id, user.user_id);
+            if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                tracing::warn!(%error, run_id = %run.id, "source Session cache invalidation failed during duplicate intake recovery");
+            }
+        }
+    }
+    tokio::spawn(drive_run_autonomously(
+        state.clone(), user, run.workspace_id, run.id,
+    ));
+}
+
 pub async fn create_run(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
@@ -207,6 +247,7 @@ pub async fn create_run(
     };
     if let Some(message_id) = source_message_id {
         if let Some(existing) = state.supervisor_runs.read().await.get(&run.id).cloned() {
+            recover_existing_source_run(&state, user.clone(), &existing).await;
             return Ok((StatusCode::OK, Json(existing)));
         }
         let persisted = state.list_entities(EntityKind::SupervisorRun, None).await
@@ -220,6 +261,7 @@ pub async fn create_run(
             _ => None,
         }) {
             state.supervisor_runs.write().await.insert(existing.id, existing.clone());
+            recover_existing_source_run(&state, user.clone(), &existing).await;
             return Ok((StatusCode::OK, Json(existing)));
         }
     }
