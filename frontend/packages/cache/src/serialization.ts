@@ -4,7 +4,7 @@ const TYPE_TAG = "__future_cache_type";
 const MAX_QUERIES = 150;
 const MAX_BYTES = 2_000_000;
 const LIST_LIMIT = 50;
-const HIGH_VOLUME_LIST = /^(messages|items|comments|replies|notifications|events|transitions|chats|agents|tasks|artifacts|workspaces|memories|documents|history|posts|votes|voters|followers|following|fixtures|channels|memberships|sessions|conversations|entries|logs|nodes|task_nodes|search_results)$/i;
+const HIGH_VOLUME_LIST = /^(messages|chatMessages|items|comments|exploreComments|replies|notifications|events|transitions|chats|agents|exploreAgents|tasks|artifacts|workspaces|memories|documents|history|posts|votes|voters|followers|following|fixtures|channels|memberships|sessions|conversations|entries|logs|nodes|task_nodes|search_results|moderationReports)$/i;
 const priorities: Record<string, number> = {
   chatMessages: 100, chat: 98, chats: 96, workspace: 94, workspaces: 92,
   agents: 90, tasks: 88, artifacts: 86, profile: 84, account: 82,
@@ -26,8 +26,8 @@ function bound(value: unknown, field = "", depth = 0): unknown {
     // Preserve model vectors and numeric matrices exactly; list retention is for
     // record collections such as messages, comments and notifications.
     if (value.length > 0 && value.every(item => typeof item === "number" && Number.isFinite(item))) return value;
-    const limit = LIST_LIMIT;
-    return value.slice(-limit).map(item => bound(item, "", depth + 1)).filter(item => item !== undefined);
+    const bounded = HIGH_VOLUME_LIST.test(field) ? value.slice(-LIST_LIMIT) : value;
+    return bounded.map(item => bound(item, "", depth + 1)).filter(item => item !== undefined);
   }
   if (!value || typeof value !== "object" || value instanceof Date) return value;
   const originalEntries = Object.entries(value as Record<string, unknown>);
