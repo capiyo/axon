@@ -143,7 +143,6 @@ impl MongoRealtimeEventStore {
         after_sequence: i64,
         limit: usize,
     ) -> Result<Vec<RealtimeEvent>, RealtimeEventStoreError> {
-        let chat_scope_id = chat_id.map(|id| id.to_string()).unwrap_or_else(|| "_workspace".to_owned());
         let mut filter = doc! {
             "workspace_id": workspace_id.to_string(),
             "sequence": { "$gt": after_sequence.max(0) },
