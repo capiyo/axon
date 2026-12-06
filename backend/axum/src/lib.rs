@@ -147,6 +147,12 @@ pub async fn run_supervisor_watchdog(state: AppState) {
     handlers::supervisor::run_supervisor_watchdog(state).await;
 }
 
+/// Continuously reconcile durable Session messages whose autonomous intake
+/// was interrupted or failed transiently.
+pub async fn run_chat_intake_recovery(state: AppState) {
+    handlers::supervisor::run_chat_intake_recovery(state).await;
+}
+
 pub async fn resume_pending_supervisor_runs(state: AppState) {
     handlers::supervisor::resume_pending_runs(state.clone()).await;
     resume_pending_task_graphs(state).await;
