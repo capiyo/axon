@@ -522,8 +522,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setProgressiveContext(null);
       setSessionContext(null);
       setQoinNotice("");
-      setSelectedArtifactIds([]);
-      setResponseDrafts({});
       void refreshWorkspace(selected).catch(cause => setError(cause instanceof Error ? cause.message : "Could not load workspace."));
     }
   }, [selected?.id]);
