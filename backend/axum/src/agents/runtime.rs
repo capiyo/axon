@@ -610,7 +610,7 @@ impl AgentRuntime {
                 json!({
                     "model": self.model,
                     "max_tokens": max_output_tokens,
-                    "system": system_context,
+                    "system": tool_system_context,
                     "messages": messages,
                     "tools": [{
                         "name": "web_search",
