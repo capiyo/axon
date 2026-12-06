@@ -1023,7 +1023,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   const author = message.author ?? null;
                   const agentLabel = author?.display_name ?? respondingAgent?.display_name ?? "Future";
                   const avatarUri = author?.avatar_url ?? respondingAgent?.avatar_url ?? null;
-                  const avatarSource = localAgentAvatar(agentLabel) ?? (avatarUri ? { uri: avatarUri } : null);
+                  const avatarSource = avatarUri ? { uri: avatarUri } : (localAgentAvatar(agentLabel) ?? null);
                   return (
                     <View key={message.id} style={[styles.chatMessageRow, message.role === "user" && styles.chatUserRow]}>
                       {assistantMessage ? (
