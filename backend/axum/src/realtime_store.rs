@@ -92,24 +92,41 @@ impl MongoRealtimeEventStore {
             return Ok(existing.sequence);
         }
 
-        let sequence = self.backend.collection::<EventSequence>("session_execution_event_sequences")
-            .find_one_and_update(
-                doc! { "workspace_id": &workspace_id, "chat_scope_id": sequence_scope_id },
-                doc! {
-                    "$inc": { "sequence": 1_i64 },
-                    "$setOnInsert": {
-                        "workspace_id": &workspace_id,
-                        "chat_scope_id": sequence_scope_id
-                    }
-                },
+        let sequences = self.backend.collection::<EventSequence>("session_execution_event_sequences");
+        let sequence_filter = doc! {
+            "workspace_id": &workspace_id,
+            "chat_scope_id": sequence_scope_id
+        };
+        let sequence_update = doc! {
+            "$inc": { "sequence": 1_i64 },
+            "$setOnInsert": {
+                "workspace_id": &workspace_id,
+                "chat_scope_id": sequence_scope_id
+            }
+        };
+        // A first event can race another first event for the same workspace.
+        // Retry duplicate-key upserts so concurrent Session publishers share
+        // one atomic workspace counter instead of dropping a realtime event.
+        let mut allocated_sequence = None;
+        for _ in 0..3 {
+            match sequences.find_one_and_update(
+                sequence_filter.clone(),
+                sequence_update.clone(),
                 FindOneAndUpdateOptions::builder()
                     .upsert(true)
                     .return_document(ReturnDocument::After)
                     .build(),
-            )
-            .await?
-            .ok_or(RealtimeEventStoreError::MissingSequence)?
-            .sequence;
+            ).await {
+                Ok(Some(document)) => {
+                    allocated_sequence = Some(document.sequence);
+                    break;
+                }
+                Ok(None) => return Err(RealtimeEventStoreError::MissingSequence),
+                Err(error) if error.to_string().contains("E11000") => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let sequence = allocated_sequence.ok_or(RealtimeEventStoreError::MissingSequence)?;
 
         let mut persisted_event = event.clone();
         persisted_event.sequence = Some(sequence);
