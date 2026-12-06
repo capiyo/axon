@@ -171,6 +171,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: Boolean(selected?.id && activeChat),
   });
   const chatDetail = chatDetailQuery.data ?? null;
+  const chatMessagesQuery = useQuery<ChatMessage[]>({
+    queryKey: queryKeys.chatMessages(user.uid, selected?.id ?? "none", activeChat || "none"),
+    queryFn: async () => chatDetail?.messages ?? [],
+    enabled: false,
+    initialData: () => chatDetail?.messages,
+  });
+  const chatMessages = chatMessagesQuery.data ?? chatMessages ?? [];
   const setChatDetail = (value: ChatDetail | null) => {
     const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
     if (value) {
@@ -695,7 +702,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setBusy(true);
     setError("");
     try {
-      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content.slice(0, 1000) ?? chatDetail?.chat.title ?? "Current session";
+      const latestPrompt = chatMessages.filter(message => message.role === "user").slice(-1)[0]?.content.slice(0, 1000) ?? chatDetail?.chat.title ?? "Current session";
       if (!latestPrompt.trim()) throw new Error("Send a prompt in this chat before preparing agent context.");
       const result = await api<HandoverContext>(
         `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory/handover`,
@@ -752,7 +759,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setBusy(true);
     setError("");
     try {
-      const latestPrompt = chatDetail?.messages.filter(message => message.role === "user").slice(-1)[0]?.content ?? chatDetail?.chat.title ?? "Current session";
+      const latestPrompt = chatMessages.filter(message => message.role === "user").slice(-1)[0]?.content ?? chatDetail?.chat.title ?? "Current session";
       const result = await api<AgentSessionMemoryContext>(
         `/api/v1/workspaces/${selected.id}/agents/${handoverAgentId}/memory-sessions/${handover.session_id}/context`,
         {
@@ -909,7 +916,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       // backend independently adds the bounded source-chat transcript and
       // centroid-linked history. Financial market vectors stay separate.
       const latestPrompt = task.source_chat_id && chatDetail?.chat.id === task.source_chat_id
-        ? chatDetail.messages.filter(message => message.role === "user").slice(-1)[0]?.content ?? ""
+        ? chatMessages.filter(message => message.role === "user").slice(-1)[0]?.content ?? ""
         : "";
       const memoryQuery = [task.title, task.objective, latestPrompt]
         .filter(value => value.trim().length > 0)
@@ -1043,7 +1050,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 </aside>
                 <div className="chat-main">
                   {!chatDetail ? <div className="chat-welcome"><span className="chat-welcome-mark">✳</span><span className="kicker">YOUR CONVERSATIONS</span><h3>Open a chat.</h3><p>Choose a chat topic or create one. Opening it takes you into its session, where you message Future and coordinate agents.</p><div className="chat-welcome-note"><strong>{selected.name}</strong><span>Shared project Hub</span></div></div> : <>
-                    <div className="chat-mobile-back"><button type="button" onClick={() => setMobileConversationOpen(false)}>← Chats</button></div><div className="chat-conversation-heading"><div><span className="kicker">SESSION · {selected.name}</span><h3>{chatDetail.chat.title}</h3><p>{chatDetail.messages.length} {chatDetail.messages.length === 1 ? "message" : "messages"} · Updated {new Date(chatDetail.chat.updated_at).toLocaleString()}</p></div><span className="chat-live-mark">●</span></div>
+                    <div className="chat-mobile-back"><button type="button" onClick={() => setMobileConversationOpen(false)}>← Chats</button></div><div className="chat-conversation-heading"><div><span className="kicker">SESSION · {selected.name}</span><h3>{chatDetail.chat.title}</h3><p>{chatMessages.length} {chatMessages.length === 1 ? "message" : "messages"} · Updated {new Date(chatDetail.chat.updated_at).toLocaleString()}</p></div><span className="chat-live-mark">●</span></div>
                     <div className="resume-brief"><div className="panel-heading"><span className="kicker">RESUME BRIEF · APPROVED MEMORY ONLY</span><button type="button" className="secondary" disabled={busy} onClick={() => void archiveChat()}>Archive session</button></div><p>{chatDetail.resume_brief || "No context yet. Add messages and approve useful memory to build a concise handoff."}</p></div>
                     {chatDetail.supervisor_runs?.length ? <section className="memory-section supervisor-run-activity">
                       <div className="panel-heading"><div><span className="kicker">AGENT EXECUTION</span><h3>Work activity</h3></div></div>
@@ -1068,7 +1075,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
                     </section> : null}
-                    <div className="chat-messages">{chatDetail.messages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading">{message.author ? <><span className="chat-author-avatar">{message.author.avatar_url ? <img src={message.author.avatar_url} alt="" /> : message.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{message.author.display_name}</strong><span className="chat-author-role">{message.author.role}</span></> : <strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong>}<small>{message.answered_by && !message.author ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatDetail.messages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
+                    <div className="chat-messages">{chatMessages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading">{message.author ? <><span className="chat-author-avatar">{message.author.avatar_url ? <img src={message.author.avatar_url} alt="" /> : message.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{message.author.display_name}</strong><span className="chat-author-role">{message.author.role}</span></> : <strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong>}<small>{message.answered_by && !message.author ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || busy}>Send prompt</button></form>
                     <div className="memory-section">
                       <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>
@@ -1139,7 +1146,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               <div className="handover-controls">
                 <label>Receiving agent<select value={handoverAgentId} onChange={event => { setHandoverAgentId(event.target.value); setHandover(null); setProgressiveContext(null); }}><option value="">Choose an agent</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name} · {agent.provider}</option>)}</select></label>
                 <label>Optional task scope<select value={handoverTaskId} onChange={event => setHandoverTaskId(event.target.value)}><option value="">Workspace-wide context</option>{tasks.filter(task => task.assignee_agent_id === handoverAgentId).map(task => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
-                <button type="button" disabled={busy || !handoverAgentId || !chatDetail?.messages.some(message => message.role === "user" && message.content.trim())} onClick={() => void prepareAgentHandover()}>Prepare agent's first 20% context</button>
+                <button type="button" disabled={busy || !handoverAgentId || !chatMessages.some(message => message.role === "user" && message.content.trim())} onClick={() => void prepareAgentHandover()}>Prepare agent's first 20% context</button>
               </div>
               {handover && <div className="handover-result">
                 <div className="panel-heading"><div><span className="kicker">PINNED MEMORY EPOCH {handover.epoch.epoch_number}</span><h4>Initial context loaded</h4></div><span className="count">{handover.initial.length} MEMORIES</span></div>
