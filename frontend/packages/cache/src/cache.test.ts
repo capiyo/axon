@@ -47,6 +47,23 @@ describe("cache serialization and security", () => {
   });
 
 
+
+  it("trims nested lists and respects the serialized snapshot budget", () => {
+    const long = "x".repeat(500_000);
+    const compacted = compactPersistedClient({
+      timestamp: Date.now(), buster: "test",
+      clientState: { mutations: [], queries: [
+        { queryKey: ["chat", "u1", "w1", "c1"], state: { data: { messages: Array.from({ length: 75 }, (_, id) => ({ id, content: "short" })) } } },
+        { queryKey: ["artifacts", "u1", "w1", "large"], state: { data: { description: long } } },
+        { queryKey: ["artifacts", "u1", "w1", "large-2"], state: { data: { description: long } } },
+      ] },
+    } as never);
+    const messages = compacted.clientState.queries.find(query => query.queryKey[0] === "chat")?.state.data as { messages: unknown[] };
+    expect(messages.messages).toHaveLength(50);
+    const estimatedBytes = compacted.clientState.queries.reduce((sum, query) => sum + JSON.stringify(query).length * 3, 0);
+    expect(estimatedBytes).toBeLessThanOrEqual(2_000_000);
+  });
+
   it("omits binary media and oversized content from durable snapshots", () => {
     const compacted = compactPersistedClient({
       timestamp: Date.now(), buster: "test",
