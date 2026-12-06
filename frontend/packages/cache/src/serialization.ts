@@ -11,15 +11,25 @@ const priorities: Record<string, number> = {
   exploreComments: 60, moderationReports: 40, qoinMemory: 75, qoinRetrievalTrace: 50, qoinIndexStatus: 45,
 };
 
-function bound(value: unknown, _field = "", depth = 0): unknown {
+function bound(value: unknown, field = "", depth = 0): unknown {
   if (depth > 16) return null;
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return undefined;
+  if (typeof Blob !== "undefined" && value instanceof Blob) return undefined;
+  if (typeof value === "string") {
+    if (/^data:(image|video|audio)\//i.test(value)) return undefined;
+    if (/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|video_data|attachment_data)/i.test(field) && value.length > 1024) return undefined;
+    if (/^(content|payload_json|text)$/i.test(field) && value.length > 64 * 1024) return undefined;
+    return value;
+  }
   if (Array.isArray(value)) {
     const limit = LIST_LIMIT;
     return value.slice(-limit).map(item => bound(item, "", depth + 1));
   }
   if (!value || typeof value !== "object" || value instanceof Date) return value;
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
-    .map(([key, child]) => [key, bound(child, key, depth + 1)]));
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([key, child]) => !/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|video_data|attachment_data)/i.test(key) || typeof child !== "string" || child.length <= 1024)
+    .map(([key, child]) => [key, bound(child, key, depth + 1)] as const);
+  return Object.fromEntries(entries);
 }
 
 export function compactPersistedClient(client: PersistedClient): PersistedClient {
