@@ -1830,7 +1830,7 @@ async fn reassign_repair_targets(
             replacement_model_id,
             &display_name,
             &specialist_role_label(node.specialist_role),
-            "repair_reassignment",
+            &selection_marker,
             Some(node_id),
             format!(
                 "Future reassigned this correction from {previous_label} to {} ({}) after independent review.\nCorrection findings:\n{}",
