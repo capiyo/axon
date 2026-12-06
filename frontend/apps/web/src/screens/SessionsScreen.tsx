@@ -138,8 +138,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [publishAgentId, setPublishAgentId] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
   const [publishCategory, setPublishCategory] = useState("Productivity");
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [notificationUnread, setNotificationUnread] = useState(0);
+  const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => api<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
+  const notifications = notificationsQuery.data?.items ?? [];
+  const notificationUnread = notificationsQuery.data?.unread_count ?? 0;
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [activeChat, setActiveChat] = useState<string>("");
   const [chatDetail, setChatDetail] = useState<ChatDetail | null>(null);
@@ -217,9 +218,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
 
   async function refreshNotifications() {
-    const page = await api<NotificationPage>("/api/v1/notifications?limit=30&offset=0");
-    setNotifications(page.items);
-    setNotificationUnread(page.unread_count);
+    await queryClient.fetchQuery({
+      queryKey: queryKeys.notifications(user.uid),
+      queryFn: () => api<NotificationPage>("/api/v1/notifications?limit=30&offset=0"),
+    });
   }
 
   async function openNotification(item: Notification) {
