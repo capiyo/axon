@@ -1,6 +1,7 @@
 use chrono::Utc;
 use future_api::{
     audit::AuditEvent,
+    chat_memory::{ChatMemoryStore, CreateChat, CreateMessage},
     AppState,
     mongo_backend::MongoBackend,
     models::{Artifact, ArtifactKind},
@@ -347,6 +348,50 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     let startup_run = startup_state.supervisor_runs.read().await.get(&run.id)
         .cloned().expect("startup recovery must restore the persisted run into AppState");
     assert_eq!(startup_run.status, SupervisorRunStatus::Accepted);
+
+    // The originating message is also the durable autonomous-intake outbox.
+    // Simulate a transient failure, make the retry due, and verify recovery
+    // re-discovers the same message without creating a second outbox record.
+    let chat_store = ChatMemoryStore::new(backend.clone());
+    chat_store.ensure_supervisor_memory_indexes().await
+        .expect("chat memory indexes must be available");
+    let intake_owner = Uuid::new_v4();
+    let intake_chat = chat_store.create_chat(
+        workspace_id, intake_owner, &format!("human:{intake_owner}"), "Intake recovery test".into(),
+    ).await.expect("intake test Session must be persisted");
+    let intake_message = chat_store.append_message(
+        workspace_id,
+        intake_chat.id,
+        &format!("human:{intake_owner}"),
+        CreateMessage {
+            role: "user".into(),
+            content: "Build a deterministic recovery test for this Session".into(),
+            answered_by: None,
+        },
+    ).await.expect("user message must persist").expect("owner must access the Session");
+    let pending = chat_store.list_pending_supervisor_intakes(10).await
+        .expect("pending intake scan must succeed");
+    assert!(pending.iter().any(|item| item.message_id == intake_message.id));
+    chat_store.record_supervisor_intake_result(
+        intake_message.id, false, Some("503"), 1,
+    ).await.expect("transient failure must schedule a retry");
+    backend.update_one(
+        "chat_messages",
+        mongodb::bson::doc! { "id": intake_message.id.to_string() },
+        mongodb::bson::doc! { "$set": {
+            "supervisor_intake_next_attempt_at": (Utc::now() - chrono::Duration::seconds(1)).to_rfc3339()
+        }},
+        false,
+    ).await.expect("test retry deadline must be advanced");
+    let retried = chat_store.list_pending_supervisor_intakes(10).await
+        .expect("due retry must be recoverable");
+    assert!(retried.iter().any(|item| item.message_id == intake_message.id && item.attempts == 1));
+    chat_store.record_supervisor_intake_result(
+        intake_message.id, true, None, 2,
+    ).await.expect("successful run creation must acknowledge the intake");
+    let remaining = chat_store.list_pending_supervisor_intakes(10).await
+        .expect("completed intake scan must succeed");
+    assert!(!remaining.iter().any(|item| item.message_id == intake_message.id));
 
     backend.database().drop(None).await.expect("test database cleanup must succeed");
 }
