@@ -1379,7 +1379,7 @@ async fn retrieve_for_agent(
 
     if let Some(source_chat_id) = run.source_chat_id {
         let hits = memory_store
-            .retrieve_chat_history(
+            .retrieve_chat_history_with_qoin_config(
                 run.workspace_id,
                 run.created_by,
                 &query,
@@ -1387,6 +1387,7 @@ async fn retrieve_for_agent(
                 vector_provider,
                 Some(source_chat_id),
                 4,
+                &state.qoin_algorithm_scoring,
             )
             .await
             .map_err(|cause| {
