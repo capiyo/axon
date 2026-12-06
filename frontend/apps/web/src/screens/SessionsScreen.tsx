@@ -1,4 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import openaiAgentAvatar from "../../../assets/agent-avatars/openai.png";
+import deepseekAgentAvatar from "../../../assets/agent-avatars/deepseek.png";
+import geminiAgentAvatar from "../../../assets/agent-avatars/gemini.png";
+import groqAgentAvatar from "../../../assets/agent-avatars/groq.png";
+import kimiAgentAvatar from "../../../assets/agent-avatars/kimi.png";
+import mistralAgentAvatar from "../../../assets/agent-avatars/mistral.png";
+import openrouterAgentAvatar from "../../../assets/agent-avatars/openrouter.png";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, mergeById } from "../../../../packages/cache/src/queryKeys";
 import { futureQueryClient, invalidateCachesForMutation } from "../../../../packages/cache/src/queryClient";
@@ -28,6 +35,18 @@ import type {
 
 
 const API_BASE_URL = (import.meta.env.VITE_FUTURE_API_URL ?? "").replace(/\/$/, "");
+
+const LOCAL_AGENT_AVATARS: Record<string, string> = {
+  openai: openaiAgentAvatar, deepseek: deepseekAgentAvatar, gemini: geminiAgentAvatar,
+  groq: groqAgentAvatar, kimi: kimiAgentAvatar, mistral: mistralAgentAvatar,
+  openrouter: openrouterAgentAvatar,
+};
+function localAgentAvatar(label: string): string | undefined {
+  const value = label.toLowerCase();
+  const key = Object.keys(LOCAL_AGENT_AVATARS).find(provider => value.includes(provider));
+  return key ? LOCAL_AGENT_AVATARS[key] : undefined;
+}
+
 
 async function verifyFirebaseToken(token: string): Promise<void> {
   let response: Response;
@@ -961,7 +980,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
                     </section> : null}
-                    <div className="chat-messages">{chatMessages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading">{message.author ? <><span className="chat-author-avatar">{message.author.avatar_url ? <img src={message.author.avatar_url} alt="" /> : message.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{message.author.display_name}</strong><span className="chat-author-role">{message.author.role}</span></> : <strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong>}<small>{message.answered_by && !message.author ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
+                    <div className="chat-messages">{chatMessages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading">{message.author ? <><span className="chat-author-avatar">{(localAgentAvatar(message.author.display_name) || message.author.avatar_url) ? <img src={localAgentAvatar(message.author.display_name) || message.author.avatar_url || undefined} alt="" /> : message.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{message.author.display_name}</strong><span className="chat-author-role">{message.author.role}</span></> : <strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong>}<small>{message.answered_by && !message.author ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || busy}>Send prompt</button></form>
                     <div className="memory-section">
                       <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>
