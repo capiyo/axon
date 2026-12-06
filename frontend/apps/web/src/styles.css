@@ -849,3 +849,16 @@ body {
   .agent-directory-overlay { align-items:flex-end; padding:0; }
   .agent-directory-sheet { width:100%; max-height:82vh; border-radius:22px 22px 0 0; padding:20px 18px max(22px,env(safe-area-inset-bottom)); }
 }
+
+/* Live Session typing and execution progress. */
+
+.chat-progress { display:flex; align-items:center; gap:12px; width:fit-content; max-width:min(100%,720px); margin:4px 0 18px; padding:12px 15px; border-radius:16px; background:color-mix(in srgb,var(--future-color-surface) 88%, transparent); color:var(--future-color-text); }
+.chat-progress-copy { display:flex; flex:1; min-width:0; flex-direction:column; gap:3px; }
+.chat-progress-copy strong { font-size:13px; font-weight:700; }
+.chat-progress-copy small { color:var(--future-color-muted); font-size:11px; }
+.chat-progress-dots { display:flex; align-items:center; gap:4px; }
+.chat-progress-dots i { width:6px; height:6px; border-radius:50%; background:var(--future-color-primary); animation:future-chat-pulse 1s ease-in-out infinite; }
+.chat-progress-dots i:nth-child(2) { animation-delay:160ms; }
+.chat-progress-dots i:nth-child(3) { animation-delay:320ms; }
+@keyframes future-chat-pulse { 0%,80%,100% { opacity:.3; transform:translateY(0); } 40% { opacity:1; transform:translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .chat-progress-dots i { animation:none; opacity:.75; } }
