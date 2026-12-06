@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AppState } from "react-native";
+import NetInfo from "@react-native-community/netinfo";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, mergeById } from "../../../packages/cache/src/queryKeys";
 import { futureQueryClient, invalidateCachesForMutation } from "../../../packages/cache/src/queryClient";
@@ -157,6 +159,74 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") });
   const workspaces = workspacesQuery.data ?? [];
   const [selected, setSelected] = useState<Workspace | null>(null);
+
+  // Native WebSocket stream follows app foreground and network reachability.
+  useEffect(() => {
+    const workspaceId = selected?.id;
+    if (!workspaceId) return;
+    let stopped = false;
+    let active = AppState.currentState === "active";
+    let online = true;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    const invalidateWorkspace = () => {
+      void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+    };
+    const scheduleReconnect = () => {
+      if (stopped || !active || !online || reconnectTimer) return;
+      const delay = Math.min(15000, 500 * (2 ** Math.min(attempt++, 5))) + Math.floor(Math.random() * 300);
+      reconnectTimer = setTimeout(() => { reconnectTimer = undefined; void connect(); }, delay);
+    };
+    const connect = async () => {
+      if (stopped || !active || !online) return;
+      try {
+        const ticket = await request<{ ticket: string }>(`/api/v1/workspaces/${workspaceId}/realtime/ticket`, { method: "POST" });
+        if (stopped || !active || !online) return;
+        const wsBase = API_BASE_URL.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
+        socket = new WebSocket(`${wsBase}/api/v1/workspaces/${workspaceId}/realtime?ticket=${encodeURIComponent(ticket.ticket)}`);
+        socket.onopen = () => { attempt = 0; invalidateWorkspace(); };
+        socket.onmessage = event => {
+          try {
+            const message = JSON.parse(String(event.data)) as { kind?: string; workspace_id?: string };
+            if (message.workspace_id === workspaceId || message.kind === "stream.gap") invalidateWorkspace();
+          } catch { invalidateWorkspace(); }
+        };
+        socket.onclose = () => scheduleReconnect();
+        socket.onerror = () => socket?.close();
+      } catch {
+        scheduleReconnect();
+      }
+    };
+    const appStateSubscription = AppState.addEventListener("change", next => {
+      active = next === "active";
+      if (active && online) {
+        if (!socket || socket.readyState === WebSocket.CLOSED) void connect();
+      } else {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = undefined;
+        socket?.close();
+      }
+    });
+    const unsubscribeNetwork = NetInfo.addEventListener(network => {
+      online = Boolean(network.isConnected && network.isInternetReachable !== false);
+      if (online && active) {
+        if (!socket || socket.readyState === WebSocket.CLOSED) void connect();
+      } else {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = undefined;
+        socket?.close();
+      }
+    });
+    void connect();
+    return () => {
+      stopped = true;
+      appStateSubscription.remove();
+      unsubscribeNetwork();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [selected?.id, user.uid, queryClient]);
   const agentsQuery = useQuery({ queryKey: queryKeys.agents(user.uid, selected?.id ?? "none"), queryFn: () => request<Agent[]>(`/api/v1/workspaces/${selected!.id}/agents`), enabled: Boolean(selected?.id) });
   const artifactsQuery = useQuery({ queryKey: queryKeys.artifacts(user.uid, selected?.id ?? "none"), queryFn: () => request<Artifact[]>(`/api/v1/workspaces/${selected!.id}/artifacts`), enabled: Boolean(selected?.id) });
   const tasksQuery = useQuery({ queryKey: queryKeys.tasks(user.uid, selected?.id ?? "none"), queryFn: () => request<Task[]>(`/api/v1/workspaces/${selected!.id}/tasks`), enabled: Boolean(selected?.id) });
