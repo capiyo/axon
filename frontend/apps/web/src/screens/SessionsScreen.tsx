@@ -130,8 +130,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     let reconnectTimer: number | undefined;
     let attempt = 0;
     let lastSequence = 0;
+    let invalidateTimer: number | undefined;
     const invalidateWorkspace = () => {
-      void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+      if (invalidateTimer !== undefined) window.clearTimeout(invalidateTimer);
+      invalidateTimer = window.setTimeout(() => {
+        invalidateTimer = undefined;
+        void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+      }, 180);
     };
     const replayHistory = async () => {
       let replayCursor = lastSequence;
@@ -208,6 +213,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       stopped = true;
       document.removeEventListener("visibilitychange", onVisibility);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (invalidateTimer !== undefined) window.clearTimeout(invalidateTimer);
       socket?.close();
     };
   }, [selected?.id, user.uid, queryClient]);
@@ -1030,8 +1036,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   {!chatDetail ? <div className="chat-welcome"><span className="chat-welcome-mark">✳</span><span className="kicker">YOUR CONVERSATIONS</span><h3>Open a chat.</h3><p>Choose a chat topic or create one. Opening it takes you into its session, where you message Future and coordinate agents.</p><div className="chat-welcome-note"><strong>{selected.name}</strong><span>Shared project Hub</span></div></div> : <>
                     <div className="chat-mobile-back"><button type="button" onClick={() => setMobileConversationOpen(false)}>← Chats</button></div><div className="chat-conversation-heading"><div><span className="kicker">SESSION · {selected.name}</span><h3>{chatDetail.chat.title}</h3><p>{chatMessages.length} {chatMessages.length === 1 ? "message" : "messages"} · Updated {new Date(chatDetail.chat.updated_at).toLocaleString()}</p></div><span className="chat-live-mark">●</span></div>
                     <div className="resume-brief"><div className="panel-heading"><span className="kicker">RESUME BRIEF · APPROVED MEMORY ONLY</span><button type="button" className="secondary" disabled={busy} onClick={() => void archiveChat()}>Archive session</button></div><p>{chatDetail.resume_brief || "No context yet. Add messages and approve useful memory to build a concise handoff."}</p></div>
-                    {chatDetail.supervisor_runs?.length ? <section className="memory-section supervisor-run-activity">
-                      <div className="panel-heading"><div><span className="kicker">AGENT EXECUTION</span><h3>Work activity</h3></div></div>
+                    {chatDetail.supervisor_runs?.length ? <details className="memory-section supervisor-run-activity">
+                      <summary className="panel-heading"><div><span className="kicker">AGENT EXECUTION</span><h3>Work activity</h3></div><span className="count">{chatDetail.supervisor_runs.length} RUNS</span></summary>
                       {chatDetail.supervisor_runs.map(run => <article className="memory-item" key={run.id}>
                         <div><strong>{run.title}</strong><small> · {supervisorStatusLabel(run.status)} · repair {run.repair_rounds_used}/2</small></div>
                         <p>{run.objective}</p>
@@ -1052,7 +1058,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.needs_human_report ? <p><strong>Human review required</strong> · {run.needs_human_report}</p> : null}
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
-                    </section> : null}
+                    </details> : null}
                     <div className="chat-messages">{chatMessages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading">{message.author ? <><AgentAvatar identity={message.author.agent_id} size={34} /><strong>{message.author.display_name}</strong><span className="chat-author-role">{message.author.role}</span></> : <strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong>}<small>{message.answered_by && !message.author ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || busy}>Send prompt</button></form>
                     <div className="memory-section">
