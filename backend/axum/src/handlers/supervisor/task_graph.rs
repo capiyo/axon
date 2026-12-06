@@ -46,7 +46,7 @@ async fn generate_planner_nodes(
             None,
             "planner",
             &planner_query,
-        ).await;
+        ).await?;
         if let Some(trace) = planner_trace {
             run.record_retrieval_trace(trace);
             *run = persist_run(state, user, run.clone(), "supervisor_run.planner_retrieval_trace").await?;
