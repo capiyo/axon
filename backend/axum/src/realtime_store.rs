@@ -2,7 +2,7 @@
 use crate::{mongo_backend::MongoBackend, realtime::RealtimeEvent};
 use futures_util::TryStreamExt;
 use mongodb::{
-    bson::{doc, Document},
+    bson::doc,
     options::{FindOneAndUpdateOptions, FindOptions, IndexOptions, ReturnDocument},
     IndexModel,
 };
@@ -143,7 +143,7 @@ impl MongoRealtimeEventStore {
         limit: usize,
     ) -> Result<Vec<RealtimeEvent>, RealtimeEventStoreError> {
         let chat_scope_id = chat_id.map(|id| id.to_string()).unwrap_or_else(|| "_workspace".to_owned());
-        let mut filter = doc! {
+        let filter = doc! {
             "workspace_id": workspace_id.to_string(),
             "chat_scope_id": chat_scope_id,
             "sequence": { "$gt": after_sequence.max(0) },
@@ -152,9 +152,6 @@ impl MongoRealtimeEventStore {
                 { "recipient_user_id": user_id.to_string() }
             ]
         };
-        // Keep the query shape explicit so a Session cannot read another
-        // Session's execution history by supplying an arbitrary cursor.
-        filter.insert("chat_scope_id", chat_scope_id);
         let options = FindOptions::builder()
             .sort(doc! { "sequence": 1 })
             .limit(Some(limit.clamp(1, 500) as i64))
