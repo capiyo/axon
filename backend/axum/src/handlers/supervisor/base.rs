@@ -657,7 +657,7 @@ async fn persist_terminal_run_memory_fenced(state: &AppState, run: &SupervisorRu
             }
         }
     });
-    let result = persist_terminal_run_memory(state, run, fencing_token).await;
+    let result = persist_terminal_run_memory(state, run, Some(fencing_token)).await;
     heartbeat.abort();
     let _ = heartbeat.await;
     if let Err(error) = store.release_run_lease(run.id, owner_id, fencing_token).await {
