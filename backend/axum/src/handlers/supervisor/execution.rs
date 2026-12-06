@@ -28,11 +28,26 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
     };
 
     let accepted = run.status == SupervisorRunStatus::Accepted;
-    let mut sections = vec![if accepted {
+    let terminal_summary = if accepted {
         "The supervised run completed and was accepted by review.".to_owned()
+    } else if run.status == SupervisorRunStatus::NeedsHuman {
+        format!(
+            "The supervised run is awaiting human review and was not marked complete. {}",
+            run.needs_human_report.as_deref().unwrap_or("The run stopped at a safety or eligibility gate.")
+        )
     } else {
-        "The supervised run reached its repair limit and was not accepted.".to_owned()
-    }];
+        "The supervised run failed before acceptance. Its saved artifacts and review evidence remain available.".to_owned()
+    };
+    let mut sections = vec![terminal_summary];
+    if !run.planning_supervisor_debate.is_empty() {
+        sections.push(format!(
+            "Pre-execution two-supervisor planning debate:\n{}",
+            run.planning_supervisor_debate.iter().map(|turn| format!(
+                "- Round {} — supervisor {} (model {}): {}",
+                turn.round, turn.supervisor_id, turn.model_id, turn.response
+            )).collect::<Vec<_>>().join("\n")
+        ));
+    }
     if !run.supervisor_debate.is_empty() {
         sections.push(format!(
             "Two-agent supervisor debate:\n{}",
@@ -145,6 +160,18 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
         memory_items.push((
             source_id,
             "supervisor_debate",
+            serde_json::to_string(turn).unwrap_or_else(|_| format!("{turn:?}")),
+        ));
+    }
+
+    for turn in &run.planning_supervisor_debate {
+        let source_id = Uuid::new_v5(
+            &run.id,
+            format!("planning-supervisor-debate:{}:{}", turn.round, turn.supervisor_id).as_bytes(),
+        );
+        memory_items.push((
+            source_id,
+            "planning_supervisor_debate",
             serde_json::to_string(turn).unwrap_or_else(|_| format!("{turn:?}")),
         ));
     }
