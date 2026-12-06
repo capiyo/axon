@@ -193,7 +193,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [busy, setBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [qoinSymbol, setQoinSymbol] = useState("BTCUSDT");
-  const [qoinVector, setQoinVector] = useState<QoinVectorSnapshot | null>(null);
+  const qoinVectorQuery = useQuery({
+    queryKey: queryKeys.qoinVector(user.uid, selected?.id ?? "none", qoinSymbol.trim()),
+    queryFn: () => api<QoinVectorSnapshot>(`/api/v1/workspaces/${selected!.id}/memory/qoin-vector?symbol=${encodeURIComponent(qoinSymbol.trim())}`),
+    enabled: false,
+  });
+  const qoinVector = qoinVectorQuery.data ?? null;
+  const setQoinVector = (value: QoinVectorSnapshot | null) => {
+    const key = queryKeys.qoinVector(user.uid, selected?.id ?? "none", qoinSymbol.trim());
+    if (value) queryClient.setQueryData(key, value);
+    else queryClient.removeQueries({ queryKey: key, exact: true });
+  };
   const [handoverAgentId, setHandoverAgentId] = useState("");
   const [handoverTaskId, setHandoverTaskId] = useState("");
   const [handover, setHandover] = useState<HandoverContext | null>(null);
@@ -462,7 +472,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   useEffect(() => {
     if (selected) {
-      setQoinVector(null);
       setHandover(null);
       setProgressiveContext(null);
       setSessionContext(null);
@@ -622,15 +631,18 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setError("");
     setQoinNotice("");
     try {
-      const snapshot = await api<QoinVectorSnapshot>(
-        `/api/v1/workspaces/${selected.id}/memory/qoin-vector?symbol=${encodeURIComponent(qoinSymbol.trim())}`
-      );
+      const snapshot = await queryClient.fetchQuery({
+        queryKey: queryKeys.qoinVector(user.uid, selected.id, qoinSymbol.trim()),
+        queryFn: () => api<QoinVectorSnapshot>(
+          `/api/v1/workspaces/${selected.id}/memory/qoin-vector?symbol=${encodeURIComponent(qoinSymbol.trim())}`
+        ),
+      });
       setQoinVector(snapshot);
       setQoinNotice(`Loaded ${snapshot.symbol} · ${snapshot.vector.model_version}`);
       setHandover(null);
       setProgressiveContext(null);
     } catch (cause) {
-      setQoinVector(null);
+     
       setError(cause instanceof Error ? cause.message : "Could not load the Qoin market vector.");
     } finally { setBusy(false); }
   }
