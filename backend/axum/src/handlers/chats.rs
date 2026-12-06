@@ -580,6 +580,12 @@ pub async fn append_message(
             )
         })?;
     let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    state.publish_realtime(crate::realtime::RealtimeEvent::new(
+        workspace_id,
+        Some(chat_id),
+        "chat.message.created",
+        serde_json::json!({"message": message}),
+    )).await;
     if let Ok(Some(detail)) = store(&state)?
         .get_chat_for_user(workspace_id, chat_id, user.user_id)
         .await
