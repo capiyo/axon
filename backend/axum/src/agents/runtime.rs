@@ -628,6 +628,64 @@ mod tests {
             Some("  completed  ")
         );
     }
+
+    #[tokio::test]
+    async fn openai_compatible_adapter_sends_authenticated_idempotent_request_and_parses_usage() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 4096];
+            loop {
+                let read = stream.read(&mut chunk).await.unwrap();
+                if read == 0 { break; }
+                request.extend_from_slice(&chunk[..read]);
+                let Some(header_end) = request.windows(4).position(|window| window == b"\\r\\n\\r\\n") else {
+                    continue;
+                };
+                let headers = String::from_utf8_lossy(&request[..header_end]);
+                let content_length = headers.lines()
+                    .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length:").map(|value| value.trim().parse::<usize>().unwrap()))
+                    .unwrap_or(0);
+                if request.len() >= header_end + 4 + content_length { break; }
+            }
+            let request_text = String::from_utf8_lossy(&request).to_string();
+            assert!(request_text.contains("POST /v1/chat/completions"));
+            assert!(request_text.to_ascii_lowercase().contains("authorization: bearer test-secret"));
+            assert!(request_text.to_ascii_lowercase().contains("idempotency-key: lifecycle-provider-test"));
+            assert!(request_text.contains("fixture-model"));
+            let body = json!({
+                "choices": [{"message": {"content": "deterministic provider output"}}],
+                "usage": {"prompt_tokens": 17, "completion_tokens": 9}
+            }).to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\n\\r\\n{}",
+                body.len(), body
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+
+        let runtime = AgentRuntime::from_credentials(
+            "deterministic-openai-compatible",
+            &format!("http://{address}/v1"),
+            Some("test-secret".into()),
+            "fixture-model",
+        ).unwrap();
+        let result = runtime.execute_detailed_with_timeout(
+            "system instructions",
+            "run deterministic lifecycle step",
+            "lifecycle-provider-test",
+            Duration::from_secs(3),
+        ).await.unwrap();
+        server.await.unwrap();
+        assert_eq!(result.content, "deterministic provider output");
+        assert_eq!(result.input_tokens, 17);
+        assert_eq!(result.output_tokens, 9);
+        assert!(!result.tokens_estimated);
+    }
 }
 
 #[async_trait::async_trait]
