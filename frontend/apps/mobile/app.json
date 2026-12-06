@@ -4,10 +4,10 @@
     "slug": "future",
     "version": "0.1.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
-    "icon": "./assets/future-mark.png",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/funspot-app-icon.png",
     "ios": {
-      "icon": "./assets/future-mark.png",
+      "icon": "./assets/funspot-app-icon.png",
       "supportsTablet": true,
       "bundleIdentifier": "com.futa.clasha",
       "googleServicesFile": "./GoogleService-Info.plist",
@@ -22,7 +22,7 @@
       "package": "com.tech.Funzy",
       "minSdkVersion": 24,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/future-foreground.png",
+        "foregroundImage": "./assets/funspot-app-icon.png",
         "backgroundColor": "#0E1612"
       },
       "googleServicesFile": "./google-services.json",
