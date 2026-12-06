@@ -1471,10 +1471,17 @@ async fn post_agent_message(
             "The originating Session store is unavailable; agent execution cannot be published.",
         )
     })?;
+    let registry_profile = state.agents.read().await.values()
+        .find(|agent| agent.registry_model_id == Some(model_id))
+        .cloned();
     let author = crate::chat_memory::MessageAuthor {
-        agent_id: model_id.to_string(),
-        display_name: display_name.to_owned(),
-        avatar_url: None,
+        agent_id: registry_profile.as_ref()
+            .map(|agent| agent.id.to_string())
+            .unwrap_or_else(|| model_id.to_string()),
+        display_name: registry_profile.as_ref()
+            .map(|agent| format!("{} · {}", agent.display_name, display_name))
+            .unwrap_or_else(|| display_name.to_owned()),
+        avatar_url: registry_profile.and_then(|agent| agent.avatar_url),
         role: role.to_owned(),
         stage: stage.to_owned(),
         node_id: node_id.map(|id| id.to_string()),
