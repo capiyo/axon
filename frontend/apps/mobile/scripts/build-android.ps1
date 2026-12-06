@@ -96,9 +96,8 @@ if (-not $AndroidSdkPath) {
     $env:ANDROID_HOME = $AndroidSdkPath
     $env:ANDROID_SDK_ROOT = $AndroidSdkPath
     $sdkManager = Join-Path $AndroidSdkPath "cmdline-tools\latest\bin\sdkmanager.bat"
-    if (-not (Test-Path -LiteralPath $sdkManager -PathType Leaf)) {
-        $AndroidSdkPath = Install-AndroidSdk (Join-Path $BuildRoot "android-sdk")
-    } else {
+    if (Test-Path -LiteralPath $sdkManager -PathType Leaf) {
+        Write-Step "Using existing Android SDK manager at $sdkManager."
         Write-Step "Accepting Android SDK licenses automatically."
         $licenseAnswers = 1..30 | ForEach-Object { "y" }
         $licenseAnswers | & $sdkManager "--sdk_root=$AndroidSdkPath" "--licenses" | Out-Host
@@ -106,8 +105,20 @@ if (-not $AndroidSdkPath) {
         Write-Step "Verifying required Android SDK packages."
         & $sdkManager "--sdk_root=$AndroidSdkPath" "platform-tools" "platforms;android-35" "build-tools;35.0.0" | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Android SDK package verification/installation failed with exit code $LASTEXITCODE." }
-    }
-}
+    } else {
+        # Gradle can use an installed SDK without sdkmanager. Do not install a
+        # second SDK merely because this optional management tool is absent.
+        $requiredPackages = @(
+            (Join-Path $AndroidSdkPath "platform-tools\adb.exe"),
+            (Join-Path $AndroidSdkPath "platforms\android-35"),
+            (Join-Path $AndroidSdkPath "build-tools\35.0.0")
+        )
+        $missingPackages = @($requiredPackages | Where-Object { -not (Test-Path -LiteralPath $_) })
+        if ($missingPackages.Count -gt 0) {
+            throw "Existing Android SDK found at '$AndroidSdkPath', but required build components are missing: $($missingPackages -join ', '). Install them into this SDK with Android Studio, then rerun. This script will not download or replace your SDK."
+        }
+        Write-Step "Reusing existing Android SDK at $AndroidSdkPath (no SDK download needed)."
+    }}
 $env:ANDROID_HOME = $AndroidSdkPath
 $env:ANDROID_SDK_ROOT = $AndroidSdkPath
 $DefaultKeystore = Join-Path $RepoRoot "funspot-upload.jks"
