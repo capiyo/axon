@@ -177,7 +177,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: false,
     initialData: () => chatDetail?.messages,
   });
-  const chatMessages = chatMessagesQuery.data ?? chatMessages ?? [];
+  const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
   const setChatDetail = (value: ChatDetail | null) => {
     const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
     if (value) {
