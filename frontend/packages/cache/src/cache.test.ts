@@ -82,7 +82,7 @@ describe("cache serialization and security", () => {
     } as never);
     const messages = compacted.clientState.queries.find(query => query.queryKey[0] === "chat")?.state.data as { messages: unknown[] };
     expect(messages.messages).toHaveLength(50);
-    const estimatedBytes = compacted.clientState.queries.reduce((sum, query) => sum + JSON.stringify(query).length * 3, 0);
+    const estimatedBytes = compacted.clientState.queries.reduce((sum, query) => sum + new TextEncoder().encode(JSON.stringify(query)).byteLength, 0);
     expect(estimatedBytes).toBeLessThanOrEqual(2_000_000);
   });
 
