@@ -541,7 +541,7 @@ async fn persist_run_prompt_memory(state: &AppState, run: &SupervisorRun) -> Api
     ).await
 }
 
-async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun, fencing_token: u64) -> ApiResult<()> {
+async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun, fencing_token: Option<u64>) -> ApiResult<()> {
     let repository = state.memory_documents.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Versioned supervisor memory storage is unavailable.")
     })?;
@@ -566,10 +566,14 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun, fenc
         serde_json::from_str(&verdict_content).unwrap_or(serde_json::Value::Null),
         vec!["supervisor".into(), "final_verdict".into()],
         vec![run.id],
-        Some(fencing_token),
+        fencing_token,
     ).await?;
 
     if !accepted { return Ok(()); }
+    let fencing_token = fencing_token.ok_or_else(|| api_error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Accepted deliverable memory writes require a current supervisor lease.",
+    ))?;
     let artifacts = state.list_entities(EntityKind::Artifact, None).await.map_err(|cause| {
             tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Accepted deliverables could not be loaded for memory persistence.")
@@ -669,8 +673,10 @@ async fn persist_run(
     event_type: &'static str,
 ) -> ApiResult<SupervisorRun> {
     persist_contract_memory(state, &mut run).await?;
-    if matches!(run.status, SupervisorRunStatus::Accepted | SupervisorRunStatus::NeedsHuman) {
-        persist_terminal_run_memory_fenced(state, &run).await?;
+    match run.status {
+        SupervisorRunStatus::Accepted => persist_terminal_run_memory_fenced(state, &run).await?,
+        SupervisorRunStatus::NeedsHuman => persist_terminal_run_memory(state, &run, None).await?,
+        _ => {}
     }
     if let Some(memory_store) = state.memory_store.as_ref() {
         if let Some(contract) = run.contract.as_ref() {
