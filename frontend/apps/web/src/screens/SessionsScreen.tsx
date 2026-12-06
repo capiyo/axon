@@ -323,7 +323,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   async function openExploreAgent(listing: ExploreAgent) {
     setBusy(true); setError(""); try {
-      const detail = await api<ExploreAgent>(`/api/v1/explore/agents/${listing.id}`);
+      const detail = await queryClient.fetchQuery({
+        queryKey: queryKeys.exploreAgent(user.uid, listing.id),
+        queryFn: () => api<ExploreAgent>(`/api/v1/explore/agents/${listing.id}`),
+      });
       setSelectedExploreAgent(detail);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not load agent details."); } finally { setBusy(false); }
   }
@@ -392,7 +395,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   async function loadModerationReports(listingId: string) {
-    const reports = await api<ModerationReport[]>(`/api/v1/explore/agents/${listingId}/reports?limit=50&offset=0`);
+    const reports = await queryClient.fetchQuery({
+      queryKey: queryKeys.moderationReports(user.uid, listingId),
+      queryFn: () => api<ModerationReport[]>(`/api/v1/explore/agents/${listingId}/reports?limit=50&offset=0`),
+    });
     setModerationReports(current => ({ ...current, [listingId]: reports }));
     setModerationOpenListing(listingId);
   }
