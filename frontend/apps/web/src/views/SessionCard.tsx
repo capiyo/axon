@@ -1,4 +1,5 @@
 import type { Chat } from "../../../../packages/contracts/src";
+import AgentAvatar from "./AgentAvatar";
 
 interface SessionCardProps {
   session: Chat;
@@ -56,7 +57,7 @@ export default function SessionCard({
       aria-label={`Open ${session.title} conversation`}
       aria-current={active ? "page" : undefined}
     >
-      <span className="session-card-avatar" aria-hidden="true">{(session.title || "A").slice(0, 1).toUpperCase()}</span>
+      <AgentAvatar identity={lastMessage?.answered_by || session.id || session.title} size={38} />
       <span className="session-card-content">
         <span className="session-card-heading">
           <strong>{session.title}</strong>
