@@ -78,6 +78,7 @@ $sdkCandidates = @(
     $env:ANDROID_HOME,
     (Join-Path $env:LOCALAPPDATA "Android\Sdk"),
     (Join-Path $env:USERPROFILE "AppData\Local\Android\Sdk"),
+    "D:\AxonBuild\android-sdk",
     "D:\Android\Sdk",
     "C:\Android\Sdk"
 ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
@@ -118,7 +119,8 @@ if (-not $AndroidSdkPath) {
             throw "Existing Android SDK found at '$AndroidSdkPath', but required build components are missing: $($missingPackages -join ', '). Install them into this SDK with Android Studio, then rerun. This script will not download or replace your SDK."
         }
         Write-Step "Reusing existing Android SDK at $AndroidSdkPath (no SDK download needed)."
-    }}
+    }
+}
 $env:ANDROID_HOME = $AndroidSdkPath
 $env:ANDROID_SDK_ROOT = $AndroidSdkPath
 $DefaultKeystore = Join-Path $RepoRoot "funspot-upload.jks"
