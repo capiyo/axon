@@ -273,6 +273,18 @@ pub fn needs_evaluation(
     })
 }
 
+/// Empty canary sets must fail closed: no linked agent means no canary evidence.
+fn linked_agents_canaries_passed(results: impl IntoIterator<Item = bool>) -> bool {
+    let mut any = false;
+    for passed in results {
+        any = true;
+        if !passed {
+            return false;
+        }
+    }
+    any
+}
+
 /// Same gates as the admin review path, evaluated against persisted records.
 pub fn qualifies_for_approval(
     model: &ModelRecord,
@@ -406,7 +418,11 @@ async fn promote(
         .filter(|agent| agent.discovered && agent.registry_model_id == Some(model.id))
         .cloned()
         .collect();
-    let canary_ok = linked_agents.iter().all(|agent| agent.canary_passed);
+    // An empty set is not evidence of a successful canary. A model must have
+    // at least one linked discovered agent, and every linked agent must pass.
+    let canary_ok = linked_agents_canaries_passed(
+        linked_agents.iter().map(|agent| agent.canary_passed),
+    );
     if !qualifies_for_approval(model, provider, evaluations, canary_ok) {
         return Ok(false);
     }
@@ -677,6 +693,14 @@ mod tests {
         let mut flagged = candidate.clone();
         flagged.flagged_for_review = true;
         assert!(!needs_evaluation(&flagged, &reviewed, &[], day));
+    }
+
+    #[test]
+    fn automatic_approval_requires_at_least_one_linked_agent_canary() {
+        assert!(!linked_agents_canaries_passed([]));
+        assert!(!linked_agents_canaries_passed([true, false]));
+        assert!(linked_agents_canaries_passed([true]));
+        assert!(linked_agents_canaries_passed([true, true]));
     }
 
     #[test]
