@@ -484,7 +484,8 @@ impl MongoEntityRepository {
         &self,
         artifact: crate::model::Artifact,
         fencing_token: u64,
-    ) -> Result<Uuid, MongoEntityError> {
+        mut event: AuditEvent,
+    ) -> Result<(Uuid, Option<AuditEvent>), MongoEntityError> {
         if !self.backend.transactions_supported() {
             return Err(MongoEntityError::InvalidDocument(
                 "fenced supervisor artifact writes require MongoDB replica-set transactions",
@@ -497,6 +498,21 @@ impl MongoEntityRepository {
         let token = i64::try_from(fencing_token).map_err(|_| {
             MongoEntityError::InvalidDocument("fencing token exceeds MongoDB integer range")
         })?;
+        event.sequence = self.next_audit_sequence(artifact.workspace_id).await?;
+        if event.workspace_id != Some(artifact.workspace_id)
+            || event.entity_id != artifact.id.to_string()
+            || event.entity_type != "artifact"
+        {
+            return Err(MongoEntityError::InvalidDocument(
+                "fenced artifact audit event does not match its artifact",
+            ));
+        }
+        let audit = AuditDocument {
+            event_id: event.event_id,
+            workspace_id: Some(artifact.workspace_id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(),
+            event,
+        };
         let now = Utc::now().to_rfc3339();
         let mut session = self.backend.client().start_session(None).await?;
         session.start_transaction(None).await?;
@@ -553,11 +569,12 @@ impl MongoEntityRepository {
                         None,
                     )
                     .await?;
-                return existing
+                let existing_id = existing
                     .and_then(|document| Uuid::parse_str(&document.id).ok())
                     .ok_or(MongoEntityError::InvalidDocument(
                         "artifact idempotency index matched but the artifact could not be loaded",
-                    ));
+                    ))?;
+                return Ok((existing_id, None));
             }
             Err(error) => {
                 let _ = session.abort_transaction().await;
@@ -565,8 +582,11 @@ impl MongoEntityRepository {
             }
         }
 
+        self.audit_events
+            .insert_one_with_session(audit.clone(), None, &mut session)
+            .await?;
         session.commit_transaction().await?;
-        Ok(artifact.id)
+        Ok((artifact.id, Some(audit.event)))
     }
 
     /// Entity changes and their audit record commit in one MongoDB transaction.
