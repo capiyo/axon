@@ -75,6 +75,13 @@ async fn live_mongo_session_event_replay_is_idempotent_ordered_and_private() {
 
     assert!(first_sequence < second_sequence && second_sequence < third_sequence);
 
+    // Simulate an API process restart: a fresh store instance must replay the
+    // same durable cursor and preserve duplicate-event idempotency.
+    drop(store);
+    let store = MongoRealtimeEventStore::new(backend.clone());
+    store.ensure_indexes().await.unwrap();
+    assert_eq!(store.append(&private_a).await.unwrap(), first_sequence);
+
     let user_a_workspace_events = store.list(
         workspace_id, None, user_a, 0, 100,
     ).await.unwrap();
@@ -83,6 +90,10 @@ async fn live_mongo_session_event_replay_is_idempotent_ordered_and_private() {
     assert!(user_a_workspace_events.windows(2).all(|pair| {
         pair[0].sequence.unwrap() < pair[1].sequence.unwrap()
     }));
+    let events_after_first = store.list(
+        workspace_id, None, user_a, first_sequence, 100,
+    ).await.unwrap();
+    assert_eq!(events_after_first.iter().map(|event| event.id.as_str()).collect::<Vec<_>>(), vec![workspace_event.id.as_str()]);
 
     let session_a_events = store.list(
         workspace_id, Some(session_a), user_a, 0, 100,
