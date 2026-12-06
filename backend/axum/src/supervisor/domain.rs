@@ -2297,3 +2297,57 @@ mod change_request_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod planning_supervisor_debate_tests {
+    use super::*;
+
+    fn turn(round: u8, supervisor_id: &str, model_id: Uuid) -> SupervisorDebateTurn {
+        SupervisorDebateTurn {
+            round,
+            supervisor_id: supervisor_id.to_owned(),
+            model_id,
+            response: "VERDICT: APPROVE\\nEvidence-based assessment.".to_owned(),
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn planning_contract_requires_two_supervisors_in_both_rounds() {
+        let mut run = SupervisorRun::new(
+            Uuid::new_v4(),
+            "Plan".to_owned(),
+            "Build a validated task graph".to_owned(),
+        ).unwrap();
+        run.status = SupervisorRunStatus::Discussing;
+        run.planned_nodes.push(crate::task_graph::PlannerTaskNode::new(
+            "api",
+            "Implement the API",
+        ));
+        let first_model = Uuid::new_v4();
+        let second_model = Uuid::new_v4();
+
+        assert!(run.record_planning_supervisor_debate_turn(turn(1, "supervisor-one", first_model)).is_ok());
+        assert!(run.record_planning_supervisor_debate_turn(turn(1, "supervisor-one", first_model)).is_err());
+        assert!(run.approve_planning_contract().is_err());
+        assert!(run.record_planning_supervisor_debate_turn(turn(1, "supervisor-two", second_model)).is_ok());
+        assert!(run.record_planning_supervisor_debate_turn(turn(2, "supervisor-one", first_model)).is_ok());
+        assert!(run.record_planning_supervisor_debate_turn(turn(2, "supervisor-two", second_model)).is_ok());
+        assert!(run.approve_planning_contract().is_ok());
+        assert!(run.planning_contract_approved);
+    }
+
+    #[test]
+    fn planning_debate_cannot_be_recorded_before_a_valid_plan() {
+        let mut run = SupervisorRun::new(
+            Uuid::new_v4(),
+            "Plan".to_owned(),
+            "Build a validated task graph".to_owned(),
+        ).unwrap();
+        run.status = SupervisorRunStatus::Discussing;
+        assert!(run.record_planning_supervisor_debate_turn(
+            turn(1, "supervisor-one", Uuid::new_v4())
+        ).is_err());
+    }
+}
+
