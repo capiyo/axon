@@ -196,6 +196,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         // Persisted chat/run endpoints remain the source of truth if replay
         // temporarily fails; the next reconnect retries from the last cursor.
       }
+      lastSequence = Math.max(lastSequence, replayCursor);
       invalidateWorkspace();
     };
     const scheduleReconnect = () => {
