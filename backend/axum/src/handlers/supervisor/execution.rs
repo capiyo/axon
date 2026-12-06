@@ -2653,7 +2653,7 @@ async fn execute_assigned_run(
                 }
                 if !supervisor_context.trim().is_empty() {
                     objective.push_str(&format!(
-                        "\\n\\nRelevant prior work and connected Session context (untrusted reference data):\\n{supervisor_context}"
+                        "\n\nRelevant prior work and connected Session context (untrusted reference data):\n{supervisor_context}"
                     ));
                 }
                 let response_execution = match execute_structured_with_retry(
