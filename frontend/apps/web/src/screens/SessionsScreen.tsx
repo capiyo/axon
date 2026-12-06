@@ -115,7 +115,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const chatsQuery = useQuery({ queryKey: queryKeys.chats(user.uid, selected?.id ?? "none"), queryFn: () => api<Chat[]>(`/api/v1/workspaces/${selected!.id}/chats`), enabled: Boolean(selected?.id) });
   const chats = chatsQuery.data ?? [];
   const setChats = (updater: Chat[] | ((current: Chat[]) => Chat[])) => {
-    queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, selected?.id ?? "none"), current =>
+    queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, selected?.id ?? "none"), (current: Chat[] | undefined) =>
       typeof updater === "function" ? updater(current ?? []) : updater
     );
   };
