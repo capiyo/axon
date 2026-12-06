@@ -4,6 +4,12 @@ pub async fn execute_task(
     Path(task_id): Path<Uuid>,
     request: Option<Json<ExecuteTaskRequest>>,
 ) -> TaskResult<Json<TaskSubmission>> {
+    if !user.is_platform_admin {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "Specialist execution is started automatically by approved Future Session runs.",
+        ));
+    }
     let (workspace_id, created_by, has_source_chat) = state
         .tasks
         .read()
