@@ -14,6 +14,7 @@ use future_api::{
     },
     mongo_backend::MongoBackend,
     provider_pool::reload_providers,
+    realtime_store::MongoRealtimeEventStore,
     storage::mongo_entities::MongoEntityRepository,
     task_graph_store::MongoTaskGraphStore,
     AppState,
@@ -72,6 +73,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         settings.max_pool_size,
     )
     .await?;
+
+    let realtime_event_store = Arc::new(MongoRealtimeEventStore::new(backend.clone()));
+    realtime_event_store.ensure_indexes().await?;
 
     let cache = Arc::new(CacheLayer::new(&backend).await?);
     let memory_epochs = MemoryEpochCoordinator::new(backend.clone())
@@ -155,6 +159,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.with_execution_disabled_reason("mongodb_not_replica_set")
     };
     let state = state
+        .with_realtime_event_store(realtime_event_store)
         .with_cache(cache.clone())
         .with_mongo_entity_repository(Some(entity_repository))
         .await?
