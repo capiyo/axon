@@ -658,6 +658,24 @@ mod specialist_store_roundtrip_tests {
     use crate::task_graph::{Deliverable, PlannerTaskNode, SpecialistRole};
 
     #[test]
+    fn provisional_memory_outbox_round_trips_with_task_graph_document() {
+        let planned = PlannerTaskNode::new("worker", "Produce a bounded deliverable");
+        let graph = TaskGraph::from_planner(Uuid::new_v4(), vec![planned]).unwrap();
+        let mut stored = TaskGraphDocument::from(&graph);
+        let evidence = ProvisionalMemoryEvidence {
+            source_id: Uuid::new_v4().to_string(),
+            source_kind: "supervisor_provisional".into(),
+            content: "Unverified specialist evidence".into(),
+        };
+        stored.provisional_memory.push(evidence.clone());
+
+        let bson = mongodb::bson::to_document(&stored).unwrap();
+        let restored: TaskGraphDocument = mongodb::bson::from_document(bson).unwrap();
+
+        assert_eq!(restored.provisional_memory, vec![evidence]);
+    }
+
+    #[test]
     fn specialist_role_and_deliverable_round_trip_through_store_document() {
         let mut planned = PlannerTaskNode::new("schema", "Design the application schema");
         planned.specialist_role = SpecialistRole::DatabaseSchema;
