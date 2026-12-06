@@ -47,21 +47,6 @@ WebBrowser.maybeCompleteAuthSession();
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_FUTURE_API_URL ?? "http://127.0.0.1:8080";
 
-const LOCAL_AGENT_AVATARS: Record<string, number> = {
-  openai: require("../../assets/agent-avatars/openai.png"),
-  deepseek: require("../../assets/agent-avatars/deepseek.png"),
-  gemini: require("../../assets/agent-avatars/gemini.png"),
-  groq: require("../../assets/agent-avatars/groq.png"),
-  kimi: require("../../assets/agent-avatars/kimi.png"),
-  mistral: require("../../assets/agent-avatars/mistral.png"),
-  openrouter: require("../../assets/agent-avatars/openrouter.png"),
-};
-function localAgentAvatar(label: string): number | undefined {
-  const value = label.toLowerCase();
-  const key = Object.keys(LOCAL_AGENT_AVATARS).find(provider => value.includes(provider));
-  return key ? LOCAL_AGENT_AVATARS[key] : undefined;
-}
-
 
 async function verifyFirebaseToken(token: string): Promise<void> {
   let response: Response;
