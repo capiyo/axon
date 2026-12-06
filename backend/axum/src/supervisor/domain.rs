@@ -337,6 +337,13 @@ pub struct SupervisorRun {
     /// When initiated from a Chat, the Session receives the supervised result.
     #[serde(default)]
     pub source_chat_id: Option<Uuid>,
+    /// True only after the initial Qoin attended retrieval has completed and
+    /// its trace has been durably checkpointed.
+    #[serde(default)]
+    pub geometry_completed: bool,
+    /// Recoverable geometry-stage failure; never treated as an empty successful retrieval.
+    #[serde(default)]
+    pub geometry_failure: Option<String>,
     pub title: String,
     pub objective: String,
     pub status: SupervisorRunStatus,
@@ -509,6 +516,8 @@ impl SupervisorRun {
             workspace_id,
             created_by: Uuid::nil(),
             source_chat_id: None,
+            geometry_completed: false,
+            geometry_failure: None,
             title: title.to_owned(),
             objective: objective.to_owned(),
             status: SupervisorRunStatus::CollectingChecklists,
