@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 // Executes the persisted model assignment plan against real provider adapters.
 // Every stage is checkpointed to MongoDB so a failed provider call can be resumed.
 
@@ -1752,7 +1753,17 @@ async fn reassign_repair_targets(
     };
     let provider_list = providers.values().cloned().collect::<Vec<_>>();
     let model_list = models.values().cloned().collect::<Vec<_>>();
-    let stats = state.model_stats.read().await.values().cloned().collect::<Vec<_>>();
+    let stats = state.list_entities(EntityKind::ModelStat, None).await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, run_id = %run.id, "model reliability statistics could not be loaded for repair reassignment");
+            api_error(StatusCode::SERVICE_UNAVAILABLE, "Repair agent eligibility statistics are unavailable.")
+        })?
+        .into_iter()
+        .filter_map(|entity| match entity {
+            StoredEntity::ModelStat(stat) => Some(stat),
+            _ => None,
+        })
+        .collect::<Vec<ModelStat>>();
 
     for node_id in run.repair_target_node_ids.clone() {
         let Some(node) = run.planned_nodes.iter().find(|node| node.id == node_id).cloned() else {
