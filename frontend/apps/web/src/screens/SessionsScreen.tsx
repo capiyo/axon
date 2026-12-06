@@ -206,9 +206,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   };
   const [handoverAgentId, setHandoverAgentId] = useState("");
   const [handoverTaskId, setHandoverTaskId] = useState("");
-  const [handover, setHandover] = useState<HandoverContext | null>(null);
-  const [progressiveContext, setProgressiveContext] = useState<ProgressiveMemoryContext | null>(null);
-  const [sessionContext, setSessionContext] = useState<AgentSessionMemoryContext | null>(null);
+  type CachedQoinMemory = { handover: HandoverContext | null; progressive: ProgressiveMemoryContext | null; sessionContext: AgentSessionMemoryContext | null; updatedAt: number };
+  const qoinMemoryKey = queryKeys.qoinMemory(user.uid, selected?.id ?? "none", activeChat || "workspace");
+  const qoinMemoryQuery = useQuery<CachedQoinMemory>({ queryKey: qoinMemoryKey, queryFn: async () => ({ handover: null, progressive: null, sessionContext: null, updatedAt: Date.now() }), enabled: false });
+  const updateQoinMemory = (patch: Partial<CachedQoinMemory>) => queryClient.setQueryData<CachedQoinMemory>(qoinMemoryKey, current => ({ handover: null, progressive: null, sessionContext: null, updatedAt: Date.now(), ...(current ?? {}), ...patch, updatedAt: Date.now() }));
+  const handover = qoinMemoryQuery.data?.handover ?? null;
+  const progressiveContext = qoinMemoryQuery.data?.progressive ?? null;
+  const sessionContext = qoinMemoryQuery.data?.sessionContext ?? null;
+  const setHandover = (value: HandoverContext | null) => updateQoinMemory({ handover: value });
+  const setProgressiveContext = (value: ProgressiveMemoryContext | null) => updateQoinMemory({ progressive: value });
+  const setSessionContext = (value: AgentSessionMemoryContext | null) => updateQoinMemory({ sessionContext: value });
   const [qoinNotice, setQoinNotice] = useState("");
 
   async function refreshWorkspaces() {
@@ -666,6 +673,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           })
         }
       );
+      queryClient.setQueryData(queryKeys.qoinIndexStatus(user.uid, selected.id, activeChat, entry.id), receipt);
       setQoinNotice(`Indexed ${receipt.memory_id.slice(0, 8)} using ${receipt.symbol} at ${new Date(receipt.qoin_event_ts_ms).toLocaleString()} · available after the next hourly epoch.`);
       setError("");
     } catch (cause) {
@@ -714,6 +722,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       );
       setSessionContext(connectedContext);
       setProgressiveContext(connectedContext.progressive);
+      queryClient.setQueryData(queryKeys.qoinRetrievalTrace(user.uid, selected.id, activeChat || result.session_id), {
+        session_id: connectedContext.session_id,
+        epoch_id: connectedContext.epoch_id,
+        qkv_model_version: connectedContext.qkv_model_version,
+        qoin_scoring_version: connectedContext.qoin_scoring_version,
+        document_candidates_examined: connectedContext.document_candidates_examined,
+        document_candidates_ranked: connectedContext.document_candidates_ranked,
+        document_context_bytes_used: connectedContext.document_context_bytes_used,
+        documents_truncated: connectedContext.documents_truncated,
+        retrieved_at: Date.now(),
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not prepare agent memory context.");
     } finally { setBusy(false); }
@@ -740,6 +759,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       );
       setSessionContext(result);
       setProgressiveContext(result.progressive);
+      queryClient.setQueryData(queryKeys.qoinRetrievalTrace(user.uid, selected.id, activeChat || handover.session_id), {
+        session_id: result.session_id,
+        epoch_id: result.epoch_id,
+        qkv_model_version: result.qkv_model_version,
+        qoin_scoring_version: result.qoin_scoring_version,
+        document_candidates_examined: result.document_candidates_examined,
+        document_candidates_ranked: result.document_candidates_ranked,
+        document_context_bytes_used: result.document_context_bytes_used,
+        documents_truncated: result.documents_truncated,
+        retrieved_at: Date.now(),
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not retrieve additional context.");
     } finally { setBusy(false); }
