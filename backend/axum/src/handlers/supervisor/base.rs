@@ -209,6 +209,12 @@ async fn persist_created_run(
         .write()
         .await
         .insert(run.id, run.clone());
+    state.publish_realtime(crate::realtime::RealtimeEvent::new(
+        run.workspace_id,
+        run.source_chat_id,
+        "supervisor.run.updated",
+        json!({"run_id":run.id,"status":run.status,"version":run.version,"event":event_type}),
+    )).await;
     if let Err((status, _)) = persist_run_prompt_memory(state, &run).await {
         tracing::warn!(%status, run_id = %run.id, "original prompt memory indexing failed; the source chat remains indexed independently");
     }
