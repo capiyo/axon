@@ -337,6 +337,10 @@ pub struct SupervisorRun {
     /// When initiated from a Chat, the Session receives the supervised result.
     #[serde(default)]
     pub source_chat_id: Option<Uuid>,
+    /// Exact user message that initiated this autonomous run. A deterministic
+    /// run id derived from this value makes repeated intake idempotent.
+    #[serde(default)]
+    pub source_message_id: Option<Uuid>,
     /// True only after the initial Qoin attended retrieval has completed and
     /// its trace has been durably checkpointed.
     #[serde(default)]
@@ -516,6 +520,7 @@ impl SupervisorRun {
             workspace_id,
             created_by: Uuid::nil(),
             source_chat_id: None,
+            source_message_id: None,
             geometry_completed: false,
             geometry_failure: None,
             title: title.to_owned(),
