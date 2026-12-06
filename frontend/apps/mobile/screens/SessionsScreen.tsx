@@ -426,7 +426,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   function openExploreAgent(listing: ExploreAgent) {
     void perform(async () => {
-      const detail = await request<ExploreAgent>(`/api/v1/explore/agents/${listing.id}`);
+      const detail = await queryClient.fetchQuery({
+        queryKey: queryKeys.exploreAgent(user.uid, listing.id),
+        queryFn: () => request<ExploreAgent>(`/api/v1/explore/agents/${listing.id}`),
+      });
       setSelectedExploreAgent(detail);
     });
   }
@@ -486,7 +489,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   function loadModerationReports(listingId: string) {
     void perform(async () => {
-      const reports = await request<ModerationReport[]>(`/api/v1/explore/agents/${listingId}/reports?limit=50&offset=0`);
+      const reports = await queryClient.fetchQuery({
+      queryKey: queryKeys.moderationReports(user.uid, listingId),
+      queryFn: () => request<ModerationReport[]>(`/api/v1/explore/agents/${listingId}/reports?limit=50&offset=0`),
+    });
       setModerationReports(current => ({ ...current, [listingId]: reports }));
       setModerationOpenListing(listingId);
     });
