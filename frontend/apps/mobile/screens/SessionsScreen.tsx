@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { queryKeys } from "../../../packages/cache/src/queryKeys";
+import { queryKeys, mergeById } from "../../../packages/cache/src/queryKeys";
 import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
 import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
 import WorkspaceView from "../views/WorkspaceView";
@@ -443,10 +443,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   function loadMoreExploreComments(listingId: string) {
-    const current = exploreComments[listingId] ?? [];
+    const key = queryKeys.exploreComments(user.uid, listingId);
+    const current = queryClient.getQueryData<ExploreComment[]>(key) ?? [];
     void perform(async () => {
       const next = await request<ExploreComment[]>(`/api/v1/explore/agents/${listingId}/comments?limit=50&offset=${current.length}`);
-      setExploreComments(value => ({ ...value, [listingId]: [...(value[listingId] ?? []), ...next] }));
+      queryClient.setQueryData<ExploreComment[]>(key, cached => mergeById(cached, next, comment => comment.id));
     });
   }
 
