@@ -1,7 +1,7 @@
 use chrono::Utc;
 use future_api::{
     audit::AuditEvent,
-    chat_memory::{ChatMemoryStore, CreateChat, CreateMessage},
+    chat_memory::{ChatMemoryStore, CreateMessage},
     AppState,
     mongo_backend::MongoBackend,
     models::{Artifact, ArtifactKind},
