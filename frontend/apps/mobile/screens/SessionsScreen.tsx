@@ -11,6 +11,7 @@ import ExploreScreen from "./ExploreScreen";
 import NotificationsModal from "../modals/NotificationsModal";
 import ProfileModal from "../modals/ProfileModal";
 import SessionCard from "../views/SessionCard";
+import AgentAvatar from "../views/AgentAvatar";
 import {
   ActivityIndicator,
   Image,
@@ -1022,13 +1023,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   const author = message.author ?? null;
                   const agentLabel = author?.display_name ?? respondingAgent?.display_name ?? "Future";
                   const avatarUri = author?.avatar_url ?? respondingAgent?.avatar_url ?? null;
-                  const avatarSource = avatarUri ? { uri: avatarUri } : (localAgentAvatar(agentLabel) ?? null);
+                  const avatarIdentity = author?.agent_id ?? respondingAgent?.id ?? message.answered_by ?? agentLabel;
+                  const avatarSource = avatarUri ? { uri: avatarUri } : null;
                   return (
                     <View key={message.id} style={[styles.chatMessageRow, message.role === "user" && styles.chatUserRow]}>
                       {assistantMessage ? (
                         avatarSource
-                          ? <Image source={avatarSource} style={styles.agentMessageAvatar} resizeMode="contain" />
-                          : <View style={styles.agentMessageAvatarFallback}><Text style={styles.agentMessageAvatarText}>{agentLabel.slice(0, 1).toUpperCase()}</Text></View>
+                          ? <Image source={avatarSource} style={styles.agentMessageAvatar} resizeMode="cover" />
+                          : <AgentAvatar identity={avatarIdentity} size={34} />
                       ) : null}
                       <View style={[styles.messageBubbleMobile, message.role === "user" && styles.userMessageBubble, assistantMessage && styles.agentMessageBubble]}>
                         {assistantMessage ? <Text style={styles.messageSenderMobile}>{author ? `${agentLabel} · ${author.role}` : agentLabel}</Text> : null}
