@@ -479,7 +479,7 @@ impl MongoTaskGraphStore {
         replacement.fencing_token = fencing_token as i64;
         replacement.artifact_write_sequence = document.artifact_write_sequence;
         replacement.lease_owner_id = lease_owner_id;
-        replacement.provisional_memory = document.provisional_memory;
+        replacement.provisional_memory = document.provisional_memory.clone();
         replacement.lease_expires_at = lease_expires_at;
         // Compare the outbox snapshot as part of the replacement predicate.
         // Otherwise a concurrent fenced append between find_one and replace_one
