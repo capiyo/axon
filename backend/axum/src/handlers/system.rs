@@ -180,6 +180,14 @@ pub async fn register_agent(
     Path(workspace_id): Path<Uuid>,
     Json(input): Json<RegisterAgent>,
 ) -> ApiResult<(StatusCode, Json<Agent>)> {
+    if !user.is_platform_admin {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(ApiError {
+                error: "Agent discovery, qualification and registration are managed automatically by Future.".into(),
+            }),
+        ));
+    }
     if !state.workspaces.read().await.contains_key(&workspace_id) {
         return Err((
             StatusCode::NOT_FOUND,
@@ -207,6 +215,7 @@ pub async fn register_agent(
         created_by_user_id: Some(user.user_id),
         display_name: display_name.to_owned(),
         provider: provider.to_owned(),
+        avatar_url: None,
         connection_mode: ConnectionMode::Manual,
         created_at: Utc::now(),
         // Manually registered workspace agents do not inherit provider-pool
