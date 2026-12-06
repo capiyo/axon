@@ -1630,10 +1630,10 @@ async fn index_provisional_run_memory_fenced(
     content: String,
     owner_id: Uuid,
     fencing_token: u64,
-) {
+) -> ApiResult<()> {
     let Some(store) = state.task_graph_store.as_ref() else {
         tracing::error!(run_id = %run.id, "provisional memory write blocked: task graph lease store unavailable");
-        return;
+        return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "Provisional memory fencing is unavailable."));
     };
     // Keep the durable per-run outbox comfortably below MongoDB's document-size
     // ceiling while retaining enough evidence for semantic retrieval.
@@ -1646,18 +1646,27 @@ async fn index_provisional_run_memory_fenced(
         "supervisor_provisional",
         &content,
     ).await {
-        Ok(true) => index_provisional_run_memory(state, run, source_id, content).await,
-        Ok(false) => tracing::warn!(
-            run_id = %run.id,
-            source_id = %source_id,
-            "provisional memory write rejected because the specialist lease is stale"
-        ),
-        Err(error) => tracing::error!(
-            %error,
-            run_id = %run.id,
-            source_id = %source_id,
-            "provisional memory write blocked because its fenced evidence could not be persisted"
-        ),
+        Ok(true) => {
+            index_provisional_run_memory(state, run, source_id, content).await;
+            Ok(())
+        }
+        Ok(false) => {
+            tracing::warn!(
+                run_id = %run.id,
+                source_id = %source_id,
+                "provisional memory write rejected because the specialist lease is stale"
+            );
+            Err(api_error(StatusCode::CONFLICT, "The specialist lease was lost before provisional memory could be saved."))
+        }
+        Err(error) => {
+            tracing::error!(
+                %error,
+                run_id = %run.id,
+                source_id = %source_id,
+                "provisional memory write blocked because its fenced evidence could not be persisted"
+            );
+            Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "Fenced provisional memory persistence failed."))
+        }
     }
 }
 
@@ -2348,7 +2357,7 @@ async fn execute_specialist_workers_fenced(
                 provisional_deliverable,
                 owner_id,
                 fencing_token,
-            ).await;
+            ).await?;
             post_agent_message(
                 state,
                 &run,
