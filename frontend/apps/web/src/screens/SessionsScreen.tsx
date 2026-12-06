@@ -148,13 +148,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     })),
   });
   const exploreComments = Object.fromEntries(exploreAgents.map((listing, index) => [listing.id, exploreCommentQueries[index]?.data ?? []]));
-  const setExploreComments = (updater: Record<string, ExploreComment[]> | ((current: Record<string, ExploreComment[]>) => Record<string, ExploreComment[]>)) => {
-    const current = Object.fromEntries(exploreAgents.map((listing, index) => [listing.id, exploreCommentQueries[index]?.data ?? []]));
-    const next = typeof updater === "function" ? updater(current) : updater;
-    for (const [listingId, comments] of Object.entries(next)) {
-      queryClient.setQueryData(queryKeys.exploreComments(user.uid, listingId), comments);
-    }
-  };
   const [exploreDrafts, setExploreDrafts] = useState<Record<string, string>>({});
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentDraft, setEditingCommentDraft] = useState("");
@@ -235,7 +228,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   type CachedQoinMemory = { handover: HandoverContext | null; progressive: ProgressiveMemoryContext | null; sessionContext: AgentSessionMemoryContext | null; updatedAt: number };
   const qoinMemoryKey = queryKeys.qoinMemory(user.uid, selected?.id ?? "none", activeChat || "workspace");
   const qoinMemoryQuery = useQuery<CachedQoinMemory>({ queryKey: qoinMemoryKey, queryFn: async () => ({ handover: null, progressive: null, sessionContext: null, updatedAt: Date.now() }), enabled: false });
-  const updateQoinMemory = (patch: Partial<CachedQoinMemory>) => queryClient.setQueryData<CachedQoinMemory>(qoinMemoryKey, current => ({ handover: null, progressive: null, sessionContext: null, updatedAt: Date.now(), ...(current ?? {}), ...patch, updatedAt: Date.now() }));
+  const updateQoinMemory = (patch: Partial<CachedQoinMemory>) => queryClient.setQueryData<CachedQoinMemory>(qoinMemoryKey, (current: CachedQoinMemory | undefined) => ({ handover: null, progressive: null, sessionContext: null, ...(current ?? {}), ...patch, updatedAt: Date.now() }));
   const handover = qoinMemoryQuery.data?.handover ?? null;
   const progressiveContext = qoinMemoryQuery.data?.progressive ?? null;
   const sessionContext = qoinMemoryQuery.data?.sessionContext ?? null;
@@ -274,7 +267,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   async function refreshWorkspace(workspace: Workspace) {
-    const [agentItems, artifactItems, taskItems] = await Promise.all([
+    const [agentItems] = await Promise.all([
       queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) }),
       queryClient.fetchQuery({ queryKey: queryKeys.artifacts(user.uid, workspace.id), queryFn: () => api<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`) }),
       queryClient.fetchQuery({ queryKey: queryKeys.tasks(user.uid, workspace.id), queryFn: () => api<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`) })
