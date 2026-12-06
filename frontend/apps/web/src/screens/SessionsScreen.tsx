@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { clearPrivateCache } from "../../../../packages/cache/src/queryClient";
+import { webQueryPersister } from "../../../../packages/cache/src/persistence/webPersister";
 import type { FormEvent } from "react";
 import WorkspaceView from "../views/WorkspaceView";
 import HomeScreen from "./HomeScreen";
@@ -1145,7 +1148,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
 
 function AuthGate() {
-  const [user, setUser] = useState<GoogleUser | null>(null);
+  const queryClient = useQueryClient();
+  const previousUserId = useRef<string | null>(null);
+  const [user, setUser = useState<GoogleUser | null>(null);
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState("");
   const [working, setWorking] = useState(false);
@@ -1155,6 +1160,8 @@ function AuthGate() {
     if (!firebaseAuth) { setReady(true); return; }
     let active = true;
     const expireSession = () => {
+      void clearPrivateCache(queryClient, webQueryPersister);
+      previousUserId.current = null;
       setUser(null);
       setAuthError("Your Future session expired. Sign in again.");
       void firebaseSignOut(firebaseAuth);
@@ -1163,10 +1170,16 @@ function AuthGate() {
     const unsubscribe = onAuthStateChanged(firebaseAuth, async current => {
       if (!active) return;
       if (!current) {
+        if (previousUserId.current) await clearPrivateCache(queryClient, webQueryPersister);
+        previousUserId.current = null;
         setUser(null);
         setReady(true);
         return;
       }
+      if (previousUserId.current && previousUserId.current !== current.uid) {
+        await clearPrivateCache(queryClient, webQueryPersister);
+      }
+      previousUserId.current = current.uid;
       try {
         const token = await current.getIdToken();
         await verifyFirebaseToken(token);
@@ -1219,6 +1232,8 @@ function AuthGate() {
   }
 
   const signOutGoogle = async () => {
+    await clearPrivateCache(queryClient, webQueryPersister);
+    previousUserId.current = null;
     setUser(null);
     setAuthError("");
     const token = getRegisteredBrowserPushToken();
