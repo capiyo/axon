@@ -156,6 +156,14 @@
         assert_eq!(workers.len(), 2);
         assert_eq!(supervisors.len(), 2);
         assert_ne!(workers[0].chosen_model_id, workers[1].chosen_model_id);
+        let supervisor_provider_ids = supervisors.iter().map(|supervisor| {
+            models.iter().find(|model| model.id == supervisor.chosen_model_id).unwrap().provider_id
+        }).collect::<BTreeSet<_>>();
+        assert_eq!(supervisor_provider_ids.len(), 2, "the two supervisors must use distinct providers");
+        let worker_provider_ids = workers.iter().map(|worker| {
+            models.iter().find(|model| model.id == worker.chosen_model_id).unwrap().provider_id
+        }).collect::<BTreeSet<_>>();
+        assert!(supervisor_provider_ids.is_disjoint(&worker_provider_ids));
         assert!(supervisors.iter().all(|supervisor| !workers
             .iter()
             .any(|worker| worker.chosen_model_id == supervisor.chosen_model_id)));
