@@ -14,6 +14,7 @@ use future_api::{
         SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict, WorkerResult,
     },
     task_graph::{Deliverable, PlannerTaskNode, SpecialistRole},
+    task_graph_store::MongoTaskGraphStore,
 };
 use serde_json::json;
 use std::{sync::Arc, time::Duration};
@@ -158,6 +159,8 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         20,
     ).await.expect("live MongoDB must connect");
     let repository = MongoEntityRepository::new(backend.clone());
+    let graph_store = MongoTaskGraphStore::new(backend.clone())
+        .await.expect("MongoDB task graph store must initialize");
 
     let workspace_id = Uuid::new_v4();
     let owner_id = Uuid::new_v4();
@@ -168,6 +171,74 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         ("supervisor-beta".to_owned(), Uuid::new_v4()),
     ];
     assert_ne!(supervisors[0].1, supervisors[1].1);
+
+    // Artifact writes must share the task-graph fence, not merely be followed
+    // by a fenced graph checkpoint. A worker whose lease was taken over must
+    // be unable to persist a late deliverable or its audit event.
+    let fence_run_id = Uuid::new_v4();
+    let fence_node = PlannerTaskNode::new("fence-test", "Persist a fenced test artifact");
+    let fence_graph = future_api::task_graph::TaskGraph::from_planner(
+        fence_run_id, vec![fence_node.clone()],
+    ).expect("fence test graph must validate");
+    graph_store.save(&fence_graph).await.expect("fence test graph must persist");
+    let first_owner = Uuid::new_v4();
+    let first_token = graph_store.claim_run_lease(
+        fence_run_id, first_owner, Duration::from_secs(30),
+    ).await.expect("first artifact lease must be claimable")
+        .expect("first artifact lease must be acquired");
+    let first_output = artifact(
+        workspace_id, fence_run_id, fence_node.id, 1, "first fenced output",
+    );
+    let first_event = AuditEvent::attributed(
+        "deterministic-fenced-provider",
+        Some(workspace_id),
+        "supervisor.specialist_deliverable_saved",
+        "artifact",
+        first_output.id.to_string(),
+        json!({"run_id": fence_run_id, "node_id": fence_node.id}),
+    );
+    let (first_id, first_audit) = repository.persist_supervisor_artifact_fenced(
+        first_output.clone(), first_token, first_event,
+    ).await.expect("current lease must be allowed to persist an artifact");
+    assert_eq!(first_id, first_output.id);
+    assert!(first_audit.is_some(), "artifact audit must commit with its output");
+
+    assert!(graph_store.release_run_lease(fence_run_id, first_owner, first_token)
+        .await.expect("first lease release must succeed"));
+    let second_owner = Uuid::new_v4();
+    let second_token = graph_store.claim_run_lease(
+        fence_run_id, second_owner, Duration::from_secs(30),
+    ).await.expect("replacement artifact lease must be claimable")
+        .expect("replacement artifact lease must be acquired");
+    assert!(second_token > first_token, "fencing token must increase on takeover");
+    let stale_output = artifact(
+        workspace_id, fence_run_id, fence_node.id, 2, "stale output must never persist",
+    );
+    let stale_event = AuditEvent::attributed(
+        "stale-deterministic-provider",
+        Some(workspace_id),
+        "supervisor.specialist_deliverable_saved",
+        "artifact",
+        stale_output.id.to_string(),
+        json!({"run_id": fence_run_id, "node_id": fence_node.id}),
+    );
+    let stale_result = repository.persist_supervisor_artifact_fenced(
+        stale_output.clone(), first_token, stale_event,
+    ).await;
+    assert!(matches!(
+        stale_result,
+        Err(future_api::storage::mongo_entities::MongoEntityError::StaleFencingToken)
+    ), "a previous lease holder must not persist output after takeover");
+    let fenced_history = repository.list_entities(EntityKind::Artifact, Some(workspace_id), Some(20))
+        .await.expect("fenced artifact history must be readable");
+    assert!(fenced_history.iter().any(|entity| matches!(
+        entity, StoredEntity::Artifact(item) if item.id == first_output.id
+    )));
+    assert!(!fenced_history.iter().any(|entity| matches!(
+        entity, StoredEntity::Artifact(item) if item.id == stale_output.id
+    )), "stale artifact must not appear in MongoDB");
+    assert!(graph_store.release_run_lease(fence_run_id, second_owner, second_token)
+        .await.expect("replacement lease release must succeed"));
 
     let mut run = SupervisorRun::new(
         workspace_id,
