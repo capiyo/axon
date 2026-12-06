@@ -1,4 +1,4 @@
-import type { PersistedClient } from "@tanstack/react-query-persist-client";
+import type { PersistedClient } from "@tanstack/query-persist-client-core";
 
 const TYPE_TAG = "__future_cache_type";
 const MAX_QUERIES = 150;
