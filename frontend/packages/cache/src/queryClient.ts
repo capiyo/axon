@@ -53,6 +53,47 @@ export function createFutureQueryClient(): QueryClient {
 
 export const futureQueryClient = createFutureQueryClient();
 
+/**
+ * Keep server-backed cache domains coherent after successful API mutations.
+ * The same route policy is used by web and native clients so a mutation from
+ * either surface invalidates every affected view before stale data is reused.
+ */
+export function invalidateCachesForMutation(client: QueryClient, path: string, method: string): void {
+  if (!method || /^(GET|HEAD|OPTIONS)$/i.test(method)) return;
+  const pathname = path.split("?")[0].replace(/^https?:\/\/[^/]+/i, "");
+  const segments = pathname.split("/").filter(Boolean);
+  const apiIndex = segments.indexOf("api");
+  const route = apiIndex >= 0 ? segments.slice(apiIndex + 2) : segments;
+  const [root, workspaceId, resource, resourceId, child] = route;
+  const prefixes: string[][] = [];
+
+  if (root === "notifications") {
+    prefixes.push(["notifications"], ["notificationSummary"]);
+  } else if (root === "explore") {
+    prefixes.push(["exploreAgents"], ["exploreAgent"], ["exploreComments"], ["moderationReports"]);
+  } else if (root === "workspaces") {
+    if (!workspaceId || route.length === 1) {
+      prefixes.push(["workspaces"]);
+    } else if (resource === "agents") {
+      prefixes.push(["agents"], ["agent"], ["workspaces"]);
+    } else if (resource === "artifacts") {
+      prefixes.push(["artifacts"], ["tasks"], ["taskGraph"]);
+    } else if (resource === "tasks") {
+      prefixes.push(["tasks"], ["taskGraph"], ["artifacts"]);
+    } else if (resource === "chats") {
+      prefixes.push(["chats"], ["chat"], ["chatMessages"], ["qoinMemory"], ["qoinRetrievalTrace"], ["qoinIndexStatus"]);
+      if (resourceId && child === "messages") prefixes.push(["tasks"], ["taskGraph"], ["artifacts"]);
+    }
+  } else if (root === "tasks") {
+    prefixes.push(["tasks"], ["taskGraph"], ["artifacts"], ["chats"], ["chat"], ["chatMessages"]);
+  } else if (root === "agents" && route.some(part => part.startsWith("memory"))) {
+    prefixes.push(["agents"], ["qoinMemory"], ["qoinRetrievalTrace"], ["qoinIndexStatus"]);
+  }
+
+  for (const queryKey of prefixes) void client.invalidateQueries({ queryKey });
+}
+
+
 export interface CachePersisterBoundary {
   removeClient?: () => PromiseLike<void> | void;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, mergeById } from "../../../packages/cache/src/queryKeys";
+import { futureQueryClient, invalidateCachesForMutation } from "../../../packages/cache/src/queryClient";
 import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
 import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
 import WorkspaceView from "../views/WorkspaceView";
@@ -78,7 +79,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     reportClientError(`API request ${path}`, error);
     throw error;
   }
-  if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) {
       if (auth) void firebaseSignOut(auth);
@@ -88,6 +88,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     reportClientError(`API request ${path}`, error);
     throw error;
   }
+  if (init?.method) invalidateCachesForMutation(futureQueryClient, path, init.method);
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 

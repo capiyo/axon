@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { queryKeys, mergeById, capRecent } from "./queryKeys";
-import { containsCredential, futureDehydrateOptions, clearPrivateCache } from "./queryClient";
+import { containsCredential, futureDehydrateOptions, clearPrivateCache, invalidateCachesForMutation } from "./queryClient";
 import { QueryClient } from "@tanstack/react-query";
 import { compactPersistedClient, deserializePersistedClient, serializePersistedClient } from "./serialization";
 
@@ -22,6 +22,36 @@ describe("Future canonical query keys", () => {
       row => row.id,
     );
     expect(merged).toEqual([{ id: "a", name: "Agent A", avatar: "avatar.png", status: "busy" }]);
+  });
+
+  it("invalidates the affected Future cache domains after chat mutations", () => {
+    const client = new QueryClient();
+    const messagesKey = queryKeys.chatMessages("u1", "w1", "c1");
+    const chatKey = queryKeys.chat("u1", "w1", "c1");
+    client.setQueryData(messagesKey, [{ id: "m1" }]);
+    client.setQueryData(chatKey, { id: "c1" });
+    invalidateCachesForMutation(client, "/api/v1/workspaces/w1/chats/c1/messages", "POST");
+    expect(client.getQueryState(messagesKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(chatKey)?.isInvalidated).toBe(true);
+  });
+
+  it("invalidates task, graph and artifact caches after task mutations", () => {
+    const client = new QueryClient();
+    const tasksKey = queryKeys.tasks("u1", "w1");
+    const artifactsKey = queryKeys.artifacts("u1", "w1");
+    client.setQueryData(tasksKey, [{ id: "t1" }]);
+    client.setQueryData(artifactsKey, [{ id: "a1" }]);
+    invalidateCachesForMutation(client, "/api/v1/tasks/t1/execute", "POST");
+    expect(client.getQueryState(tasksKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(artifactsKey)?.isInvalidated).toBe(true);
+  });
+
+  it("does not invalidate cache entries for read-only requests", () => {
+    const client = new QueryClient();
+    const key = queryKeys.notifications("u1");
+    client.setQueryData(key, []);
+    invalidateCachesForMutation(client, "/api/v1/notifications", "GET");
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   });
 
   it("clears private memory and encrypted persistence at account boundaries", async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, mergeById } from "../../../../packages/cache/src/queryKeys";
+import { futureQueryClient, invalidateCachesForMutation } from "../../../../packages/cache/src/queryClient";
 import { clearPrivateCache } from "../../../../packages/cache/src/queryClient";
 import { webQueryPersister } from "../../../../packages/cache/src/persistence/webPersister";
 import type { FormEvent } from "react";
@@ -61,13 +62,14 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
     reportClientError(`API request ${path}`, error);
     throw error;
   }
-  if (response.status === 204) return undefined as T;
   if (!response.ok) {
     if (response.status === 401 && token) window.dispatchEvent(new Event("future:auth-expired"));
     const error = await apiErrorFromResponse(response, `Future API request failed for ${path}.`);
     reportClientError(`API request ${path}`, error);
     throw error;
   }
+  if (init?.method) invalidateCachesForMutation(futureQueryClient, path, init.method);
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 };
 
