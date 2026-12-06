@@ -403,6 +403,15 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
             answered_by: None,
         },
     ).await.expect("second user message must persist").expect("owner must access the Session");
+    backend.update_one(
+        "chat_messages",
+        mongodb::bson::doc! { "id": blocked_message.id.to_string() },
+        mongodb::bson::doc! { "$unset": { "supervisor_intake_status": "", "supervisor_intake_next_attempt_at": "" } },
+        false,
+    ).await.expect("legacy message outbox fields must be removed");
+    let legacy_pending = chat_store.list_pending_supervisor_intakes(10).await
+        .expect("recent legacy message must be discovered by intake backfill");
+    assert!(legacy_pending.iter().any(|item| item.message_id == blocked_message.id));
     chat_store.record_supervisor_intake_result(
         blocked_message.id, false, false, Some("403"), 1,
     ).await.expect("permanent authorization failure must be quarantined");
