@@ -35,7 +35,6 @@ struct ProvisionalMemoryEvidence {
     source_id: String,
     source_kind: String,
     content: String,
-    content_hash: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -406,12 +405,10 @@ impl MongoTaskGraphStore {
             return Err(TaskGraphStoreError::InvalidDocument);
         }
         let now = chrono::Utc::now().to_rfc3339();
-        let content_hash = format!("{:x}", md5::compute(content.as_bytes()));
         let evidence = ProvisionalMemoryEvidence {
             source_id: source_id.to_string(),
             source_kind: source_kind.to_owned(),
             content: content.to_owned(),
-            content_hash,
         };
         let result = self
             .backend
