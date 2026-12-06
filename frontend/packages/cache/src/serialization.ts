@@ -8,7 +8,7 @@ const priorities: Record<string, number> = {
   chatMessages: 100, chat: 98, chats: 96, workspace: 94, workspaces: 92,
   agents: 90, tasks: 88, artifacts: 86, profile: 84, account: 82,
   notifications: 80, notificationSummary: 78, qoinVector: 76, exploreAgents: 65,
-  exploreComments: 60, moderationReports: 40, qoinMemory: 75, qoinRetrievalTrace: 50,
+  exploreComments: 60, moderationReports: 40, qoinMemory: 75, qoinRetrievalTrace: 50, qoinIndexStatus: 45,
 };
 
 function bound(value: unknown, _field = "", depth = 0): unknown {
