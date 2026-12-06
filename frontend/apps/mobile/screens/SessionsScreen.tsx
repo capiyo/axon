@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../../packages/cache/src/queryKeys";
 import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
 import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
@@ -161,10 +161,28 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
-  const [exploreAgents, setExploreAgents] = useState<ExploreAgent[]>([]);
-  const [selectedExploreAgent, setSelectedExploreAgent] = useState<ExploreAgent | null>(null);
-  const [exploreComments, setExploreComments] = useState<Record<string, ExploreComment[]>>({});
   const [exploreSort, setExploreSort] = useState<"recent" | "popular" | "discussed">("recent");
+  const exploreAgentsQuery = useQuery({
+    queryKey: queryKeys.exploreAgents(user.uid, exploreSort),
+    queryFn: () => request<ExploreAgent[]>(`/api/v1/explore/agents?sort=${exploreSort}&limit=30&offset=0`),
+    enabled: activeTab === "explore",
+  });
+  const exploreAgents = exploreAgentsQuery.data ?? [];
+  const [selectedExploreAgent, setSelectedExploreAgent] = useState<ExploreAgent | null>(null);
+  const exploreCommentQueries = useQueries({
+    queries: exploreAgents.map(listing => ({
+      queryKey: queryKeys.exploreComments(user.uid, listing.id),
+      queryFn: () => request<ExploreComment[]>(`/api/v1/explore/agents/${listing.id}/comments?limit=50&offset=0`),
+    })),
+  });
+  const exploreComments = Object.fromEntries(exploreAgents.map((listing, index) => [listing.id, exploreCommentQueries[index]?.data ?? []]));
+  const setExploreComments = (updater: Record<string, ExploreComment[]> | ((current: Record<string, ExploreComment[]>) => Record<string, ExploreComment[]>)) => {
+    const current = Object.fromEntries(exploreAgents.map((listing, index) => [listing.id, exploreCommentQueries[index]?.data ?? []]));
+    const next = typeof updater === "function" ? updater(current) : updater;
+    for (const [listingId, comments] of Object.entries(next)) {
+      queryClient.setQueryData(queryKeys.exploreComments(user.uid, listingId), comments);
+    }
+  };
   const [exploreDrafts, setExploreDrafts] = useState<Record<string, string>>({});
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [editingCommentDraft, setEditingCommentDraft] = useState("");
@@ -372,10 +390,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   async function refreshExplore() {
-    const listings = await request<ExploreAgent[]>(`/api/v1/explore/agents?sort=${exploreSort}&limit=30&offset=0`);
-    setExploreAgents(listings);
-    const entries = await Promise.all(listings.map(async listing => [listing.id, await request<ExploreComment[]>(`/api/v1/explore/agents/${listing.id}/comments?limit=50&offset=0`)] as const));
-    setExploreComments(Object.fromEntries(entries));
+    const listings = await queryClient.fetchQuery({
+      queryKey: queryKeys.exploreAgents(user.uid, exploreSort),
+      queryFn: () => request<ExploreAgent[]>(`/api/v1/explore/agents?sort=${exploreSort}&limit=30&offset=0`),
+    });
+    await Promise.all(listings.map(listing => queryClient.fetchQuery({
+      queryKey: queryKeys.exploreComments(user.uid, listing.id),
+      queryFn: () => request<ExploreComment[]>(`/api/v1/explore/agents/${listing.id}/comments?limit=50&offset=0`),
+    })));
   }
 
   function loadMoreExploreComments(listingId: string) {
