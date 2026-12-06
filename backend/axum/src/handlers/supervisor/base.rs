@@ -464,6 +464,7 @@ async fn persist_run_memory_document(
     value_payload: serde_json::Value,
     tags: Vec<String>,
     dependency_ids: Vec<Uuid>,
+    fencing_token: Option<u64>,
 ) -> ApiResult<()> {
     let now = run.updated_at.max(run.created_at);
     let mut document = MemoryDocument {
@@ -505,9 +506,18 @@ async fn persist_run_memory_document(
             tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "An accepted supervisor memory record failed validation.")
     })?;
-    repository.put_version(document).await.map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-        api_error(StatusCode::INTERNAL_SERVER_ERROR, "An accepted supervisor memory record could not be persisted.")
+    let write = if let Some(token) = fencing_token {
+        repository.put_version_fenced(document, run.id, token).await
+    } else {
+        repository.put_version(document).await
+    };
+    write.map_err(|cause| {
+        tracing::error!(error = %cause, run_id = %run.id, fencing_token = ?fencing_token, "API operation failed");
+        if matches!(cause, crate::memory_documents::MemoryDocumentError::StaleFencingToken) {
+            api_error(StatusCode::CONFLICT, "The supervisor lease was lost before the accepted deliverable memory write.")
+        } else {
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "An accepted supervisor memory record could not be persisted.")
+        }
     })?;
     Ok(())
 }
@@ -527,10 +537,11 @@ async fn persist_run_prompt_memory(state: &AppState, run: &SupervisorRun) -> Api
         serde_json::json!({ "title": run.title, "objective": run.objective, "source_chat_id": run.source_chat_id }),
         vec!["supervisor".into(), "original_prompt".into()],
         vec![run.id],
+        None,
     ).await
 }
 
-async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> ApiResult<()> {
+async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun, fencing_token: u64) -> ApiResult<()> {
     let repository = state.memory_documents.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Versioned supervisor memory storage is unavailable.")
     })?;
@@ -555,6 +566,7 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
         serde_json::from_str(&verdict_content).unwrap_or(serde_json::Value::Null),
         vec!["supervisor".into(), "final_verdict".into()],
         vec![run.id],
+        Some(fencing_token),
     ).await?;
 
     if !accepted { return Ok(()); }
@@ -583,6 +595,7 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
             artifact.title.clone(), artifact.content.clone(),
             payload, vec!["supervisor".into(), "accepted_deliverable".into()],
             std::iter::once(run.id).chain(contract_id).collect(),
+            Some(fencing_token),
         ).await?;
         if let (Some(memory_store), Some(contract_id)) = (state.memory_store.as_ref(), contract_id) {
             if let Err(error) = memory_store.upsert_structural_link(
@@ -612,6 +625,43 @@ async fn persist_terminal_run_memory(state: &AppState, run: &SupervisorRun) -> A
     Ok(())
 }
 
+async fn persist_terminal_run_memory_fenced(state: &AppState, run: &SupervisorRun) -> ApiResult<()> {
+    let store = state.task_graph_store.as_ref().ok_or_else(|| {
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "Fenced supervisor task graph storage is unavailable for terminal deliverable persistence.")
+    })?;
+    let owner_id = Uuid::new_v4();
+    let lease_duration = std::time::Duration::from_secs(120);
+    let fencing_token = store.claim_run_lease(run.id, owner_id, lease_duration).await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, run_id = %run.id, "terminal deliverable lease could not be claimed");
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "The terminal deliverable lease could not be claimed.")
+        })?
+        .ok_or_else(|| api_error(StatusCode::CONFLICT, "Terminal deliverable persistence is already leased by another worker."))?;
+
+    let heartbeat_store = Arc::clone(store);
+    let run_id = run.id;
+    let heartbeat = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(40)).await;
+            match heartbeat_store.renew_run_lease(run_id, owner_id, fencing_token, lease_duration).await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    tracing::error!(%error, run_id = %run_id, "terminal deliverable lease heartbeat failed");
+                    break;
+                }
+            }
+        }
+    });
+    let result = persist_terminal_run_memory(state, run, fencing_token).await;
+    heartbeat.abort();
+    let _ = heartbeat.await;
+    if let Err(error) = store.release_run_lease(run.id, owner_id, fencing_token).await {
+        tracing::warn!(%error, run_id = %run.id, "terminal deliverable lease release failed");
+    }
+    result
+}
+
 async fn persist_run(
     state: &AppState,
     user: &AuthenticatedUser,
@@ -620,7 +670,7 @@ async fn persist_run(
 ) -> ApiResult<SupervisorRun> {
     persist_contract_memory(state, &mut run).await?;
     if matches!(run.status, SupervisorRunStatus::Accepted | SupervisorRunStatus::NeedsHuman) {
-        persist_terminal_run_memory(state, &run).await?;
+        persist_terminal_run_memory_fenced(state, &run).await?;
     }
     if let Some(memory_store) = state.memory_store.as_ref() {
         if let Some(contract) = run.contract.as_ref() {
