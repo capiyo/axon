@@ -767,7 +767,7 @@ async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() 
         .unwrap();
     run.set_planned_nodes(planned_nodes.clone()).unwrap();
     for _round in 1..=2 {
-        for (index, node) in planned_nodes.iter().enumerate() {
+        for (index, _node) in planned_nodes.iter().enumerate() {
             let raw = mock_stage(
                 &provider,
                 AiRole::Worker,
