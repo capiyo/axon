@@ -3,6 +3,7 @@ use future_api::{
     audit::AuditEvent,
     chat_memory::{ChatMemoryStore, CreateMessage},
     AppState,
+    memory_documents::{MemoryDocument, MongoMemoryDocumentRepository},
     mongo_backend::MongoBackend,
     models::{Artifact, ArtifactKind},
     storage::{
@@ -237,6 +238,58 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     assert!(!fenced_history.iter().any(|entity| matches!(
         entity, StoredEntity::Artifact(item) if item.id == stale_output.id
     )), "stale artifact must not appear in MongoDB");
+    // Accepted deliverable memory copies in base.rs must use the same
+    // transaction-level fence as their source artifact. A stale lease cannot
+    // append a late accepted-memory version either.
+    let memory_repository = MongoMemoryDocumentRepository::from_backend(
+        backend.clone(), "fenced_memory_documents",
+    ).await.expect("fenced memory document repository must initialize");
+    let now = Utc::now();
+    let mut accepted_memory = MemoryDocument {
+        memory_id: Uuid::new_v4(),
+        workspace_id,
+        project_id: None,
+        task_id: Some(fence_run_id),
+        owner_id: None,
+        scope: "task_shared".into(),
+        document_type: "supervisor_accepted_deliverable".into(),
+        version: 1,
+        title: "Fenced accepted deliverable".into(),
+        content: "Persisted only under the current run lease.".into(),
+        content_format: "text/plain".into(),
+        tags: vec!["supervisor".into(), "accepted_deliverable".into()],
+        source: fence_run_id.to_string(),
+        source_kind: "supervisor_accepted_deliverable".into(),
+        source_event_sequence: 1,
+        created_at: now,
+        updated_at: now,
+        content_hash: String::new(),
+        key_metadata: json!({}),
+        value_payload: json!({}),
+        qkv_version: "qoin-test-v1".into(),
+        qoin_vector_version: Some("qoin-test-v1".into()),
+        status: "ready".into(),
+        retention_policy: Some("task_lifecycle".into()),
+    };
+    accepted_memory.content_hash = accepted_memory.calculate_content_hash();
+    memory_repository.put_version_fenced(
+        accepted_memory.clone(), fence_run_id, second_token,
+    ).await.expect("current lease must persist accepted deliverable memory");
+    let mut stale_memory = accepted_memory.clone();
+    stale_memory.memory_id = Uuid::new_v4();
+    stale_memory.title = "Stale accepted deliverable".into();
+    stale_memory.content = "This must be rejected after lease takeover.".into();
+    stale_memory.content_hash = stale_memory.calculate_content_hash();
+    let stale_memory_result = memory_repository.put_version_fenced(
+        stale_memory.clone(), fence_run_id, first_token,
+    ).await;
+    assert!(matches!(
+        stale_memory_result,
+        Err(future_api::memory_documents::MemoryDocumentError::StaleFencingToken)
+    ), "accepted deliverable memory writes must reject stale fencing tokens");
+    assert!(memory_repository.get_version(stale_memory.memory_id, 1).await
+        .expect("stale memory lookup must succeed").is_none());
+
     assert!(graph_store.release_run_lease(fence_run_id, second_owner, second_token)
         .await.expect("replacement lease release must succeed"));
 
