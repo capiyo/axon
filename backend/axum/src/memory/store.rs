@@ -573,6 +573,29 @@ impl MemoryStore {
         preferred_chat_id: Option<Uuid>,
         heads: usize,
     ) -> Result<Vec<ChatHistoryHit>, MemoryStoreError> {
+        self.retrieve_chat_history_with_qoin_config(
+            workspace_id,
+            owner_id,
+            query,
+            token_budget,
+            provider,
+            preferred_chat_id,
+            heads,
+            &crate::qoin_algorithm::QoinMemoryScoringConfig::default(),
+        ).await
+    }
+
+    pub async fn retrieve_chat_history_with_qoin_config(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        query: &str,
+        token_budget: usize,
+        provider: &dyn MemoryVectorProvider,
+        preferred_chat_id: Option<Uuid>,
+        heads: usize,
+        qoin_config: &crate::qoin_algorithm::QoinMemoryScoringConfig,
+    ) -> Result<Vec<ChatHistoryHit>, MemoryStoreError> {
         self.repository
             .retrieve_chat_history(
                 workspace_id,
@@ -582,6 +605,7 @@ impl MemoryStore {
                 provider,
                 preferred_chat_id,
                 heads,
+                qoin_config,
             )
             .await
     }
@@ -1393,11 +1417,27 @@ impl MongoMemoryRepository {
         provider: &dyn MemoryVectorProvider,
         preferred_chat_id: Option<Uuid>,
         heads: usize,
+        qoin_config: &crate::qoin_algorithm::QoinMemoryScoringConfig,
     ) -> Result<Vec<ChatHistoryHit>, MemoryStoreError> {
         if token_budget == 0 {
             return Ok(Vec::new());
         }
         let query_key = provider.key_for_text(query).await?;
+        query_key.validate().map_err(|_| crate::qoin_algorithm::AlgorithmError::InvalidVector)?;
+        let mut scoring_config = qoin_config.clone();
+        match scoring_config.model_dimensions.get(&query_key.model_version) {
+            Some(expected) if *expected != query_key.values.len() => {
+                return Err(crate::qoin_algorithm::AlgorithmError::DimensionMismatch.into());
+            }
+            Some(_) => {}
+            None => {
+                scoring_config.model_dimensions.insert(
+                    query_key.model_version.clone(),
+                    query_key.values.len(),
+                );
+            }
+        }
+        scoring_config.validate()?;
         let mut cursor = self.backend.collection::<MongoChatMessageVectorDocument>("chat_message_vectors")
             .find(
                 chat_vector_scope_filter(workspace_id, owner_id, provider.model_version()),
@@ -1466,6 +1506,7 @@ impl MongoMemoryRepository {
             link_neighbors.entry(link.to_id).or_default().insert(link.from_id);
         }
         let mut memories = Vec::new();
+        let mut qoin_scores = std::collections::BTreeMap::new();
         for document in &documents {
             let Ok(message_id) = Uuid::parse_str(&document.message_id) else {
                 continue;
@@ -1497,6 +1538,40 @@ impl MongoMemoryRepository {
                 .await?;
                 refreshed
             };
+            key.validate().map_err(|_| crate::qoin_algorithm::AlgorithmError::InvalidVector)?;
+            let age_seconds = Utc::now().signed_duration_since(created_at).num_seconds().max(0) as f64;
+            let message_role = match document.role.as_str() {
+                "user" => Some(crate::qoin_algorithm::MessageRole::User),
+                "assistant" => Some(crate::qoin_algorithm::MessageRole::Assistant),
+                "system" => Some(crate::qoin_algorithm::MessageRole::System),
+                "tool" => Some(crate::qoin_algorithm::MessageRole::Tool),
+                _ => None,
+            };
+            let dependency_links = link_neighbors.get(&message_id).map(|neighbors| neighbors.len());
+            let importance = session_influence.get(&message_id.to_string()).copied();
+            let features = crate::qoin_algorithm::normalize_features(
+                &crate::qoin_algorithm::MemoryFeatureInput {
+                    age_seconds: Some(age_seconds),
+                    evidence_score: Some(1.0),
+                    outcome: Some(crate::qoin_algorithm::OutcomeState::Unknown),
+                    dependency_links,
+                    source_reliability: None,
+                    importance,
+                    message_role,
+                },
+                &scoring_config,
+                None,
+            )?;
+            let qoin = crate::qoin_algorithm::score_memory(
+                &query_key,
+                &key,
+                &features,
+                &scoring_config,
+            )?;
+            if !qoin.accepted {
+                continue;
+            }
+            qoin_scores.insert(message_id, qoin);
             memories.push((
                 AttentionMemory {
                     memory_id: message_id,
@@ -1583,7 +1658,22 @@ impl MongoMemoryRepository {
             },
         };
         let attention_inputs = memories.iter().map(|item| item.0.clone()).collect::<Vec<_>>();
-        let scores = qkv_attention(&query, &attention_inputs)?;
+        let mut scores = qkv_attention(&query, &attention_inputs)?;
+        for score in &mut scores {
+            if let Some(qoin) = qoin_scores.get(&score.memory_id) {
+                let semantic_alignment = ((qoin.semantic_alignment + 1.0) * 0.5).clamp(0.0, 1.0);
+                let feature_attention = qoin.feature_score.clamp(0.0, 1.0);
+                score.total = (0.60 * score.total
+                    + 0.30 * semantic_alignment
+                    + 0.10 * feature_attention)
+                    .clamp(0.0, 1.0);
+            }
+        }
+        scores.sort_by(|left, right| {
+            right.total.total_cmp(&left.total)
+                .then_with(|| right.source_event_sequence.cmp(&left.source_event_sequence))
+                .then_with(|| left.memory_id.as_bytes().cmp(right.memory_id.as_bytes()))
+        });
         let by_id = memories
             .into_iter()
             .map(|item| (item.3, item))
