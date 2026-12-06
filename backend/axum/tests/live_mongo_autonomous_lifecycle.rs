@@ -29,7 +29,7 @@ async fn checkpoint(
         entity: StoredEntity::SupervisorRun(run.clone()),
         related_entities,
         audit: AuditEvent::attributed(
-            "deterministic-lifecycle-test-provider".into(),
+            "deterministic-lifecycle-test-provider",
             Some(run.workspace_id),
             "supervisor_run.test_checkpoint",
             "supervisor_run",
