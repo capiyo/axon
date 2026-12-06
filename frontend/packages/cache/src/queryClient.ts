@@ -51,7 +51,29 @@ export function createFutureQueryClient(): QueryClient {
 
 export const futureQueryClient = createFutureQueryClient();
 
-export async function clearPrivateCache(client: QueryClient): Promise<void> {
+export interface CachePersisterBoundary {
+  removeClient?: () => Promise<void> | void;
+}
+
+const BOUNDARY_CHANNEL = "future-private-cache-boundary";
+
+export function subscribeToCacheBoundary(client: QueryClient, persister: CachePersisterBoundary): () => void {
+  if (typeof BroadcastChannel === "undefined") return () => undefined;
+  const channel = new BroadcastChannel(BOUNDARY_CHANNEL);
+  channel.onmessage = event => {
+    if (event.data?.type === "clear-private-cache") void clearPrivateCache(client, persister, false);
+  };
+  return () => channel.close();
+}
+
+/** Clear memory and encrypted persistence; broadcast logout/account changes to sibling tabs. */
+export async function clearPrivateCache(client: QueryClient, persister?: CachePersisterBoundary, broadcast = true): Promise<void> {
   await client.cancelQueries();
   client.clear();
+  await persister?.removeClient?.();
+  if (broadcast && typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel(BOUNDARY_CHANNEL);
+    channel.postMessage({ type: "clear-private-cache", occurredAt: Date.now() });
+    channel.close();
+  }
 }
