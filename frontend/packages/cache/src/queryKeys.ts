@@ -35,7 +35,14 @@ export function mergeById<T>(cached: readonly T[] | undefined, incoming: readonl
   }
   for (const item of incoming) {
     const id = getId(item);
-    values.set(id == null ? `incoming:${values.size}` : String(id), item);
+    const key = id == null ? `incoming:${values.size}` : String(id);
+    const previous = values.get(key);
+    // Partial server responses enrich existing rows instead of erasing fields
+    // that were populated by an earlier, more complete response.
+    const merged = previous && typeof previous === "object" && typeof item === "object"
+      ? { ...(previous as Record<string, unknown>), ...(item as Record<string, unknown>) } as T
+      : item;
+    values.set(key, merged);
   }
   return [...values.values()];
 }
