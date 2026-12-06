@@ -33,10 +33,16 @@ pub enum MemoryStoreError {
     Vector(#[from] MemoryVectorProviderError),
     #[error(transparent)]
     Attention(#[from] crate::memory_architecture::AttentionError),
-    #[error(transparent)]
-    Qoin(#[from] crate::qoin_algorithm::AlgorithmError),
+    #[error("Qoin memory scoring rejected its input: {0:?}")]
+    Qoin(crate::qoin_algorithm::AlgorithmError),
     #[error("memory record was not found in this workspace")]
     NotFound,
+}
+
+impl From<crate::qoin_algorithm::AlgorithmError> for MemoryStoreError {
+    fn from(error: crate::qoin_algorithm::AlgorithmError) -> Self {
+        Self::Qoin(error)
+    }
 }
 
 /// Relationship kinds stored in the workspace-scoped memory graph.
