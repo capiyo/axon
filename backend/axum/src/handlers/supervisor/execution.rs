@@ -1934,6 +1934,20 @@ async fn execute_specialist_workers_fenced(
     })?.ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "The planned task graph is missing.")
     })?;
+
+    // Complete any vector-indexing work left between the durable fenced outbox
+    // append and the Session vector write by a process crash.
+    let pending_evidence = store.provisional_memory_for_run(run.id).await.map_err(|cause| {
+        tracing::error!(error = %cause, run_id = %run.id, "provisional memory recovery outbox could not be loaded");
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "Provisional memory recovery is unavailable.")
+    })?;
+    for evidence in pending_evidence {
+        let source_id = Uuid::parse_str(&evidence.source_id).map_err(|_| {
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, "A provisional memory source identifier is invalid.")
+        })?;
+        index_provisional_run_memory(state, &run, source_id, evidence.content).await;
+    }
+
     let mut graph_changed = false;
     if run.repair_rounds_used > 0 && !run.repair_target_node_ids.is_empty() {
         let targets = run.repair_target_node_ids.iter().copied().collect::<std::collections::BTreeSet<_>>();
