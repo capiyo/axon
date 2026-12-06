@@ -201,14 +201,23 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [activeChat, setActiveChat] = useState("");
   const chatDetailQuery = useQuery({
     queryKey: queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none"),
-    queryFn: () => request<ChatDetail>(`/api/v1/workspaces/${selected!.id}/chats/${activeChat}`),
+    queryFn: async () => {
+      const detail = await request<ChatDetail>(`/api/v1/workspaces/${selected!.id}/chats/${activeChat}`);
+      queryClient.setQueryData(queryKeys.chatMessages(user.uid, selected!.id, activeChat), detail.messages);
+      return detail;
+    },
     enabled: Boolean(selected?.id && activeChat),
   });
   const chatDetail = chatDetailQuery.data ?? null;
   const setChatDetail = (value: ChatDetail | null) => {
     const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
-    if (value) queryClient.setQueryData(key, value);
-    else queryClient.removeQueries({ queryKey: key, exact: true });
+    if (value) {
+      queryClient.setQueryData(key, value);
+      queryClient.setQueryData(queryKeys.chatMessages(user.uid, selected?.id ?? "none", activeChat || "none"), value.messages);
+    } else {
+      queryClient.removeQueries({ queryKey: key, exact: true });
+      queryClient.removeQueries({ queryKey: queryKeys.chatMessages(user.uid, selected?.id ?? "none", activeChat || "none"), exact: true });
+    }
   };
   const [chatTitle, setChatTitle] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
