@@ -1620,6 +1620,44 @@ async fn index_provisional_run_memory(
     }
 }
 
+/// Fence worker-produced provisional memory at the MongoDB task-graph boundary
+/// before publishing it to the Session vector index. A lost lease stops the
+/// worker's memory write just as it stops its artifact and graph checkpoints.
+async fn index_provisional_run_memory_fenced(
+    state: &AppState,
+    run: &SupervisorRun,
+    source_id: Uuid,
+    content: String,
+    owner_id: Uuid,
+    fencing_token: u64,
+) {
+    let Some(store) = state.task_graph_store.as_ref() else {
+        tracing::error!(run_id = %run.id, "provisional memory write blocked: task graph lease store unavailable");
+        return;
+    };
+    match store.append_provisional_memory_fenced(
+        run.id,
+        owner_id,
+        fencing_token,
+        source_id,
+        "supervisor_provisional",
+        &content,
+    ).await {
+        Ok(true) => index_provisional_run_memory(state, run, source_id, content).await,
+        Ok(false) => tracing::warn!(
+            run_id = %run.id,
+            source_id = %source_id,
+            "provisional memory write rejected because the specialist lease is stale"
+        ),
+        Err(error) => tracing::error!(
+            %error,
+            run_id = %run.id,
+            source_id = %source_id,
+            "provisional memory write blocked because its fenced evidence could not be persisted"
+        ),
+    }
+}
+
 /// Real output of the nodes a specialist depends on, so a downstream agent
 /// builds against what upstream agents actually produced and not only against
 /// the contract. The content is provisional (not yet independently verified)
@@ -2286,11 +2324,13 @@ async fn execute_specialist_workers_fenced(
                 summary: payload.summary,
                 artifact_ids: vec![artifact.id.to_string()],
             }).map_err(supervisor_error)?;
-            index_provisional_run_memory(
+            index_provisional_run_memory_fenced(
                 state,
                 &run,
                 Uuid::new_v5(&run.id, format!("deliverable:{}:repair:{}", planned.id, run.repair_rounds_used).as_bytes()),
                 provisional_deliverable,
+                owner_id,
+                fencing_token,
             ).await;
             post_agent_message(
                 state,
