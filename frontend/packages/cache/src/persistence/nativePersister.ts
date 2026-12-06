@@ -49,15 +49,21 @@ export const nativeQueryPersister: Persister = {
   },
   restoreClient: async () => {
     const active = await nativeCacheReady;
-    const serialized = active?.getString(SNAPSHOT_KEY) ?? memorySnapshot;
+    let serialized: string | undefined;
+    try { serialized = active?.getString(SNAPSHOT_KEY) ?? memorySnapshot; }
+    catch { serialized = memorySnapshot; }
     if (!serialized) return undefined;
     try { return deserializePersistedClient(serialized); }
-    catch { active?.delete(SNAPSHOT_KEY); memorySnapshot = undefined; return undefined; }
+    catch {
+      try { active?.delete(SNAPSHOT_KEY); } catch { /* retain memory-only fallback */ }
+      memorySnapshot = undefined;
+      return undefined;
+    }
   },
   removeClient: async () => {
     persistenceGeneration += 1;
     const active = await nativeCacheReady;
-    active?.delete(SNAPSHOT_KEY);
+    try { active?.delete(SNAPSHOT_KEY); } catch (error) { startupFailure = error; }
     memorySnapshot = undefined;
   },
 };
