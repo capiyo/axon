@@ -1,3 +1,17 @@
+/* Funspot green brand tokens are defined for dark and light themes. */
+:root {
+  --future-brand-cyan: #9DE4B0;
+  --future-brand-sky: #34D399;
+  --future-brand-blue: #10B981;
+  --future-brand-indigo: #059669;
+  --future-brand-violet: #2F855A;
+  --future-brand-purple: #244B33;
+  --future-brand-gradient: linear-gradient(135deg, #059669, #10B981 36%, #34D399 70%, #9DE4B0);
+  --future-color-success: #10B981;
+  --future-color-warning: #F59E0B;
+  --future-color-error: #EF4444;
+}
+
 /* Future defaults to Funspot green dark mode; light mode is opt-in via data-theme="light". */
 :root[data-theme="light"] {
   color-scheme: light;
