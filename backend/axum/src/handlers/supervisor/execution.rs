@@ -3189,6 +3189,24 @@ async fn execute_assigned_run(
 /// Resume persisted, assigned runs after an API process restart. Unassigned
 /// manual runs and legacy runs without an owner are deliberately left untouched.
 pub async fn resume_pending_runs(state: AppState) {
+    // Rehydrate supervisor runs from MongoDB before inspecting the in-memory
+    // index. The map is a runtime cache, never the source of restart recovery.
+    let persisted_runs = match state.list_entities(EntityKind::SupervisorRun, None).await {
+        Ok(entities) => entities,
+        Err(error) => {
+            tracing::error!(%error, "MongoDB supervisor-run recovery scan failed; autonomous recovery is paused");
+            return;
+        }
+    };
+    {
+        let mut cache = state.supervisor_runs.write().await;
+        for entity in persisted_runs {
+            if let StoredEntity::SupervisorRun(run) = entity {
+                cache.insert(run.id, run);
+            }
+        }
+    }
+
     let pending = state
         .supervisor_runs
         .read()
