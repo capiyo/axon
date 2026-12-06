@@ -134,7 +134,8 @@ This section tracks the requested routing, cost, evaluation, deletion and intera
 | Three-arm 30+ prompt evaluation harness and report | NOT IMPLEMENTED | No executed comparative evaluation or measured report is available. No performance/quality claims are made. |
 | Chat/memory deletion with vector/link/geometry cleanup | PARTIAL | Memory-document lifecycle deletion exists; complete chat deletion and proof that all vector, link and geometry retrieval paths stop returning deleted content are not verified. |
 | Web/mobile immediate state, active-stage indicator and agent avatars | PARTIAL / NOT VERIFIED | Existing realtime event streams and chat UI exist. Full immediate provisional answer and active-stage UX are not implemented. |
-| Work activity collapsed by default | IMPLEMENTED, CI PENDING | Web Session Work activity now uses a native collapsed-by-default disclosure. Mobile has no equivalent expanded Work activity panel in this screen. |
+| Work activity collapsed by default | IMPLEMENTED, CI PENDING | Web Session Work activity uses a native collapsed-by-default disclosure. |
+| Immediate chat received state and active-stage typing indicator | IMPLEMENTED, CI PENDING | Web and React Native optimistically show the user's prompt, replace it with the server response, show an animated sending state and active supervisor stage, and display involved-agent avatars. Failed sends remove the optimistic prompt. No dedicated component-level interaction test exists yet; CI typecheck/build is pending. |
 | Debounced realtime refetch | IMPLEMENTED, CI PENDING | Web and React Native workspace event invalidation is coalesced over 180 ms; timers are cleared on unmount. |
 | Dogfood code-review, web-research and restart-mid-run tests | PARTIAL | A Mongo lifecycle/restart integration test exists. Separate code-review and web-search dogfood scenarios are not verified. |
 
