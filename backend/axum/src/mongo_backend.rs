@@ -378,6 +378,11 @@ impl MongoBackend {
         self.ensure_index("chat_messages", doc! { "id": 1 }, true)
             .await?;
         self.ensure_index(
+            "chat_messages",
+            doc! { "role": 1, "supervisor_intake_status": 1, "supervisor_intake_next_attempt_at": 1, "created_at": 1 },
+            false,
+        ).await?;
+        self.ensure_index(
             "chat_memory_entries",
             doc! { "chat_id": 1, "created_at": 1 },
             false,
