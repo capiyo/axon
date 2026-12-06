@@ -139,6 +139,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const { theme: futureTheme, resolvedMode } = useFutureTheme();
   const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
   const queryClient = useQueryClient();
+  const profileQuery = useQuery<GoogleUser>({
+    queryKey: queryKeys.profile(user.uid),
+    queryFn: async () => user,
+    enabled: false,
+    initialData: user,
+  });
+  const profile = profileQuery.data ?? user;
+  useEffect(() => {
+    queryClient.setQueryData(queryKeys.profile(user.uid), user);
+  }, [queryClient, user.uid, profile.displayName, profile.email, profile.photoURL]);
   const [health, setHealth] = useState<Health | null>(null);
   const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") });
   const workspaces = workspacesQuery.data ?? [];
@@ -956,11 +966,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   const profileContent = (
 <>
-              <View style={styles.screenHeading}><Pressable onPress={() => setProfileOpen(false)}><Text style={styles.back}>← Back</Text></Pressable><Text style={styles.screenTitle}>Profile & workspace</Text><Text style={styles.description}>{user.email}</Text></View>
+              <View style={styles.screenHeading}><Pressable onPress={() => setProfileOpen(false)}><Text style={styles.back}>← Back</Text></Pressable><Text style={styles.screenTitle}>Profile & workspace</Text><Text style={styles.description}>{profile.email}</Text></View>
               <View style={styles.panel}>
                 <View style={styles.profileIdentityMobile}>
-                  {user.photoURL ? <Image source={{uri:user.photoURL}} style={styles.profileAvatarMobile}/> : <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{(user.displayName || user.email || "A").slice(0,1).toUpperCase()}</Text></View>}
-                  <View style={{flex:1}}><Text style={styles.rowTitle}>{user.displayName || user.email || "Future user"}</Text><Text style={styles.rowMeta}>{selected?.name ?? "Personal workspace"}</Text></View>
+                  {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.profileAvatarMobile}/> : <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text></View>}
+                  <View style={{flex:1}}><Text style={styles.rowTitle}>{profile.displayName || profile.email || "Future user"}</Text><Text style={styles.rowMeta}>{selected?.name ?? "Personal workspace"}</Text></View>
                 </View>
                 <ActionButton label={avatarBusy ? "Uploading photo…" : "Change profile photo"} onPress={changeProfilePhoto} disabled={avatarBusy || busy}/>
                 <View style={styles.mobileStatsGrid}>
@@ -1026,7 +1036,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>FUTURE</Text><Text style={styles.mobileWorkspace}>{selected?.name ?? "Your workspace"}</Text></View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
           <Pressable onPress={() => setProfileOpen(true)} style={styles.mobileProfileButton} accessibilityLabel="Open profile">
-            {user.photoURL ? <Image source={{uri:user.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(user.displayName || user.email || "A").slice(0,1).toUpperCase()}</Text>}
+            {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
         </View> : null}
 
@@ -1445,9 +1455,9 @@ function AuthGate() {
         if (!active) return;
         setUser({
           uid: result.user.uid,
-          displayName: result.user.displayName,
-          email: result.user.email,
-          photoURL: result.user.photoURL
+          displayName: result.profile.displayName,
+          email: result.profile.email,
+          photoURL: result.profile.photoURL
         });
       } catch (cause) {
         if (active) setAuthError(cause instanceof Error ? cause.message : "Firebase sign-in failed.");
