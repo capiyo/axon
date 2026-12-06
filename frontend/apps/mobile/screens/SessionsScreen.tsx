@@ -138,8 +138,6 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
   const { theme: futureTheme, resolvedMode } = useFutureTheme();
   const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
-  const { theme: futureTheme, resolvedMode } = useFutureTheme();
-  const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
   const queryClient = useQueryClient();
   const [health, setHealth] = useState<Health | null>(null);
   const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") });
@@ -206,10 +204,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   async function refreshHome() {
     const [status, items] = await Promise.all([
       request<Health>("/health"),
-      request<Workspace[]>("/api/v1/workspaces")
+      queryClient.fetchQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") })
     ]);
     setHealth(status);
-    setWorkspaces(items);
     setSelected(current => current ?? items[0] ?? null);
   }
 
