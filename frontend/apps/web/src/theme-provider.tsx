@@ -4,7 +4,7 @@ type ThemeContextValue = { mode: ThemeMode; resolvedMode: "light" | "dark"; them
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 const STORAGE_KEY = "future-theme-mode";
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>("light");
+  const [mode, setModeState] = useState<ThemeMode>("dark");
   const [systemMode, setSystemMode] = useState<"light" | "dark">(() => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   useEffect(() => {
     try { const saved = window.localStorage.getItem(STORAGE_KEY); if (saved === "light" || saved === "dark" || saved === "system") setModeState(saved); } catch { /* Restricted webview storage. */ }

@@ -7,7 +7,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 const STORAGE_KEY = "future-theme-mode";
 const normalize = (scheme: ColorSchemeName): "light" | "dark" => scheme === "dark" ? "dark" : "light";
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>("light");
+  const [mode, setModeState] = useState<ThemeMode>("dark");
   const [systemMode, setSystemMode] = useState<"light" | "dark">(normalize(Appearance.getColorScheme()));
   useEffect(() => {
     let active = true;

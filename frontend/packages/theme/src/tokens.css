@@ -1,5 +1,5 @@
-/* Future light-first design tokens. Dark mode is opt-in via data-theme="dark". */
-:root {
+/* Future defaults to Funspot green dark mode; light mode is opt-in via data-theme="light". */
+:root[data-theme="light"] {
   color-scheme: light;
   --future-brand-cyan: #9DE4B0; --future-brand-sky: #34D399; --future-brand-blue: #10B981;
   --future-brand-indigo: #059669; --future-brand-violet: #2F855A; --future-brand-purple: #244B33;
@@ -23,7 +23,7 @@
   --future-spacing-xs: 4px; --future-spacing-sm: 8px; --future-spacing-md: 12px; --future-spacing-lg: 16px; --future-spacing-xl: 24px;
   --future-gradient: var(--future-brand-gradient);
 }
-:root[data-theme="dark"] {
+:root {
   color-scheme: dark;
   --future-color-bg: #0E1612; --future-color-canvas: var(--future-color-bg); --future-color-canvas-glow: #14231B;
   --future-color-surface: #14231B; --future-color-surface-raised: #1C3325; --future-color-surface-input: #14231B;
