@@ -108,9 +108,29 @@ async function writeClient(client: PersistedClient): Promise<void> {
 
 /** Tauri currently has no configured OS-keychain plugin: use memory-only storage there. */
 const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+let memoryFallback: PersistedClient | undefined;
 
 export const webQueryPersister: Persister = {
-  persistClient: async client => { if (!isTauri) await writeClient(client); },
-  restoreClient: async () => isTauri ? undefined : readClient(),
-  removeClient: async () => { if (!isTauri) await removeSnapshot(); },
+  persistClient: async client => {
+    const compacted = compactPersistedClient(client);
+    if (isTauri) { memoryFallback = compacted; return; }
+    try {
+      await writeClient(compacted);
+      memoryFallback = undefined;
+    } catch {
+      // Never fall back to plaintext: keep continuity in the in-memory client only.
+      memoryFallback = compacted;
+    }
+  },
+  restoreClient: async () => {
+    if (isTauri) return memoryFallback;
+    try { return await readClient() ?? memoryFallback; }
+    catch { return memoryFallback; }
+  },
+  removeClient: async () => {
+    memoryFallback = undefined;
+    if (!isTauri) {
+      try { await removeSnapshot(); } catch { /* secure-store failure remains memory-only */ }
+    }
+  },
 };
