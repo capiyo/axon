@@ -2180,27 +2180,50 @@ async fn execute_specialist_workers_fenced(
                 kind: crate::model::ArtifactKind::Output,
                 verdict_passed: None,
             };
-            state.persist_entity(
-                StoredEntity::Artifact(artifact.clone()),
-                Vec::new(),
-                AuditEvent::attributed(
-                    format!("model:{}", model.id),
-                    Some(run.workspace_id),
-                    "supervisor.specialist_deliverable_saved",
-                    "artifact",
-                    artifact.id.to_string(),
-                    serde_json::json!({
-                        "run_id": run.id,
-                        "node_id": planned.id,
-                        "model_id": model.id,
-                        "provider_id": provider.id,
-                        "attempt_number": artifact.attempt_number
-                    }),
-                ),
-            ).await.map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-                api_error(StatusCode::INTERNAL_SERVER_ERROR, "A specialist deliverable could not be persisted.")
+            let artifact_repository = state.mongo_entities.as_ref().ok_or_else(|| {
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Fenced MongoDB artifact persistence is unavailable; specialist output was not accepted.",
+                )
             })?;
+            let persisted_artifact_id = artifact_repository
+                .persist_supervisor_artifact_fenced(
+                    artifact.clone(),
+                    fencing_token,
+                )
+                .await
+                .map_err(|cause| {
+                    tracing::error!(error = %cause, run_id = %run.id, node_id = %planned.id, "fenced specialist artifact write was rejected");
+                    if matches!(cause, crate::storage::mongo_entities::MongoEntityError::StaleFencingToken) {
+                        api_error(
+                            StatusCode::CONFLICT,
+                            "The specialist lease expired before its deliverable could be saved. The stale worker was stopped.",
+                        )
+                    } else {
+                        api_error(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "The fenced specialist deliverable could not be persisted.",
+                        )
+                    }
+                })?;
+            let artifact = if persisted_artifact_id == artifact.id {
+                artifact
+            } else {
+                state.list_entities(EntityKind::Artifact, Some(run.workspace_id)).await
+                    .map_err(|cause| {
+                        tracing::error!(error = %cause, run_id = %run.id, "idempotent specialist artifact could not be reloaded");
+                        api_error(StatusCode::INTERNAL_SERVER_ERROR, "The existing specialist deliverable could not be reloaded.")
+                    })?
+                    .into_iter()
+                    .find_map(|entity| match entity {
+                        StoredEntity::Artifact(existing) if existing.id == persisted_artifact_id => Some(existing),
+                        _ => None,
+                    })
+                    .ok_or_else(|| api_error(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "The idempotently persisted specialist deliverable was not found.",
+                    ))?
+            };
             state.artifacts.write().await.insert(artifact.id, artifact.clone());
 
             if let Some(stored_node) = graph.nodes.get_mut(&planned.id) {
