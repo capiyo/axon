@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use futures_util::TryStreamExt;
-use mongodb::bson::{doc, Bson, Document};
+use mongodb::bson::{doc, Document};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     time::Duration,
