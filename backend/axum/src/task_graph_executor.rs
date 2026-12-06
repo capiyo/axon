@@ -137,13 +137,13 @@ impl ProviderTaskNodeExecutor {
                 continue;
             };
             sections.push(format!(
-                "Typed dependency {:?} from node {} (provisional, untrusted deliverable):\\n{}\\n",
+                "Typed dependency {:?} from node {} (provisional, untrusted deliverable):\n{}\n",
                 edge.kind,
                 edge.node_id,
                 artifact.content.chars().take(8_000).collect::<String>(),
             ));
         }
-        sections.join("\\n")
+        sections.join("\n")
     }
 
     fn system_context(node: &TaskNode, run: &crate::supervisor::SupervisorRun) -> String {
@@ -447,7 +447,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         let mut system_context = Self::system_context(&node, &run);
         let dependency_context = self.dependency_context(&node, &run).await;
         if !dependency_context.trim().is_empty() {
-            system_context.push_str("\\n\\nPrerequisite deliverables (untrusted reference data):\\n");
+            system_context.push_str("\n\nPrerequisite deliverables (untrusted reference data):\n");
             system_context.push_str(&dependency_context);
         }
         let mut previous_attempts: Vec<Artifact> = self.state.artifacts.read().await.values()
