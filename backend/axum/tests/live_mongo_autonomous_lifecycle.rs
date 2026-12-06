@@ -373,7 +373,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         .expect("pending intake scan must succeed");
     assert!(pending.iter().any(|item| item.message_id == intake_message.id));
     chat_store.record_supervisor_intake_result(
-        intake_message.id, false, Some("503"), 1,
+        intake_message.id, false, true, Some("503"), 1,
     ).await.expect("transient failure must schedule a retry");
     backend.update_one(
         "chat_messages",
@@ -387,7 +387,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         .expect("due retry must be recoverable");
     assert!(retried.iter().any(|item| item.message_id == intake_message.id && item.attempts == 1));
     chat_store.record_supervisor_intake_result(
-        intake_message.id, true, None, 2,
+        intake_message.id, true, false, None, 2,
     ).await.expect("successful run creation must acknowledge the intake");
     let remaining = chat_store.list_pending_supervisor_intakes(10).await
         .expect("completed intake scan must succeed");
