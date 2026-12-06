@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../../../packages/cache/src/queryKeys";
 import { clearPrivateCache } from "../../../../packages/cache/src/queryClient";
 import { webQueryPersister } from "../../../../packages/cache/src/persistence/webPersister";
 import type { FormEvent } from "react";
@@ -101,11 +102,16 @@ function taskProgress(status: string): number {
 }
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const queryClient = useQueryClient();
+  const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => api<Workspace[]>("/api/v1/workspaces") });
+  const workspaces = workspacesQuery.data ?? [];
   const [selected, setSelected] = useState<Workspace | null>(null);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const agentsQuery = useQuery({ queryKey: queryKeys.agents(user.uid, selected?.id ?? "none"), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${selected!.id}/agents`), enabled: Boolean(selected?.id) });
+  const artifactsQuery = useQuery({ queryKey: queryKeys.artifacts(user.uid, selected?.id ?? "none"), queryFn: () => api<Artifact[]>(`/api/v1/workspaces/${selected!.id}/artifacts`), enabled: Boolean(selected?.id) });
+  const tasksQuery = useQuery({ queryKey: queryKeys.tasks(user.uid, selected?.id ?? "none"), queryFn: () => api<Task[]>(`/api/v1/workspaces/${selected!.id}/tasks`), enabled: Boolean(selected?.id) });
+  const agents = agentsQuery.data ?? [];
+  const artifacts = artifactsQuery.data ?? [];
+  const tasks = tasksQuery.data ?? [];
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeView, setActiveView] = useState<"chats" | "explore">("chats");
   const [profileOpen, setProfileOpen] = useState(false);
@@ -162,10 +168,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   async function refreshWorkspaces() {
     const [items, status] = await Promise.all([
-      api<Workspace[]>("/api/v1/workspaces"),
+      queryClient.fetchQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => api<Workspace[]>("/api/v1/workspaces") }),
       api<Health>("/health")
     ]);
-    setWorkspaces(items);
     setHealth(status);
     setSelected(current => current ?? items[0] ?? null);
     setError("");
@@ -192,13 +197,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   async function refreshWorkspace(workspace: Workspace) {
     const [agentItems, artifactItems, taskItems] = await Promise.all([
-      api<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`),
-      api<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`),
-      api<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`)
+      queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) }),
+      queryClient.fetchQuery({ queryKey: queryKeys.artifacts(user.uid, workspace.id), queryFn: () => api<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`) }),
+      queryClient.fetchQuery({ queryKey: queryKeys.tasks(user.uid, workspace.id), queryFn: () => api<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`) })
     ]);
-    setAgents(agentItems);
-    setArtifacts(artifactItems);
-    setTasks(taskItems);
     const chatItems = await api<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`);
     setChats(chatItems);
     setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : chatItems[0]?.id ?? "");
@@ -431,10 +433,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setSelectedArtifactIds([]);
       setResponseDrafts({});
       void refreshWorkspace(selected).catch(cause => setError(cause instanceof Error ? cause.message : "Could not load workspace."));
-    } else {
-      setAgents([]);
-      setArtifacts([]);
-      setTasks([]);
     }
   }, [selected?.id]);
 
