@@ -145,6 +145,13 @@ pub async fn create_run(
         return Err(api_error(StatusCode::NOT_FOUND, "Workspace not found."));
     }
     let source_chat_id = input.source_chat_id;
+    let source_message_id = input.source_message_id;
+    if source_message_id.is_some() && source_chat_id.is_none() {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "An originating message ID requires its source Session ID.",
+        ));
+    }
     if let Some(chat_id) = source_chat_id {
         let Some(chat_store) = state.chat_memory.as_ref() else {
             return Err(api_error(
@@ -162,11 +169,60 @@ pub async fn create_run(
         if owned_chat.is_none() {
             return Err(api_error(StatusCode::NOT_FOUND, "Chat not found."));
         }
+        if let Some(message_id) = source_message_id {
+            let belongs_to_session = owned_chat.as_ref().is_some_and(|detail| {
+                detail.messages.iter().any(|message| {
+                    message.id == message_id && message.role == "user"
+                })
+            });
+            if !belongs_to_session {
+                return Err(api_error(StatusCode::NOT_FOUND, "Originating user message not found in this Session."));
+            }
+        }
     }
     let mut run =
         SupervisorRun::new(workspace_id, input.title, input.objective).map_err(supervisor_error)?;
     run.created_by = user.user_id;
     run.source_chat_id = source_chat_id;
+    run.source_message_id = source_message_id;
+    if let Some(message_id) = source_message_id {
+        let stable_key = format!(
+            "future-autonomous-run:{workspace_id}:{}:{message_id}",
+            user.user_id,
+        );
+        run.id = Uuid::new_v5(&Uuid::NAMESPACE_URL, stable_key.as_bytes());
+    }
+
+    // Serialize repeated intake for the same originating message. The run ID
+    // is deterministic for chat-triggered work, so retries return the saved run.
+    let idempotency_lock = if source_message_id.is_some() {
+        Some(state.lock_supervisor_run(run.id).await)
+    } else {
+        None
+    };
+    let _idempotency_guard = if let Some(lock) = idempotency_lock.as_ref() {
+        Some(lock.lock().await)
+    } else {
+        None
+    };
+    if let Some(message_id) = source_message_id {
+        if let Some(existing) = state.supervisor_runs.read().await.get(&run.id).cloned() {
+            return Ok((StatusCode::OK, Json(existing)));
+        }
+        let persisted = state.list_entities(EntityKind::SupervisorRun, None).await
+            .map_err(|cause| {
+                tracing::error!(error = %cause, module = module_path!(), "API operation failed");
+                api_error(StatusCode::INTERNAL_SERVER_ERROR, "Existing autonomous runs could not be checked.")
+            })?;
+        if let Some(existing) = persisted.into_iter().find_map(|entity| match entity {
+            StoredEntity::SupervisorRun(existing)
+                if existing.id == run.id || existing.source_message_id == Some(message_id) => Some(existing),
+            _ => None,
+        }) {
+            state.supervisor_runs.write().await.insert(existing.id, existing.clone());
+            return Ok((StatusCode::OK, Json(existing)));
+        }
+    }
 
     let providers: Vec<ModelProvider> = state
         .list_entities(EntityKind::Provider, None)
