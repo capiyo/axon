@@ -28,7 +28,7 @@ The active entry point is `backend/axum/src/main.rs`. It creates the MongoDB bac
 - A provider-neutral `AiProvider` request/response contract exists, but supervisor execution still calls `AgentRuntime` directly; the interface is not yet the single dispatch boundary for every adapter.
 - Model registry records include abilities, categories, context limits, privacy terms, health and approval status. Discovery is limited to explicitly registered active providers and configured catalog endpoints; discovered models are candidates, not trusted or approved agents.
 - Per-task model discovery and deterministic model assignment are present.
-- Specialist task graphs are persisted in MongoDB, validated for dependencies/cycles/role/deliverable ownership, scheduled with bounded concurrency and retry budgets, and checkpointed under a renewable fencing lease. The chat-linked supervisor flow uses the contract-gated specialist executor rather than the legacy provider-pool recovery path.
+- Specialist task graphs are persisted in MongoDB, validated for typed `after`/`consumes`/`review_by` dependency edges and cycles, scheduled with bounded concurrency and retry budgets, and checkpointed under a renewable fencing lease. The chat-linked supervisor flow uses the contract-gated specialist executor rather than the legacy provider-pool recovery path.
 - React web, React Native mobile and Tauri desktop foundations.
 - Provider-neutral contracts and a Python connector for user-authorized conversation handoff.
 - Render blueprint and Docker image for API hosting.
@@ -177,6 +177,17 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **WRITTEN + TESTED (unit):** `RetrievalTrace` (ids and weights in thousandths, query fingerprint, never text), capped to 300 per run.
 - **WRITTEN, NOT RUN AGAINST MONGODB OR A LIVE PROVIDER:** `retrieve_for_agent`. Each discussion proposal and each specialist worker now retrieves with its own query (objective, role, deliverable) and its own model id, over accepted work plus centroid-connected chat history, within a 6,000-character budget. It falls back to the run-wide context when the per-agent result is empty. Traces are stored on the run (`retrieval_traces`) and readable only through the existing owner-authenticated run endpoint; there is no UI.
 - **STILL NOT IMPLEMENTED:** provisional in-run vector tier (a downstream agent gets upstream output via consumed dependencies, not via vector search), per-agent retrieval for planner, checker and supervisors, `review_by` peer feedback, planner routing and change requests, agent avatar upload, verdict session messages.
+
+
+## Slice 5 — 2026-12-06 (live Qoin memory and typed orchestration)
+
+- **WRITTEN — master:** agent-authored Session messages are now indexed immediately into the private chat vector partition using the configured Qoin embedding provider; the durable message index status is updated, and the periodic backfill remains the retry path.
+- **WRITTEN — master:** specialist discussion proposals and worker deliverables are persisted as owner/workspace/chat/run-scoped `supervisor_provisional` outbox items and immediately indexed into the same source Session vector space. They remain provisional and are not promoted into accepted workspace memory. Subsequent agents can retrieve them through their own Qoin query and attention pass.
+- **WRITTEN — master:** planner calls now retrieve per-agent Qoin context and checkpoint their id/weight-only retrieval trace before inference. Discussion, worker and checker retrieval traces are also checkpointed before their provider calls.
+- **WRITTEN — master:** task plans accept typed dependency edges: `after` (ordering only), `consumes` (wait and inject prerequisite output), and `review_by` (reviewer-only wait and inject). The edge kind is persisted in the Mongo-backed task graph, while legacy `dependencies` and `ordering_only` remain backward compatible.
+- **TESTED:** pending GitHub Actions CI for the current master SHA. No compile, unit-test, or MongoDB integration pass is claimed until the run finishes.
+- **NOT VALIDATED:** no live provider prompt-to-second-agent retrieval round-trip has been run against Atlas/Render. Immediate indexing and retrieval are connected in source, but production behavior remains unproven.
+- **STILL NOT IMPLEMENTED:** mid-run planner replanning/rerouting after a change request; agent avatar upload and trusted default profile imagery; sandboxed repository/build/test execution with retained command evidence; explicit peer-review execution workflow for `review_by` beyond its typed scheduling/dependency contract; end-to-end live MongoDB/provider tests.
 
 ## Slice 4 — 2026-12-06 (closing the agent loop)
 
