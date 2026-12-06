@@ -267,7 +267,7 @@ try {
     $launcherBackground = Join-Path $launcherDrawableDirectory "ic_launcher_background.xml"
     @'
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#eaf1fc" />
+    <solid android:color="#0E1612" />
 </shape>
 '@ | Set-Content -LiteralPath $launcherBackground -Encoding UTF8
     Write-Step "Generated the missing adaptive launcher background drawable."
@@ -287,7 +287,7 @@ try {
             $colorsXml = [regex]::Replace(
                 $colorsXml,
                 '(?s)</resources>',
-                '    <color name="splashscreen_background">#eaf1fc</color>' + [Environment]::NewLine + '</resources>',
+                '    <color name="splashscreen_background">#0E1612</color>' + [Environment]::NewLine + '</resources>',
                 1
             )
             Set-Content -LiteralPath $colorsFile -Value $colorsXml -Encoding UTF8
@@ -295,7 +295,7 @@ try {
     } else {
         @'
 <resources>
-    <color name="splashscreen_background">#eaf1fc</color>
+    <color name="splashscreen_background">#0E1612</color>
 </resources>
 '@ | Set-Content -LiteralPath $colorsFile -Encoding UTF8
     }
