@@ -41,6 +41,8 @@ describe("cache serialization and security", () => {
   it("rejects credentials recursively", () => {
     expect(containsCredential({ nested: { refresh_token: "secret" } })).toBe(true);
     expect(containsCredential({ accessToken: "opaque-secret" })).toBe(true);
+    expect(containsCredential({ authToken: "opaque-secret" })).toBe(true);
+    expect(containsCredential({ firebaseToken: "opaque-secret" })).toBe(true);
     expect(containsCredential("Bearer abc123")).toBe(true);
     expect(containsCredential("eyJhbGci.eyJzdWI.signature")).toBe(true);
     expect(containsCredential({ profile: { display_name: "Future" } })).toBe(false);
