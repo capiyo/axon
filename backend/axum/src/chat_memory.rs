@@ -1092,7 +1092,7 @@ impl ChatMemoryStore {
             }
         } else if retryable {
             let delay = 30_u64.saturating_mul(1_u64 << attempts.min(5)).min(900);
-            let next = now + chrono::Duration::seconds(delay as i64);
+            let next = now.clone() + chrono::Duration::seconds(delay as i64);
             doc! {
                 "$set": {
                     "supervisor_intake_status": "retry",
