@@ -2559,15 +2559,17 @@ async fn execute_assigned_run(
     if run.status == SupervisorRunStatus::CollectingChecklists
         && !decisions.iter().any(|decision| decision.role == AssignmentRole::ChecklistWriter)
     {
-        // No checklist writer was assignable. Geometry is still complete, so
-        // allow the autonomous planner to prepare a graph; the two-supervisor
-        // gate later decides whether specialist work may proceed.
-        run.status = SupervisorRunStatus::Discussing;
+        // The registry has no eligible planner assignment. Geometry is still
+        // checkpointed, but no supervisor or specialist is fabricated.
+        run.status = SupervisorRunStatus::NeedsHuman;
+        run.needs_human_report = Some(
+            "Qoin geometry and memory retrieval completed, but no approved planner model is currently eligible. The run is blocked before planning or specialist execution.".to_owned()
+        );
         run = persist_run(
             state,
             &user,
             run,
-            "supervisor_run.planning_started_without_checklist_assignment",
+            "supervisor_run.planner_unavailable",
         ).await?;
     }
 
