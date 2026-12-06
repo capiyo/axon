@@ -46,10 +46,11 @@ impl ModelAssigner for DeterministicModelAssigner {
 
 fn level_counts(level: &TaskLevel) -> (usize, usize, usize) {
     match level {
-        // Every Future task receives two independent supervisor agents. Quick
-        // tasks keep one writer and one worker; Important tasks retain two of
-        // each execution role.
-        TaskLevel::Quick => (0, 1, 2),
+        // Every Future task, including Quick, must have a planner, a
+        // specialist and two independent supervisors before execution.
+        // Higher levels add a second planner and specialist, never remove
+        // the mandatory geometry-first contract and review stages.
+        TaskLevel::Quick => (1, 1, 2),
         TaskLevel::Normal => (1, 1, 2),
         TaskLevel::Important => (2, 2, 2),
     }
@@ -799,8 +800,8 @@ mod specialist_assignment_tests {
         );
     }
     #[test]
-    fn quick_level_skips_planner_but_keeps_one_worker_and_two_supervisors() {
-        assert_eq!(level_counts(&TaskLevel::Quick), (0, 1, 2));
+    fn quick_level_keeps_planner_worker_and_two_supervisors() {
+        assert_eq!(level_counts(&TaskLevel::Quick), (1, 1, 2));
         assert_eq!(level_counts(&TaskLevel::Normal), (1, 1, 2));
         assert_eq!(level_counts(&TaskLevel::Important), (2, 2, 2));
     }
