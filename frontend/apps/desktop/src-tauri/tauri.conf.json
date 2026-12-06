@@ -28,7 +28,7 @@
     "active": true,
     "targets": "all",
     "icon": [
-      "icons/funspot-app-icon.png"
+      "icons/icon.png"
     ]
   }
 }
