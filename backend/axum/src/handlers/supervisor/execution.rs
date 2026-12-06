@@ -2186,10 +2186,25 @@ async fn execute_specialist_workers_fenced(
                     "Fenced MongoDB artifact persistence is unavailable; specialist output was not accepted.",
                 )
             })?;
-            let persisted_artifact_id = artifact_repository
+            let artifact_audit = AuditEvent::attributed(
+                format!("model:{}", model.id),
+                Some(run.workspace_id),
+                "supervisor.specialist_deliverable_saved",
+                "artifact",
+                artifact.id.to_string(),
+                serde_json::json!({
+                    "run_id": run.id,
+                    "node_id": planned.id,
+                    "model_id": model.id,
+                    "provider_id": provider.id,
+                    "attempt_number": artifact.attempt_number
+                }),
+            );
+            let (persisted_artifact_id, persisted_audit) = artifact_repository
                 .persist_supervisor_artifact_fenced(
                     artifact.clone(),
                     fencing_token,
+                    artifact_audit,
                 )
                 .await
                 .map_err(|cause| {
@@ -2225,6 +2240,9 @@ async fn execute_specialist_workers_fenced(
                     ))?
             };
             state.artifacts.write().await.insert(artifact.id, artifact.clone());
+            if let Some(event) = persisted_audit {
+                state.audit.write().await.restore(vec![event]);
+            }
 
             if let Some(stored_node) = graph.nodes.get_mut(&planned.id) {
                 stored_node.implemented_contract_items = payload.implemented_contract_items;
