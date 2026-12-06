@@ -134,26 +134,28 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
     };
     const replayHistory = async () => {
+      let replayCursor = lastSequence;
       try {
         // The durable cursor is workspace-global, so a reconnect can recover
         // execution events from every Session without skipping another chat's sequence.
         for (let page = 0; page < 10; page += 1) {
           const result = await api<{
             events: Array<{ sequence?: number }>;
-          }>(`/api/v1/workspaces/${workspaceId}/realtime/events?after=${lastSequence}&limit=500`);
+          }>(`/api/v1/workspaces/${workspaceId}/realtime/events?after=${replayCursor}&limit=500`);
           if (result.events.length === 0) break;
           const nextSequence = result.events.reduce(
             (maximum, item) => Math.max(maximum, item.sequence ?? 0),
-            lastSequence,
+            replayCursor,
           );
-          if (nextSequence <= lastSequence) break;
-          lastSequence = nextSequence;
+          if (nextSequence <= replayCursor) break;
+          replayCursor = nextSequence;
           if (result.events.length < 500) break;
         }
       } catch {
         // Persisted chat/run endpoints remain the source of truth if replay
         // temporarily fails; the next reconnect retries from the last cursor.
       }
+      lastSequence = Math.max(lastSequence, replayCursor);
       invalidateWorkspace();
     };
     const connect = async () => {
