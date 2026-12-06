@@ -1118,7 +1118,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               </div>
               <p className="muted">Qoin's market vector remains a separate financial signal used when indexing market decisions. Agent handover and chat-history retrieval use embeddings generated from the actual session prompt, so market vectors never enter the memory embedding pipeline.</p>
               <div className="qoin-bridge-controls">
-                <label>Market symbol<input value={qoinSymbol} onChange={event => { setQoinSymbol(event.target.value.toUpperCase()); setQoinVector(null); setHandover(null); setProgressiveContext(null); setSessionContext(null); }} maxLength={32} placeholder="BTCUSDT" /></label>
+                <label>Market symbol<input value={qoinSymbol} onChange={event => { setQoinSymbol(event.target.value.toUpperCase());  setHandover(null); setProgressiveContext(null); setSessionContext(null); }} maxLength={32} placeholder="BTCUSDT" /></label>
                 <button type="button" disabled={busy || !qoinSymbol.trim()} onClick={() => void loadQoinVector()}>{busy ? "Loading…" : "Load latest Qoin vector"}</button>
               </div>
               {qoinNotice && <p className="qoin-notice" role="status">{qoinNotice}</p>}
