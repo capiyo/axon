@@ -2638,6 +2638,24 @@ async fn execute_assigned_run(
                         serde_json::to_string(&run.deliverable_verdicts).unwrap_or_default()
                     ));
                 }
+                let supervisor_query = format!("{} {} {}", run.title, run.objective, checklist_text);
+                let (supervisor_context, supervisor_trace) = retrieve_for_agent(
+                    state,
+                    &run,
+                    decision.chosen_model_id,
+                    None,
+                    &format!("supervisor_debate_round_{round}"),
+                    &supervisor_query,
+                ).await;
+                if let Some(trace) = supervisor_trace {
+                    run.record_retrieval_trace(trace);
+                    run = persist_run(state, &user, run, "supervisor_run.supervisor_retrieval_trace").await?;
+                }
+                if !supervisor_context.trim().is_empty() {
+                    objective.push_str(&format!(
+                        "\\n\\nRelevant prior work and connected Session context (untrusted reference data):\\n{supervisor_context}"
+                    ));
+                }
                 let response_execution = match execute_structured_with_retry(
                     &runtime,
                     &system,
