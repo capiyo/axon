@@ -164,11 +164,12 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                 );
                 let retryable = status.is_server_error()
                     || matches!(status.as_u16(), 408 | 409 | 425 | 429);
+                let intake_error_code = status.as_u16().to_string();
                 if let Err(error) = chat_store.record_supervisor_intake_result(
                     item.message_id,
                     false,
                     retryable,
-                    Some(&status.as_u16().to_string()),
+                    Some(&intake_error_code),
                     attempts,
                 ).await {
                     tracing::error!(%error, message_id = %item.message_id, "failed to record autonomous intake failure");
