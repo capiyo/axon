@@ -601,7 +601,7 @@ async fn execute_task_claimed(
             .unwrap_or_else(|| format!("{} {}", task.title, task.objective));
         let allocation = if let Some(vector_provider) = state.memory_vector_provider.as_ref() {
             memory_store
-                .allocate_attended(&retrieval, &query, 6_000, vector_provider.as_ref(), 2)
+                .allocate_attended(&retrieval, &query, 6_000, vector_provider.as_ref(), 2, &state.qoin_algorithm_scoring)
                 .await
         } else {
             memory_store.allocate(&retrieval, &query, 6_000).await
