@@ -104,7 +104,8 @@ async fn list_events(
         tracing::error!(%error, %workspace_id, "durable Session event history query failed");
         (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"Session event history could not be loaded."})))
     })?;
-    Ok(Json(json!({"events":events,"count":events.len()})))
+    let count = events.len();
+    Ok(Json(json!({"events":events,"count":count})))
 }
 
 async fn create_ticket(
