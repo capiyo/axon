@@ -619,7 +619,7 @@ async fn execute_discussion_stage(
             "planner",
             "planning_prompt",
             None,
-            format!("Planning request:\n{}\n\nThe prompt includes the completed Qoin geometry retrieval, relevant permitted memory and verified model capabilities.", truncate(&run.objective, 2_000)),
+            format!("Agent prompt (bounded display):\n{}", truncate(&prompt, 6_000)),
         ).await;
         let planner_execution = match execute_structured_with_retry(
             &runtime,
@@ -827,7 +827,7 @@ async fn execute_discussion_stage(
                     "supervisor",
                     &format!("planning_prompt_round_{round}_{supervisor_id}"),
                     None,
-                    format!("Planning supervisor review — round {round}. Assess the proposed task graph against the original objective, geometry memories, privacy rules and executable acceptance criteria."),
+                    format!("Agent prompt — planning debate round {round}:\n{}", truncate(&prompt, 6_000)),
                 ).await;
                 let execution = match execute_structured_with_retry(
                     &runtime,
@@ -1924,12 +1924,7 @@ async fn execute_specialist_workers_fenced(
                 role,
                 &format!("task_prompt_repair_{}", run.repair_rounds_used),
                 Some(planned.id),
-                format!(
-                    "Assigned task: {}\nDeliverable: {}\nAcceptance criteria:\n{}",
-                    truncate(&planned.objective, 1_500),
-                    planned.deliverable.as_ref().map(|item| item.summary.as_str()).unwrap_or("Complete the assigned task objective."),
-                    planned.deliverable.as_ref().map(|item| item.acceptance_criteria.join("\n")).unwrap_or_default(),
-                ),
+                format!("Agent prompt (bounded display):\n{}", truncate(&prompt, 6_000)),
             ).await;
             let worker_execution = match execute_structured_with_retry(
                 &runtime,
@@ -2312,7 +2307,7 @@ async fn execute_independent_deliverable_check(
         "checker",
         &format!("verification_prompt_round_{}", run.repair_rounds_used),
         None,
-        format!("Independent verification: compare each persisted deliverable with every acceptance criterion and require concrete artifact evidence. Missing evidence must fail closed."),
+        format!("Agent prompt (bounded display):\n{}", truncate(&prompt, 6_000)),
     ).await;
     let execution = match execute_structured_with_retry(
         &runtime, system, &prompt,
@@ -3074,7 +3069,7 @@ async fn execute_assigned_run(
                     "supervisor",
                     &format!("final_review_prompt_round_{round}_{supervisor_id}"),
                     None,
-                    format!("Final acceptance review — round {round}. Inspect verified deliverables, deterministic checks, repair history and the approved execution contract before voting."),
+                    format!("Agent prompt — final acceptance round {round}:\n{}", truncate(&objective, 6_000)),
                 ).await;
                 let response_execution = match execute_structured_with_retry(
                     &runtime,
