@@ -3238,7 +3238,7 @@ pub async fn resume_pending_runs(state: AppState) {
         .values()
         .filter(|run| {
             run.created_by != Uuid::nil()
-                && run.assignment_level.is_some()
+                && (run.assignment_level.is_some() || run.source_message_id.is_some())
                 && !matches!(
                     &run.status,
                     SupervisorRunStatus::Accepted | SupervisorRunStatus::Failed | SupervisorRunStatus::NeedsHuman
