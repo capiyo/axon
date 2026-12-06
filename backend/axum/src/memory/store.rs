@@ -1988,7 +1988,7 @@ impl MongoMemoryRepository {
                     outcome,
                     dependency_links: None,
                     source_reliability: None,
-                    importance: Some(record.confidence),
+                    importance: None,
                     message_role: None,
                 },
                 &scoring_config,
