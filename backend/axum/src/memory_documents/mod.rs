@@ -175,6 +175,10 @@ pub enum MemoryDocumentError {
     VersionConflict,
     #[error("workspace document enumeration is not supported by this repository")]
     ListingUnavailable,
+    #[error("fenced memory-document writes require MongoDB replica-set transactions")]
+    FencingUnavailable,
+    #[error("memory-document write rejected because the supervisor fencing token is stale")]
+    StaleFencingToken,
 }
 
 #[async_trait]
@@ -182,6 +186,17 @@ pub trait MemoryDocumentRepository: Send + Sync {
     /// Insert an immutable version. Replaying the same version and hash is
     /// idempotent; attempting to reuse a version with different content fails.
     async fn put_version(&self, document: MemoryDocument) -> Result<(), MemoryDocumentError>;
+
+    /// Insert a task-shared deliverable only while its supervisor run lease is
+    /// current. Implementations without transactional fencing fail closed.
+    async fn put_version_fenced(
+        &self,
+        _document: MemoryDocument,
+        _run_id: Uuid,
+        _fencing_token: u64,
+    ) -> Result<(), MemoryDocumentError> {
+        Err(MemoryDocumentError::FencingUnavailable)
+    }
 
     async fn get_version(
         &self,
@@ -268,6 +283,60 @@ impl MongoMemoryDocumentRepository {
 
     /// Reuse the process-wide MongoDB connection so backend repositories share
     /// one pool, one health check, and one database configuration.
+    /// Write a versioned memory document in the same transaction as a
+    /// conditional update to the task graph's lease-fence document.
+    pub async fn put_version_fenced(
+        &self,
+        document: MemoryDocument,
+        run_id: Uuid,
+        fencing_token: u64,
+    ) -> Result<(), MemoryDocumentError> {
+        document.validate()?;
+        if !self._backend.transactions_supported() {
+            return Err(MemoryDocumentError::FencingUnavailable);
+        }
+        let token = i64::try_from(fencing_token).map_err(|_| MemoryDocumentError::InvalidDocument)?;
+        let version = i64::try_from(document.version).map_err(|_| MemoryDocumentError::InvalidDocument)?;
+        let now = Utc::now().to_rfc3339();
+        let mut session = self._backend.client().start_session(None).await?;
+        session.start_transaction(None).await?;
+        let graphs = self._backend.collection::<mongodb::bson::Document>("supervisor_task_graphs");
+        let fence = graphs.update_one_with_session(
+            doc! {
+                "run_id": run_id.to_string(),
+                "fencing_token": token,
+                "lease_expires_at": { "$gt": &now }
+            },
+            doc! { "$inc": { "artifact_write_sequence": 1_i64 } },
+            None,
+            &mut session,
+        ).await?;
+        if fence.matched_count != 1 {
+            let _ = session.abort_transaction().await;
+            return Err(MemoryDocumentError::StaleFencingToken);
+        }
+
+        let filter = doc! {
+            "memory_id": document.memory_id.to_string(),
+            "version": version
+        };
+        if let Some(existing) = self.collection.find_one_with_session(
+            filter.clone(), None, &mut session,
+        ).await? {
+            if existing == document {
+                session.commit_transaction().await?;
+                return Ok(());
+            }
+            let _ = session.abort_transaction().await;
+            return Err(MemoryDocumentError::VersionConflict);
+        }
+        self.collection.insert_one_with_session(
+            document, None, &mut session,
+        ).await?;
+        session.commit_transaction().await?;
+        Ok(())
+    }
+
     pub async fn from_backend(
         backend: MongoBackend,
         collection_name: &str,
@@ -325,6 +394,15 @@ impl MemoryDocumentRepository for MongoMemoryDocumentRepository {
                 Err(MemoryDocumentError::Mongo(error))
             }
         }
+    }
+
+    async fn put_version_fenced(
+        &self,
+        document: MemoryDocument,
+        run_id: Uuid,
+        fencing_token: u64,
+    ) -> Result<(), MemoryDocumentError> {
+        MongoMemoryDocumentRepository::put_version_fenced(self, document, run_id, fencing_token).await
     }
 
     async fn get_version(
