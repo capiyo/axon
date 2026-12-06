@@ -896,6 +896,15 @@ fn build_graph(
         })
         .collect::<Vec<_>>();
 
+    // The persisted edge map is undirected, but per-node top-K truncation
+    // makes the candidate adjacency lists asymmetric. Build components from
+    // the final edge set so cluster membership matches the graph we persist.
+    let mut adjacency = vec![Vec::<usize>::new(); chat_ids.len()];
+    for (source, target) in edge_map.keys() {
+        adjacency[*source].push(*target);
+        adjacency[*target].push(*source);
+    }
+
     let mut visited = vec![false; chat_ids.len()];
     let mut components = Vec::new();
     for start in 0..chat_ids.len() {
@@ -907,7 +916,7 @@ fn build_graph(
         visited[start] = true;
         while let Some(node) = queue.pop_front() {
             component.push(node);
-            for (neighbor, _) in &candidates[node] {
+            for neighbor in &adjacency[node] {
                 if !visited[*neighbor] {
                     visited[*neighbor] = true;
                     queue.push_back(*neighbor);
