@@ -48,11 +48,23 @@ export function serializePersistedClient(client: PersistedClient): string {
 }
 
 export function deserializePersistedClient(value: string): PersistedClient {
-  return JSON.parse(value, (_key, item: unknown) => {
+  const undefinedSentinel = {};
+  const parsed: unknown = JSON.parse(value, (_key, item: unknown) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return item;
     const tagged = item as Record<string, unknown>;
     if (tagged[TYPE_TAG] === "Date" && typeof tagged.value === "string") return new Date(tagged.value);
-    if (tagged[TYPE_TAG] === "Undefined") return undefined;
+    // Returning undefined from JSON.parse's reviver deletes the object key.
+    // Restore a sentinel first, then assign an explicit undefined value below.
+    if (tagged[TYPE_TAG] === "Undefined") return undefinedSentinel;
     return item;
-  }) as PersistedClient;
+  });
+  const restore = (item: unknown): unknown => {
+    if (item === undefinedSentinel) return undefined;
+    if (!item || typeof item !== "object" || item instanceof Date) return item;
+    if (Array.isArray(item)) return item.map(restore);
+    const record = item as Record<string, unknown>;
+    for (const key of Object.keys(record)) record[key] = restore(record[key]);
+    return record;
+  };
+  return restore(parsed) as PersistedClient;
 }
