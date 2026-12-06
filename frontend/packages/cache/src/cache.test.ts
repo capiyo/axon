@@ -14,6 +14,15 @@ describe("Future canonical query keys", () => {
     expect(merged).toEqual([{ id: "a", value: 3 }, { id: "b", value: 2 }]);
   });
 
+  it("enriches cached rows when the server returns partial fields", () => {
+    const merged = mergeById(
+      [{ id: "a", name: "Agent A", avatar: "avatar.png", status: "ready" }],
+      [{ id: "a", status: "busy" }],
+      row => row.id,
+    );
+    expect(merged).toEqual([{ id: "a", name: "Agent A", avatar: "avatar.png", status: "busy" }]);
+  });
+
   it("caps recent message-like lists", () => {
     expect(capRecent(Array.from({ length: 80 }, (_, id) => id))).toHaveLength(50);
     expect(capRecent([1, 2, 3], 2)).toEqual([2, 3]);
