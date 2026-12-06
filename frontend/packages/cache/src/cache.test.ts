@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { queryKeys, mergeById, capRecent } from "./queryKeys";
-import { containsCredential, futureDehydrateOptions } from "./queryClient";
+import { containsCredential, futureDehydrateOptions, clearPrivateCache } from "./queryClient";
+import { QueryClient } from "@tanstack/react-query";
 import { compactPersistedClient, deserializePersistedClient, serializePersistedClient } from "./serialization";
 
 describe("Future canonical query keys", () => {
@@ -21,6 +22,16 @@ describe("Future canonical query keys", () => {
       row => row.id,
     );
     expect(merged).toEqual([{ id: "a", name: "Agent A", avatar: "avatar.png", status: "busy" }]);
+  });
+
+  it("clears private memory and encrypted persistence at account boundaries", async () => {
+    const client = new QueryClient();
+    client.setQueryData(queryKeys.profile("u1"), { displayName: "Private user" });
+    client.setQueryData(queryKeys.chats("u1", "w1"), [{ id: "c1" }]);
+    let removed = 0;
+    await clearPrivateCache(client, { removeClient: () => { removed += 1; } }, false);
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+    expect(removed).toBe(1);
   });
 
   it("caps recent message-like lists", () => {
