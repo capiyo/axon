@@ -9,10 +9,12 @@ const PERSISTED_DOMAINS = new Set([
   "qoinVector", "qoinMemory", "qoinRetrievalTrace", "qoinIndexStatus",
 ]);
 
-const SECRET_FIELD = /^(authorization|proxy-authorization|access_token|refresh_token|id_token|token|password|passwd|secret|client_secret|api_key|private_key|cookie|set-cookie|credential|credentials|session_token)$/i;
+const SECRET_FIELD = /^(authorization|authorizationheader|authheader|proxy-authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|secret|client[_-]?secret|api[_-]?key|private[_-]?key|cookie|set-cookie|credential|credentials|session[_-]?token|bearer|jwt)$/i;
+const CREDENTIAL_STRING = /^(?:Bearer\\s+\\S+|eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]{20,})$/i;
 
 export function containsCredential(value: unknown, depth = 0): boolean {
   if (depth > 16) return true;
+  if (typeof value === "string") return CREDENTIAL_STRING.test(value);
   if (value === null || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(item => containsCredential(item, depth + 1));
   return Object.entries(value as Record<string, unknown>).some(([key, child]) => SECRET_FIELD.test(key) || containsCredential(child, depth + 1));
