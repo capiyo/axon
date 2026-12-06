@@ -824,7 +824,13 @@ async fn execute_discussion_stage(
                 specialist_role_label(node.specialist_role),
                 &proposal_stage,
                 Some(node.id),
-                proposal_text,
+                proposal_text.clone(),
+            ).await;
+            index_provisional_run_memory(
+                state,
+                &run,
+                Uuid::new_v5(&run.id, format!("discussion-round-{round}-{}", node.id).as_bytes()),
+                format!("Specialist discussion proposal for {}: {}", specialist_role_label(node.specialist_role), proposal_text),
             ).await;
             run = persist_run(state, user, run, "supervisor_run.discussion_proposal").await?;
             if run.status != SupervisorRunStatus::Discussing {
@@ -1146,11 +1152,98 @@ async fn post_agent_message(
         node_id: node_id.map(|id| id.to_string()),
         run_id: run.id.to_string(),
     };
-    if let Err(error) = chat_store
+    match chat_store
         .append_agent_message(run.workspace_id, chat_id, run.created_by, author, content)
         .await
     {
-        tracing::warn!(error = %error, run_id = %run.id, stage, "agent session message could not be stored");
+        Ok(Some(message)) => {
+            // Make the just-posted agent turn available to the next specialist
+            // immediately; the periodic backfill remains the recovery path.
+            if let (Some(memory_store), Some(provider)) = (
+                state.memory_store.as_ref(),
+                state.memory_vector_provider.as_deref(),
+            ) {
+                if let Err(error) = memory_store.index_chat_message(
+                    run.workspace_id,
+                    run.created_by,
+                    chat_id,
+                    message.id,
+                    &message.role,
+                    &message.content,
+                    message.created_at,
+                    provider,
+                ).await {
+                    tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message vector indexing failed; backfill will retry");
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%error, run_id = %run.id, stage, "agent session message could not be stored"),
+    }
+}
+
+/// Persist and immediately Qoin-index run-local evidence as provisional memory.
+/// The record is scoped to the initiating Session and owner; it is not accepted
+/// workspace memory and cannot leak into another user's or Session's retrieval.
+async fn index_provisional_run_memory(
+    state: &AppState,
+    run: &SupervisorRun,
+    source_id: Uuid,
+    content: String,
+) {
+    let (Some(chat_id), Some(chat_store)) = (run.source_chat_id, state.chat_memory.as_ref()) else {
+        return;
+    };
+    let Some(item) = (match chat_store.enqueue_supervisor_memory_item(
+        crate::chat_memory::SupervisorMemoryItemInput {
+            workspace_id: run.workspace_id,
+            owner_id: run.created_by,
+            chat_id,
+            run_id: run.id,
+            source_id,
+            source_kind: "supervisor_provisional".to_owned(),
+            content,
+        },
+    ).await {
+        Ok(item) => item,
+        Err(error) => {
+            tracing::warn!(%error, run_id = %run.id, "provisional run memory could not be queued");
+            return;
+        }
+    }) else {
+        return;
+    };
+    let (Some(memory_store), Some(provider)) = (
+        state.memory_store.as_ref(),
+        state.memory_vector_provider.as_deref(),
+    ) else {
+        return;
+    };
+    let status = match memory_store.index_chat_message(
+        item.workspace_id,
+        item.owner_id,
+        item.chat_id,
+        item.id,
+        &item.source_kind,
+        &item.content,
+        item.created_at.clone(),
+        provider,
+    ).await {
+        Ok(()) => "indexed",
+        Err(error) => {
+            tracing::warn!(%error, run_id = %run.id, item_id = %item.id, "provisional run memory vector indexing failed; backfill will retry");
+            "failed"
+        }
+    };
+    if let Err(error) = chat_store.set_supervisor_memory_index_status(
+        item.workspace_id,
+        item.chat_id,
+        item.owner_id,
+        item.run_id,
+        item.id,
+        status,
+    ).await {
+        tracing::warn!(%error, run_id = %run.id, item_id = %item.id, "provisional run memory index status could not be persisted");
     }
 }
 
@@ -1632,11 +1725,24 @@ async fn execute_specialist_workers_fenced(
                 .unwrap_or(planned.key.as_str())
                 .to_owned();
             let session_text = format!("Deliverable '{deliverable_key}' submitted for independent review.\n\n{}", payload.summary);
+            let provisional_deliverable = format!(
+                "Provisional specialist deliverable: {}\nRole: {}\nSummary: {}\n\n{}",
+                deliverable_key,
+                role,
+                payload.summary,
+                artifact.content,
+            );
             run.submit_worker_result(WorkerResult {
                 worker_id,
                 summary: payload.summary,
                 artifact_ids: vec![artifact.id.to_string()],
             }).map_err(supervisor_error)?;
+            index_provisional_run_memory(
+                state,
+                &run,
+                Uuid::new_v5(&run.id, format!("deliverable:{}:repair:{}", planned.id, run.repair_rounds_used).as_bytes()),
+                provisional_deliverable,
+            ).await;
             post_agent_message(
                 state,
                 &run,
