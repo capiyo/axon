@@ -187,6 +187,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [activeTab, setActiveTab] = useState<"chats" | "explore">("chats");
   const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [exploreSort, setExploreSort] = useState<"recent" | "popular" | "discussed">("recent");
@@ -1066,6 +1067,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="Session workspace menu">
           <Pressable style={styles.mobileMenuItem} onPress={() => { setActiveTab("chats"); setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Chats</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setActiveTab("explore"); setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Explore agents</Text></Pressable>
+          <Pressable style={styles.mobileMenuItem} onPress={() => { setAvailableAgentsOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Add agents</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setSelected(null); setActiveTab("chats"); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>All workspaces</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: futureTheme.color.errorText }]}>Sign out</Text></Pressable>
@@ -1087,6 +1089,25 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </Pressable>
           </>
         ) : null}
+        <ProfileModal visible={availableAgentsOpen} onClose={() => setAvailableAgentsOpen(false)}>
+          <View style={styles.screenHeading}>
+            <Pressable onPress={() => setAvailableAgentsOpen(false)}><Text style={styles.back}>← Back</Text></Pressable>
+            <Text style={styles.screenTitle}>Available agents</Text>
+            <Text style={styles.description}>Agents already qualified and available in this workspace. Adding or assigning agents is disabled for now.</Text>
+          </View>
+          <View style={styles.panel}>
+            {agents.length ? agents.map(agent => (
+              <View key={agent.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11 }}>
+                <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{agent.display_name.slice(0, 1).toUpperCase()}</Text></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.rowTitle}>{agent.display_name}</Text>
+                  <Text style={styles.rowMeta}>{agent.provider}</Text>
+                </View>
+                <Text style={[styles.rowMeta, { opacity: 0.55 }]}>Unavailable</Text>
+              </View>
+            )) : <Text style={styles.muted}>No workspace agents are currently registered. The global approved model catalogue is not exposed to this screen yet.</Text>}
+          </View>
+        </ProfileModal>
         <ProfileModal visible={profileOpen} onClose={() => setProfileOpen(false)}>
           {profileContent}
         </ProfileModal>
