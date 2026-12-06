@@ -48,7 +48,7 @@ pub async fn authenticate(
     // WebSocket handshakes cannot attach arbitrary Authorization headers in browsers.
     // Accept only a short-lived, single-use ticket minted by the authenticated HTTP endpoint.
     let path_segments = request.uri().path().split('/').collect::<Vec<_>>();
-    if path_segments.get(3) == Some(&"workspaces") && path_segments.get(5) == Some(&"realtime") {
+    if request.method() == axum::http::Method::GET && path_segments.get(3) == Some(&"workspaces") && path_segments.get(5) == Some(&"realtime") {
         let workspace_id = path_segments.get(4).and_then(|value| Uuid::parse_str(value).ok());
         let ticket = request.uri().query().and_then(|query| query.split('&')
             .find_map(|part| part.strip_prefix("ticket=")));
