@@ -904,7 +904,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 </View>
                 <Text style={styles.fieldLabel}>AGENT NETWORK</Text>
                 <Text style={styles.rowMeta}>Future discovers, qualifies and assigns agents automatically. Manual registration and assignment are disabled.</Text>
-                {agents.map(agent => <View key={agent.id} style={styles.listRow}><Text style={styles.rowTitle}>{agent.display_name}</Text><Text style={styles.rowMeta}>{agent.provider} · registry profile</Text></View>)}
+                {agents.map(agent => <View key={agent.id} style={styles.listRow}><AgentAvatar identity={agent.id} size={34} /><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{agent.display_name}</Text><Text style={styles.rowMeta}>{agent.provider} · registry profile</Text></View></View>)}
                 <Text style={styles.fieldLabel}>PUBLISH TO EXPLORE</Text>
                 {agents.map(agent => <Pressable key={agent.id} onPress={() => setPublishAgentId(agent.id)} style={[styles.agentChoice,publishAgentId===agent.id && styles.agentChoiceActive]}><Text style={styles.rowTitle}>{agent.display_name} · {agent.provider}</Text><Text style={styles.rowMeta}>{publishAgentId===agent.id ? "Selected for publishing" : "Select to publish"}</Text></Pressable>)}
                 <TextInput value={publishCategory} onChangeText={setPublishCategory} placeholder="Category" style={styles.input} maxLength={80}/>
