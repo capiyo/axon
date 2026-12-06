@@ -5,7 +5,7 @@ use crate::mongo_backend::{MongoBackend, MongoBackendError};
 use crate::supervisor::SupervisorRun;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
-use mongodb::{bson::doc, options::IndexOptions, IndexModel};
+use mongodb::{bson::{doc, Bson}, options::IndexOptions, IndexModel};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -320,6 +320,28 @@ struct ChatMessageDocument {
     author: Option<MessageAuthor>,
     #[serde(default)]
     author_key: Option<String>,
+    /// Durable intake outbox state is stored on the originating message itself.
+    /// This closes the crash window between accepting a user message and
+    /// scheduling its autonomous supervisor run.
+    #[serde(default = "default_supervisor_intake_status")]
+    supervisor_intake_status: String,
+    #[serde(default)]
+    supervisor_intake_attempts: u32,
+    #[serde(default)]
+    supervisor_intake_next_attempt_at: Option<String>,
+    #[serde(default)]
+    supervisor_intake_last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PendingSupervisorIntake {
+    pub message_id: Uuid,
+    pub chat_id: Uuid,
+    pub workspace_id: Uuid,
+    pub owner_id: Uuid,
+    pub title: String,
+    pub objective: String,
+    pub attempts: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -344,6 +366,10 @@ const MAX_AGENT_MESSAGE_CHARS: usize = 8_000;
 
 fn default_index_status() -> String {
     "pending".to_owned()
+}
+
+fn default_supervisor_intake_status() -> String {
+    "not_required".to_owned()
 }
 
 fn task_trace_scope_filter(
@@ -968,6 +994,14 @@ impl ChatMemoryStore {
                     index_status: message.index_status.clone(),
                     author: message.author.clone(),
                     author_key: None,
+                    supervisor_intake_status: if message.role == "user" {
+                        "pending".to_owned()
+                    } else {
+                        "not_required".to_owned()
+                    },
+                    supervisor_intake_attempts: 0,
+                    supervisor_intake_next_attempt_at: None,
+                    supervisor_intake_last_error: None,
                 },
             )
             .await?;
@@ -982,6 +1016,103 @@ impl ChatMemoryStore {
             false,
         ).await?;
         Ok(Some(message))
+    }
+
+    /// Return durable user-message intake work that is pending or due for retry.
+    /// The message row itself is the outbox record, so a process crash after
+    /// MongoDB accepts the message cannot lose the autonomous trigger.
+    pub async fn list_pending_supervisor_intakes(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<PendingSupervisorIntake>, ChatMemoryError> {
+        let now = Utc::now().to_rfc3339();
+        let collection = self.backend.collection::<ChatMessageDocument>("chat_messages");
+        let mut cursor = collection.find(
+            doc! {
+                "role": "user",
+                "supervisor_intake_status": { "$in": ["pending", "retry"] },
+                "$or": [
+                    { "supervisor_intake_next_attempt_at": { "$exists": false } },
+                    { "supervisor_intake_next_attempt_at": Bson::Null },
+                    { "supervisor_intake_next_attempt_at": { "$lte": &now } }
+                ]
+            },
+            mongodb::options::FindOptions::builder()
+                .sort(doc! { "created_at": 1, "id": 1 })
+                .limit(Some(limit.clamp(1, 500) as i64))
+                .build(),
+        ).await?;
+        let mut pending = Vec::new();
+        while let Some(message) = cursor.try_next().await? {
+            let (Ok(message_id), Ok(chat_id)) =
+                (Uuid::parse_str(&message.id), Uuid::parse_str(&message.chat_id))
+            else { continue; };
+            let Some(chat) = self.backend.collection::<ChatDocument>("chats")
+                .find_one(doc! { "id": chat_id.to_string(), "archived": false }, None)
+                .await? else { continue; };
+            let (Ok(workspace_id), Ok(owner_id)) =
+                (Uuid::parse_str(&chat.workspace_id), Uuid::parse_str(&chat.owner_id))
+            else { continue; };
+            pending.push(PendingSupervisorIntake {
+                message_id,
+                chat_id,
+                workspace_id,
+                owner_id,
+                title: message.content.lines().next().unwrap_or("New conversation")
+                    .trim().chars().take(160).collect::<String>(),
+                objective: message.content,
+                attempts: message.supervisor_intake_attempts,
+            });
+        }
+        Ok(pending)
+    }
+
+    /// Mark an intake as started or schedule a bounded exponential retry.
+    /// The update is idempotent and scoped to the exact persisted message.
+    pub async fn record_supervisor_intake_result(
+        &self,
+        message_id: Uuid,
+        started: bool,
+        error_code: Option<&str>,
+        attempts: u32,
+    ) -> Result<(), ChatMemoryError> {
+        let now = Utc::now();
+        let mut update = if started {
+            doc! {
+                "$set": {
+                    "supervisor_intake_status": "started",
+                    "supervisor_intake_attempts": i64::from(attempts),
+                    "supervisor_intake_updated_at": now.to_rfc3339()
+                },
+                "$unset": {
+                    "supervisor_intake_next_attempt_at": "",
+                    "supervisor_intake_last_error": ""
+                }
+            }
+        } else {
+            let delay = 30_u64.saturating_mul(1_u64 << attempts.min(5)).min(900);
+            let next = now + chrono::Duration::seconds(delay as i64);
+            doc! {
+                "$set": {
+                    "supervisor_intake_status": "retry",
+                    "supervisor_intake_attempts": i64::from(attempts),
+                    "supervisor_intake_next_attempt_at": next.to_rfc3339(),
+                    "supervisor_intake_last_error": error_code.unwrap_or("unknown")
+                        .chars().take(80).collect::<String>(),
+                    "supervisor_intake_updated_at": now.to_rfc3339()
+                }
+            }
+        };
+        // The message may have been archived after acceptance; its outbox state
+        // still needs updating so the retry does not become permanently stuck.
+        let _ = &mut update;
+        self.backend.update_one(
+            "chat_messages",
+            doc! { "id": message_id.to_string(), "role": "user" },
+            update,
+            false,
+        ).await?;
+        Ok(())
     }
 
     pub async fn set_message_index_status(
