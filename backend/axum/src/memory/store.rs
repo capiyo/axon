@@ -2627,7 +2627,7 @@ mod memory_link_tests {
         let cross_owner = Uuid::new_v4();
         let created_at = Utc::now();
 
-        let result = async {
+        async {
             let same = "same semantic fixture ecommerce catalog";
             memory
                 .index_chat_message(
@@ -2725,7 +2725,6 @@ mod memory_link_tests {
         // The memory store may never create its legacy `entities` collection;
         // MongoDB reports NamespaceNotFound when dropping that empty test DB.
         let _ = backend.database().drop(None).await;
-        result;
     }
 
     #[test]
