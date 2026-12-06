@@ -182,7 +182,7 @@ async fn index_chat_history(
 
 /// Deterministic cost guard: greetings and acknowledgements never start a
 /// supervisor run. Anything else, including very short task requests, does.
-fn is_trivial_message(content: &str) -> bool {
+pub(super) fn is_trivial_message(content: &str) -> bool {
     const TRIVIAL: &[&str] = &[
         "hi",
         "hello",
