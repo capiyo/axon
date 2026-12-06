@@ -1,0 +1,16 @@
+{
+  "name": "@future/cache",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "peerDependencies": {
+    "@tanstack/query-persist-client-core": "^5.66.0",
+    "@tanstack/react-query": "^5.66.0",
+    "@tanstack/react-query-persist-client": "^5.66.0",
+    "expo-crypto": "~14.0.1",
+    "expo-secure-store": "~14.0.1",
+    "react": "^18.3.1",
+    "react-native-mmkv": "2.12.2"
+  }
+}
