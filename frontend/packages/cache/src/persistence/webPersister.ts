@@ -6,6 +6,7 @@ const DB_VERSION = 1;
 const SNAPSHOTS = "snapshots";
 const KEYS = "keys";
 const SNAPSHOT_KEY = "future-query-snapshot-v1";
+const IS_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 let persistenceGeneration = 0;
 
 type EncryptedSnapshot = { iv: Uint8Array; ciphertext: ArrayBuffer };
@@ -32,6 +33,18 @@ function requestValue<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 async function encryptionKey(db: IDBDatabase): Promise<CryptoKey> {
+  if (IS_TAURI) {
+    // The raw key is retrieved from the OS keychain / Credential Manager /
+    // Secret Service and imported as non-extractable for Web Crypto use.
+    const { invoke } = await import("@tauri-apps/api/core");
+    const encoded = await invoke<string>("get_or_create_query_cache_key");
+    if (!/^[0-9a-f]{64}$/i.test(encoded)) throw new Error("The desktop OS keyring returned an invalid cache key");
+    const raw = new Uint8Array(32);
+    for (let index = 0; index < raw.length; index += 1) {
+      raw[index] = Number.parseInt(encoded.slice(index * 2, index * 2 + 2), 16);
+    }
+    return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  }
   const read = () => requestValue(db.transaction(KEYS, "readonly").objectStore(KEYS).get(SNAPSHOT_KEY)) as Promise<CryptoKey | undefined>;
   const existing = await read();
   if (existing) return existing;
@@ -56,10 +69,10 @@ async function encryptionKey(db: IDBDatabase): Promise<CryptoKey> {
 async function readClient(): Promise<PersistedClient | undefined> {
   const db = await openDb();
   try {
-    const [stored, key] = await Promise.all([
-      requestValue(db.transaction(SNAPSHOTS, "readonly").objectStore(SNAPSHOTS).get(SNAPSHOT_KEY)) as Promise<EncryptedSnapshot | string | undefined>,
-      requestValue(db.transaction(KEYS, "readonly").objectStore(KEYS).get(SNAPSHOT_KEY)) as Promise<CryptoKey | undefined>,
-    ]);
+    const stored = await requestValue(db.transaction(SNAPSHOTS, "readonly").objectStore(SNAPSHOTS).get(SNAPSHOT_KEY)) as EncryptedSnapshot | string | undefined;
+    const key = IS_TAURI
+      ? await encryptionKey(db)
+      : await requestValue(db.transaction(KEYS, "readonly").objectStore(KEYS).get(SNAPSHOT_KEY)) as CryptoKey | undefined;
     if (typeof stored === "string" || (stored && !key)) {
       await removeSnapshot(db);
       return undefined;
@@ -106,14 +119,12 @@ async function writeClient(client: PersistedClient): Promise<void> {
   } finally { db.close(); }
 }
 
-/** Tauri currently has no configured OS-keychain plugin: use memory-only storage there. */
-const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/** Keep the last in-process snapshot only when secure storage is unavailable. */
 let memoryFallback: PersistedClient | undefined;
 
 export const webQueryPersister: Persister = {
   persistClient: async client => {
     const compacted = compactPersistedClient(client);
-    if (isTauri) { memoryFallback = compacted; return; }
     try {
       await writeClient(compacted);
       memoryFallback = undefined;
@@ -123,14 +134,11 @@ export const webQueryPersister: Persister = {
     }
   },
   restoreClient: async () => {
-    if (isTauri) return memoryFallback;
     try { return await readClient() ?? memoryFallback; }
     catch { return memoryFallback; }
   },
   removeClient: async () => {
     memoryFallback = undefined;
-    if (!isTauri) {
-      try { await removeSnapshot(); } catch { /* secure-store failure remains memory-only */ }
-    }
+    try { await removeSnapshot(); } catch { /* secure-store failure remains memory-only */ }
   },
 };
