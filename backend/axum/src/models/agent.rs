@@ -10,6 +10,9 @@ pub struct Agent {
     pub created_by_user_id: Option<Uuid>,
     pub display_name: String,
     pub provider: String,
+    /// Real profile image supplied by the discovered agent registry, when available.
+    #[serde(default)]
+    pub avatar_url: Option<String>,
     pub connection_mode: ConnectionMode,
     pub created_at: DateTime<Utc>,
     /// Stable external provider id from providers.json (never a credential).
