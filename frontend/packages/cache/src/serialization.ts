@@ -12,6 +12,21 @@ const priorities: Record<string, number> = {
   exploreComments: 60, moderationReports: 40, qoinMemory: 75, qoinRetrievalTrace: 50, qoinIndexStatus: 45,
 };
 
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x7f) bytes += 1;
+    else if (code <= 0x7ff) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) { bytes += 4; index += 1; }
+      else bytes += 3;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
 function bound(value: unknown, field = "", depth = 0): unknown {
   if (depth > 16) return null;
   if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return undefined;
@@ -45,7 +60,7 @@ export function compactPersistedClient(client: PersistedClient): PersistedClient
   const ranked = client.clientState.queries.map((query, index) => {
     const domain = String(query.queryKey[0] ?? "");
     const next = { ...query, state: { ...query.state, data: bound(query.state.data, domain) } };
-    return { index, query: next, priority: priorities[domain] ?? 10, updatedAt: query.state.dataUpdatedAt ?? 0, size: JSON.stringify(next).length * 3 };
+    return { index, query: next, priority: priorities[domain] ?? 10, updatedAt: query.state.dataUpdatedAt ?? 0, size: utf8ByteLength(JSON.stringify(next)) };
   }).sort((a, b) => b.priority - a.priority || b.updatedAt - a.updatedAt);
   const keep = new Set<number>();
   let bytes = 0;
