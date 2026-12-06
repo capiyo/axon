@@ -1,4 +1,5 @@
 import type { Chat } from "../../../packages/contracts/src";
+import AgentAvatar from "./AgentAvatar";
 import { Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
 
 interface ChatCardStyles {
@@ -38,7 +39,7 @@ export default function ChatCard({ chat, linkedTaskCount, progress, styles, onOp
     <View style={styles.chatCardMobile}>
       <Pressable onPress={onOpen}>
         <View style={styles.chatCardMobileHeader}>
-          <View style={styles.chatCardMobileAvatar}><Text style={styles.chatCardMobileAvatarText}>{(last?.answered_by || chat.title || "A").slice(0, 1).toUpperCase()}</Text></View>
+          <AgentAvatar identity={last?.answered_by || chat.id || chat.title} size={38} />
           <View style={{ flex: 1 }}><Text style={styles.chatCardMobileTitle}>{chat.title}</Text><Text style={styles.chatCardMobileAgent}>{last?.answered_by || "Session"}</Text></View>
           <Text style={styles.chatCardMobileTime}>{new Date(chat.updated_at).toLocaleString()}</Text>
         </View>
