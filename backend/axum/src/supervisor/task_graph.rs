@@ -187,8 +187,16 @@ pub struct PlannerTaskNode {
     pub min_context_tokens: Option<u32>,
     #[serde(default)]
     pub privacy: TaskPrivacy,
+    /// Optional planner recommendation (registry model name). The router
+    /// honors it only when the model passes every eligibility check.
+    #[serde(default)]
+    pub recommended_model: Option<String>,
     #[serde(default)]
     pub dependencies: BTreeSet<Uuid>,
+    /// Dependencies that only order execution. Every other dependency is
+    /// consumed: the upstream deliverable is injected into this node's prompt.
+    #[serde(default)]
+    pub ordering_only: BTreeSet<Uuid>,
 }
 
 impl PlannerTaskNode {
@@ -203,7 +211,9 @@ impl PlannerTaskNode {
             required_skills: Vec::new(),
             min_context_tokens: None,
             privacy: TaskPrivacy::Private,
+            recommended_model: None,
             dependencies: BTreeSet::new(),
+            ordering_only: BTreeSet::new(),
         }
     }
 }

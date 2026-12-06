@@ -18,7 +18,7 @@ import { apiErrorFromResponse, normalizeClientError, reportClientError } from ".
 import type {
   Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage,
   ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, AgentSessionMemoryContext,
-  QoinMemoryIndexReceipt, ChatGeometrySnapshot, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage
+  QoinMemoryIndexReceipt, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage
 } from "../../../../packages/contracts/src";
 
 
@@ -104,7 +104,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [chats, setChats] = useState<Chat[]>([]);
-  const [chatGeometry, setChatGeometry] = useState<ChatGeometrySnapshot | null>(null);
   const [activeView, setActiveView] = useState<"chats" | "explore">("chats");
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -205,10 +204,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setHandoverAgentId(current => agentItems.some(agent => agent.id === current) ? current : agentItems[0]?.id ?? "");
   }
 
-  async function refreshChatGeometry(workspaceId: string) {
-    const snapshot = await api<ChatGeometrySnapshot>(`/api/v1/workspaces/${workspaceId}/chats/geometry`);
-    setChatGeometry(snapshot);
-  }
 
   async function refreshNotifications() {
     const page = await api<NotificationPage>("/api/v1/notifications?limit=30&offset=0");
@@ -425,8 +420,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   useEffect(() => {
     if (selected) {
-      setChatGeometry(null);
-      void refreshChatGeometry(selected.id).catch(cause => setError(cause instanceof Error ? cause.message : "Could not load chat geometry."));
       setQoinVector(null);
       setHandover(null);
       setProgressiveContext(null);
@@ -462,10 +455,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     const poll = window.setInterval(() => {
       void refreshSession().catch(cause => setError(cause instanceof Error ? cause.message : "Could not refresh session."));
     }, 5_000);
-    const geometryPoll = window.setInterval(() => {
-      void refreshChatGeometry(workspaceId).catch(() => undefined);
-    }, 30_000);
-    return () => { window.clearInterval(poll); window.clearInterval(geometryPoll); };
+    return () => { window.clearInterval(poll); };
   }, [selected?.id, activeChat]);
 
   async function createChat(event: FormEvent<HTMLFormElement>) {
@@ -989,25 +979,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
                     </section> : null}
-                    <section className="memory-section" aria-label="Centroid-connected chats">
-                      <div className="panel-heading"><div><span className="kicker">CENTROID GEOMETRY</span><h3>Connected conversations</h3></div><span className="count">{chatGeometry?.edges.length ?? 0} LINKS</span></div>
-                      {!chatGeometry || chatGeometry.centroids.length === 0
-                        ? <p className="muted">Centroid geometry is being built from indexed chat messages. Connections appear when semantic vectors are available.</p>
-                        : <>
-                          <p className="muted">{chatGeometry.centroids.length} chat centroids · {chatGeometry.stats?.neural_eligible === true ? "semantic geometry active" : "geometry not yet eligible for semantic links"}</p>
-                          <div className="item-list">
-                            {chatGeometry.edges.filter(edge => edge.source_chat_id === activeChat || edge.target_chat_id === activeChat).sort((left, right) => right.similarity - left.similarity).map(edge => {
-                              const relatedId = edge.source_chat_id === activeChat ? edge.target_chat_id : edge.source_chat_id;
-                              const related = chats.find(chat => chat.id === relatedId);
-                              return <button type="button" className="secondary" key={edge.id} onClick={() => { setActiveChat(relatedId); setMobileConversationOpen(true); }} disabled={!related}>
-                                <span>{related?.title ?? "Related conversation"}</span><small>{(edge.similarity * 100).toFixed(1)}% centroid similarity</small>
-                              </button>;
-                            })}
-                            {!chatGeometry.edges.some(edge => edge.source_chat_id === activeChat || edge.target_chat_id === activeChat) && <p className="muted">No centroid links for this chat yet. New indexed messages are included in the next geometry rebuild.</p>}
-                          </div>
-                        </>}
-                    </section>
-                    <div className="chat-messages">{chatDetail.messages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading"><strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong><small>{message.answered_by ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatDetail.messages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
+                    <div className="chat-messages">{chatDetail.messages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading">{message.author ? <><span className="chat-author-avatar">{message.author.avatar_url ? <img src={message.author.avatar_url} alt="" /> : message.author.display_name.slice(0, 1).toUpperCase()}</span><strong>{message.author.display_name}</strong><span className="chat-author-role">{message.author.role}</span></> : <strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong>}<small>{message.answered_by && !message.author ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatDetail.messages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || busy}>Send prompt</button></form>
                     <div className="memory-section">
                       <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>

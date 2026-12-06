@@ -44,6 +44,42 @@ pub struct Chat {
     pub involved_agents: Vec<String>,
 }
 
+/// Identity of the agent that wrote a session message. Ids are strings so the
+/// stored document and the API share one shape.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MessageAuthor {
+    pub agent_id: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    pub role: String,
+    pub stage: String,
+    #[serde(default)]
+    pub node_id: Option<String>,
+    pub run_id: String,
+}
+
+impl MessageAuthor {
+    /// Idempotency key: one message per (run, node, stage).
+    pub fn key(&self) -> String {
+        format!("{}:{}:{}", self.run_id, self.node_id.as_deref().unwrap_or("-"), self.stage)
+    }
+
+    /// Bound lengths and accept only https avatars, so stored identity can
+    /// never carry markup, scripts or arbitrary schemes into a client.
+    pub fn sanitized(mut self) -> Self {
+        let clip = |value: &str, max: usize| value.trim().chars().take(max).collect::<String>();
+        self.display_name = clip(&self.display_name, 80);
+        self.role = clip(&self.role, 40);
+        self.stage = clip(&self.stage, 60);
+        self.avatar_url = self
+            .avatar_url
+            .map(|url| clip(&url, 500))
+            .filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace));
+        self
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub id: Uuid,
@@ -56,6 +92,8 @@ pub struct ChatMessage {
     pub source_run_id: Option<Uuid>,
     #[serde(default = "default_index_status")]
     pub index_status: String,
+    #[serde(default)]
+    pub author: Option<MessageAuthor>,
 }
 
 /// Private, durable outbox item for indexing supervisor run evidence into the
@@ -273,6 +311,10 @@ struct ChatMessageDocument {
     source_run_id: Option<String>,
     #[serde(default = "default_index_status")]
     index_status: String,
+    #[serde(default)]
+    author: Option<MessageAuthor>,
+    #[serde(default)]
+    author_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -292,6 +334,8 @@ struct MemoryEntryDocument {
 pub struct ChatMemoryStore {
     backend: MongoBackend,
 }
+
+const MAX_AGENT_MESSAGE_CHARS: usize = 8_000;
 
 fn default_index_status() -> String {
     "pending".to_owned()
@@ -350,6 +394,7 @@ fn message_from_document(document: ChatMessageDocument) -> Option<ChatMessage> {
             .source_run_id
             .and_then(|id| Uuid::parse_str(&id).ok()),
         index_status: document.index_status,
+        author: document.author,
     })
 }
 
@@ -859,6 +904,7 @@ impl ChatMemoryStore {
             answered_by: input.answered_by,
             source_run_id: None,
             index_status: default_index_status(),
+            author: None,
         };
         self.backend
             .insert_one(
@@ -872,6 +918,8 @@ impl ChatMemoryStore {
                     answered_by: message.answered_by.clone(),
                     source_run_id: None,
                     index_status: message.index_status.clone(),
+                    author: message.author.clone(),
+                    author_key: None,
                 },
             )
             .await?;
@@ -994,6 +1042,7 @@ impl ChatMemoryStore {
                 answered_by: Some("Future".into()),
                 source_run_id: Some(run_id),
                 index_status: default_index_status(),
+            author: None,
             }));
         }
 
@@ -1007,6 +1056,7 @@ impl ChatMemoryStore {
             answered_by: Some("Future".into()),
             source_run_id: Some(run_id),
             index_status: default_index_status(),
+            author: None,
         };
         self.backend
             .insert_one(
@@ -1020,7 +1070,87 @@ impl ChatMemoryStore {
                     answered_by: message.answered_by.clone(),
                     source_run_id: Some(run_id.to_string()),
                     index_status: message.index_status.clone(),
+                    author: message.author.clone(),
+                    author_key: None,
                 },
+            )
+            .await?;
+        self.backend
+            .update_one(
+                "chats",
+                doc! {
+                    "id": chat_id.to_string(),
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_id": owner_id.to_string(),
+                },
+                doc! {
+                    "$set": { "updated_at": now.to_rfc3339() },
+                    "$inc": { "message_count": 1_i64 },
+                },
+                false,
+            )
+            .await?;
+        Ok(Some(message))
+    }
+
+    /// Post one message authored by a specific agent. Idempotent by
+    /// (run, node, stage): a retry returns Ok(None) instead of duplicating.
+    pub async fn append_agent_message(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        owner_id: Uuid,
+        author: MessageAuthor,
+        content: String,
+    ) -> Result<Option<ChatMessage>, ChatMemoryError> {
+        if self
+            .chat_for_owner(workspace_id, chat_id, owner_id)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let author = author.sanitized();
+        let key = author.key();
+        let existing = self
+            .backend
+            .collection::<ChatMessageDocument>("chat_messages")
+            .find_one(
+                doc! { "chat_id": chat_id.to_string(), "author_key": &key },
+                None,
+            )
+            .await?;
+        if existing.is_some() {
+            return Ok(None);
+        }
+        let now = Utc::now();
+        let message = ChatMessage {
+            id: Uuid::new_v4(),
+            chat_id,
+            role: "assistant".to_owned(),
+            content: content.chars().take(MAX_AGENT_MESSAGE_CHARS).collect(),
+            created_at: now,
+            answered_by: Some(author.display_name.clone()),
+            source_run_id: None,
+            index_status: default_index_status(),
+            author: Some(author.clone()),
+        };
+        self.backend
+            .collection::<ChatMessageDocument>("chat_messages")
+            .insert_one(
+                ChatMessageDocument {
+                    id: message.id.to_string(),
+                    chat_id: chat_id.to_string(),
+                    role: message.role.clone(),
+                    content: message.content.clone(),
+                    created_at: now.to_rfc3339(),
+                    answered_by: message.answered_by.clone(),
+                    source_run_id: None,
+                    index_status: message.index_status.clone(),
+                    author: Some(author),
+                    author_key: Some(key),
+                },
+                None,
             )
             .await?;
         self.backend
@@ -1415,5 +1545,41 @@ mod supervisor_memory_index_tests {
             ..scope
         };
         assert!(!supervisor_memory_item_is_current(&document, &other_owner_scope));
+    }
+}
+
+#[cfg(test)]
+mod message_author_tests {
+    use super::MessageAuthor;
+
+    fn author(avatar: Option<&str>, node: Option<&str>, stage: &str) -> MessageAuthor {
+        MessageAuthor {
+            agent_id: "m1".into(),
+            display_name: "  Backend Agent  ".into(),
+            avatar_url: avatar.map(str::to_owned),
+            role: "backend".into(),
+            stage: stage.into(),
+            node_id: node.map(str::to_owned),
+            run_id: "r1".into(),
+        }
+    }
+
+    #[test]
+    fn key_is_unique_per_run_node_and_stage() {
+        assert_eq!(author(None, Some("n1"), "deliverable").key(), "r1:n1:deliverable");
+        assert_eq!(author(None, None, "debate_round_1_a").key(), "r1:-:debate_round_1_a");
+        assert_ne!(author(None, Some("n1"), "a").key(), author(None, Some("n2"), "a").key());
+    }
+
+    #[test]
+    fn sanitize_trims_clips_and_allows_only_https_avatars() {
+        let ok = author(Some("https://cdn.example.com/a.png"), None, "s").sanitized();
+        assert_eq!(ok.display_name, "Backend Agent");
+        assert_eq!(ok.avatar_url.as_deref(), Some("https://cdn.example.com/a.png"));
+        for bad in ["http://x/a.png", "javascript:alert(1)", "data:image/png;base64,AA", "https://x/a b.png"] {
+            assert_eq!(author(Some(bad), None, "s").sanitized().avatar_url, None, "{bad}");
+        }
+        let long = MessageAuthor { display_name: "x".repeat(500), ..author(None, None, "s") }.sanitized();
+        assert_eq!(long.display_name.chars().count(), 80);
     }
 }

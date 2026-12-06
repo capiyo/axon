@@ -591,6 +591,7 @@ async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() 
             specialist_role: node.specialist_role,
             model_id: *model_id,
             provider_id: Uuid::new_v4(),
+            selection: String::new(),
         }
     }).collect();
 

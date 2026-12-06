@@ -273,6 +273,16 @@ export type Chat = {
   involved_agents?: string[];
 };
 
+export type MessageAuthor = {
+  agent_id: string;
+  display_name: string;
+  avatar_url?: string | null;
+  role: string;
+  stage: string;
+  node_id?: string | null;
+  run_id: string;
+};
+
 export type ChatMessage = {
   id: string;
   chat_id: string;
@@ -281,6 +291,7 @@ export type ChatMessage = {
   created_at: string;
   answered_by: string | null;
   source_run_id?: string | null;
+  author?: MessageAuthor | null;
   index_status: "pending" | "indexed" | "failed";
 };
 

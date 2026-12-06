@@ -477,6 +477,43 @@ pub fn assign_specialist_model(
 }
 
 
+/// Honor a planner's model recommendation for one specialist. The recommended
+/// model is binding only when it is an eligible candidate for this role under
+/// the same registry, privacy, budget and capability checks as the router's
+/// own pick; otherwise None and the caller falls back to the router.
+pub fn assign_recommended_specialist_model(
+    profile: &AssignmentProfile,
+    providers: &[ModelProvider],
+    models: &[ModelRecord],
+    stats: &[ModelStat],
+    specialist_role: crate::task_graph::SpecialistRole,
+    recommended_model_name: &str,
+    forbidden_provider_ids: &BTreeSet<Uuid>,
+) -> Option<Uuid> {
+    let wanted = recommended_model_name.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut specialist_profile = profile.clone();
+    specialist_profile
+        .required_abilities
+        .extend(specialist_role.required_capabilities());
+    candidates(
+        &specialist_profile,
+        providers,
+        models,
+        stats,
+        &profile.level,
+        &AssignmentRole::Worker,
+    )
+    .into_iter()
+    .find(|candidate| {
+        candidate.model.model_name.eq_ignore_ascii_case(wanted)
+            && !forbidden_provider_ids.contains(&candidate.provider.id)
+    })
+    .map(|candidate| candidate.model.id)
+}
+
 /// Select one checker through the registry while excluding the planner and
 /// every reviewed worker model. A different provider is preferred whenever
 /// an eligible independent provider exists; same-provider fallback is allowed
@@ -673,6 +710,38 @@ mod specialist_assignment_tests {
                 model(generic_id, &["text"]),
             ],
         )
+    }
+
+    #[test]
+    fn planner_recommendation_is_binding_only_when_the_model_is_eligible() {
+        let (profile, providers, models) = fixtures();
+        let frontend_name = models[0].model_name.clone();
+        let generic_name = models[1].model_name.clone();
+        let none = BTreeSet::new();
+
+        let honored = assign_recommended_specialist_model(
+            &profile, &providers, &models, &[], SpecialistRole::Frontend, &frontend_name.to_uppercase(), &none,
+        );
+        assert_eq!(honored, Some(models[0].id));
+
+        // The generic model lacks the frontend capability: not eligible.
+        assert_eq!(
+            assign_recommended_specialist_model(&profile, &providers, &models, &[], SpecialistRole::Frontend, &generic_name, &none),
+            None
+        );
+        assert_eq!(
+            assign_recommended_specialist_model(&profile, &providers, &models, &[], SpecialistRole::Frontend, "no-such-model", &none),
+            None
+        );
+        assert_eq!(
+            assign_recommended_specialist_model(&profile, &providers, &models, &[], SpecialistRole::Frontend, "  ", &none),
+            None
+        );
+        let forbidden = BTreeSet::from([providers[0].id]);
+        assert_eq!(
+            assign_recommended_specialist_model(&profile, &providers, &models, &[], SpecialistRole::Frontend, &frontend_name, &forbidden),
+            None
+        );
     }
 
     #[test]

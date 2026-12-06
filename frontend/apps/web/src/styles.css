@@ -818,3 +818,7 @@ body {
     display: none;
   }
 }
+
+.chat-author-avatar { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; overflow: hidden; background: var(--future-color-surface-strong, #2a2f3a); color: var(--future-color-text); font-size: 10px; font-weight: 700; }
+.chat-author-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.chat-author-role { padding: 1px 6px; border-radius: 999px; border: 1px solid var(--future-color-border, #3a4050); font-size: 10px; text-transform: capitalize; }

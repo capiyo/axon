@@ -994,16 +994,18 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     ? agents.find(agent => agent.id === message.answered_by)
                     : undefined;
                   const assistantMessage = message.role !== "user";
-                  const agentLabel = respondingAgent?.display_name ?? "Future";
+                  const author = message.author ?? null;
+                  const agentLabel = author?.display_name ?? respondingAgent?.display_name ?? "Future";
+                  const avatarUri = author?.avatar_url ?? respondingAgent?.avatar_url ?? null;
                   return (
                     <View key={message.id} style={[styles.chatMessageRow, message.role === "user" && styles.chatUserRow]}>
                       {assistantMessage ? (
-                        respondingAgent?.avatar_url
-                          ? <Image source={{ uri: respondingAgent.avatar_url }} style={styles.agentMessageAvatar} />
+                        avatarUri
+                          ? <Image source={{ uri: avatarUri }} style={styles.agentMessageAvatar} />
                           : <View style={styles.agentMessageAvatarFallback}><Text style={styles.agentMessageAvatarText}>{agentLabel.slice(0, 1).toUpperCase()}</Text></View>
                       ) : null}
                       <View style={[styles.messageBubbleMobile, message.role === "user" && styles.userMessageBubble, assistantMessage && styles.agentMessageBubble]}>
-                        {assistantMessage ? <Text style={styles.messageSenderMobile}>{agentLabel}</Text> : null}
+                        {assistantMessage ? <Text style={styles.messageSenderMobile}>{author ? `${agentLabel} · ${author.role}` : agentLabel}</Text> : null}
                         <Text style={styles.messageTextMobile}>{message.content}</Text>
                         <Text style={styles.messageTime}>{new Date(message.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
                       </View>

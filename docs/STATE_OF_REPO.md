@@ -161,3 +161,12 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **WRITTEN + TESTED:** specialist workers now receive the real output of the nodes they depend on, labelled provisional and untrusted (`upstream_deliverables_reference`); greetings and acknowledgements no longer start a supervisor run (`is_trivial_message`); supervisor chat messages are authored "Future".
 - **NOT IMPLEMENTED:** planner-recommended agents, typed dependency edges, mid-run planner routing and change requests, per-agent retrieval and provisional vector tier, retrieval trace, per-agent session messages with avatars, removal of the web geometry panel.
 - **NOT VALIDATED:** no live MongoDB or provider run.
+
+
+## Slice 2 — 2026-12-06 (planner recommendations, agent identity in sessions)
+
+- **TESTED:** `cargo test -p future-api --lib`: 215 passed, 2 failed (the same two pre-existing `quick_level_*` failures). Web `tsc -b` and `vite build` pass; mobile `tsc --noEmit` passes.
+- **WRITTEN + TESTED (unit):** planner may set `recommended_model` per node and `ordering_only` dependencies; the router honors a recommendation only when the model passes the registry eligibility checks (`assign_recommended_specialist_model`), otherwise falls back, and the assignment records `selection`. Planner prompt lists approved model names.
+- **WRITTEN + TESTED (pure logic only):** `MessageAuthor` (idempotency key, https-only avatar, length bounds).
+- **WRITTEN, NOT RUN AGAINST MONGODB:** `append_agent_message` and its three call sites (specialist deliverable, discussion proposal, supervisor debate turn). Web and mobile render the author name, role and avatar when present; the web geometry panel is removed.
+- **NOT IMPLEMENTED:** agent avatar upload and default avatars (fields exist, no source yet), `review_by` peer feedback, planner routing and change requests mid-run, per-agent retrieval with a provisional vector tier, retrieval trace, checker/verdict session messages.

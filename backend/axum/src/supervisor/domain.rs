@@ -147,6 +147,9 @@ pub struct SpecialistAssignment {
     pub specialist_role: SpecialistRole,
     pub model_id: Uuid,
     pub provider_id: Uuid,
+    /// `planner_recommendation` or `router_selection`; empty on older runs.
+    #[serde(default)]
+    pub selection: String,
 }
 
 /// Versioned contract snapshot. Once installed on a run it is never mutated;
@@ -1736,7 +1739,9 @@ mod tests {
             required_skills: vec![],
             min_context_tokens: None,
             privacy: crate::task_graph::TaskPrivacy::Private,
+            recommended_model: None,
             dependencies: BTreeSet::new(),
+            ordering_only: BTreeSet::new(),
         }];
         run.worker_results = vec![WorkerResult {
             worker_id: node_id.to_string(),
