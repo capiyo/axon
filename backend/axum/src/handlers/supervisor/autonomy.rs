@@ -94,6 +94,100 @@ fn recovery_user(run: &SupervisorRun) -> Arc<AuthenticatedUser> {
     })
 }
 
+/// Reconcile the durable user-message outbox into supervisor runs. The outbox
+/// state lives on the original MongoDB chat_messages row, so a crash between
+/// message persistence and task scheduling cannot discard accepted work.
+pub async fn resume_pending_chat_intakes(state: AppState) {
+    let Some(chat_store) = state.chat_memory.clone() else {
+        tracing::warn!("autonomous chat intake recovery skipped: MongoDB chat store unavailable");
+        return;
+    };
+    let pending = match chat_store.list_pending_supervisor_intakes(250).await {
+        Ok(items) => items,
+        Err(error) => {
+            tracing::error!(%error, "durable autonomous chat intake scan failed");
+            return;
+        }
+    };
+    for item in pending {
+        let attempts = item.attempts.saturating_add(1);
+        let text = item.objective.trim();
+        let normalized = text.to_ascii_lowercase();
+        let words = normalized.split_whitespace().count();
+        if words <= 2
+            && ["hi", "hello", "hey", "thanks", "thank you", "ok", "okay", "good morning", "good afternoon"]
+                .iter().any(|phrase| normalized == *phrase)
+        {
+            if let Err(error) = chat_store.record_supervisor_intake_result(
+                item.message_id, true, None, attempts,
+            ).await {
+                tracing::error!(%error, message_id = %item.message_id, "trivial chat intake could not be acknowledged");
+            }
+            continue;
+        }
+
+        let title = if item.title.trim().is_empty() { "New conversation".to_owned() } else { item.title };
+        let user = Arc::new(AuthenticatedUser {
+            user_id: item.owner_id,
+            identity_subject: format!("future:chat-intake-recovery:{}", item.message_id),
+            email: None,
+            personal_workspace_id: item.workspace_id,
+            is_platform_admin: false,
+        });
+        let request = CreateSupervisorRun {
+            title,
+            objective: item.objective,
+            category: "general".to_owned(),
+            level: TaskLevel::Normal,
+            required_abilities: Default::default(),
+            required_context_tokens: 0,
+            privacy: None,
+            source_chat_id: Some(item.chat_id),
+            source_message_id: Some(item.message_id),
+        };
+        let result = create_run(
+            State(state.clone()),
+            Extension(user),
+            Path(item.workspace_id),
+            Json(request),
+        ).await;
+        match result {
+            Ok(_) => {
+                if let Err(error) = chat_store.record_supervisor_intake_result(
+                    item.message_id, true, None, attempts,
+                ).await {
+                    // Reconciliation will safely call create_run again; the
+                    // deterministic source-message run ID makes this idempotent.
+                    tracing::error!(%error, message_id = %item.message_id, "supervisor run started but intake acknowledgement failed");
+                }
+            }
+            Err((status, _)) => {
+                tracing::warn!(
+                    %status,
+                    message_id = %item.message_id,
+                    attempts,
+                    "autonomous chat intake failed; durable outbox will retry"
+                );
+                if let Err(error) = chat_store.record_supervisor_intake_result(
+                    item.message_id, false, Some(&status.as_u16().to_string()), attempts,
+                ).await {
+                    tracing::error!(%error, message_id = %item.message_id, "failed to schedule autonomous intake retry");
+                }
+            }
+        }
+    }
+}
+
+/// Continuously reconcile messages whose supervisor intake was interrupted or
+/// failed transiently. Retry delay is persisted on the message, not in memory.
+pub async fn run_chat_intake_recovery(state: AppState) {
+    let interval = autonomy_env_u64("FUTURE_CHAT_INTAKE_RECOVERY_SECS", 30).clamp(5, 300);
+    loop {
+        resume_pending_chat_intakes(state.clone()).await;
+        tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
+    }
+}
+
 async fn publish_autonomy_notice(
     state: &AppState,
     user: &AuthenticatedUser,
