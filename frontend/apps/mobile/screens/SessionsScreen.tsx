@@ -170,8 +170,32 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     let socket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
+    let lastSequence = 0;
     const invalidateWorkspace = () => {
       void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+    };
+    const replayHistory = async () => {
+      try {
+        // The durable cursor is workspace-global, so a reconnect can recover
+        // execution events from every Session without skipping another chat's sequence.
+        for (let page = 0; page < 10; page += 1) {
+          const result = await request<{
+            events: Array<{ sequence?: number }>;
+          }>(`/api/v1/workspaces/${workspaceId}/realtime/events?after=${lastSequence}&limit=500`);
+          if (result.events.length === 0) break;
+          const nextSequence = result.events.reduce(
+            (maximum, item) => Math.max(maximum, item.sequence ?? 0),
+            lastSequence,
+          );
+          if (nextSequence <= lastSequence) break;
+          lastSequence = nextSequence;
+          if (result.events.length < 500) break;
+        }
+      } catch {
+        // Persisted chat/run endpoints remain the source of truth if replay
+        // temporarily fails; the next reconnect retries from the last cursor.
+      }
+      invalidateWorkspace();
     };
     const scheduleReconnect = () => {
       if (stopped || !active || !online || reconnectTimer) return;
@@ -185,12 +209,20 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         if (stopped || !active || !online) return;
         const wsBase = API_BASE_URL.replace(/\/$/, "").replace(/^http:/, "ws:").replace(/^https:/, "wss:");
         socket = new WebSocket(`${wsBase}/api/v1/workspaces/${workspaceId}/realtime?ticket=${encodeURIComponent(ticket.ticket)}`);
-        socket.onopen = () => { attempt = 0; invalidateWorkspace(); };
+        socket.onopen = () => { attempt = 0; void replayHistory(); };
         socket.onmessage = event => {
           try {
-            const message = JSON.parse(String(event.data)) as { kind?: string; workspace_id?: string };
-            if (message.workspace_id === workspaceId || message.kind === "stream.gap") invalidateWorkspace();
-          } catch { invalidateWorkspace(); }
+            const message = JSON.parse(String(event.data)) as {
+              kind?: string;
+              workspace_id?: string;
+              sequence?: number;
+            };
+            if (typeof message.sequence === "number") {
+              lastSequence = Math.max(lastSequence, message.sequence);
+            }
+            if (message.kind === "stream.gap") void replayHistory();
+            else if (message.workspace_id === workspaceId) invalidateWorkspace();
+          } catch { void replayHistory(); }
         };
         socket.onclose = () => scheduleReconnect();
         socket.onerror = () => socket?.close();
