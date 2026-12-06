@@ -79,7 +79,8 @@ async function readClient(): Promise<PersistedClient | undefined> {
       return undefined;
     }
     if (!stored || !key) return undefined;
-    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: stored.iv }, key, stored.ciphertext);
+    const iv = new Uint8Array(stored.iv).buffer as ArrayBuffer;
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, stored.ciphertext);
     return deserializePersistedClient(new TextDecoder().decode(plain));
   } finally { db.close(); }
 }

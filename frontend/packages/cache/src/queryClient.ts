@@ -9,7 +9,11 @@ const PERSISTED_DOMAINS = new Set([
   "qoinVector", "qoinMemory", "qoinRetrievalTrace", "qoinIndexStatus",
 ]);
 
-// Match credential-bearing field names, including compound camelCase/snake_case\n// variants such as firebaseIdToken, providerApiKey, sessionTokenValue and\n// authorizationHeader. This is deliberately conservative: false positives\n// only reduce cache coverage; false negatives can persist private credentials.\nconst SECRET_FIELD = /(^auth$|(^|[_-])auth[_-]?(token|header|secret|credential)|session[_-]?(token|secret|credential|cookie)|token|password|passwd|secret|credential|authorization|api.?key|access.?key|private.?key|cookie|bearer|jwt)/i;
+// Match credential-bearing field names, including compound camelCase/snake_case
+// variants such as firebaseIdToken, providerApiKey, sessionTokenValue and
+// authorizationHeader. This is deliberately conservative: false positives
+// only reduce cache coverage; false negatives can persist private credentials.
+const SECRET_FIELD = /(^auth$|(^|[_-])auth[_-]?(token|header|secret|credential)|session[_-]?(token|secret|credential|cookie)|token|password|passwd|secret|credential|authorization|api.?key|access.?key|private.?key|cookie|bearer|jwt)/i;
 const CREDENTIAL_STRING = /^(?:Bearer\s+\S+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]{20,})$/i;
 
 export function containsCredential(value: unknown, depth = 0): boolean {
