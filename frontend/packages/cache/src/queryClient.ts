@@ -5,7 +5,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const PERSISTED_DOMAINS = new Set([
   "account", "profile", "preferences", "workspaces", "workspace", "agents", "agent",
   "artifacts", "tasks", "taskGraph", "chats", "chat", "chatMessages", "exploreAgents",
-  "exploreComments", "moderationReports", "notifications", "notificationSummary",
+  "exploreComments", "exploreAgent", "moderationReports", "notifications", "notificationSummary",
   "qoinVector", "qoinMemory", "qoinRetrievalTrace", "qoinIndexStatus",
 ]);
 
