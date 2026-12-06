@@ -710,9 +710,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: [...current.messages, optimistic] } : current);
     try {
       await runForm(event, async () => {
-        const saved = await api<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
-          method: "POST", body: JSON.stringify({ role: "user", content: prompt })
-        });
+        let saved: ChatMessage;
+        try {
+          saved = await api<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
+            method: "POST", body: JSON.stringify({ role: "user", content: prompt })
+          });
+        } catch (cause) {
+          queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).filter(message => message.id !== optimistic.id));
+          queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: current.messages.filter(message => message.id !== optimistic.id) } : current);
+          throw cause;
+        }
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).map(message => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
         // Refresh the durable Session state after intake; the WebSocket keeps
