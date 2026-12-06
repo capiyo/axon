@@ -103,6 +103,16 @@ function taskProgress(status: string): number {
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
   const queryClient = useQueryClient();
+  const profileQuery = useQuery<GoogleUser>({
+    queryKey: queryKeys.profile(user.uid),
+    queryFn: async () => user,
+    enabled: false,
+    initialData: user,
+  });
+  const profile = profileQuery.data ?? user;
+  useEffect(() => {
+    queryClient.setQueryData(queryKeys.profile(user.uid), user);
+  }, [queryClient, user.uid, profile.displayName, profile.email, profile.photoURL]);
   const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => api<Workspace[]>("/api/v1/workspaces") });
   const workspaces = workspacesQuery.data ?? [];
   const [selected, setSelected] = useState<Workspace | null>(null);
@@ -952,8 +962,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     <WorkspaceView>
       <aside className="rail profile-sidebar">
         <div className="profile-identity">
-          <div className="profile-avatar">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || "A").slice(0, 1).toUpperCase()}</div>
-          <div className="profile-identity-copy"><strong>{user.displayName || user.email || "Future user"}</strong><small>{selected?.name ?? "Personal workspace"}</small></div>
+          <div className="profile-avatar">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0, 1).toUpperCase()}</div>
+          <div className="profile-identity-copy"><strong>{profile.displayName || profile.email || "Future user"}</strong><small>{selected?.name ?? "Personal workspace"}</small></div>
           <span className="profile-presence" title="Signed in" />
         </div>
         <div className="profile-section"><span className="profile-section-label">WORKSPACE OVERVIEW</span><div className="profile-stat-grid">
@@ -970,7 +980,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <section className="content">
         <header className="topbar">
           <div className="topbar-brand"><img className="brand-mark" src="/future-mark.svg" alt="Future" /><div><p className="eyebrow">FUTURE WORKSPACE</p><h1>{selected?.name ?? "Your workspace"}</h1></div></div>
-          <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);setActiveView("chats");}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setActiveView("chats");setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" onClick={() => {setActiveView("explore");setMobileConversationOpen(false);setMenuOpen(false);}}>Explore agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || "A").slice(0,1).toUpperCase()}</button></div>
+          <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);setActiveView("chats");}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setActiveView("chats");setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" onClick={() => {setActiveView("explore");setMobileConversationOpen(false);setMenuOpen(false);}}>Explore agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
         </header>
 
         {!selected ? (
@@ -1313,9 +1323,9 @@ function AuthGate() {
       await verifyFirebaseToken(token);
       setUser({
         uid: result.user.uid,
-        displayName: result.user.displayName,
-        email: result.user.email,
-        photoURL: result.user.photoURL
+        displayName: result.profile.displayName,
+        email: result.profile.email,
+        photoURL: result.profile.photoURL
       });
     } catch (cause) {
       setAuthError(cause instanceof Error ? cause.message : "Firebase sign-in failed.");
