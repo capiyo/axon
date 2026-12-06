@@ -688,10 +688,12 @@ async fn execute_discussion_stage(
             .filter(|decision| decision.role == AssignmentRole::Supervisor)
             .collect::<Vec<_>>();
         if supervisors.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT {
-            return Err(api_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The planner graph is blocked until exactly two supervisor agents are assigned.",
-            ));
+            run.status = SupervisorRunStatus::NeedsHuman;
+            run.needs_human_report = Some(
+                "Geometry and planning completed, but two eligible supervisor agents are unavailable. No specialist work was assigned or executed.".to_owned()
+            );
+            run = persist_run(state, user, run, "supervisor_run.supervisors_unavailable").await?;
+            return Ok(run);
         }
         let distinct_models = supervisors.iter()
             .map(|decision| decision.chosen_model_id)
@@ -702,10 +704,12 @@ async fn execute_discussion_stage(
         if distinct_models.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
             || distinct_providers.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
         {
-            return Err(api_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The planning debate requires two distinct supervisor models from independent providers.",
-            ));
+            run.status = SupervisorRunStatus::NeedsHuman;
+            run.needs_human_report = Some(
+                "The planner graph is saved, but two independent supervisor providers could not be selected. No specialist work was assigned or executed.".to_owned()
+            );
+            run = persist_run(state, user, run, "supervisor_run.supervisor_diversity_unavailable").await?;
+            return Ok(run);
         }
 
         let graph_reference = serde_json::to_string_pretty(&run.planned_nodes).unwrap_or_default();
@@ -2386,27 +2390,6 @@ async fn execute_assigned_run(
         })
         .collect();
 
-    // Exactly two supervisor assignments are required, and they must be two
-    // different registry models from two different providers. Assignment
-    // routing normally enforces this; re-check persisted decisions at runtime.
-    let supervisors = decisions.iter()
-        .filter(|decision| decision.role == AssignmentRole::Supervisor)
-        .collect::<Vec<_>>();
-    let supervisor_model_ids = supervisors.iter().map(|decision| decision.chosen_model_id)
-        .collect::<std::collections::BTreeSet<_>>();
-    let supervisor_provider_ids = supervisors.iter()
-        .filter_map(|decision| models.get(&decision.chosen_model_id).map(|model| model.provider_id))
-        .collect::<std::collections::BTreeSet<_>>();
-    if supervisors.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
-        || supervisor_model_ids.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
-        || supervisor_provider_ids.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
-    {
-        return Err(api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Geometry-first execution is blocked until two distinct approved supervisor models from independent providers are assigned.",
-        ));
-    }
-
     // Geometry-first hard gate: persist every recoverable failure and never
     // allow a planner or supervisor to run with silently empty memory.
     let memory_store = match state.memory_store.as_ref() {
@@ -2439,7 +2422,7 @@ async fn execute_assigned_run(
         agent_id: decisions
             .first()
             .map(|decision| decision.chosen_model_id)
-            .unwrap_or_else(Uuid::nil),
+            .unwrap_or(run.created_by),
         allowed_sensitivity: crate::memory_system::MemorySensitivity::Internal,
         granted_memory_ids: Default::default(),
         now: chrono::Utc::now(),
@@ -2557,7 +2540,7 @@ async fn execute_assigned_run(
     run.geometry_failure = None;
     run.record_retrieval_trace(crate::supervisor::RetrievalTrace {
         node_id: None,
-        agent_id: decisions.first().map(|decision| decision.chosen_model_id).unwrap_or_else(Uuid::nil),
+        agent_id: decisions.first().map(|decision| decision.chosen_model_id).unwrap_or(run.created_by),
         stage: "initial_geometry".to_owned(),
         query_hash: crate::supervisor::RetrievalTrace::hash_query(&query),
         sources: geometry_sources,
@@ -2572,6 +2555,21 @@ async fn execute_assigned_run(
         run,
         "supervisor_run.initial_geometry_completed",
     ).await?;
+
+    if run.status == SupervisorRunStatus::CollectingChecklists
+        && !decisions.iter().any(|decision| decision.role == AssignmentRole::ChecklistWriter)
+    {
+        // No checklist writer was assignable. Geometry is still complete, so
+        // allow the autonomous planner to prepare a graph; the two-supervisor
+        // gate later decides whether specialist work may proceed.
+        run.status = SupervisorRunStatus::Discussing;
+        run = persist_run(
+            state,
+            &user,
+            run,
+            "supervisor_run.planning_started_without_checklist_assignment",
+        ).await?;
+    }
 
     if run.status == SupervisorRunStatus::CollectingChecklists {
         for decision in decisions
