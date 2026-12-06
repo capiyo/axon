@@ -73,6 +73,18 @@ describe("cache serialization and security", () => {
     expect(estimatedBytes).toBeLessThanOrEqual(2_000_000);
   });
 
+  it("enforces the byte budget for multi-byte Unicode payloads", () => {
+    const emojiPayload = "🚀".repeat(510_000);
+    const compacted = compactPersistedClient({
+      timestamp: Date.now(), buster: "test",
+      clientState: { mutations: [], queries: [{
+        queryKey: ["artifacts", "u1", "w1", "unicode"],
+        state: { data: { description: emojiPayload } },
+      }] },
+    } as never);
+    expect(compacted.clientState.queries).toHaveLength(0);
+  });
+
   it("preserves full numeric Qoin vectors while trimming record lists", () => {
     const vector = Array.from({ length: 128 }, (_, index) => index / 128);
     const compacted = compactPersistedClient({
