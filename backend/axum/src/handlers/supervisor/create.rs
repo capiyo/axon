@@ -606,7 +606,11 @@ pub async fn create_run(
             }
         }
     }
-    if !run.assignment_decisions.is_empty() {
+    if source_message_id.is_some() || !run.assignment_decisions.is_empty() {
+        // A meaningful Session prompt always enters the durable pipeline, even
+        // when the assignment engine cannot yet find a qualified team. Geometry
+        // and planning still run; the supervisor gate then records a blocked
+        // review state rather than silently leaving the prompt unprocessed.
         tokio::spawn(drive_run_autonomously(
             state.clone(),
             user.clone(),
