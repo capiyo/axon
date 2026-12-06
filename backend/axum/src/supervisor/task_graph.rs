@@ -67,6 +67,24 @@ impl Default for SpecialistRole {
     fn default() -> Self { Self::Generic }
 }
 
+/// Meaning of a planner-declared dependency edge.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DependencyKind {
+    /// Wait for the prerequisite, but do not inject its output.
+    After,
+    /// Wait for and consume the prerequisite deliverable.
+    Consumes,
+    /// This node is a reviewer and must inspect the prerequisite deliverable.
+    ReviewBy,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DependencyEdge {
+    pub node_id: Uuid,
+    pub kind: DependencyKind,
+}
+
 impl SpecialistRole {
     /// Canonical model-registry abilities required for each specialist role.
     /// These are policy fields, never inferred from a node's objective text.
@@ -197,6 +215,10 @@ pub struct PlannerTaskNode {
     /// consumed: the upstream deliverable is injected into this node's prompt.
     #[serde(default)]
     pub ordering_only: BTreeSet<Uuid>,
+    /// Typed edges are authoritative when supplied. Legacy dependency sets
+    /// remain supported for already persisted plans and older clients.
+    #[serde(default)]
+    pub dependency_edges: Vec<DependencyEdge>,
 }
 
 impl PlannerTaskNode {
@@ -214,6 +236,7 @@ impl PlannerTaskNode {
             recommended_model: None,
             dependencies: BTreeSet::new(),
             ordering_only: BTreeSet::new(),
+            dependency_edges: Vec::new(),
         }
     }
 }
@@ -256,7 +279,19 @@ impl TaskGraph {
         run_id: Uuid,
         planned_nodes: Vec<PlannerTaskNode>,
     ) -> Result<Self, TaskGraphError> {
-        let nodes = planned_nodes.into_iter().map(|planned| TaskNode {
+        let mut nodes = Vec::with_capacity(planned_nodes.len());
+        for planned in planned_nodes {
+            let mut dependencies = planned.dependencies.clone();
+            let mut edge_ids = BTreeSet::new();
+            for edge in &planned.dependency_edges {
+                if !edge_ids.insert(edge.node_id)
+                    || (edge.kind == DependencyKind::ReviewBy && planned.role != TaskRole::Reviewer)
+                {
+                    return Err(TaskGraphError::InvalidDependency);
+                }
+                dependencies.insert(edge.node_id);
+            }
+            nodes.push(TaskNode {
             id: planned.id,
             key: planned.key,
             objective: planned.objective,
@@ -267,7 +302,7 @@ impl TaskGraph {
             min_context_tokens: planned.min_context_tokens,
             privacy: planned.privacy,
             blocked_reason: None,
-            dependencies: planned.dependencies,
+            dependencies,
             state: NodeState::Pending,
             attempts: 0,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
@@ -277,7 +312,8 @@ impl TaskGraph {
             completed_summary: None,
             output_artifact_ids: Vec::new(),
             last_error: None,
-        }).collect();
+            });
+        }
         Self::new(run_id, nodes)
     }
 
@@ -773,6 +809,34 @@ mod tests {
         assert_eq!(node.privacy, TaskPrivacy::Private);
         assert_eq!(node.attempts, 0);
         assert_eq!(node.state, NodeState::Pending);
+    }
+
+    #[test]
+    fn typed_dependency_edges_are_validated_and_enforced_by_the_graph() {
+        let upstream = PlannerTaskNode::new("api", "Build the API");
+        let upstream_id = upstream.id;
+        let mut reviewer = PlannerTaskNode::new("review", "Review the API deliverable");
+        reviewer.role = TaskRole::Reviewer;
+        reviewer.dependency_edges.push(DependencyEdge {
+            node_id: upstream_id,
+            kind: DependencyKind::ReviewBy,
+        });
+        let graph = TaskGraph::from_planner(Uuid::new_v4(), vec![upstream, reviewer]).unwrap();
+        let review_node = graph.nodes.values().find(|node| node.role == TaskRole::Reviewer).unwrap();
+        assert!(review_node.dependencies.contains(&upstream_id));
+        assert_eq!(graph.ready_nodes().len(), 1);
+
+        let mut invalid = PlannerTaskNode::new("not-reviewer", "Do unrelated work");
+        invalid.dependency_edges.push(DependencyEdge {
+            node_id: upstream_id,
+            kind: DependencyKind::ReviewBy,
+        });
+        let prerequisite = PlannerTaskNode::new("prerequisite", "Prerequisite");
+        invalid.dependency_edges[0].node_id = prerequisite.id;
+        assert_eq!(
+            TaskGraph::from_planner(Uuid::new_v4(), vec![prerequisite, invalid]).unwrap_err(),
+            TaskGraphError::InvalidDependency,
+        );
     }
 
     #[test]
