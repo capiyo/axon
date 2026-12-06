@@ -829,6 +829,7 @@ mod verifier_selection_tests {
             created_by_user_id: None,
             display_name: "reviewer".into(),
             provider: "openai_compatible".into(),
+            avatar_url: None,
             connection_mode: crate::model::ConnectionMode::Configured,
             created_at: Utc::now(),
             external_provider_id: provider.into(),
