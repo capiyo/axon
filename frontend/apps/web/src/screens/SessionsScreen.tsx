@@ -200,15 +200,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [editingMemoryId, setEditingMemoryId] = useState("");
   const [editMemoryDraft, setEditMemoryDraft] = useState("");
   const [name, setName] = useState("");
-  const [agentName, setAgentName] = useState("");
-  const [provider, setProvider] = useState("claude");
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactContent, setArtifactContent] = useState("");
-  const [taskTitle, setTaskTitle] = useState("");
-  const [taskObjective, setTaskObjective] = useState("");
-  const [assignee, setAssignee] = useState("");
-  const [selectedArtifactIds, setSelectedArtifactIds] = useState<string[]>([]);
-  const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
   const [health, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -829,18 +822,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     });
   }
 
-  async function createAgent(event: FormEvent<HTMLFormElement>) {
-    if (!selected) return;
-    await runForm(event, async () => {
-      await api<Agent>(`/api/v1/workspaces/${selected.id}/agents`, {
-        method: "POST",
-        body: JSON.stringify({ display_name: agentName.trim(), provider: provider.trim() })
-      });
-      setAgentName("");
-      await refreshWorkspace(selected);
-    });
-  }
-
   async function createArtifact(event: FormEvent<HTMLFormElement>) {
     if (!selected) return;
     await runForm(event, async () => {
@@ -853,112 +834,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       await refreshWorkspace(selected);
     });
   }
-
-  async function createTask(event: FormEvent<HTMLFormElement>) {
-    if (!selected || !assignee) return;
-    await runForm(event, async () => {
-      await api<Task>(`/api/v1/workspaces/${selected.id}/tasks`, {
-        method: "POST",
-        body: JSON.stringify({
-          title: taskTitle.trim(),
-          objective: taskObjective.trim(),
-          assignee_agent_id: assignee,
-          source_chat_id: activeChat || null,
-          context_artifact_ids: selectedArtifactIds
-        })
-      });
-      setTaskTitle("");
-      setTaskObjective("");
-      setSelectedArtifactIds([]);
-      await refreshWorkspace(selected);
-    });
-  }
-
-  async function advanceTask(task: Task, status: string) {
-    if (!selected) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api<Task>(`/api/v1/tasks/${task.id}/transition`, {
-        method: "POST",
-        body: JSON.stringify({
-          expected_version: task.version,
-          status,
-          note: `Moved to ${status.replaceAll("_", " ")} from the workspace interface.`
-        })
-      });
-      await refreshWorkspace(selected);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Task update failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submitTaskResponse(task: Task) {
-    if (!selected) return;
-    const content = responseDrafts[task.id]?.trim() ?? "";
-    if (!content || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api(`/api/v1/tasks/${task.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({
-          expected_version: task.version,
-          title: `${task.title} — response`,
-          content
-        })
-      });
-      setResponseDrafts(current => ({ ...current, [task.id]: "" }));
-      await refreshWorkspace(selected);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Response submission failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function executeTask(task: Task) {
-    if (!selected || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      // Carry the actual session prompt into task memory retrieval. The
-      // backend independently adds the bounded source-chat transcript and
-      // centroid-linked history. Financial market vectors stay separate.
-      const latestPrompt = task.source_chat_id && chatDetail?.chat.id === task.source_chat_id
-        ? chatMessages.filter(message => message.role === "user").slice(-1)[0]?.content ?? ""
-        : "";
-      const memoryQuery = [task.title, task.objective, latestPrompt]
-        .filter(value => value.trim().length > 0)
-        .join("\n")
-        .slice(0, 4000);
-      await api<{ task: Task; artifact: Artifact }>(`/api/v1/tasks/${task.id}/execute`, {
-        method: "POST",
-        body: JSON.stringify({ memory_query: memoryQuery })
-      });
-      await refreshWorkspace(selected);
-      if (task.source_chat_id && activeChat === task.source_chat_id) {
-        setChatDetail(await api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`));
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Agent execution failed.");
-      await refreshWorkspace(selected);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const nextStatus: Record<string, string> = {
-    offered: "acknowledged",
-    acknowledged: "in_progress",
-    in_progress: "submitted",
-    submitted: "review_required",
-    review_required: "accepted",
-    changes_requested: "in_progress",
-    accepted: "completed"
-  };
 
   return (
     <WorkspaceView>
@@ -1178,18 +1053,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             <div className="workspace-columns">
               <section className="panel">
                 <div className="panel-heading"><div><span className="kicker">01 · PARTICIPANTS</span><h3>Agents</h3></div><span className="count">{agents.length}</span></div>
-                <form className="stack-form" onSubmit={createAgent}>
-                  <label htmlFor="agent-name">Agent name</label>
-                  <input id="agent-name" value={agentName} onChange={event => setAgentName(event.target.value)} placeholder="e.g. Architecture reviewer" maxLength={100} required />
-                  <label htmlFor="provider">Provider label</label>
-                  <select id="provider" value={provider} onChange={event => setProvider(event.target.value)}>
-                    <option value="claude">Claude</option><option value="chatgpt">ChatGPT</option><option value="gemini">Gemini</option><option value="local">Local model</option><option value="other">Other / manual</option>
-                  </select>
-                  <button disabled={!agentName.trim() || busy}>{busy ? "Saving…" : "Register agent"}</button>
-                </form>
+                <p className="muted">Future discovers, qualifies and assigns agents automatically. Manual registration and assignment are disabled.</p>
                 <div className="item-list">
-                  {agents.map(agent => <div className="agent-item" key={agent.id}><span className="agent-avatar">{agent.display_name.slice(0,1).toUpperCase()}</span><div><strong>{agent.display_name}</strong><small>{agent.provider} · manual connection</small></div></div>)}
-                  {agents.length === 0 && <p className="muted">No agents yet. Register the first participant above.</p>}
+                  {agents.map(agent => <div className="agent-item" key={agent.id}><span className="agent-avatar">{agent.display_name.slice(0,1).toUpperCase()}</span><div><strong>{agent.display_name}</strong><small>{agent.provider} · registry profile</small></div></div>)}
+                  {agents.length === 0 && <p className="muted">The approved agent pool is populated automatically by Future.</p>}
                 </div>
               </section>
 
@@ -1210,31 +1077,20 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </div>
 
             <section className="panel task-panel">
-              <div className="panel-heading"><div><span className="kicker">03 · COORDINATION</span><h3>Task handoffs</h3></div><span className="count">{tasks.length} TASKS</span></div>
-              <form className="task-form" onSubmit={createTask}>
-                <div><label htmlFor="task-title">Task title</label><input id="task-title" value={taskTitle} onChange={event => setTaskTitle(event.target.value)} placeholder="e.g. Review the API design" maxLength={160} required /></div>
-                <div><label htmlFor="assignee">Assign to agent</label><select id="assignee" value={assignee} onChange={event => setAssignee(event.target.value)} required><option value="">Choose an agent</option>{agents.map(agent => <option value={agent.id} key={agent.id}>{agent.display_name} ({agent.provider})</option>)}</select></div>
-                <div className="task-objective"><label htmlFor="task-objective">Expected outcome / instructions</label><textarea id="task-objective" value={taskObjective} onChange={event => setTaskObjective(event.target.value)} placeholder="Describe what the receiving agent should do and what evidence it should return…" maxLength={10000} rows={3} required /></div>
-                <div className="context-picker"><span className="field-label">Attach context artifacts</span>{artifacts.length === 0 ? <small>No artifacts captured yet.</small> : artifacts.map(artifact => <label className="context-option" key={artifact.id}><input type="checkbox" checked={selectedArtifactIds.includes(artifact.id)} onChange={event => setSelectedArtifactIds(current => event.target.checked ? [...current, artifact.id] : current.filter(id => id !== artifact.id))} /><span>{artifact.title}</span></label>)}</div>
-                <button disabled={!taskTitle.trim() || !taskObjective.trim() || !assignee || busy || agents.length === 0}>{busy ? "Creating…" : "Create handoff"}</button>
-              </form>
+              <div className="panel-heading"><div><span className="kicker">03 · AUTONOMOUS WORK</span><h3>Execution activity</h3></div><span className="count">{tasks.length} RECORDS</span></div>
+              <p className="muted">Describe the outcome you want in a Session. Future plans the work, selects qualified specialists after supervisor approval and verifies the deliverables. Manual task assignment and handoffs are disabled.</p>
               <div className="task-list">
                 {tasks.map(task => {
                   const assigneeAgent = agents.find(agent => agent.id === task.assignee_agent_id);
-                  const next = nextStatus[task.status];
                   return <article className="task-card" key={task.id}>
                     <div className="task-card-head"><div><span className="kicker">TASK · V{task.version}</span><h4>{task.title}</h4></div><span className={`task-status status-${task.status}`}>{task.status.replaceAll("_", " ")}</span></div>
                     <p>{task.objective}</p>
-                    <div className="task-meta"><span>Assigned to <strong>{assigneeAgent?.display_name ?? "Unknown agent"}</strong></span><span>{task.transitions.length} events</span></div>
-                    {["offered", "acknowledged", "in_progress", "changes_requested"].includes(task.status) && <button className="advance-button" disabled={busy} onClick={() => void executeTask(task)}>Run assigned agent →</button>}
-                    {task.status === "in_progress" && <div className="response-capture"><label htmlFor={`response-${task.id}`}>Capture the agent's response</label><textarea id={`response-${task.id}`} rows={4} value={responseDrafts[task.id] ?? ""} onChange={event => setResponseDrafts(current => ({ ...current, [task.id]: event.target.value }))} placeholder="Paste the response returned by the assigned assistant…" /><button className="advance-button" disabled={busy || !(responseDrafts[task.id] ?? "").trim()} onClick={() => void submitTaskResponse(task)}>Submit response as artifact →</button></div>}
-                    {next && task.status !== "in_progress" && <button className="advance-button" disabled={busy} onClick={() => void advanceTask(task, next)}>Advance to {next.replaceAll("_", " ")} →</button>}
-                    {task.status === "review_required" && <button className="request-changes-button" disabled={busy} onClick={() => void advanceTask(task, "changes_requested")}>Request changes</button>}
+                    <div className="task-meta"><span>Agent <strong>{assigneeAgent?.display_name ?? "Managed by Future"}</strong></span><span>{task.transitions.length} events</span></div>
                     {task.response_artifact_id && <p className="response-linked">Response artifact linked · {task.response_artifact_id.slice(0, 8)}</p>}
-                    <details className="history"><summary>View handoff history</summary>{task.transitions.map((transition, index) => <div className="history-row" key={index}><strong>{transition.to.replaceAll("_", " ")}</strong><span>{transition.note}</span><small>{new Date(transition.occurred_at).toLocaleString()}</small></div>)}</details>
+                    <details className="history"><summary>View execution history</summary>{task.transitions.map((transition, index) => <div className="history-row" key={index}><strong>{transition.to.replaceAll("_", " ")}</strong><span>{transition.note}</span><small>{new Date(transition.occurred_at).toLocaleString()}</small></div>)}</details>
                   </article>;
                 })}
-                {tasks.length === 0 && <div className="empty-state compact"><h3>No handoffs yet.</h3><p>Register an agent and create the first task above.</p></div>}
+                {tasks.length === 0 && <div className="empty-state compact"><h3>No execution records yet.</h3><p>Send a meaningful objective in a Session to start autonomous execution.</p></div>}
               </div>
             </section>
           </>
