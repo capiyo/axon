@@ -1,7 +1,7 @@
 //! Authenticated workspace realtime transport.
 use crate::{auth_middleware::AuthenticatedUser, AppState};
 use axum::{
-    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Extension, Path, State},
+    extract::{ws::{Message, WebSocket, WebSocketUpgrade}, Extension, Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
     routing::{get, post},
@@ -58,6 +58,53 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/workspaces/:workspace_id/realtime/ticket", post(create_ticket))
         .route("/api/v1/workspaces/:workspace_id/realtime", get(websocket))
+        .route("/api/v1/workspaces/:workspace_id/realtime/events", get(list_events))
+}
+
+#[derive(Debug, Deserialize)]
+struct RealtimeHistoryQuery {
+    #[serde(default)]
+    chat_id: Option<Uuid>,
+    #[serde(default)]
+    after: i64,
+    #[serde(default = "default_history_limit")]
+    limit: usize,
+}
+
+fn default_history_limit() -> usize {
+    100
+}
+
+/// Durable replay endpoint used after reconnects, refreshes and stream gaps.
+async fn list_events(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Path(workspace_id): Path<Uuid>,
+    Query(query): Query<RealtimeHistoryQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    match state.is_workspace_member(user.user_id, workspace_id).await {
+        Ok(true) => {}
+        Ok(false) => return Err((StatusCode::NOT_FOUND, Json(json!({"error":"Workspace not found."})))),
+        Err(error) => {
+            tracing::error!(%error, %workspace_id, "realtime history membership check failed");
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"Realtime authorization could not be verified."}))));
+        }
+    }
+    let store = state.realtime_event_store.as_ref().ok_or_else(|| (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({"error":"Durable Session event history is unavailable."})),
+    ))?;
+    let events = store.list(
+        workspace_id,
+        query.chat_id,
+        user.user_id,
+        query.after,
+        query.limit,
+    ).await.map_err(|error| {
+        tracing::error!(%error, %workspace_id, "durable Session event history query failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error":"Session event history could not be loaded."})))
+    })?;
+    Ok(Json(json!({"events":events,"count":events.len()})))
 }
 
 async fn create_ticket(
