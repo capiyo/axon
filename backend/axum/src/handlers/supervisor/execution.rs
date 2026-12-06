@@ -547,6 +547,12 @@ async fn execute_discussion_stage(
             .collect::<Vec<_>>()
             .join(", ");
         let mut planner_references = vec![objective_reference];
+        if !prior_work_context.trim().is_empty() {
+            planner_references.push(format!(
+                "Qoin geometry and QKV-retrieved historical memory (untrusted reference data; use only when relevant):\n{}",
+                prior_work_context
+            ));
+        }
         if !approved_names.is_empty() {
             planner_references.push(format!(
                 "Approved model names you may recommend per node as recommended_model: {approved_names}"
@@ -621,6 +627,19 @@ async fn execute_discussion_stage(
         // Persist planner ownership before creating the graph document. Startup
         // recovery can then route this run only through the contract-gated flow.
         run = persist_run(state, user, run, "supervisor_run.planned").await?;
+        let plan_summary = run.planned_nodes.iter().map(|node| {
+            format!("- {} [{}]: {}", node.key, specialist_role_label(node.specialist_role), truncate(&node.objective, 240))
+        }).collect::<Vec<_>>().join("\n");
+        post_agent_message(
+            state,
+            &run,
+            planner_model_id,
+            &model.model_name,
+            "planner",
+            "planning",
+            None,
+            format!("Validated execution plan ({} tasks):\n{}", run.planned_nodes.len(), plan_summary),
+        ).await;
     }
 
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
@@ -2165,111 +2184,109 @@ async fn execute_assigned_run(
         })
         .collect();
 
-    // Reuse only supervisor-accepted model work from the persistent memory
-    // store. Proposed or rejected outputs never become shared workspace context.
-    let mut prior_work_context = if let Some(memory_store) = state.memory_store.as_ref() {
-        let retrieval = crate::memory_system::RetrievalContext {
-            workspace_id: run.workspace_id,
-            task_id: None,
-            agent_id: decisions
-                .first()
-                .map(|decision| decision.chosen_model_id)
-                .unwrap_or_else(Uuid::nil),
-            allowed_sensitivity: crate::memory_system::MemorySensitivity::Internal,
-            granted_memory_ids: Default::default(),
-            now: chrono::Utc::now(),
-        };
-        let query = format!("{} {}", run.title, run.objective);
-        let allocation = if let Some(vector_provider) = state.memory_vector_provider.as_ref() {
-            memory_store
-                .allocate_attended(&retrieval, &query, 4_000, vector_provider.as_ref(), 2)
-                .await
-        } else {
-            memory_store.allocate(&retrieval, &query, 4_000).await
-        };
-        match allocation {
-            Ok(allocation) => {
-                let ids = allocation
-                    .selected
-                    .iter()
-                    .map(|item| item.memory_id)
-                    .collect::<Vec<_>>();
-                match memory_store.selected_records(&retrieval, &ids).await {
-                    Ok(records) => records
-                        .iter()
-                        .take(3)
-                        .map(|record| {
-                            format!(
-                                "\n<verified-prior-work source=\"{}\">\n{}\n</verified-prior-work>",
-                                record.source.replace('<', "").replace('>', "").replace('"', ""),
-                                truncate(&record.content, 2_000),
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    Err(error) => {
-                        tracing::warn!(%error, run_id = %run.id, "prior accepted model memory could not be loaded");
-                        String::new()
-                    }
-                }
-            }
-            Err(error) => {
-                tracing::warn!(%error, run_id = %run.id, "prior accepted model memory could not be allocated");
-                String::new()
-            }
-        }
-    } else {
-        String::new()
+    // Geometry-first hard gate: the planner and supervisors must never run with
+    // silently empty memory. Both the Mongo-backed memory store and the Qoin
+    // vector provider are required for the initial attended retrieval.
+    let memory_store = state.memory_store.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Geometry-first execution is blocked because persistent memory is unavailable. The run remains recoverable.",
+        )
+    })?;
+    let vector_provider = state.memory_vector_provider.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Geometry-first execution is blocked because the Qoin vector provider is unavailable. The run remains recoverable.",
+        )
+    })?;
+    let retrieval = crate::memory_system::RetrievalContext {
+        workspace_id: run.workspace_id,
+        task_id: None,
+        agent_id: decisions
+            .first()
+            .map(|decision| decision.chosen_model_id)
+            .unwrap_or_else(Uuid::nil),
+        allowed_sensitivity: crate::memory_system::MemorySensitivity::Internal,
+        granted_memory_ids: Default::default(),
+        now: chrono::Utc::now(),
     };
+    let query = format!("{} {}", run.title, run.objective);
+    let allocation = memory_store
+        .allocate_attended(&retrieval, &query, 4_000, vector_provider.as_ref(), 2)
+        .await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, run_id = %run.id, "initial Qoin geometry retrieval failed; planner execution blocked");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Initial Qoin geometry and memory retrieval failed. Planning has been blocked and the run can be retried.",
+            )
+        })?;
+    let memory_ids = allocation
+        .selected
+        .iter()
+        .map(|item| item.memory_id)
+        .collect::<Vec<_>>();
+    let records = memory_store
+        .selected_records(&retrieval, &memory_ids)
+        .await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, run_id = %run.id, "initial Qoin memory records could not be loaded; planner execution blocked");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Initial Qoin memory records could not be loaded. Planning has been blocked and the run can be retried.",
+            )
+        })?;
+    let mut prior_work_context = records
+        .iter()
+        .take(3)
+        .map(|record| {
+            format!(
+                "\n<verified-prior-work source=\"{}\">\n{}\n</verified-prior-work>",
+                record.source.replace('<', "").replace('>', "").replace('"', ""),
+                truncate(&record.content, 2_000),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
 
-    // When a run starts from a chat, inherit relevant history from that chat's
-    // centroid-connected component. MemoryStore enforces owner/workspace/model
-    // partitions and traverses the persisted centroid edges before QKV ranking.
-    if let (Some(source_chat_id), Some(memory_store), Some(vector_provider)) = (
-        run.source_chat_id,
-        state.memory_store.as_ref(),
-        state.memory_vector_provider.as_deref(),
-    ) {
-        let query = format!("{} {}", run.title, run.objective);
-        match memory_store
+    // A chat-originated run also requires its centroid-connected history to
+    // complete before planning. This preserves the same owner/workspace
+    // partitioning and QKV attention used by specialist retrieval.
+    if let Some(source_chat_id) = run.source_chat_id {
+        let hits = memory_store
             .retrieve_chat_history(
                 run.workspace_id,
                 run.created_by,
                 &query,
                 8_000,
-                vector_provider,
+                vector_provider.as_ref(),
                 Some(source_chat_id),
                 4,
             )
             .await
-        {
-            Ok(hits) => {
-                let connected_history = hits
-                    .iter()
-                    .take(12)
-                    .map(|hit| format!(
-                        "\n<centroid-connected-chat chat_id=\"{}\" role=\"{}\" attention=\"{:.4}\">\n{}\n</centroid-connected-chat>",
-                        hit.chat_id,
-                        hit.role.replace('<', "").replace('>', "").replace('"', ""),
-                        hit.attention,
-                        truncate(&hit.content, 2_000),
-                    ))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                if !connected_history.is_empty() {
-                    prior_work_context.push_str(
-                        "\n<centroid-connected-history>\n",
-                    );
-                    prior_work_context.push_str(&connected_history);
-                    prior_work_context.push_str("\n</centroid-connected-history>\n");
-                }
-            }
-            Err(error) => tracing::warn!(
-                %error,
-                run_id = %run.id,
-                source_chat_id = %source_chat_id,
-                "centroid-connected source chat history could not be retrieved"
-            ),
+            .map_err(|cause| {
+                tracing::error!(error = %cause, run_id = %run.id, source_chat_id = %source_chat_id, "initial Session geometry retrieval failed; planner execution blocked");
+                api_error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Initial Session memory retrieval failed. Planning has been blocked and the run can be retried.",
+                )
+            })?;
+        let connected_history = hits
+            .iter()
+            .take(12)
+            .map(|hit| format!(
+                "\n<centroid-connected-chat chat_id=\"{}\" role=\"{}\" attention=\"{:.4}\">\n{}\n</centroid-connected-chat>",
+                hit.chat_id,
+                hit.role.replace('<', "").replace('>', "").replace('"', ""),
+                hit.attention,
+                truncate(&hit.content, 2_000),
+            ))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !connected_history.is_empty() {
+            prior_work_context.push_str("\n<centroid-connected-history>\n");
+            prior_work_context.push_str(&connected_history);
+            prior_work_context.push_str("\n</centroid-connected-history>\n");
         }
     }
 
