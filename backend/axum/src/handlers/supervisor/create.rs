@@ -529,12 +529,18 @@ pub async fn create_run(
                 .iter()
                 .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
                 .map(|decision| decision.chosen_model_id);
-            run.assignment_decisions = plan.decisions;
+            // Worker/specialist models are selected only after the planner graph
+            // and two-supervisor contract approval. Keep only the planner and
+            // supervisor assignments at intake.
+            run.assignment_decisions = plan.decisions.iter()
+                .filter(|decision| decision.role != AssignmentRole::Worker)
+                .cloned()
+                .collect();
         }
         Err(error) => {
             run.assignment_level = None;
             let mut notice = format!(
-                "No AI assignment was made: {error}. This run remains available for manual work."
+                "No AI assignment was made: {error}. Future will pause safely if no approved planner or supervisor is available; you do not need to add or assign agents."
             );
             if let Some(action_notice) = action_notice {
                 notice.push(' ');
@@ -581,7 +587,7 @@ pub async fn create_run(
             let notice = run.assignment_notice.clone().unwrap_or_else(|| {
                 "Future could not assign an approved and healthy agent team to this request. The run is saved for manual work.".into()
             });
-            format!("I saved this request, but automatic execution could not start. {notice}")
+            format!("Future saved your request and is starting geometry-first processing. {notice}")
         } else {
             "Future has started coordinating this request through its planning, worker and independent review stages. This message will update when the run completes or pauses.".into()
         };
