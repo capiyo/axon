@@ -473,6 +473,10 @@ impl ChatMemoryStore {
             "supervisor_decision",
             "supervisor_verdict",
             "supervisor_discussion",
+            // Run-local, unverified evidence. It is indexed immediately into
+            // the source Session private vector space and is not promoted to
+            // accepted workspace memory by this outbox path.
+            "supervisor_provisional",
         ];
         if !ALLOWED_KINDS.contains(&source_kind)
             || content.trim().is_empty()
