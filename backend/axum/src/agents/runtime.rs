@@ -691,15 +691,20 @@ impl AgentRuntime {
             }
             let payload: serde_json::Value = response.json().await.map_err(|_| ProviderError::Malformed)?;
             let usage = &payload["usage"];
+            let estimated_input = (
+                system_context.chars().count()
+                    + serde_json::to_string(&messages).unwrap_or_default().chars().count()
+            ) as u64 / 4;
+            let estimated_output = payload.to_string().chars().count() as u64 / 4;
             let (round_input, round_output, estimated) = if self.anthropic {
                 match (usage["input_tokens"].as_u64(), usage["output_tokens"].as_u64()) {
                     (Some(input), Some(output)) => (input, output, false),
-                    _ => (1, 1, true),
+                    _ => (estimated_input.max(1), estimated_output.max(1), true),
                 }
             } else {
                 match (usage["prompt_tokens"].as_u64(), usage["completion_tokens"].as_u64()) {
                     (Some(input), Some(output)) => (input, output, false),
-                    _ => (1, 1, true),
+                    _ => (estimated_input.max(1), estimated_output.max(1), true),
                 }
             };
             input_tokens = input_tokens.saturating_add(round_input);
