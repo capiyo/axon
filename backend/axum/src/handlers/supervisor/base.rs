@@ -214,13 +214,13 @@ async fn persist_created_run(
     }
 
     let session_status = match &run.status {
-        SupervisorRunStatus::CollectingChecklists => {
+        SupervisorRunStatus::CollectingChecklists => run.geometry_failure.as_deref().unwrap_or(
             if !run.geometry_completed {
                 "Future is mapping your prompt through Qoin geometry and retrieving relevant memory before planning."
             } else {
                 "Qoin geometry and memory retrieval are complete. Future is preparing the execution plan."
             }
-        }
+        ),
         SupervisorRunStatus::Discussing => {
             if !run.planning_contract_approved {
                 "The planner has prepared a task graph. Two independent supervisors are debating it before specialist assignment."
@@ -664,13 +664,13 @@ async fn persist_run(
         .await
         .insert(run.id, run.clone());
     let session_status = match &run.status {
-        SupervisorRunStatus::CollectingChecklists => {
+        SupervisorRunStatus::CollectingChecklists => run.geometry_failure.as_deref().unwrap_or(
             if !run.geometry_completed {
                 "Future is mapping your prompt through Qoin geometry and retrieving relevant memory before planning."
             } else {
                 "Qoin geometry and memory retrieval are complete. Future is preparing the execution plan."
             }
-        }
+        ),
         SupervisorRunStatus::Discussing => {
             if !run.planning_contract_approved {
                 "The planner has prepared a task graph. Two independent supervisors are debating it before specialist assignment."
