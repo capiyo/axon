@@ -1635,6 +1635,9 @@ async fn index_provisional_run_memory_fenced(
         tracing::error!(run_id = %run.id, "provisional memory write blocked: task graph lease store unavailable");
         return;
     };
+    // Keep the durable per-run outbox comfortably below MongoDB's document-size
+    // ceiling while retaining enough evidence for semantic retrieval.
+    let content = truncate(&content, 8_000).to_owned();
     match store.append_provisional_memory_fenced(
         run.id,
         owner_id,
