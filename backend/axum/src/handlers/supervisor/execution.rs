@@ -1757,6 +1757,10 @@ async fn reassign_repair_targets(
         else {
             continue;
         };
+        let selection_marker = format!("repair_reassignment_round_{}", run.repair_rounds_used);
+        if previous.selection == selection_marker {
+            continue;
+        }
         let excluded_models = run.specialist_assignments.iter()
             .filter(|assignment| assignment.node_id != node_id)
             .map(|assignment| assignment.model_id)
@@ -1806,7 +1810,7 @@ async fn reassign_repair_targets(
         {
             assignment.model_id = replacement_model_id;
             assignment.provider_id = replacement_provider_id;
-            assignment.selection = "repair_reassignment".into();
+            assignment.selection = selection_marker;
         }
         *run = persist_run(
             state,
