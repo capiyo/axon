@@ -209,9 +209,10 @@ async fn persist_created_run(
         .write()
         .await
         .insert(run.id, run.clone());
-    state.publish_realtime(crate::realtime::RealtimeEvent::new(
+    state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
         run.workspace_id,
         run.source_chat_id,
+        user.user_id,
         "supervisor.run.updated",
         json!({"run_id":run.id,"status":run.status,"version":run.version,"event":event_type}),
     )).await;
