@@ -346,7 +346,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     const key = queryKeys.exploreComments(user.uid, listingId);
     const current = queryClient.getQueryData<ExploreComment[]>(key) ?? [];
     const next = await api<ExploreComment[]>(`/api/v1/explore/agents/${listingId}/comments?limit=50&offset=${current.length}`);
-    queryClient.setQueryData<ExploreComment[]>(key, cached => mergeById(cached, next, comment => comment.id));
+    queryClient.setQueryData<ExploreComment[]>(key, (cached: ExploreComment[] | undefined) => mergeById(cached, next, comment => comment.id));
   }
 
   async function publishExploreAgent(event: FormEvent<HTMLFormElement>) {
