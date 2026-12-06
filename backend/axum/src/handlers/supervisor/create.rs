@@ -506,11 +506,9 @@ pub async fn create_run(
     match assignment {
         Ok(plan) => {
             run.assignment_level = Some(plan.level);
-            if plan.level == TaskLevel::Quick {
-                // Quick runs skip checklist planning, but still execute one
-                // worker and finish with the mandatory two-supervisor debate.
-                run.status = SupervisorRunStatus::ReadyForWorkers;
-            }
+            // Quick runs follow the same geometry -> planner -> two-supervisor
+            // contract gate as every other level. Quick changes team size and
+            // budget only; it must never bypass planning before worker execution.
             let mut notices = plan.notices;
             if policy_escalated {
                 notices.push(
