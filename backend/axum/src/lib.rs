@@ -48,6 +48,7 @@ pub mod mongo_backend;
 pub mod provider_pool;
 pub mod qoin_algorithm;
 pub mod request_context;
+pub mod realtime;
 pub mod robotics;
 pub mod routes;
 pub mod storage;
