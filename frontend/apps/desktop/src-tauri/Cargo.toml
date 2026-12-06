@@ -12,6 +12,8 @@ tauri-build = { version = "2", features = [] }
 future-api = { path = "../../../../backend/axum" }
 axum = { version = "0.7", features = ["json"] }
 tauri = { version = "2", features = [] }
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
+rand = "0.8"
 tokio = { version = "1", features = ["net", "rt-multi-thread", "sync"] }
 
 [workspace]
