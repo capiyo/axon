@@ -183,7 +183,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       try {
         const ticket = await request<{ ticket: string }>(`/api/v1/workspaces/${workspaceId}/realtime/ticket`, { method: "POST" });
         if (stopped || !active || !online) return;
-        const wsBase = API_BASE_URL.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
+        const wsBase = API_BASE_URL.replace(/\/$/, "").replace(/^http:/, "ws:").replace(/^https:/, "wss:");
         socket = new WebSocket(`${wsBase}/api/v1/workspaces/${workspaceId}/realtime?ticket=${encodeURIComponent(ticket.ticket)}`);
         socket.onopen = () => { attempt = 0; invalidateWorkspace(); };
         socket.onmessage = event => {
