@@ -242,8 +242,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     else queryClient.removeQueries({ queryKey: key, exact: true });
   };
   const [handoverAgentId, setHandoverAgentId] = useState("");
-  const [handover, setHandover] = useState<HandoverContext | null>(null);
-  const [progressiveContext, setProgressiveContext] = useState<ProgressiveMemoryContext | null>(null);
+  type CachedQoinMemory = { handover: HandoverContext | null; progressive: ProgressiveMemoryContext | null; updatedAt: number };
+  const qoinMemoryKey = queryKeys.qoinMemory(user.uid, selected?.id ?? "none", activeChat || "workspace");
+  const qoinMemoryQuery = useQuery<CachedQoinMemory>({ queryKey: qoinMemoryKey, queryFn: async () => ({ handover: null, progressive: null, updatedAt: Date.now() }), enabled: false });
+  const updateQoinMemory = (patch: Partial<CachedQoinMemory>) => queryClient.setQueryData<CachedQoinMemory>(qoinMemoryKey, current => ({ handover: null, progressive: null, updatedAt: Date.now(), ...(current ?? {}), ...patch, updatedAt: Date.now() }));
+  const handover = qoinMemoryQuery.data?.handover ?? null;
+  const progressiveContext = qoinMemoryQuery.data?.progressive ?? null;
+  const setHandover = (value: HandoverContext | null) => updateQoinMemory({ handover: value });
+  const setProgressiveContext = (value: ProgressiveMemoryContext | null) => updateQoinMemory({ progressive: value });
   const [qoinNotice, setQoinNotice] = useState("");
 
   async function refreshHome() {
@@ -710,6 +716,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           })
         }
       );
+      queryClient.setQueryData(queryKeys.qoinIndexStatus(user.uid, selected.id, activeChat, message.id), receipt);
       setQoinNotice(`Indexed session turn ${receipt.message_id.slice(0, 8)} using ${receipt.symbol} at ${new Date(receipt.qoin_event_ts_ms).toLocaleString()}; available after the next hourly epoch.`);
     });
   }
@@ -731,6 +738,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           })
         }
       );
+      queryClient.setQueryData(queryKeys.qoinIndexStatus(user.uid, selected.id, activeChat, entry.id), receipt);
       setQoinNotice(`Indexed ${receipt.memory_id.slice(0, 8)} using ${receipt.symbol} at ${new Date(receipt.qoin_event_ts_ms).toLocaleString()}; available after the next hourly epoch.`);
     });
   }
@@ -757,6 +765,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       );
       setHandover(result);
       setProgressiveContext(null);
+      queryClient.setQueryData(queryKeys.qoinRetrievalTrace(user.uid, selected.id, activeChat || result.session_id), {
+        session_id: result.session_id,
+        epoch_id: result.epoch.id,
+        document_candidates_examined: result.initial.length,
+        deferred_count: result.deferred_count,
+        achieved_coverage: result.achieved_coverage,
+        budget_exhausted: result.budget_exhausted,
+        retrieved_at: Date.now(),
+      });
     });
   }
 
@@ -777,6 +794,12 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         }
       );
       setProgressiveContext(result);
+      queryClient.setQueryData(queryKeys.qoinRetrievalTrace(user.uid, selected.id, activeChat || result.session_id), {
+        session_id: result.session_id,
+        remaining_candidates: result.remaining_candidates,
+        retrieved_memory_count: result.memories.length,
+        retrieved_at: Date.now(),
+      });
     });
   }
 
