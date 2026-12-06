@@ -345,6 +345,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     initialData: () => chatDetail?.messages,
   });
   const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
+  const [chatSending, setChatSending] = useState(false);
+  const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
+    ["collecting_checklists", "discussing", "ready_for_workers", "workers_running", "awaiting_checks", "awaiting_reviews", "repair_required"].includes(run.status)
+  );
+  const progressLabel = chatSending ? "Sending your message" : activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "";
   const setChatDetail = (value: ChatDetail | null) => {
     const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
     if (value) {
@@ -749,20 +754,34 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   function sendChatMessage() {
     if (!selected || !activeChat || !messageDraft.trim()) return;
+    const prompt = messageDraft.trim();
+    const optimistic: ChatMessage = {
+      id: `optimistic-${Date.now()}`, chat_id: activeChat, role: "user", content: prompt,
+      created_at: new Date().toISOString(), answered_by: null, index_status: "pending",
+    };
+    setChatSending(true);
+    queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => [...(current ?? chatMessages), optimistic]);
+    queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: [...current.messages, optimistic] } : current);
     void perform(async () => {
-      const prompt = messageDraft.trim();
-      await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
-        method: "POST", body: JSON.stringify({ role: "user", content: prompt })
-      });
-      setMessageDraft("");
-      // Route each Session prompt through the persisted 2-2-2 supervisor.
-      const [detail, items] = await Promise.all([
-        request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`),
-        request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
-      ]);
-      setChatDetail(detail);
-      setChats(items);
-    });
+      try {
+        const saved = await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
+          method: "POST", body: JSON.stringify({ role: "user", content: prompt })
+        });
+        queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).map(message => message.id === optimistic.id ? saved : message));
+        setMessageDraft("");
+        // The realtime stream and Session refreshes keep later agent stages visible.
+        const [detail, items] = await Promise.all([
+          request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`),
+          request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
+        ]);
+        setChatDetail(detail);
+        setChats(items);
+      } catch (cause) {
+        queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).filter(message => message.id !== optimistic.id));
+        queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: current.messages.filter(message => message.id !== optimistic.id) } : current);
+        throw cause;
+      }
+    }).finally(() => setChatSending(false));
   }
 
   function toggleChatLike(chatId: string) {
@@ -1110,6 +1129,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 </View>
               </View>
               <View style={styles.chatTranscript}>
+                {(chatSending || activeSupervisorRun) ? (
+                  <View accessibilityRole="progressbar" accessibilityLabel={progressLabel || "Future is working"} style={{ flexDirection: "row", alignItems: "center", gap: 10, alignSelf: "flex-start", maxWidth: "100%", paddingVertical: 11, paddingHorizontal: 13, borderRadius: 14, backgroundColor: futureTheme.color.surfaceRaised }}>
+                    <ActivityIndicator size="small" color={futureTheme.color.primary} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "700" }}>{progressLabel || "Future is working"}</Text>
+                      <Text style={{ color: futureTheme.color.textMuted, fontSize: 11, marginTop: 2 }}>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</Text>
+                    </View>
+                    {(chatDetail.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={26} />)}
+                  </View>
+                ) : null}
                 {chatMessages.map(message => {
                   const respondingAgent = message.role === "assistant" && message.answered_by
                     ? agents.find(agent => agent.id === message.answered_by)
