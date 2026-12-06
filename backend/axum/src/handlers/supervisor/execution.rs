@@ -1730,6 +1730,115 @@ async fn save_task_graph_fenced(
     Ok(())
 }
 
+async fn reassign_repair_targets(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    run: &mut SupervisorRun,
+    providers: &BTreeMap<Uuid, ModelProvider>,
+    models: &BTreeMap<Uuid, ModelRecord>,
+) -> ApiResult<()> {
+    if run.repair_rounds_used == 0 || run.repair_target_node_ids.is_empty() {
+        return Ok(());
+    }
+    let Some(profile) = run.assignment_profile.clone() else {
+        return Ok(());
+    };
+    let provider_list = providers.values().cloned().collect::<Vec<_>>();
+    let model_list = models.values().cloned().collect::<Vec<_>>();
+    let stats = state.model_stats.read().await.values().cloned().collect::<Vec<_>>();
+
+    for node_id in run.repair_target_node_ids.clone() {
+        let Some(node) = run.planned_nodes.iter().find(|node| node.id == node_id).cloned() else {
+            continue;
+        };
+        let Some(previous) = run.specialist_assignments.iter()
+            .find(|assignment| assignment.node_id == node_id)
+            .cloned()
+        else {
+            continue;
+        };
+        let excluded_models = run.specialist_assignments.iter()
+            .filter(|assignment| assignment.node_id != node_id)
+            .map(|assignment| assignment.model_id)
+            .chain(std::iter::once(previous.model_id))
+            .collect::<BTreeSet<_>>();
+        let preferred_provider_exclusions = run.specialist_assignments.iter()
+            .filter(|assignment| assignment.node_id != node_id)
+            .map(|assignment| assignment.provider_id)
+            .chain(std::iter::once(previous.provider_id))
+            .collect::<BTreeSet<_>>();
+
+        // Prefer a new provider as well as a new model. If no provider-diverse
+        // candidate is eligible, allow another approved model from an existing
+        // provider rather than silently reusing the failed specialist.
+        let replacement = crate::model_registry::assign_specialist_model(
+            &profile,
+            &provider_list,
+            &model_list,
+            &stats,
+            node.specialist_role,
+            &excluded_models,
+            &preferred_provider_exclusions,
+        ).or_else(|| {
+            crate::model_registry::assign_specialist_model(
+                &profile,
+                &provider_list,
+                &model_list,
+                &stats,
+                node.specialist_role,
+                &excluded_models,
+                &BTreeSet::new(),
+            )
+        });
+        let Some(replacement_model_id) = replacement.filter(|id| *id != previous.model_id) else {
+            continue;
+        };
+        let Some(replacement_model) = models.get(&replacement_model_id).cloned() else {
+            continue;
+        };
+        let replacement_provider_id = replacement_model.provider_id;
+        let Some(replacement_provider) = providers.get(&replacement_provider_id).cloned() else {
+            continue;
+        };
+
+        if let Some(assignment) = run.specialist_assignments.iter_mut()
+            .find(|assignment| assignment.node_id == node_id)
+        {
+            assignment.model_id = replacement_model_id;
+            assignment.provider_id = replacement_provider_id;
+            assignment.selection = "repair_reassignment".into();
+        }
+        *run = persist_run(
+            state,
+            user,
+            run.clone(),
+            "supervisor_run.specialist_reassigned_for_repair",
+        ).await?;
+
+        let previous_label = models.get(&previous.model_id)
+            .map(|model| model.model_name.as_str())
+            .unwrap_or("previous specialist");
+        let display_name = format!("{} · {}", replacement_model.model_name, replacement_provider.name);
+        let reason = run.repair_feedback.iter().take(4).cloned().collect::<Vec<_>>().join("\n");
+        post_agent_message(
+            state,
+            run,
+            replacement_model_id,
+            &display_name,
+            &specialist_role_label(node.specialist_role),
+            "repair_reassignment",
+            Some(node_id),
+            format!(
+                "Future reassigned this correction from {previous_label} to {} ({}) after independent review.\nCorrection findings:\n{}",
+                replacement_model.model_name,
+                replacement_provider.name,
+                truncate(&reason, 2_000),
+            ),
+        ).await?;
+    }
+    Ok(())
+}
+
 async fn execute_specialist_workers_fenced(
     state: &AppState,
     user: &AuthenticatedUser,
@@ -1758,6 +1867,7 @@ async fn execute_specialist_workers_fenced(
             api_error(StatusCode::CONFLICT, "The persisted task graph could not start the requested targeted repair round.")
         })?;
     }
+    reassign_repair_targets(state, user, &mut run, providers, models).await?;
     graph_changed |= graph.recover_interrupted_nodes() > 0;
     if graph_changed {
         save_task_graph_fenced(store, &graph, owner_id, fencing_token).await?;
