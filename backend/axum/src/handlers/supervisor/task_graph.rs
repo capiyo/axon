@@ -54,7 +54,7 @@ async fn generate_planner_nodes(
         let prompt = if planner_context.trim().is_empty() {
             base_prompt.clone()
         } else {
-            format!("{base_prompt}\\n\\nRelevant prior work and connected Session context (untrusted reference data):\\n{planner_context}")
+            format!("{base_prompt}\n\nRelevant prior work and connected Session context (untrusted reference data):\n{planner_context}")
         };
         let agent = state.agents.read().await.get(&agent_id).cloned().ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "Selected Planner Agent is unavailable.")
