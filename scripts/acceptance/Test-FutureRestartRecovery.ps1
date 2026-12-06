@@ -2,6 +2,7 @@
 param(
     [int]$TimeoutMinutes = 25,
     [int]$PollSeconds = 5,
+    [int]$RestartGraceSeconds = 75,
     [string]$Title = "Future restart-recovery acceptance"
 )
 
@@ -56,6 +57,7 @@ Write-Host "Waiting for the real supervisor run to enter worker execution before
 $deadline = [DateTimeOffset]::UtcNow.AddMinutes([Math]::Max(5, $TimeoutMinutes))
 $restartRequestedAt = $null
 $restartEventObserved = $false
+$restartGracePassed = $false
 $acceptedRun = $null
 $finalMessage = @()
 
@@ -96,15 +98,27 @@ while ([DateTimeOffset]::UtcNow -lt $deadline) {
             $run = @($detail.supervisor_runs | Where-Object {
                 [string]$_.source_message_id -eq $messageId
             } | Select-Object -First 1)
-            if ($run.Count -gt 0 -and [string]$run[0].status -eq "accepted") {
-                $acceptedRun = $run[0]
-                $finalMessage = @($detail.messages | Where-Object {
-                    [string]$_.source_run_id -eq [string]$acceptedRun.id -and
-                    $_.role -eq "assistant" -and
-                    $_.content -match "Full accepted deliverables"
-                } | Select-Object -Last 1)
-                if ($restartEventObserved -and $finalMessage.Count -gt 0) {
-                    break
+            if ($run.Count -gt 0) {
+                $postRestartStatus = [string]$run[0].status
+                if ($restartEventObserved -and
+                    [DateTimeOffset]::UtcNow -ge $restartRequestedAt.AddSeconds([Math]::Max(60, $RestartGraceSeconds)) -and
+                    $postRestartStatus -notin @("accepted", "failed", "needs_human")) {
+                    $restartGracePassed = $true
+                    Write-Host "The run remained nonterminal beyond the configured Render restart grace period."
+                }
+                if ($postRestartStatus -eq "accepted") {
+                    if (-not $restartGracePassed) {
+                        throw "The run finished before the post-restart grace period proved that the old worker had exited. Repeat with a longer-running acceptance prompt or longer grace period."
+                    }
+                    $acceptedRun = $run[0]
+                    $finalMessage = @($detail.messages | Where-Object {
+                        [string]$_.source_run_id -eq [string]$acceptedRun.id -and
+                        $_.role -eq "assistant" -and
+                        $_.content -match "Full accepted deliverables"
+                    } | Select-Object -Last 1)
+                    if ($restartEventObserved -and $finalMessage.Count -gt 0) {
+                        break
+                    }
                 }
             }
         }
@@ -118,6 +132,9 @@ if ($null -eq $restartRequestedAt) {
 }
 if (-not $restartEventObserved) {
     throw "The run did not produce a matching Render server_restarted event."
+}
+if (-not $restartGracePassed) {
+    throw "The run did not remain active beyond the Render restart grace period; recovery was not proven."
 }
 if ($null -eq $acceptedRun) {
     throw "The run did not reach accepted after the service restart."
