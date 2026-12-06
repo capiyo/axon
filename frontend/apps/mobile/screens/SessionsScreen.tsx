@@ -583,8 +583,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setHandover(null);
       setProgressiveContext(null);
       setQoinNotice("");
-      setSelectedArtifactIds([]);
-      setResponseDrafts({});
       refreshWorkspace(selected).catch(cause => setError(cause instanceof Error ? cause.message : "Could not load workspace"));
     }
   }, [selected?.id]);
