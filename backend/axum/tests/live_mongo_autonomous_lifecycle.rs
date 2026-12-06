@@ -1,6 +1,7 @@
 use chrono::Utc;
 use future_api::{
     audit::AuditEvent,
+    AppState,
     mongo_backend::MongoBackend,
     models::{Artifact, ArtifactKind},
     storage::{
@@ -14,7 +15,7 @@ use future_api::{
     task_graph::{Deliverable, PlannerTaskNode, SpecialistRole},
 };
 use serde_json::json;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use uuid::Uuid;
 
 #[path = "support/live_mongo.rs"]
@@ -337,6 +338,17 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     assert_eq!(restored_final.supervisor_debate.len(), 4);
     assert_eq!(restored_final.worker_results.len(), 1);
     assert_eq!(restored_final.worker_results[0].artifact_ids, vec![repaired_artifact.id.to_string()]);
+
+    // Exercise the same Mongo-backed state hydration used by API startup,
+    // not just a raw collection read.
+    let repository = Arc::new(repository);
+    let startup_state = AppState::default()
+        .with_mongo_entity_repository(Some(repository))
+        .await
+        .expect("API state must hydrate its durable supervisor runs");
+    let startup_run = startup_state.supervisor_runs.read().await.get(&run.id)
+        .cloned().expect("startup recovery must restore the persisted run into AppState");
+    assert_eq!(startup_run.status, SupervisorRunStatus::Accepted);
 
     backend.database().drop(None).await.expect("test database cleanup must succeed");
 }
