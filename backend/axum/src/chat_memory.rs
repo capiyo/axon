@@ -1077,7 +1077,7 @@ impl ChatMemoryStore {
         attempts: u32,
     ) -> Result<(), ChatMemoryError> {
         let now = Utc::now();
-        let mut update = if started {
+        let update = if started {
             doc! {
                 "$set": {
                     "supervisor_intake_status": "started",
@@ -1105,7 +1105,6 @@ impl ChatMemoryStore {
         };
         // The message may have been archived after acceptance; its outbox state
         // still needs updating so the retry does not become permanently stuck.
-        let _ = &mut update;
         self.backend.update_one(
             "chat_messages",
             doc! { "id": message_id.to_string(), "role": "user" },
@@ -1251,6 +1250,10 @@ impl ChatMemoryStore {
                     index_status: message.index_status.clone(),
                     author: message.author.clone(),
                     author_key: None,
+                    supervisor_intake_status: "not_required".to_owned(),
+                    supervisor_intake_attempts: 0,
+                    supervisor_intake_next_attempt_at: None,
+                    supervisor_intake_last_error: None,
                 },
             )
             .await?;
@@ -1328,6 +1331,10 @@ impl ChatMemoryStore {
                     index_status: message.index_status.clone(),
                     author: Some(author),
                     author_key: Some(key),
+                    supervisor_intake_status: "not_required".to_owned(),
+                    supervisor_intake_attempts: 0,
+                    supervisor_intake_next_attempt_at: None,
+                    supervisor_intake_last_error: None,
                 },
                 None,
             )
