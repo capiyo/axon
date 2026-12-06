@@ -1672,6 +1672,12 @@ impl MongoMemoryRepository {
         for (source_id, neighbor_id, link) in linked_candidates {
             if hits.len() >= 20 { break; }
             let Some((_, document, chat_id, message_id, created_at)) = by_id.get(&neighbor_id) else { continue; };
+            // Summary vectors already participate in direct attention ranking.
+            // Their public hit has message_id=None, so adding the same summary
+            // through a message-neighbor edge would duplicate it in the result.
+            if document.role == "chat_summary" {
+                continue;
+            }
             let token_cost = document.content.len().saturating_add(3) / 4;
             let Some(next_allocated) = next_token_allocation(allocated, token_cost, token_budget) else { continue; };
             allocated = next_allocated;
