@@ -214,7 +214,7 @@ async fn persist_created_run(
         run.source_chat_id,
         user.user_id,
         "supervisor.run.updated",
-        json!({"run_id":run.id,"status":run.status,"version":run.version,"event":event_type}),
+        json!({"run_id":run.id,"status":run.status,"version":run.version,"event":"supervisor_run.created"}),
     )).await;
     if let Err((status, _)) = persist_run_prompt_memory(state, &run).await {
         tracing::warn!(%status, run_id = %run.id, "original prompt memory indexing failed; the source chat remains indexed independently");
