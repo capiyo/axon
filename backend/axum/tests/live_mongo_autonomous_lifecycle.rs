@@ -268,14 +268,13 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     // Simulate process death: discard all in-memory run state and reload the
     // last checkpoint and its persisted artifact from MongoDB.
     drop(repository);
-    repository = MongoEntityRepository::new(backend.clone());
-    let restored = repository.list_entities(EntityKind::SupervisorRun, Some(workspace_id), Some(20))
-        .await.expect("run must be recoverable from MongoDB")
-        .into_iter()
-        .find_map(|entity| match entity {
-            StoredEntity::SupervisorRun(saved) if saved.id == run.id => Some(saved),
-            _ => None,
-        }).expect("persisted run must be restored");
+    let repository = Arc::new(MongoEntityRepository::new(backend.clone()));
+    let recovery_state = AppState::default()
+        .with_mongo_entity_repository(Some(repository.clone()))
+        .await
+        .expect("API state must hydrate nonterminal runs from MongoDB after restart");
+    let restored = recovery_state.supervisor_runs.read().await.get(&run.id)
+        .cloned().expect("nonterminal run must be restored into the startup state");
     run = restored;
     assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
     assert_eq!(run.repair_target_node_ids, vec![node.id]);
@@ -341,9 +340,8 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
 
     // Exercise the same Mongo-backed state hydration used by API startup,
     // not just a raw collection read.
-    let repository = Arc::new(repository);
     let startup_state = AppState::default()
-        .with_mongo_entity_repository(Some(repository))
+        .with_mongo_entity_repository(Some(repository.clone()))
         .await
         .expect("API state must hydrate its durable supervisor runs");
     let startup_run = startup_state.supervisor_runs.read().await.get(&run.id)
