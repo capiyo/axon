@@ -4,6 +4,9 @@ pub async fn submit_task(
     Path(task_id): Path<Uuid>,
     Json(input): Json<SubmitTask>,
 ) -> TaskResult<Json<TaskSubmission>> {
+    if !user.is_platform_admin {
+        return Err(error(StatusCode::FORBIDDEN, "Task deliverables are submitted by the assigned autonomous specialist."));
+    }
     let title = input.title.trim();
     let content = input.content.trim();
     if title.is_empty() || title.len() > 200 || content.is_empty() || content.len() > 512_000 {
@@ -124,6 +127,9 @@ pub async fn transition_task(
     Path(task_id): Path<Uuid>,
     Json(input): Json<TransitionTask>,
 ) -> TaskResult<Json<Task>> {
+    if !user.is_platform_admin {
+        return Err(error(StatusCode::FORBIDDEN, "Task transitions are controlled by the autonomous execution pipeline."));
+    }
     let note = input.note.trim();
     if note.is_empty() || note.len() > 2_000 {
         return Err(error(
