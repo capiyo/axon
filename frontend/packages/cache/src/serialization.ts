@@ -23,12 +23,13 @@ function bound(value: unknown, field = "", depth = 0): unknown {
   }
   if (Array.isArray(value)) {
     const limit = LIST_LIMIT;
-    return value.slice(-limit).map(item => bound(item, "", depth + 1));
+    return value.slice(-limit).map(item => bound(item, "", depth + 1)).filter(item => item !== undefined);
   }
   if (!value || typeof value !== "object" || value instanceof Date) return value;
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([key, child]) => !/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|video_data|attachment_data)/i.test(key) || typeof child !== "string" || child.length <= 1024)
-    .map(([key, child]) => [key, bound(child, key, depth + 1)] as const);
+    .map(([key, child]) => [key, bound(child, key, depth + 1)] as const)
+    .filter((entry): entry is readonly [string, unknown] => entry[1] !== undefined);
   return Object.fromEntries(entries);
 }
 
