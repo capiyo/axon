@@ -6,6 +6,7 @@ const DB_VERSION = 1;
 const SNAPSHOTS = "snapshots";
 const KEYS = "keys";
 const SNAPSHOT_KEY = "future-query-snapshot-v1";
+let persistenceGeneration = 0;
 
 type EncryptedSnapshot = { iv: Uint8Array; ciphertext: ArrayBuffer };
 
@@ -70,6 +71,7 @@ async function readClient(): Promise<PersistedClient | undefined> {
 }
 
 async function removeSnapshot(db?: IDBDatabase): Promise<void> {
+  persistenceGeneration += 1;
   const ownDb = db ?? await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -85,6 +87,7 @@ async function removeSnapshot(db?: IDBDatabase): Promise<void> {
 }
 
 async function writeClient(client: PersistedClient): Promise<void> {
+  const generation = persistenceGeneration;
   if (!globalThis.crypto?.subtle) throw new Error("Web Crypto unavailable; plaintext persistence is disabled");
   const db = await openDb();
   try {
@@ -92,6 +95,7 @@ async function writeClient(client: PersistedClient): Promise<void> {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const payload = new TextEncoder().encode(serializePersistedClient(compactPersistedClient(client)));
     const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, payload);
+    if (generation !== persistenceGeneration) return;
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(SNAPSHOTS, "readwrite");
       tx.objectStore(SNAPSHOTS).put({ iv, ciphertext } satisfies EncryptedSnapshot, SNAPSHOT_KEY);
