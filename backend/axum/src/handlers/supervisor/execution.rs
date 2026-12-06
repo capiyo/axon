@@ -2422,7 +2422,7 @@ async fn execute_assigned_run(
         agent_id: decisions
             .first()
             .map(|decision| decision.chosen_model_id)
-            .unwrap_or(run.created_by),
+            .unwrap_or_else(Uuid::nil),
         allowed_sensitivity: crate::memory_system::MemorySensitivity::Internal,
         granted_memory_ids: Default::default(),
         now: chrono::Utc::now(),
@@ -2540,7 +2540,7 @@ async fn execute_assigned_run(
     run.geometry_failure = None;
     run.record_retrieval_trace(crate::supervisor::RetrievalTrace {
         node_id: None,
-        agent_id: decisions.first().map(|decision| decision.chosen_model_id).unwrap_or(run.created_by),
+        agent_id: decisions.first().map(|decision| decision.chosen_model_id).unwrap_or_else(Uuid::nil),
         stage: "initial_geometry".to_owned(),
         query_hash: crate::supervisor::RetrievalTrace::hash_query(&query),
         sources: geometry_sources,
