@@ -14,6 +14,7 @@ export const queryKeys = {
   chat: (userId: string, workspaceId: string, chatId: string) => ["chat", userId, workspaceId, chatId] as const,
   chatMessages: (userId: string, workspaceId: string, chatId: string) => ["chatMessages", userId, workspaceId, chatId] as const,
   exploreAgents: (userId: string, sort: string) => ["exploreAgents", userId, sort] as const,
+  exploreAgent: (userId: string, listingId: string) => ["exploreAgent", userId, listingId] as const,
   exploreComments: (userId: string, listingId: string) => ["exploreComments", userId, listingId] as const,
   moderationReports: (userId: string, listingId: string) => ["moderationReports", userId, listingId] as const,
   notifications: (userId: string) => ["notifications", userId] as const,
