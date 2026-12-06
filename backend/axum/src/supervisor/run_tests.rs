@@ -788,7 +788,7 @@ async fn ecommerce_flow_mock_providers_discuss_repair_and_store_linked_memory() 
     let mut graph =
         crate::task_graph::TaskGraph::from_planner(run.id, planned_nodes.clone()).unwrap();
     let mut worker_artifacts = std::collections::BTreeMap::new();
-    for (index, _node) in planned_nodes.iter().enumerate() {
+    for (index, node) in planned_nodes.iter().enumerate() {
         let raw = mock_stage(
             &provider,
             AiRole::Worker,
