@@ -28,6 +28,7 @@ mod agent_ownership_tests {
             created_by_user_id: Some(Uuid::new_v4()),
             display_name: "Agent".into(),
             provider: "manual".into(),
+            avatar_url: None,
             connection_mode: ConnectionMode::Manual,
             created_at: Utc::now(),
             external_provider_id: String::new(),
