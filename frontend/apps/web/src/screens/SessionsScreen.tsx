@@ -1,11 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import openaiAgentAvatar from "../../../assets/agent-avatars/openai.png";
-import deepseekAgentAvatar from "../../../assets/agent-avatars/deepseek.png";
-import geminiAgentAvatar from "../../../assets/agent-avatars/gemini.png";
-import groqAgentAvatar from "../../../assets/agent-avatars/groq.png";
-import kimiAgentAvatar from "../../../assets/agent-avatars/kimi.png";
-import mistralAgentAvatar from "../../../assets/agent-avatars/mistral.png";
-import openrouterAgentAvatar from "../../../assets/agent-avatars/openrouter.png";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys, mergeById } from "../../../../packages/cache/src/queryKeys";
 import { futureQueryClient, invalidateCachesForMutation } from "../../../../packages/cache/src/queryClient";
@@ -36,17 +29,6 @@ import type {
 
 
 const API_BASE_URL = (import.meta.env.VITE_FUTURE_API_URL ?? "").replace(/\/$/, "");
-
-const LOCAL_AGENT_AVATARS: Record<string, string> = {
-  openai: openaiAgentAvatar, deepseek: deepseekAgentAvatar, gemini: geminiAgentAvatar,
-  groq: groqAgentAvatar, kimi: kimiAgentAvatar, mistral: mistralAgentAvatar,
-  openrouter: openrouterAgentAvatar,
-};
-function localAgentAvatar(label: string): string | undefined {
-  const value = label.toLowerCase();
-  const key = Object.keys(LOCAL_AGENT_AVATARS).find(provider => value.includes(provider));
-  return key ? LOCAL_AGENT_AVATARS[key] : undefined;
-}
 
 
 async function verifyFirebaseToken(token: string): Promise<void> {
