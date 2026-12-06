@@ -26,6 +26,10 @@ export default function ProfileModal({ user, selected, agents, chats, tasks, art
           <div><strong>{tasks.filter(task => task.status === "in_progress").length}</strong><small>Running</small></div><div><strong>{tasks.filter(task => task.status === "completed").length}</strong><small>Completed</small></div>
           <div><strong>{tasks.filter(task => task.status === "offered" || task.status === "acknowledged").length}</strong><small>Queued</small></div><div><strong>{artifacts.length}</strong><small>Artifacts</small></div>
         </div>
+        <section className="profile-agent-access">
+          <div><strong>Agent directory</strong><small>Browse qualified workspace agents. Adding and assignment are disabled for now.</small></div>
+          <button type="button" disabled aria-disabled="true" title="Agent activation is not available yet">Add agents · Coming later</button>
+        </section>
         <p className="profile-overlay-email">{user.email}</p><button type="button" className="signout-button" onClick={onSignOut}>Sign out</button>
       </div>
     </ModalFrame>
