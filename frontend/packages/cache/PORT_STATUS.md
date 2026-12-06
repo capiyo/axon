@@ -15,22 +15,22 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 | `apps/web/src/lib/query-persistence.ts` | AES-GCM IndexedDB persistence and key race protection | `frontend/packages/cache/src/persistence/webPersister.ts` | Web app root wired; desktop deliberately memory-only pending OS-keychain integration | Web wired; desktop partial |
 | `packages/storage/src/mobile.ts` | SecureStore-protected AES-128 MMKV | `frontend/packages/cache/src/persistence/nativePersister.ts` | Android/iOS app root wired; physical-device verification pending | Wired; device verification pending |
 | Flutter `AppCache` / `LocalDatabase` fixture fields | Fixtures, votes, voters, channels, counts, football chat, history, live events, aftermatch | No equivalent Future football domain/API currently identified | Not applicable unless a Future product surface/API is introduced | Not ported; domain applicability audit required |
-| Funspot profile/account hooks | Profile and preferences | `queryKeys.profile`, `queryKeys.account`, `queryKeys.preferences` | Future profile/auth consumers still use existing Firebase/API state | Not wired |
+| Funspot profile/account hooks | Profile and preferences | `queryKeys.profile`, `queryKeys.account`, `queryKeys.preferences` | Profile/avatar consumers still use existing Firebase/API state; auth boundary clearing is wired | Partial |
 | Funspot channels/comrades | Channels and relationships | No direct Future equivalent; workspace membership/agent registry are related but not interchangeable | Workspace/agent screens need canonical hooks | Not wired |
-| Funspot feed/posts/comments/likes/followers | Social feed | Future Explore listings/comments/reactions | Explore consumers and mutations still use screen-local state/fetches | Not wired |
-| Funspot messages/chat hooks | Chat messages and conversation history | `queryKeys.chats`, `queryKeys.chat`, `queryKeys.chatMessages` | Web/mobile SessionsScreen and ChatsScreen still need migration | Not wired |
-| Funspot notifications hooks | Notification pages and unread summaries | `queryKeys.notifications`, `queryKeys.notificationSummary` | Web/mobile notification flows still use local state and direct API calls | Not wired |
-| Future-specific API contracts | Workspaces, agents, artifacts, tasks, task graphs | `queryKeys.workspaces/workspace/agents/artifacts/tasks/taskGraph` | WorkspaceView, SessionsScreen, ChatsScreen and task consumers still need migration | Keys only |
-| Future-specific chat and Qoin APIs | Agent-attributed messages, session memory, retrieval traces/indexing status | `queryKeys.chatMessages/qoinMemory/qoinRetrievalTrace` | Chat and memory consumers still need migration; Qoin remains backend-authoritative | Keys only |
+| Funspot feed/posts/comments/likes/followers | Social feed | `queryKeys.exploreAgents`, `queryKeys.exploreComments` | Web/mobile SessionsScreen use shared listing/comment queries; reaction, publishing, moderation mutations still need canonical cache updates and pagination | Partial |
+| Funspot messages/chat hooks | Chat messages and conversation history | `queryKeys.chats`, `queryKeys.chat`, `queryKeys.chatMessages` | Web/mobile SessionsScreen use shared conversation-list and chat-detail queries; message mutation paths, pagination, and child ChatsScreen consumers still need audit | Partial |
+| Funspot notifications hooks | Notification pages and unread summaries | `queryKeys.notifications`, `queryKeys.notificationSummary` | Web/mobile SessionsScreen use the canonical notification page query; read/read-all mutations refresh it; separate unread summary and child modal consumers still need audit | Partial |
+| Future-specific API contracts | Workspaces, agents, artifacts, tasks, task graphs | `queryKeys.workspaces/workspace/agents/artifacts/tasks/taskGraph` | Web/mobile SessionsScreen use shared queries for workspaces, agents, artifacts and tasks; task graph-specific data and all mutation invalidation still need wiring | Partial |
+| Future-specific chat and Qoin APIs | Agent-attributed messages, session memory, retrieval traces/indexing status | `queryKeys.chatMessages/qoinMemory/qoinRetrievalTrace` | Chat detail cache includes existing agent-attributed messages and memory status; dedicated retrieval traces/indexing status and chat child consumers remain unwired | Partial |
 
 ## Platform status
 
 | Platform | Shared query client | Durable cache | Connectivity / lifecycle | Account cleanup | Status |
 |---|---|---|---|---|---|
-| React web | Yes | AES-GCM encrypted IndexedDB with non-extractable CryptoKey and add()-based concurrent key creation | Browser focus/reconnect defaults | Not yet wired to Firebase logout/account changes | Partial |
-| Android | Yes | AES-128 encrypted MMKV; random key stored with Expo SecureStore | NetInfo and AppState wired | Not yet wired to auth/logout | Partial |
+| React web | Yes | AES-GCM encrypted IndexedDB with non-extractable CryptoKey and add()-based concurrent key creation | Browser focus/reconnect defaults | Firebase logout, expired session and account change clear memory + encrypted snapshot; BroadcastChannel notifies sibling tabs | Partial |
+| Android | Yes | AES-128 encrypted MMKV; random key stored with Expo SecureStore | NetInfo and AppState wired | AuthGate clears memory + encrypted snapshot on logout/expired session/account change | Partial |
 | iOS | Yes | AES-128 encrypted MMKV; SecureStore uses device-only Keychain accessibility | NetInfo and AppState wired | Not yet wired to auth/logout | Partial |
-| Tauri desktop | Yes, same React web entry and client | Memory-only until an OS-backed Tauri secure-storage adapter is configured | Browser focus/reconnect defaults | Not yet wired | Partial |
+| Tauri desktop | Yes, same React web entry and client | Memory-only until an OS-backed Tauri secure-storage adapter is configured | Browser focus/reconnect defaults | Memory-only runtime; no persisted private snapshot | Partial |
 
 ## Current implementation commits
 
@@ -45,10 +45,10 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 
 ## Known blockers / remaining work
 
-1. Migrate real Future API reads out of `frontend/apps/web/src/screens/SessionsScreen.tsx`, `frontend/apps/mobile/screens/SessionsScreen.tsx`, and their child screens into shared query options/hooks. Existing component-local arrays are not cache-backed merely because the provider exists.
+1. Continue migrating real Future API reads from `frontend/apps/web/src/screens/SessionsScreen.tsx`, `frontend/apps/mobile/screens/SessionsScreen.tsx`, and child screens. Workspaces, agent registry, artifacts, tasks, conversation lists/details, notifications and Explore listings/comments now use canonical queries; other component-owned arrays and direct fetches remain.
 2. Wire every mutation to canonical cache updates and optimistic rollback, including chats/messages, Explore reactions/comments, tasks, artifacts, notifications, and workspace changes.
-3. Add account/workspace transition handling that cancels requests, prevents stale private data rendering, clears old durable snapshots, and synchronizes logout across browser tabs.
-4. Add domain-specific pagination, partial-response merge and stale-data UI.
+3. Account/logout/expired-session clearing is wired in both AuthGate implementations and broadcasts to sibling web tabs. Continue auditing workspace transitions, delayed API responses and multi-tab persistence races.
+4. Add domain-specific pagination, partial-response merge and stale-data UI; current shared list query wiring does not yet implement complete page merging.
 5. Add a Tauri OS secure-storage adapter; until then desktop is memory-only by design and is not durable-cache parity.
 6. Add integration tests for cold/warm/offline startup, reconnect, account/workspace switches, logout during pending writes and agent identity preservation.
 7. Run web build, mobile typecheck, desktop build and CI on the final commit. Physical Android/iOS and multi-tab browser tests remain external verification gates.
