@@ -31,10 +31,10 @@ pub enum TaskGraphStoreError {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct ProvisionalMemoryEvidence {
-    source_id: String,
-    source_kind: String,
-    content: String,
+pub struct ProvisionalMemoryEvidence {
+    pub source_id: String,
+    pub source_kind: String,
+    pub content: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -426,7 +426,23 @@ impl MongoTaskGraphStore {
                 None,
             )
             .await?;
-        Ok(result.modified_count == 1)
+        Ok(result.matched_count == 1)
+    }
+
+    /// Read the durable run-local evidence outbox so a replacement worker can
+    /// finish vector indexing after a crash between the fenced append and index.
+    pub async fn provisional_memory_for_run(
+        &self,
+        run_id: Uuid,
+    ) -> Result<Vec<ProvisionalMemoryEvidence>, TaskGraphStoreError> {
+        let document = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION)
+            .find_one(doc! { "run_id": run_id.to_string() }, None)
+            .await?
+            .ok_or(TaskGraphStoreError::InvalidDocument)?;
+        Ok(document.provisional_memory)
     }
 
     /// A worker checkpoint is accepted only while its owner and fencing token
