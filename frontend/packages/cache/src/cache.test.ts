@@ -43,6 +43,21 @@ describe("cache serialization and security", () => {
     expect(futureDehydrateOptions.shouldDehydrateMutation!({} as never)).toBe(false);
   });
 
+
+  it("omits binary media and oversized content from durable snapshots", () => {
+    const compacted = compactPersistedClient({
+      timestamp: Date.now(), buster: "test",
+      clientState: { mutations: [], queries: [{
+        queryKey: ["artifacts", "u1", "w1"],
+        state: { data: { attachment: { base64: "A".repeat(5000) }, content: "x".repeat(70_000), preview_url: "https://cdn.example/preview.png" } },
+      }] },
+    } as never);
+    const data = compacted.clientState.queries[0].state.data as Record<string, unknown>;
+    expect(data.attachment).toBeUndefined();
+    expect(data.content).toBeUndefined();
+    expect(data.preview_url).toBe("https://cdn.example/preview.png");
+  });
+
   it("bounds persisted snapshots to at most 150 queries", () => {
     const queries = Array.from({ length: 180 }, (_, index) => ({
       queryKey: ["chats", "u1", `w${index}`],
