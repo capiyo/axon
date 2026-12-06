@@ -125,9 +125,14 @@ impl ProviderTaskNodeExecutor {
         node: &TaskNode,
         run: &crate::supervisor::SupervisorRun,
     ) -> String {
+        const MAX_DEPENDENCY_CONTEXT_CHARS: usize = 24_000;
         let artifacts = self.state.artifacts.read().await;
         let mut sections = Vec::new();
+        let mut used_chars = 0usize;
         for edge in node.dependency_edges.iter().filter(|edge| edge.kind != DependencyKind::After) {
+            if used_chars >= MAX_DEPENDENCY_CONTEXT_CHARS {
+                break;
+            }
             let Some(artifact) = artifacts.values()
                 .filter(|artifact| artifact.run_id == run.id
                     && artifact.node_id == edge.node_id
@@ -136,12 +141,16 @@ impl ProviderTaskNodeExecutor {
             else {
                 continue;
             };
-            sections.push(format!(
+            let remaining = MAX_DEPENDENCY_CONTEXT_CHARS.saturating_sub(used_chars);
+            let body = artifact.content.chars().take(remaining.min(8_000)).collect::<String>();
+            let section = format!(
                 "Typed dependency {:?} from node {} (provisional, untrusted deliverable):\n{}\n",
                 edge.kind,
                 edge.node_id,
-                artifact.content.chars().take(8_000).collect::<String>(),
-            ));
+                body,
+            );
+            used_chars = used_chars.saturating_add(section.chars().count());
+            sections.push(section);
         }
         sections.join("\n")
     }
