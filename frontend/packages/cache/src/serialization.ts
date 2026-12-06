@@ -11,10 +11,10 @@ const priorities: Record<string, number> = {
   exploreComments: 60, moderationReports: 40, qoinMemory: 75, qoinRetrievalTrace: 50,
 };
 
-function bound(value: unknown, field = "", depth = 0): unknown {
+function bound(value: unknown, _field = "", depth = 0): unknown {
   if (depth > 16) return null;
   if (Array.isArray(value)) {
-    const limit = /^(messages|items|comments|replies|notifications|events|transitions|chats|agents|tasks|artifacts|workspaces)$/i.test(field) ? LIST_LIMIT : LIST_LIMIT;
+    const limit = LIST_LIMIT;
     return value.slice(-limit).map(item => bound(item, "", depth + 1));
   }
   if (!value || typeof value !== "object" || value instanceof Date) return value;
@@ -26,7 +26,7 @@ export function compactPersistedClient(client: PersistedClient): PersistedClient
   const ranked = client.clientState.queries.map((query, index) => {
     const domain = String(query.queryKey[0] ?? "");
     const next = { ...query, state: { ...query.state, data: bound(query.state.data, domain) } };
-    return { index, query: next, priority: priorities[domain] ?? 10, updatedAt: query.state.dataUpdatedAt ?? 0, size: JSON.stringify(next).length * 2 };
+    return { index, query: next, priority: priorities[domain] ?? 10, updatedAt: query.state.dataUpdatedAt ?? 0, size: JSON.stringify(next).length * 3 };
   }).sort((a, b) => b.priority - a.priority || b.updatedAt - a.updatedAt);
   const keep = new Set<number>();
   let bytes = 0;
