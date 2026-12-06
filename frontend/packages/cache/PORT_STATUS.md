@@ -30,7 +30,7 @@ This is a live implementation record. A foundation, type, key, or allowlist entr
 | React web | Yes | AES-GCM encrypted IndexedDB with non-extractable CryptoKey and add()-based concurrent key creation | Browser focus/reconnect defaults | Firebase logout, expired session and account change clear memory + encrypted snapshot; BroadcastChannel notifies sibling tabs | Partial |
 | Android | Yes | AES-128 encrypted MMKV; random key stored with Expo SecureStore | NetInfo and AppState wired | AuthGate clears memory + encrypted snapshot on logout/expired session/account change | Partial |
 | iOS | Yes | AES-128 encrypted MMKV; SecureStore uses device-only Keychain accessibility | NetInfo and AppState wired | Shared React Native auth listener clears memory and encrypted snapshot on logout, expiry and account switch | Wired; physical-device verification pending |
-| Tauri desktop | Yes, same React web entry and client | Memory-only until an OS-backed Tauri secure-storage adapter is configured | Browser focus/reconnect defaults | Memory-only runtime; no persisted private snapshot | Partial |
+| Tauri desktop | Yes, same React web entry and client | AES-GCM encrypted IndexedDB snapshot; 256-bit key stored in macOS Keychain, Windows Credential Manager or Linux Secret Service via Tauri command | Browser focus/reconnect defaults | Shared web AuthGate clears the encrypted snapshot on logout, expiry and account switch | Wired; OS-store availability and packaged-device verification pending |
 
 ## Current implementation commits
 
