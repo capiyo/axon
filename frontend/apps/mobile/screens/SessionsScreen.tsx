@@ -209,6 +209,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: Boolean(selected?.id && activeChat),
   });
   const chatDetail = chatDetailQuery.data ?? null;
+  const chatMessagesQuery = useQuery<ChatMessage[]>({
+    queryKey: queryKeys.chatMessages(user.uid, selected?.id ?? "none", activeChat || "none"),
+    queryFn: async () => chatDetail?.messages ?? [],
+    enabled: false,
+    initialData: () => chatDetail?.messages,
+  });
+  const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
   const setChatDetail = (value: ChatDetail | null) => {
     const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
     if (value) {
@@ -1078,7 +1085,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 </View>
               </View>
               <View style={styles.chatTranscript}>
-                {chatDetail.messages.map(message => {
+                {chatMessages.map(message => {
                   const respondingAgent = message.role === "assistant" && message.answered_by
                     ? agents.find(agent => agent.id === message.answered_by)
                     : undefined;
@@ -1101,7 +1108,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
-                {chatDetail.messages.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
+                {chatMessages.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
               <View style={styles.chatComposerDock}>
                 <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message Future…" style={[styles.input, styles.multiline]} multiline />
