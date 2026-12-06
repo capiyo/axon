@@ -377,10 +377,27 @@ impl ProviderTaskNodeExecutor {
                         self.state.mongo_entities.as_ref().ok_or_else(|| {
                             "MongoDB artifact repository is unavailable".to_owned()
                         })?;
-                    let verdict_id = repository
-                        .persist_supervisor_artifact_fenced(verdict.clone(), fencing_token)
+                    let verdict_event = AuditEvent::attributed(
+                        format!("agent:{}", verifier.id),
+                        Some(run.workspace_id),
+                        if passed { "supervisor.verdict_saved" } else { "supervisor.verdict_rejected" },
+                        "artifact",
+                        verdict.id.to_string(),
+                        serde_json::json!({
+                            "run_id": run_id,
+                            "node_id": node.id,
+                            "provider_id": verifier.external_provider_id,
+                            "model_id": verifier.model_id,
+                            "attempt_number": verdict.attempt_number
+                        }),
+                    );
+                    let (verdict_id, audit_event) = repository
+                        .persist_supervisor_artifact_fenced(verdict.clone(), fencing_token, verdict_event)
                         .await
                         .map_err(|error| error.to_string())?;
+                    if let Some(event) = audit_event {
+                        self.state.audit.write().await.restore(vec![event]);
+                    }
                     let mut artifacts = self.state.artifacts.write().await;
                     if !artifacts.contains_key(&verdict_id) {
                         let mut persisted = verdict;
@@ -509,10 +526,27 @@ impl ProviderTaskNodeExecutor {
             .mongo_entities
             .as_ref()
             .ok_or_else(|| "MongoDB artifact repository is unavailable".to_owned())?;
-        let artifact_id = repository
-            .persist_supervisor_artifact_fenced(artifact.clone(), fencing_token)
+        let artifact_event = AuditEvent::attributed(
+            format!("agent:{}", agent.id),
+            Some(artifact.workspace_id),
+            "supervisor.task_output_saved",
+            "artifact",
+            artifact.id.to_string(),
+            serde_json::json!({
+                "run_id": run_id,
+                "node_id": node.id,
+                "provider_id": agent.external_provider_id,
+                "model_id": agent.model_id,
+                "attempt_number": artifact.attempt_number
+            }),
+        );
+        let (artifact_id, audit_event) = repository
+            .persist_supervisor_artifact_fenced(artifact.clone(), fencing_token, artifact_event)
             .await
             .map_err(|error| error.to_string())?;
+        if let Some(event) = audit_event {
+            self.state.audit.write().await.restore(vec![event]);
+        }
         let mut artifacts = self.state.artifacts.write().await;
         if !artifacts.contains_key(&artifact_id) {
             let mut persisted = artifact;
