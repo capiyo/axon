@@ -1,0 +1,343 @@
+use chrono::Utc;
+use future_api::{
+    audit::AuditEvent,
+    mongo_backend::MongoBackend,
+    models::{Artifact, ArtifactKind},
+    storage::{
+        mongo_entities::MongoEntityRepository, EntityKind, StorageMutation, StoredEntity,
+    },
+    supervisor::{
+        ChecklistItem, ChecklistProposal, CriterionVerdict, CriterionVerdictStatus,
+        DeliverableVerdict, DiscussionProposal, EvidenceReference, SupervisorDebateTurn,
+        SupervisorReview, SupervisorRun, SupervisorRunStatus, SupervisorVerdict, WorkerResult,
+    },
+    task_graph::{Deliverable, PlannerTaskNode, SpecialistRole},
+};
+use mongodb::bson::doc;
+use serde_json::json;
+use std::time::Duration;
+use uuid::Uuid;
+
+#[path = "support/live_mongo.rs"]
+mod live_mongo_test_support;
+
+async fn checkpoint(
+    repository: &MongoEntityRepository,
+    run: &SupervisorRun,
+    related_entities: Vec<StoredEntity>,
+) {
+    repository.apply(StorageMutation {
+        entity: StoredEntity::SupervisorRun(run.clone()),
+        related_entities,
+        audit: AuditEvent::attributed(
+            "deterministic-lifecycle-test-provider".into(),
+            Some(run.workspace_id),
+            "supervisor_run.test_checkpoint",
+            "supervisor_run",
+            run.id.to_string(),
+            json!({
+                "status": run.status,
+                "version": run.version,
+                "geometry_completed": run.geometry_completed,
+                "repair_rounds_used": run.repair_rounds_used
+            }),
+        ),
+    }).await.expect("MongoDB lifecycle checkpoint must persist");
+}
+
+fn artifact(
+    workspace_id: Uuid,
+    run_id: Uuid,
+    node_id: Uuid,
+    attempt_number: u8,
+    content: &str,
+) -> Artifact {
+    Artifact {
+        id: Uuid::new_v4(),
+        workspace_id,
+        title: format!("Deterministic specialist output — attempt {attempt_number}"),
+        content: content.to_owned(),
+        source_agent_id: Some(Uuid::new_v4()),
+        captured_at: Utc::now(),
+        run_id,
+        node_id,
+        provider_id: "deterministic-test-provider".into(),
+        model_id: "deterministic-test-model-v1".into(),
+        attempt_number,
+        input_tokens: 120,
+        output_tokens: 80,
+        kind: ArtifactKind::Output,
+        verdict_passed: None,
+    }
+}
+
+fn deliverable_verdict(node: &PlannerTaskNode, artifact_id: Uuid, met: bool) -> DeliverableVerdict {
+    let deliverable = node.deliverable.as_ref().expect("test node has deliverable");
+    DeliverableVerdict {
+        node_id: node.id,
+        deliverable_key: deliverable.key.clone(),
+        artifact_id: artifact_id.to_string(),
+        criteria: deliverable.acceptance_criteria.iter().map(|criterion| CriterionVerdict {
+            criterion: criterion.clone(),
+            status: if met { CriterionVerdictStatus::Met } else { CriterionVerdictStatus::NotMet },
+            evidence: vec![EvidenceReference {
+                check_id: "deterministic-checks".into(),
+                source: format!("mongo-test-artifact://{artifact_id}"),
+                observation: if met {
+                    "The independent fixture verifier inspected the persisted corrected artifact.".into()
+                } else {
+                    "The independent fixture verifier found the acceptance criterion unsatisfied.".into()
+                },
+            }],
+        }).collect(),
+    }
+}
+
+fn planning_debate(run: &mut SupervisorRun, supervisors: &[(String, Uuid)]) {
+    for round in 1..=2 {
+        for (supervisor_id, model_id) in supervisors {
+            run.record_planning_supervisor_debate_turn(SupervisorDebateTurn {
+                round,
+                supervisor_id: supervisor_id.clone(),
+                model_id: *model_id,
+                response: format!(
+                    "{supervisor_id} independently reviewed the geometry, plan, dependencies and privacy constraints in round {round}."
+                ),
+                created_at: Utc::now(),
+            }).unwrap();
+        }
+    }
+}
+
+fn final_debate(run: &mut SupervisorRun, supervisors: &[(String, Uuid)]) {
+    for round in 1..=2 {
+        for (supervisor_id, model_id) in supervisors {
+            run.record_supervisor_debate_turn(SupervisorDebateTurn {
+                round,
+                supervisor_id: supervisor_id.clone(),
+                model_id: *model_id,
+                response: format!(
+                    "{supervisor_id} challenged and independently reviewed the artifact evidence in round {round}."
+                ),
+                created_at: Utc::now(),
+            }).unwrap();
+        }
+    }
+}
+
+fn review(
+    supervisor_id: &str,
+    verdict: SupervisorVerdict,
+) -> SupervisorReview {
+    SupervisorReview {
+        supervisor_id: supervisor_id.to_owned(),
+        verdict,
+        evidence: vec![EvidenceReference {
+            check_id: "deterministic-checks".into(),
+            source: format!("mongo-test-review://{supervisor_id}"),
+            observation: "Review references the persisted deterministic test evidence.".into(),
+        }],
+    }
+}
+
+#[tokio::test]
+async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_acceptance() {
+    let Some(uri) = live_mongo_test_support::mongo_uri(
+        "live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_acceptance",
+    ) else {
+        return;
+    };
+
+    let database = format!("future_lifecycle_{}", Uuid::new_v4().simple());
+    let backend = MongoBackend::connect(
+        &uri,
+        &database,
+        Duration::from_secs(10),
+        Duration::from_secs(5),
+        20,
+    ).await.expect("live MongoDB must connect");
+    let mut repository = MongoEntityRepository::new(backend.clone());
+
+    let workspace_id = Uuid::new_v4();
+    let owner_id = Uuid::new_v4();
+    let chat_id = Uuid::new_v4();
+    let message_id = Uuid::new_v4();
+    let supervisors = vec![
+        ("supervisor-alpha".to_owned(), Uuid::new_v4()),
+        ("supervisor-beta".to_owned(), Uuid::new_v4()),
+    ];
+    assert_ne!(supervisors[0].1, supervisors[1].1);
+
+    let mut run = SupervisorRun::new(
+        workspace_id,
+        "Mongo-backed lifecycle".into(),
+        "Build, independently verify and repair a deterministic deliverable".into(),
+    ).unwrap();
+    run.created_by = owner_id;
+    run.source_chat_id = Some(chat_id);
+    run.source_message_id = Some(message_id);
+    run.assignment_level = Some(future_api::model_registry::TaskLevel::Normal);
+    checkpoint(&repository, &run, vec![]).await;
+
+    // Geometry is recorded before planner activity.
+    run.geometry_completed = true;
+    run.record_retrieval_trace(future_api::supervisor::RetrievalTrace {
+        node_id: None,
+        agent_id: supervisors[0].1,
+        stage: "initial_geometry".into(),
+        query_hash: future_api::supervisor::RetrievalTrace::hash_query("lifecycle objective"),
+        sources: vec![],
+        links_followed: 0,
+        budget_chars: 6_000,
+        used_chars: 0,
+        created_at: Utc::now(),
+    });
+    run.submit_checklist(ChecklistProposal {
+        writer_id: "deterministic-planner".into(),
+        items: vec![ChecklistItem {
+            key: "deliverable".into(),
+            summary: "Produce one testable deliverable".into(),
+            acceptance_criteria: vec!["output meets the acceptance criterion".into()],
+            required: true,
+        }],
+    }).unwrap();
+
+    let mut node = PlannerTaskNode::new("deliverable", "Produce a deterministic deliverable");
+    node.specialist_role = SpecialistRole::Generic;
+    node.deliverable = Some(Deliverable {
+        key: "deliverable".into(),
+        summary: "Verified deterministic output".into(),
+        acceptance_criteria: vec!["output meets the acceptance criterion".into()],
+        owner_role: SpecialistRole::Generic,
+    });
+    run.set_planned_nodes(vec![node.clone()]).unwrap();
+    planning_debate(&mut run, &supervisors);
+    run.approve_planning_contract().unwrap();
+    assert_eq!(
+        run.planning_supervisor_debate.iter().map(|turn| turn.supervisor_id.as_str()).collect::<std::collections::BTreeSet<_>>().len(),
+        2,
+        "the planning debate must use exactly two distinct supervisor identities"
+    );
+    checkpoint(&repository, &run, vec![]).await;
+
+    // Deterministic specialist discussion completes both rounds and installs
+    // the immutable contract before any worker result is accepted.
+    for round in 1..=2 {
+        run.submit_discussion_proposal(DiscussionProposal {
+            round,
+            node_id: node.id,
+            specialist_role: SpecialistRole::Generic,
+            model_id: Uuid::new_v4(),
+            interfaces_exposed: vec![],
+            interfaces_needed: vec![],
+            endpoints: vec![],
+            data_schema: vec![],
+            auth_model: None,
+            naming_conventions: vec![],
+            assumptions: vec![],
+            conflicts: vec![],
+        }).unwrap();
+    }
+    assert!(run.contract.is_some());
+    assert_eq!(run.status, SupervisorRunStatus::ReadyForWorkers);
+    checkpoint(&repository, &run, vec![]).await;
+
+    // First attempt persists a real Artifact entity and is independently
+    // rejected by criterion-level evidence.
+    let first_artifact = artifact(
+        workspace_id, run.id, node.id, 1,
+        "The first output intentionally omits the required behavior.",
+    );
+    run.submit_worker_result(WorkerResult {
+        worker_id: node.id.to_string(),
+        summary: "First specialist attempt".into(),
+        artifact_ids: vec![first_artifact.id.to_string()],
+    }).unwrap();
+    checkpoint(&repository, &run, vec![StoredEntity::Artifact(first_artifact.clone())]).await;
+    run.record_checks(vec![future_api::supervisor::DeterministicCheck {
+        id: "deterministic-checks".into(),
+        passed: true,
+        evidence_uri: Some(format!("mongo-test-check://{}", first_artifact.id)),
+    }]).unwrap();
+    run.record_deliverable_verdicts(
+        vec![deliverable_verdict(&node, first_artifact.id, false)],
+        true,
+    ).unwrap();
+    checkpoint(&repository, &run, vec![]).await;
+
+    // Simulate process death: discard all in-memory run state and reload the
+    // last checkpoint and its persisted artifact from MongoDB.
+    drop(repository);
+    repository = MongoEntityRepository::new(backend.clone());
+    let restored = repository.list_entities(EntityKind::SupervisorRun, Some(workspace_id), Some(20))
+        .await.expect("run must be recoverable from MongoDB")
+        .into_iter()
+        .find_map(|entity| match entity {
+            StoredEntity::SupervisorRun(saved) if saved.id == run.id => Some(saved),
+            _ => None,
+        }).expect("persisted run must be restored");
+    run = restored;
+    assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+    assert_eq!(run.repair_target_node_ids, vec![node.id]);
+    let persisted_artifacts = repository.list_entities(EntityKind::Artifact, Some(workspace_id), Some(20))
+        .await.expect("artifact history must survive restart");
+    assert!(persisted_artifacts.iter().any(|entity| matches!(
+        entity,
+        StoredEntity::Artifact(saved) if saved.id == first_artifact.id && saved.run_id == run.id
+    )));
+
+    final_debate(&mut run, &supervisors);
+    run.submit_review(review("supervisor-alpha", SupervisorVerdict::Approve)).unwrap();
+    let decision = run.submit_review(review("supervisor-beta", SupervisorVerdict::RequestChanges))
+        .unwrap().expect("both supervisors must submit before a verdict");
+    assert_eq!(decision.outcome, future_api::supervisor::SupervisionOutcome::RepairRequired);
+    checkpoint(&repository, &run, vec![]).await;
+
+    // Repair only the failed node, retain the previous attempt and verify again.
+    run.start_repair().unwrap();
+    let repaired_artifact = artifact(
+        workspace_id, run.id, node.id, 2,
+        "The corrected output now satisfies the required behavior.",
+    );
+    run.submit_worker_result(WorkerResult {
+        worker_id: node.id.to_string(),
+        summary: "Corrected specialist output".into(),
+        artifact_ids: vec![repaired_artifact.id.to_string()],
+    }).unwrap();
+    checkpoint(&repository, &run, vec![StoredEntity::Artifact(repaired_artifact.clone())]).await;
+    run.record_checks(vec![future_api::supervisor::DeterministicCheck {
+        id: "deterministic-checks".into(),
+        passed: true,
+        evidence_uri: Some(format!("mongo-test-check://{}", repaired_artifact.id)),
+    }]).unwrap();
+    run.record_deliverable_verdicts(
+        vec![deliverable_verdict(&node, repaired_artifact.id, true)],
+        true,
+    ).unwrap();
+    final_debate(&mut run, &supervisors);
+    run.submit_review(review("supervisor-alpha", SupervisorVerdict::Approve)).unwrap();
+    let decision = run.submit_review(review("supervisor-beta", SupervisorVerdict::Approve))
+        .unwrap().expect("final supervisor acceptance requires both independent reviews");
+    assert_eq!(decision.outcome, future_api::supervisor::SupervisionOutcome::Accepted);
+    assert_eq!(run.status, SupervisorRunStatus::Accepted);
+    checkpoint(&repository, &run, vec![]).await;
+
+    let restored_final = repository.list_entities(EntityKind::SupervisorRun, Some(workspace_id), Some(20))
+        .await.expect("accepted run must be persisted")
+        .into_iter()
+        .find_map(|entity| match entity {
+            StoredEntity::SupervisorRun(saved) if saved.id == run.id => Some(saved),
+            _ => None,
+        }).expect("accepted run must reload");
+    assert_eq!(restored_final.status, SupervisorRunStatus::Accepted);
+    assert_eq!(restored_final.repair_rounds_used, 1);
+    assert_eq!(restored_final.previous_worker_results.len(), 1);
+    assert!(restored_final.geometry_completed);
+    assert!(restored_final.contract.is_some());
+    assert_eq!(restored_final.planning_supervisor_debate.len(), 4);
+    assert_eq!(restored_final.supervisor_debate.len(), 4);
+    assert_eq!(restored_final.worker_results.len(), 1);
+    assert_eq!(restored_final.worker_results[0].artifact_ids, vec![repaired_artifact.id.to_string()]);
+
+    backend.database().drop(None).await.expect("test database cleanup must succeed");
+}
