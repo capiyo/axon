@@ -560,6 +560,281 @@ impl AgentRuntime {
             },
         })
     }
+
+    /// Execute with a bounded, provider-native tool loop. Tools are exposed only
+    /// when a server-side search key is configured; user content never selects
+    /// endpoints, credentials, or arbitrary network destinations.
+    pub async fn execute_with_tools(
+        &self,
+        system_context: &str,
+        objective: &str,
+        idempotency_key: &str,
+        timeout: Duration,
+        max_output_tokens: u32,
+    ) -> Result<AgentExecutionResult, ProviderError> {
+        let Some(search_key) = env::var("FUTURE_TOOL_WEB_SEARCH_API_KEY")
+            .ok()
+            .filter(|key| !key.trim().is_empty())
+        else {
+            return self.execute_detailed_with_limits(
+                system_context, objective, idempotency_key, timeout, max_output_tokens,
+            ).await;
+        };
+
+        let started = Instant::now();
+        let max_output_tokens = max_output_tokens.clamp(1, 8192);
+        let mut messages = if self.anthropic {
+            vec![json!({"role":"user","content":objective})]
+        } else {
+            vec![
+                json!({"role":"system","content":system_context}),
+                json!({"role":"user","content":objective}),
+            ]
+        };
+        let mut input_tokens = 0_u64;
+        let mut output_tokens = 0_u64;
+        let mut tokens_estimated = false;
+        let mut last_rate_limit = RateLimitHeaders::default();
+        let mut total_tool_calls = 0_usize;
+
+        for round in 0..=3 {
+            let request = self.client.post(self.endpoint.clone()).timeout(timeout);
+            let body = if self.anthropic {
+                json!({
+                    "model": self.model,
+                    "max_tokens": max_output_tokens,
+                    "system": system_context,
+                    "messages": messages,
+                    "tools": [{
+                        "name": "web_search",
+                        "description": "Search the public web for current facts, documentation and source material. Return concise source titles, URLs and excerpts.",
+                        "input_schema": {
+                            "type": "object",
+                            "properties": {"query":{"type":"string","description":"A focused search query, maximum 400 characters."}},
+                            "required": ["query"],
+                            "additionalProperties": false
+                        }
+                    }]
+                })
+            } else {
+                json!({
+                    "model": self.model,
+                    "temperature": 0.2,
+                    "messages": messages,
+                    "max_tokens": max_output_tokens,
+                    "tools": [{
+                        "type": "function",
+                        "function": {
+                            "name": "web_search",
+                            "description": "Search the public web for current facts, documentation and source material. Return concise source titles, URLs and excerpts.",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {"query":{"type":"string","description":"A focused search query, maximum 400 characters."}},
+                                "required": ["query"],
+                                "additionalProperties": false
+                            }
+                        }
+                    }],
+                    "tool_choice": "auto"
+                })
+            };
+
+            let request = if self.anthropic {
+                let request = request.header("anthropic-version", "2023-06-01");
+                let request = if let Some(api_key) = &self.api_key {
+                    request.header("x-api-key", api_key)
+                } else {
+                    request
+                };
+                request
+            } else {
+                let request = if let Some(api_key) = &self.api_key {
+                    request.header(header::AUTHORIZATION, format!("Bearer {api_key}"))
+                } else {
+                    request
+                };
+                request
+            };
+            let response = request
+                .header("idempotency-key", format!("{idempotency_key}-tool-round-{round}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|error| if error.is_timeout() {
+                    ProviderError::Timeout
+                } else {
+                    ProviderError::Other("provider tool-loop request failed".into())
+                })?;
+            let headers = response.headers().clone();
+            last_rate_limit = RateLimitHeaders {
+                limit: response_header(&headers, "x-ratelimit-limit")
+                    .or_else(|| response_header(&headers, "x-ratelimit-limit-requests"))
+                    .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-limit")),
+                remaining: response_header(&headers, "x-ratelimit-remaining")
+                    .or_else(|| response_header(&headers, "x-ratelimit-remaining-requests"))
+                    .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-remaining")),
+                reset: response_header(&headers, "x-ratelimit-reset")
+                    .or_else(|| response_header(&headers, "x-ratelimit-reset-requests"))
+                    .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-reset")),
+                retry_after: response_header(&headers, "retry-after"),
+            };
+            if !response.status().is_success() {
+                return Err(provider_error_for_status(response.status(), &headers));
+            }
+            let payload: serde_json::Value = response.json().await.map_err(|_| ProviderError::Malformed)?;
+            let usage = &payload["usage"];
+            let (round_input, round_output, estimated) = if self.anthropic {
+                match (usage["input_tokens"].as_u64(), usage["output_tokens"].as_u64()) {
+                    (Some(input), Some(output)) => (input, output, false),
+                    _ => (1, 1, true),
+                }
+            } else {
+                match (usage["prompt_tokens"].as_u64(), usage["completion_tokens"].as_u64()) {
+                    (Some(input), Some(output)) => (input, output, false),
+                    _ => (1, 1, true),
+                }
+            };
+            input_tokens = input_tokens.saturating_add(round_input);
+            output_tokens = output_tokens.saturating_add(round_output);
+            tokens_estimated |= estimated;
+
+            if self.anthropic {
+                let blocks = payload["content"].as_array().cloned().ok_or(ProviderError::Malformed)?;
+                let tool_uses = blocks.iter().filter(|block| block["type"] == "tool_use").cloned().collect::<Vec<_>>();
+                if tool_uses.is_empty() {
+                    let content = blocks.iter()
+                        .filter(|block| block["type"] == "text")
+                        .filter_map(|block| block["text"].as_str())
+                        .collect::<Vec<_>>().join("\n").trim().to_owned();
+                    if content.is_empty() { return Err(ProviderError::Malformed); }
+                    return Ok(AgentExecutionResult {
+                        content, input_tokens, output_tokens, tokens_estimated,
+                        latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                        rate_limit: if last_rate_limit.limit.is_some() || last_rate_limit.remaining.is_some()
+                            || last_rate_limit.reset.is_some() || last_rate_limit.retry_after.is_some()
+                        { Some(last_rate_limit) } else { None },
+                    });
+                }
+                if round == 3 || total_tool_calls + tool_uses.len() > 6 {
+                    return Err(ProviderError::Malformed);
+                }
+                messages.push(json!({"role":"assistant","content":blocks}));
+                let mut results = Vec::new();
+                for call in tool_uses {
+                    total_tool_calls += 1;
+                    let call_id = call["id"].as_str().unwrap_or_default();
+                    let name = call["name"].as_str().unwrap_or_default();
+                    let result = if name == "web_search" {
+                        let query = call["input"]["query"].as_str().unwrap_or_default();
+                        execute_web_search(&self.client, &search_key, query).await
+                    } else {
+                        Ok("Tool rejected: unsupported tool name.".to_owned())
+                    }.unwrap_or_else(|error| format!("Tool error: {error}"));
+                    results.push(json!({"type":"tool_result","tool_use_id":call_id,"content":result}));
+                }
+                messages.push(json!({"role":"user","content":results}));
+            } else {
+                let message = payload["choices"].as_array()
+                    .and_then(|choices| choices.first())
+                    .and_then(|choice| choice.get("message"))
+                    .cloned().ok_or(ProviderError::Malformed)?;
+                let tool_calls = message["tool_calls"].as_array().cloned().unwrap_or_default();
+                if tool_calls.is_empty() {
+                    let content = message["content"].as_str().unwrap_or_default().trim().to_owned();
+                    if content.is_empty() { return Err(ProviderError::Malformed); }
+                    return Ok(AgentExecutionResult {
+                        content, input_tokens, output_tokens, tokens_estimated,
+                        latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+                        rate_limit: if last_rate_limit.limit.is_some() || last_rate_limit.remaining.is_some()
+                            || last_rate_limit.reset.is_some() || last_rate_limit.retry_after.is_some()
+                        { Some(last_rate_limit) } else { None },
+                    });
+                }
+                if round == 3 || total_tool_calls + tool_calls.len() > 6 {
+                    return Err(ProviderError::Malformed);
+                }
+                messages.push(message);
+                for call in tool_calls {
+                    total_tool_calls += 1;
+                    let call_id = call["id"].as_str().unwrap_or_default();
+                    let name = call["function"]["name"].as_str().unwrap_or_default();
+                    let arguments = call["function"]["arguments"].as_str().unwrap_or("{}");
+                    let parsed: serde_json::Value = serde_json::from_str(arguments).unwrap_or(json!({}));
+                    let result = if name == "web_search" {
+                        let query = parsed["query"].as_str().unwrap_or_default();
+                        execute_web_search(&self.client, &search_key, query).await
+                    } else {
+                        Ok("Tool rejected: unsupported tool name.".to_owned())
+                    }.unwrap_or_else(|error| format!("Tool error: {error}"));
+                    messages.push(json!({"role":"tool","tool_call_id":call_id,"content":result}));
+                }
+            }
+        }
+        Err(ProviderError::Malformed)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct TavilySearchResult {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    content: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct TavilySearchResponse {
+    #[serde(default)]
+    results: Vec<TavilySearchResult>,
+}
+
+async fn execute_web_search(
+    client: &reqwest::Client,
+    api_key: &str,
+    query: &str,
+) -> Result<String, ProviderError> {
+    let query = query.trim();
+    if query.is_empty() || query.chars().count() > 400 {
+        return Ok("Search rejected: query must contain 1–400 characters.".to_owned());
+    }
+    let response = client
+        .post("https://api.tavily.com/search")
+        .timeout(Duration::from_secs(15))
+        .json(&json!({
+            "api_key": api_key,
+            "query": query,
+            "search_depth": "basic",
+            "max_results": 5,
+            "include_answer": false,
+            "include_raw_content": false
+        }))
+        .send()
+        .await
+        .map_err(|error| if error.is_timeout() {
+            ProviderError::Timeout
+        } else {
+            ProviderError::Other("web search request failed".into())
+        })?;
+    if !response.status().is_success() {
+        return Err(provider_error_for_status(response.status(), response.headers()));
+    }
+    let body: TavilySearchResponse = response.json().await.map_err(|_| ProviderError::Malformed)?;
+    let output = body.results.into_iter().take(5).map(|result| {
+        format!(
+            "Title: {}\nURL: {}\nExcerpt: {}",
+            result.title.chars().take(300).collect::<String>(),
+            result.url.chars().take(1_000).collect::<String>(),
+            result.content.chars().take(1_200).collect::<String>()
+        )
+    }).collect::<Vec<_>>().join("\n\n");
+    if output.is_empty() {
+        Ok("No public search results were returned.".to_owned())
+    } else {
+        Ok(output.chars().take(8_000).collect())
+    }
 }
 
 #[cfg(test)]
@@ -702,7 +977,7 @@ impl AiProvider for AgentRuntime {
             ));
         }
         let result = self
-            .execute_detailed_with_limits(
+            .execute_with_tools(
                 &request.system_prompt,
                 &request.input,
                 &request.idempotency_key,
