@@ -30,10 +30,14 @@ function bound(value: unknown, field = "", depth = 0): unknown {
     return value.slice(-limit).map(item => bound(item, "", depth + 1)).filter(item => item !== undefined);
   }
   if (!value || typeof value !== "object" || value instanceof Date) return value;
-  const entries = Object.entries(value as Record<string, unknown>)
+  const originalEntries = Object.entries(value as Record<string, unknown>);
+  const entries = originalEntries
     .filter(([key, child]) => !/(base64|binary|blob|bytes|data_uri|inline_data|raw_data|file_content|image_data|video_data|attachment_data)/i.test(key) || typeof child !== "string" || child.length <= 1024)
     .map(([key, child]) => [key, bound(child, key, depth + 1)] as const)
     .filter((entry): entry is readonly [string, unknown] => entry[1] !== undefined);
+  // If an attachment wrapper contained only stripped binary fields, omit the
+  // wrapper too instead of persisting an empty object that looks like metadata.
+  if (originalEntries.length > 0 && entries.length === 0) return undefined;
   return Object.fromEntries(entries);
 }
 
