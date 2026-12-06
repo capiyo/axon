@@ -2184,6 +2184,27 @@ async fn execute_assigned_run(
         })
         .collect();
 
+    // Exactly two supervisor assignments are required, and they must be two
+    // different registry models from two different providers. Assignment
+    // routing normally enforces this; re-check persisted decisions at runtime.
+    let supervisors = decisions.iter()
+        .filter(|decision| decision.role == AssignmentRole::Supervisor)
+        .collect::<Vec<_>>();
+    let supervisor_model_ids = supervisors.iter().map(|decision| decision.chosen_model_id)
+        .collect::<std::collections::BTreeSet<_>>();
+    let supervisor_provider_ids = supervisors.iter()
+        .filter_map(|decision| models.get(&decision.chosen_model_id).map(|model| model.provider_id))
+        .collect::<std::collections::BTreeSet<_>>();
+    if supervisors.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
+        || supervisor_model_ids.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
+        || supervisor_provider_ids.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT
+    {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Geometry-first execution is blocked until two distinct approved supervisor models from independent providers are assigned.",
+        ));
+    }
+
     // Geometry-first hard gate: the planner and supervisors must never run with
     // silently empty memory. Both the Mongo-backed memory store and the Qoin
     // vector provider are required for the initial attended retrieval.
@@ -2226,6 +2247,13 @@ async fn execute_assigned_run(
         .iter()
         .map(|item| item.memory_id)
         .collect::<Vec<_>>();
+    let mut geometry_sources = allocation.selected.iter().map(|item| {
+        crate::supervisor::RetrievalTraceSource {
+            kind: "accepted_work".to_owned(),
+            id: item.memory_id.to_string(),
+            weight_milli: (item.utility * 1_000.0).round() as i64,
+        }
+    }).collect::<Vec<_>>();
     let records = memory_store
         .selected_records(&retrieval, &memory_ids)
         .await
@@ -2271,6 +2299,13 @@ async fn execute_assigned_run(
                     "Initial Session memory retrieval failed. Planning has been blocked and the run can be retried.",
                 )
             })?;
+        geometry_sources.extend(hits.iter().take(12).map(|hit| {
+            crate::supervisor::RetrievalTraceSource {
+                kind: "chat_history".to_owned(),
+                id: hit.chat_id.to_string(),
+                weight_milli: (hit.attention * 1_000.0).round() as i64,
+            }
+        }));
         let connected_history = hits
             .iter()
             .take(12)
@@ -2289,6 +2324,24 @@ async fn execute_assigned_run(
             prior_work_context.push_str("\n</centroid-connected-history>\n");
         }
     }
+
+    run.record_retrieval_trace(crate::supervisor::RetrievalTrace {
+        node_id: None,
+        agent_id: decisions.first().map(|decision| decision.chosen_model_id).unwrap_or_else(Uuid::nil),
+        stage: "initial_geometry".to_owned(),
+        query_hash: crate::supervisor::RetrievalTrace::hash_query(&query),
+        sources: geometry_sources,
+        links_followed: 0,
+        budget_chars: 12_000,
+        used_chars: prior_work_context.len(),
+        created_at: chrono::Utc::now(),
+    });
+    run = persist_run(
+        state,
+        &user,
+        run,
+        "supervisor_run.initial_geometry_completed",
+    ).await?;
 
     if run.status == SupervisorRunStatus::CollectingChecklists {
         for decision in decisions
