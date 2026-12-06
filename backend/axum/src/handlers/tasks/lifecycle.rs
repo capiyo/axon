@@ -4,6 +4,12 @@ pub async fn create_task(
     Path(workspace_id): Path<Uuid>,
     Json(input): Json<CreateTask>,
 ) -> TaskResult<(StatusCode, Json<Task>)> {
+    if !user.is_platform_admin {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "Tasks are created and assigned automatically from approved Session execution plans.",
+        ));
+    }
     if !state.workspaces.read().await.contains_key(&workspace_id)
         || !state
             .is_workspace_member(user.user_id, workspace_id)
