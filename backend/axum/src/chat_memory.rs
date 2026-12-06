@@ -1048,7 +1048,7 @@ impl ChatMemoryStore {
                 (Uuid::parse_str(&message.id), Uuid::parse_str(&message.chat_id))
             else { continue; };
             let Some(chat) = self.backend.collection::<ChatDocument>("chats")
-                .find_one(doc! { "id": chat_id.to_string(), "archived": false }, None)
+                .find_one(doc! { "id": chat_id.to_string() }, None)
                 .await? else { continue; };
             let (Ok(workspace_id), Ok(owner_id)) =
                 (Uuid::parse_str(&chat.workspace_id), Uuid::parse_str(&chat.owner_id))
