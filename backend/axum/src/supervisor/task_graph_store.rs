@@ -30,6 +30,14 @@ pub enum TaskGraphStoreError {
     Executor(String),
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct ProvisionalMemoryEvidence {
+    source_id: String,
+    source_kind: String,
+    content: String,
+    content_hash: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TaskGraphDocument {
     graph_id: String,
@@ -46,6 +54,8 @@ struct TaskGraphDocument {
     artifact_write_sequence: i64,
     #[serde(default)]
     lease_owner_id: Option<String>,
+    #[serde(default)]
+    provisional_memory: Vec<ProvisionalMemoryEvidence>,
     #[serde(default = "expired_lease_timestamp")]
     lease_expires_at: String,
 }
@@ -96,6 +106,7 @@ impl From<&TaskGraph> for TaskGraphDocument {
             fencing_token: 0,
             artifact_write_sequence: 0,
             lease_owner_id: None,
+            provisional_memory: Vec::new(),
             lease_expires_at: expired_lease_timestamp(),
         }
     }
@@ -190,6 +201,7 @@ impl MongoTaskGraphStore {
             document.fencing_token = existing.fencing_token;
             document.artifact_write_sequence = existing.artifact_write_sequence;
             document.lease_owner_id = existing.lease_owner_id;
+            document.provisional_memory = existing.provisional_memory;
             document.lease_expires_at = existing.lease_expires_at;
         }
         collection
@@ -256,6 +268,7 @@ impl MongoTaskGraphStore {
             replacement.fencing_token = document.fencing_token;
             replacement.artifact_write_sequence = document.artifact_write_sequence;
             replacement.lease_owner_id = None;
+            replacement.provisional_memory = document.provisional_memory.clone();
             replacement.lease_expires_at = now.clone();
             let result = collection
                 .replace_one(
@@ -372,6 +385,53 @@ impl MongoTaskGraphStore {
         Ok(result.modified_count == 1)
     }
 
+    /// Persist run-local unverified evidence only while the caller still owns
+    /// the current, unexpired run lease. The lease predicate and append are one
+    /// MongoDB update, so a stale worker cannot publish new provisional memory.
+    /// The graph document also acts as a recovery source if vector indexing is
+    /// interrupted after this durable append.
+    pub async fn append_provisional_memory_fenced(
+        &self,
+        run_id: Uuid,
+        owner_id: Uuid,
+        fencing_token: u64,
+        source_id: Uuid,
+        source_kind: &str,
+        content: &str,
+    ) -> Result<bool, TaskGraphStoreError> {
+        if source_kind != "supervisor_provisional"
+            || content.trim().is_empty()
+            || content.len() > 128_000
+        {
+            return Err(TaskGraphStoreError::InvalidDocument);
+        }
+        let now = chrono::Utc::now().to_rfc3339();
+        let content_hash = format!("{:x}", md5::compute(content.as_bytes()));
+        let evidence = ProvisionalMemoryEvidence {
+            source_id: source_id.to_string(),
+            source_kind: source_kind.to_owned(),
+            content: content.to_owned(),
+            content_hash,
+        };
+        let result = self
+            .backend
+            .database()
+            .collection::<TaskGraphDocument>(COLLECTION)
+            .update_one(
+                doc! {
+                    "run_id": run_id.to_string(),
+                    "lease_owner_id": owner_id.to_string(),
+                    "fencing_token": fencing_token as i64,
+                    "lease_expires_at": { "$gt": now }
+                },
+                doc! { "$addToSet": { "provisional_memory": mongodb::bson::to_bson(&evidence)
+                    .map_err(|_| TaskGraphStoreError::InvalidDocument)? } },
+                None,
+            )
+            .await?;
+        Ok(result.modified_count == 1)
+    }
+
     /// A worker checkpoint is accepted only while its owner and fencing token
     /// still match the unexpired lease. A takeover makes every old write fail.
     pub async fn save_fenced(
@@ -406,6 +466,7 @@ impl MongoTaskGraphStore {
         replacement.fencing_token = fencing_token as i64;
         replacement.artifact_write_sequence = document.artifact_write_sequence;
         replacement.lease_owner_id = lease_owner_id;
+        replacement.provisional_memory = document.provisional_memory;
         replacement.lease_expires_at = lease_expires_at;
         let result = collection
             .replace_one(
