@@ -393,5 +393,22 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         .expect("completed intake scan must succeed");
     assert!(!remaining.iter().any(|item| item.message_id == intake_message.id));
 
+    let blocked_message = chat_store.append_message(
+        workspace_id,
+        intake_chat.id,
+        &format!("human:{intake_owner}"),
+        CreateMessage {
+            role: "user".into(),
+            content: "A request requiring a revoked workspace permission".into(),
+            answered_by: None,
+        },
+    ).await.expect("second user message must persist").expect("owner must access the Session");
+    chat_store.record_supervisor_intake_result(
+        blocked_message.id, false, false, Some("403"), 1,
+    ).await.expect("permanent authorization failure must be quarantined");
+    let pending_after_block = chat_store.list_pending_supervisor_intakes(10).await
+        .expect("blocked intake scan must succeed");
+    assert!(!pending_after_block.iter().any(|item| item.message_id == blocked_message.id));
+
     backend.database().drop(None).await.expect("test database cleanup must succeed");
 }
