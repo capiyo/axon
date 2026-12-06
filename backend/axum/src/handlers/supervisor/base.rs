@@ -52,6 +52,9 @@ pub struct CreateSupervisorRun {
     /// Optional Chat whose Session initiated this supervised run.
     #[serde(default)]
     pub source_chat_id: Option<Uuid>,
+    /// User message that triggered this run; used for durable idempotency.
+    #[serde(default)]
+    pub source_message_id: Option<Uuid>,
 }
 fn default_category() -> String {
     "general".into()
@@ -212,10 +215,18 @@ async fn persist_created_run(
 
     let session_status = match &run.status {
         SupervisorRunStatus::CollectingChecklists => {
-            "Future is preparing the acceptance checklist with independent planning agents."
+            if !run.geometry_completed {
+                "Future is mapping your prompt through Qoin geometry and retrieving relevant memory before planning."
+            } else {
+                "Qoin geometry and memory retrieval are complete. Future is preparing the execution plan."
+            }
         }
         SupervisorRunStatus::Discussing => {
-            "Specialists are aligning interfaces, schemas and assumptions before work begins."
+            if !run.planning_contract_approved {
+                "The planner has prepared a task graph. Two independent supervisors are debating it before specialist assignment."
+            } else {
+                "The two supervisors approved the execution plan. Specialists are aligning interfaces, schemas and assumptions."
+            }
         }
         SupervisorRunStatus::ReadyForWorkers => {
             "Planning is complete. The assigned worker agents are ready to execute."
@@ -238,9 +249,9 @@ async fn persist_created_run(
         SupervisorRunStatus::Failed => {
             "The run was not accepted after the maximum repair rounds."
         }
-        SupervisorRunStatus::NeedsHuman => {
-            "The run needs human review because the repair limit was reached."
-        }
+        SupervisorRunStatus::NeedsHuman => run.needs_human_report.as_deref().unwrap_or(
+            "The run needs human review and has not been marked complete."
+        ),
     };
     if let (Some(chat_id), Some(chat_store)) =
         (run.source_chat_id, state.chat_memory.as_ref())
@@ -654,10 +665,18 @@ async fn persist_run(
         .insert(run.id, run.clone());
     let session_status = match &run.status {
         SupervisorRunStatus::CollectingChecklists => {
-            "Future is preparing the acceptance checklist with independent planning agents."
+            if !run.geometry_completed {
+                "Future is mapping your prompt through Qoin geometry and retrieving relevant memory before planning."
+            } else {
+                "Qoin geometry and memory retrieval are complete. Future is preparing the execution plan."
+            }
         }
         SupervisorRunStatus::Discussing => {
-            "Specialists are aligning interfaces, schemas and assumptions before work begins."
+            if !run.planning_contract_approved {
+                "The planner has prepared a task graph. Two independent supervisors are debating it before specialist assignment."
+            } else {
+                "The two supervisors approved the execution plan. Specialists are aligning interfaces, schemas and assumptions."
+            }
         }
         SupervisorRunStatus::ReadyForWorkers => {
             "Planning is complete. The assigned worker agents are ready to execute."
@@ -680,9 +699,9 @@ async fn persist_run(
         SupervisorRunStatus::Failed => {
             "The run was not accepted after the maximum repair rounds."
         }
-        SupervisorRunStatus::NeedsHuman => {
-            "The run needs human review because the repair limit was reached."
-        }
+        SupervisorRunStatus::NeedsHuman => run.needs_human_report.as_deref().unwrap_or(
+            "The run needs human review and has not been marked complete."
+        ),
     };
     if let (Some(chat_id), Some(chat_store)) =
         (run.source_chat_id, state.chat_memory.as_ref())
