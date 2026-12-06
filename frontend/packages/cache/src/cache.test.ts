@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { queryKeys, mergeById, capRecent } from "./queryKeys";
+import { containsCredential, futureDehydrateOptions } from "./queryClient";
+import { compactPersistedClient, deserializePersistedClient, serializePersistedClient } from "./serialization";
+
+describe("Future canonical query keys", () => {
+  it("scopes private data to both account and workspace", () => {
+    expect(queryKeys.chats("u1", "w1")).not.toEqual(queryKeys.chats("u2", "w1"));
+    expect(queryKeys.chatMessages("u1", "w1", "c1")).not.toEqual(queryKeys.chatMessages("u1", "w2", "c1"));
+  });
+
+  it("merges partial results without deleting cached rows", () => {
+    const merged = mergeById([{ id: "a", value: 1 }, { id: "b", value: 2 }], [{ id: "a", value: 3 }], row => row.id);
+    expect(merged).toEqual([{ id: "a", value: 3 }, { id: "b", value: 2 }]);
+  });
+
+  it("caps recent message-like lists", () => {
+    expect(capRecent(Array.from({ length: 80 }, (_, id) => id))).toHaveLength(50);
+    expect(capRecent([1, 2, 3], 2)).toEqual([2, 3]);
+  });
+});
+
+describe("cache serialization and security", () => {
+  it("preserves Date and explicit undefined values", () => {
+    const input = { createdAt: new Date("2026-12-06T00:00:00.000Z"), optional: undefined };
+    const restored = deserializePersistedClient(serializePersistedClient(input as never)) as unknown as typeof input;
+    expect(restored.createdAt).toEqual(input.createdAt);
+    expect("optional" in restored).toBe(true);
+    expect(restored.optional).toBeUndefined();
+  });
+
+  it("rejects credentials recursively", () => {
+    expect(containsCredential({ nested: { refresh_token: "secret" } })).toBe(true);
+    expect(containsCredential({ profile: { display_name: "Future" } })).toBe(false);
+  });
+
+  it("persists only successful allowlisted, credential-free queries and never mutations", () => {
+    const predicate = futureDehydrateOptions.shouldDehydrateQuery!;
+    const base = { queryKey: queryKeys.profile("u1"), state: { status: "success", data: { display_name: "A" } } } as never;
+    expect(predicate(base)).toBe(true);
+    expect(predicate({ ...base, state: { status: "error", data: { display_name: "A" } } } as never)).toBe(false);
+    expect(predicate({ ...base, state: { status: "success", data: { access_token: "secret" } } } as never)).toBe(false);
+    expect(futureDehydrateOptions.shouldDehydrateMutation!({} as never)).toBe(false);
+  });
+
+  it("bounds persisted snapshots to at most 150 queries", () => {
+    const queries = Array.from({ length: 180 }, (_, index) => ({
+      queryKey: ["chats", "u1", `w${index}`],
+      state: { data: [{ id: String(index) }], dataUpdatedAt: index },
+    }));
+    const compacted = compactPersistedClient({
+      timestamp: Date.now(), buster: "test",
+      clientState: { queries, mutations: [] },
+    } as never);
+    expect(compacted.clientState.queries.length).toBeLessThanOrEqual(150);
+  });
+});
