@@ -394,6 +394,12 @@ pub struct SupervisorRun {
     /// Bounded, persisted debate transcript from the two assigned supervisors.
     #[serde(default)]
     pub supervisor_debate: Vec<SupervisorDebateTurn>,
+    /// Persisted pre-execution debate that approves the planner's task graph
+    /// before any specialist assignment or execution may begin.
+    #[serde(default)]
+    pub planning_supervisor_debate: Vec<SupervisorDebateTurn>,
+    #[serde(default)]
+    pub planning_contract_approved: bool,
     pub decision: Option<SupervisionDecision>,
     #[serde(default, skip_serializing)]
     pub assignment_decisions: Vec<AssignmentDecision>,
@@ -534,6 +540,8 @@ impl SupervisorRun {
             deterministic_checks: Vec::new(),
             reviews: Vec::new(),
             supervisor_debate: Vec::new(),
+            planning_supervisor_debate: Vec::new(),
+            planning_contract_approved: false,
             decision: None,
             assignment_decisions: Vec::new(),
             assignment_level: None,
@@ -1029,6 +1037,48 @@ impl SupervisorRun {
             let excess = self.retrieval_traces.len() - MAX_RETRIEVAL_TRACES;
             self.retrieval_traces.drain(..excess);
         }
+    }
+
+    /// Record one real provider-backed turn in the pre-execution debate.
+    /// This separate transcript keeps planning approval distinct from final
+    /// post-deliverable supervisor acceptance.
+    pub fn record_planning_supervisor_debate_turn(
+        &mut self,
+        turn: SupervisorDebateTurn,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.planned_nodes.is_empty()
+            || !(1..=2).contains(&turn.round)
+            || turn.supervisor_id.trim().is_empty()
+            || turn.response.trim().is_empty()
+            || turn.response.chars().count() > 8_000
+            || self.planning_supervisor_debate.iter().any(|existing| {
+                existing.round == turn.round && existing.supervisor_id == turn.supervisor_id
+            })
+        {
+            return Err(SupervisorError::InvalidRunState);
+        }
+        self.planning_supervisor_debate.push(turn);
+        self.planning_supervisor_debate.sort_by(|left, right| {
+            left.round
+                .cmp(&right.round)
+                .then_with(|| left.supervisor_id.cmp(&right.supervisor_id))
+        });
+        self.touch();
+        Ok(())
+    }
+
+    /// Approval is valid only after both supervisors have independently
+    /// assessed and challenged the proposal in both debate rounds.
+    pub fn approve_planning_contract(&mut self) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::Discussing
+            || self.planning_supervisor_debate.len() < REQUIRED_SUPERVISOR_COUNT * 2
+        {
+            return Err(SupervisorError::InvalidRunState);
+        }
+        self.planning_contract_approved = true;
+        self.touch();
+        Ok(())
     }
 
     pub fn record_supervisor_debate_turn(
