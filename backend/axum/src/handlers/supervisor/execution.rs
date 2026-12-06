@@ -1810,7 +1810,7 @@ async fn reassign_repair_targets(
         {
             assignment.model_id = replacement_model_id;
             assignment.provider_id = replacement_provider_id;
-            assignment.selection = selection_marker;
+            assignment.selection = selection_marker.clone();
         }
         *run = persist_run(
             state,
