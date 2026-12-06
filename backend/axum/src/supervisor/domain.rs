@@ -1859,6 +1859,7 @@ mod tests {
             recommended_model: None,
             dependencies: BTreeSet::new(),
             ordering_only: BTreeSet::new(),
+            dependency_edges: Vec::new(),
         }];
         run.worker_results = vec![WorkerResult {
             worker_id: node_id.to_string(),
