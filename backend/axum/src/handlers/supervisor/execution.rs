@@ -2643,7 +2643,7 @@ async fn execute_assigned_run(
     };
     let query = format!("{} {}", run.title, run.objective);
     let allocation = match memory_store
-        .allocate_attended(&retrieval, &query, 4_000, vector_provider.as_ref(), 2)
+        .allocate_attended(&retrieval, &query, 4_000, vector_provider.as_ref(), 2, &state.qoin_algorithm_scoring)
         .await
     {
         Ok(allocation) => allocation,
