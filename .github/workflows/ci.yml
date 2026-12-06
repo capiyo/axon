@@ -77,29 +77,29 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend/apps/web
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - run: npm install
-      - run: npm run test:cache
-      - run: npm run build
+      - run: npm run test:cache --workspace @future/web
+      - run: npm run build --workspace @future/web
 
   mobile:
     name: Mobile TypeScript check
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend/apps/mobile
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
       - run: npm install
-      - run: npm run typecheck
+      - run: npm run typecheck --workspace @future/mobile
 
   python-connector:
     name: Python connector tests
@@ -132,12 +132,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Install shared web dependencies
-        working-directory: frontend/apps/web
-        run: npm install
-      - name: Install desktop dependencies
-        working-directory: frontend/apps/desktop
+      - name: Install frontend workspace dependencies
+        working-directory: frontend
         run: npm install
       - name: Build native desktop bundle
-        working-directory: frontend/apps/desktop
-        run: npm run build
+        working-directory: frontend
+        run: npm run build --workspace @future/desktop
