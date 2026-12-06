@@ -218,6 +218,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn canonical_qoin_scoring_environment_name_is_axons_requested_contract() {
+        assert_eq!(
+            crate::qoin_algorithm::SCORING_CONFIG_ENV,
+            "AXON_QOIN_MEMORY_SCORING_CONFIG"
+        );
+        assert_eq!(
+            crate::qoin_algorithm::LEGACY_SCORING_CONFIG_ENV,
+            "FUTURE_QOIN_MEMORY_SCORING_CONFIG"
+        );
+    }
+
+    #[test]
     fn environment_variable_names_must_use_future_namespace() {
         assert!(is_future_environment_name("FUTURE_MONGODB_URI"));
         assert!(is_future_environment_name(
