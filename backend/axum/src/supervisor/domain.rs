@@ -141,6 +141,22 @@ pub struct ProviderCallFailure {
     pub failed_at: DateTime<Utc>,
 }
 
+pub const MAX_CHANGE_REQUESTS_PER_EDGE: usize = 2;
+pub const MAX_CHANGE_REQUESTS_PER_RUN: usize = 6;
+pub const MAX_CHANGE_REQUEST_REASON_CHARS: usize = 1_000;
+
+/// A downstream agent's structured request that an upstream deliverable change.
+/// It is untrusted text for the independent checker to adjudicate; it never
+/// edits the contract or another agent's output directly.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChangeRequest {
+    pub id: Uuid,
+    pub from_node: Uuid,
+    pub to_node: Uuid,
+    pub reason: String,
+    pub created_at: DateTime<Utc>,
+}
+
 pub const MAX_RETRIEVAL_TRACES: usize = 300;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -362,6 +378,8 @@ pub struct SupervisorRun {
     #[serde(default)]
     pub retrieval_traces: Vec<RetrievalTrace>,
     #[serde(default)]
+    pub change_requests: Vec<ChangeRequest>,
+    #[serde(default)]
     pub checker_model_id: Option<Uuid>,
     #[serde(default)]
     pub deliverable_verdicts: Vec<DeliverableVerdict>,
@@ -439,6 +457,10 @@ pub enum SupervisorError {
     DiscussionBudgetExceeded,
     #[error("the configured discussion round limit has been reached")]
     DiscussionRoundLimit,
+    #[error("a change request must target an upstream dependency of the requesting node and state a reason")]
+    InvalidChangeRequest,
+    #[error("the change request limit for this edge or run has been reached")]
+    ChangeRequestLimit,
     #[error("workers cannot start before a shared contract is installed")]
     MissingContract,
     #[error("the shared contract is immutable once installed or worker execution begins")]
@@ -501,6 +523,7 @@ impl SupervisorRun {
             planner_model_id: None,
             specialist_assignments: Vec::new(),
             retrieval_traces: Vec::new(),
+            change_requests: Vec::new(),
             checker_model_id: None,
             deliverable_verdicts: Vec::new(),
             repair_target_node_ids: Vec::new(),
@@ -929,6 +952,41 @@ impl SupervisorRun {
     }
 
     /// Persist one bounded debate turn from an assigned supervisor.
+    /// Record a bounded change request from `from_node` against one of its own
+    /// upstream dependencies. Caps: 2 per edge, 6 per run.
+    pub fn open_change_request(
+        &mut self,
+        from_node: Uuid,
+        to_node: Uuid,
+        reason: &str,
+    ) -> Result<(), SupervisorError> {
+        let reason: String = reason.trim().chars().take(MAX_CHANGE_REQUEST_REASON_CHARS).collect();
+        let from = self.planned_nodes.iter().find(|node| node.id == from_node);
+        let upstream_ok = from.is_some_and(|node| node.dependencies.contains(&to_node))
+            && self.planned_nodes.iter().any(|node| node.id == to_node);
+        if reason.is_empty() || !upstream_ok {
+            return Err(SupervisorError::InvalidChangeRequest);
+        }
+        let on_edge = self
+            .change_requests
+            .iter()
+            .filter(|item| item.from_node == from_node && item.to_node == to_node)
+            .count();
+        if on_edge >= MAX_CHANGE_REQUESTS_PER_EDGE
+            || self.change_requests.len() >= MAX_CHANGE_REQUESTS_PER_RUN
+        {
+            return Err(SupervisorError::ChangeRequestLimit);
+        }
+        self.change_requests.push(ChangeRequest {
+            id: Uuid::new_v4(),
+            from_node,
+            to_node,
+            reason,
+            created_at: Utc::now(),
+        });
+        Ok(())
+    }
+
     pub fn record_retrieval_trace(&mut self, trace: RetrievalTrace) {
         self.retrieval_traces.push(trace);
         if self.retrieval_traces.len() > MAX_RETRIEVAL_TRACES {
@@ -1484,6 +1542,14 @@ mod tests {
         }
     }
 
+    /// Evidence must reference a deterministic check recorded on the run, so
+    /// tests that record a differently named check cite that one.
+    fn review_for_check(id: &str, verdict: SupervisorVerdict, check_id: &str) -> SupervisorReview {
+        let mut item = review(id, verdict);
+        item.evidence[0].check_id = check_id.into();
+        item
+    }
+
     #[test]
     fn normal_run_serialization_never_exposes_model_assignment_details() {
         let mut run =
@@ -1562,8 +1628,8 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        assert!(run.submit_review(review("supervisor-a", SupervisorVerdict::Approve)).unwrap().is_none());
-        let decision = run.submit_review(review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        assert!(run.submit_review(review_for_check("supervisor-a", SupervisorVerdict::Approve, "format")).unwrap().is_none());
+        let decision = run.submit_review(review_for_check("supervisor-b", SupervisorVerdict::Approve, "format")).unwrap().unwrap();
         assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
         assert_eq!(run.reviews.len(), REQUIRED_SUPERVISOR_COUNT);
     }
@@ -1587,8 +1653,8 @@ mod tests {
         }])
         .unwrap();
         assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
-        run.submit_review(review("supervisor-a", SupervisorVerdict::Approve)).unwrap();
-        let decision = run.submit_review(review("supervisor-b", SupervisorVerdict::Approve)).unwrap().unwrap();
+        run.submit_review(review_for_check("supervisor-a", SupervisorVerdict::Approve, "format")).unwrap();
+        let decision = run.submit_review(review_for_check("supervisor-b", SupervisorVerdict::Approve, "format")).unwrap().unwrap();
         assert_eq!(decision.outcome, SupervisionOutcome::RepairRequired);
     }
 
@@ -1937,5 +2003,60 @@ mod retrieval_trace_tests {
         }
         assert_eq!(run.retrieval_traces.len(), MAX_RETRIEVAL_TRACES);
         assert_eq!(run.retrieval_traces[0].stage, "stage-5");
+    }
+}
+
+#[cfg(test)]
+mod change_request_tests {
+    use super::*;
+    use crate::task_graph::PlannerTaskNode;
+
+    fn run_with_edge() -> (SupervisorRun, Uuid, Uuid) {
+        let mut run = SupervisorRun::new(Uuid::new_v4(), "T".into(), "O".into()).unwrap();
+        let backend = PlannerTaskNode::new("api", "Build API");
+        let mut frontend = PlannerTaskNode::new("web", "Build UI");
+        frontend.dependencies.insert(backend.id);
+        let (b, f) = (backend.id, frontend.id);
+        run.planned_nodes = vec![backend, frontend];
+        (run, f, b)
+    }
+
+    #[test]
+    fn downstream_node_can_only_ask_its_own_upstream_dependency() {
+        let (mut run, frontend, backend) = run_with_edge();
+        assert!(run.open_change_request(frontend, backend, "  orders endpoint lacks sku  ").is_ok());
+        assert_eq!(run.change_requests[0].reason, "orders endpoint lacks sku");
+        // Reverse direction, unknown nodes and empty reasons are rejected.
+        assert_eq!(run.open_change_request(backend, frontend, "x"), Err(SupervisorError::InvalidChangeRequest));
+        assert_eq!(run.open_change_request(frontend, Uuid::new_v4(), "x"), Err(SupervisorError::InvalidChangeRequest));
+        assert_eq!(run.open_change_request(frontend, backend, "   "), Err(SupervisorError::InvalidChangeRequest));
+    }
+
+    #[test]
+    fn requests_are_capped_per_edge_and_per_run_and_reasons_are_clipped() {
+        let (mut run, frontend, backend) = run_with_edge();
+        run.open_change_request(frontend, backend, &"x".repeat(5_000)).unwrap();
+        assert_eq!(run.change_requests[0].reason.chars().count(), MAX_CHANGE_REQUEST_REASON_CHARS);
+        run.open_change_request(frontend, backend, "second").unwrap();
+        assert_eq!(run.open_change_request(frontend, backend, "third"), Err(SupervisorError::ChangeRequestLimit));
+
+        // Run-wide cap across several edges.
+        let mut run = SupervisorRun::new(Uuid::new_v4(), "T".into(), "O".into()).unwrap();
+        let upstream = PlannerTaskNode::new("base", "Base");
+        let mut consumers = Vec::new();
+        for index in 0..4 {
+            let mut node = PlannerTaskNode::new(format!("c{index}"), "Consumer");
+            node.dependencies.insert(upstream.id);
+            consumers.push(node);
+        }
+        let up = upstream.id;
+        let ids: Vec<Uuid> = consumers.iter().map(|node| node.id).collect();
+        run.planned_nodes = std::iter::once(upstream).chain(consumers).collect();
+        for id in ids.iter().take(3) {
+            run.open_change_request(*id, up, "a").unwrap();
+            run.open_change_request(*id, up, "b").unwrap();
+        }
+        assert_eq!(run.change_requests.len(), MAX_CHANGE_REQUESTS_PER_RUN);
+        assert_eq!(run.open_change_request(ids[3], up, "c"), Err(SupervisorError::ChangeRequestLimit));
     }
 }
