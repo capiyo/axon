@@ -45,6 +45,21 @@ pub async fn authenticate(
     next: Next,
 ) -> Response<Body> {
     let request_id = request.extensions().get::<RequestId>().map(|value| value.0);
+    // WebSocket handshakes cannot attach arbitrary Authorization headers in browsers.
+    // Accept only a short-lived, single-use ticket minted by the authenticated HTTP endpoint.
+    let path_segments = request.uri().path().split('/').collect::<Vec<_>>();
+    if path_segments.get(3) == Some(&"workspaces") && path_segments.get(5) == Some(&"realtime") {
+        let workspace_id = path_segments.get(4).and_then(|value| Uuid::parse_str(value).ok());
+        let ticket = request.uri().query().and_then(|query| query.split('&')
+            .find_map(|part| part.strip_prefix("ticket=")));
+        let Some(workspace_id) = workspace_id else { return response(StatusCode::NOT_FOUND, request_id); };
+        let Some(ticket) = ticket else { return response(StatusCode::UNAUTHORIZED, request_id); };
+        let Some(user) = state.consume_realtime_ticket(ticket, workspace_id).await else {
+            return response_with_details(StatusCode::UNAUTHORIZED, request_id, "REALTIME_TICKET_INVALID", "Realtime connection could not be authenticated.", "Request a fresh realtime connection ticket.");
+        };
+        request.extensions_mut().insert(user);
+        return next.run(request).await;
+    }
     if matches!(request.uri().path(), "/health" | "/ready") {
         return next.run(request).await;
     }
