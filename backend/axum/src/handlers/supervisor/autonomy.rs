@@ -215,9 +215,16 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
 /// Continuously reconcile messages whose supervisor intake was interrupted or
 /// failed transiently. Retry delay is persisted on the message, not in memory.
 pub async fn run_chat_intake_recovery(state: AppState) {
+    use futures_util::FutureExt;
+
     let interval = autonomy_env_u64("FUTURE_CHAT_INTAKE_RECOVERY_SECS", 30).clamp(5, 300);
     loop {
-        resume_pending_chat_intakes(state.clone()).await;
+        let pass = std::panic::AssertUnwindSafe(resume_pending_chat_intakes(state.clone()))
+            .catch_unwind()
+            .await;
+        if pass.is_err() {
+            tracing::error!("durable chat intake recovery pass panicked; the worker will retry");
+        }
         tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
     }
 }
@@ -551,6 +558,8 @@ pub(crate) async fn watchdog_sweep(state: &AppState) {
 
 /// Background watchdog. `FUTURE_SUPERVISOR_WATCHDOG_SECS=0` disables it.
 pub async fn run_supervisor_watchdog(state: AppState) {
+    use futures_util::FutureExt;
+
     let interval = autonomy_env_u64("FUTURE_SUPERVISOR_WATCHDOG_SECS", 30);
     if interval == 0 {
         tracing::info!("supervisor autonomy watchdog is disabled");
@@ -558,7 +567,12 @@ pub async fn run_supervisor_watchdog(state: AppState) {
     }
     tokio::time::sleep(std::time::Duration::from_secs(15)).await;
     loop {
-        watchdog_sweep(&state).await;
+        let pass = std::panic::AssertUnwindSafe(watchdog_sweep(&state))
+            .catch_unwind()
+            .await;
+        if pass.is_err() {
+            tracing::error!("supervisor watchdog pass panicked; the worker will retry");
+        }
         tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
     }
 }
