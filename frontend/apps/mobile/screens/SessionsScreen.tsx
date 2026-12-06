@@ -171,8 +171,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let attempt = 0;
     let lastSequence = 0;
+    let invalidateTimer: ReturnType<typeof setTimeout> | undefined;
     const invalidateWorkspace = () => {
-      void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+      if (invalidateTimer) clearTimeout(invalidateTimer);
+      invalidateTimer = setTimeout(() => {
+        invalidateTimer = undefined;
+        void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+      }, 180);
     };
     const replayHistory = async () => {
       let replayCursor = lastSequence;
@@ -258,6 +263,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       appStateSubscription.remove();
       unsubscribeNetwork();
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (invalidateTimer) clearTimeout(invalidateTimer);
       socket?.close();
     };
   }, [selected?.id, user.uid, queryClient]);
