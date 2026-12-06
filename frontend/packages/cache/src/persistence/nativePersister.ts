@@ -11,6 +11,7 @@ const KEY_OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DE
 let store: MMKV | undefined;
 let startupFailure: unknown;
 let memorySnapshot: string | undefined;
+let persistenceGeneration = 0;
 
 async function initialize(): Promise<MMKV | undefined> {
   try {
@@ -38,8 +39,10 @@ export const nativeCacheReady = initialize();
 
 export const nativeQueryPersister: Persister = {
   persistClient: async client => {
+    const generation = persistenceGeneration;
     const serialized = serializePersistedClient(compactPersistedClient(client));
     const active = await nativeCacheReady;
+    if (generation !== persistenceGeneration) return;
     if (!active) { memorySnapshot = serialized; return; }
     try { active.set(SNAPSHOT_KEY, serialized); }
     catch (error) { startupFailure = error; memorySnapshot = serialized; }
@@ -52,6 +55,7 @@ export const nativeQueryPersister: Persister = {
     catch { active?.delete(SNAPSHOT_KEY); memorySnapshot = undefined; return undefined; }
   },
   removeClient: async () => {
+    persistenceGeneration += 1;
     const active = await nativeCacheReady;
     active?.delete(SNAPSHOT_KEY);
     memorySnapshot = undefined;
