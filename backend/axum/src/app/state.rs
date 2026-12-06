@@ -41,6 +41,13 @@ pub struct TelemetryStore {
     pub event_ids: HashSet<String>,
 }
 
+#[derive(Clone)]
+pub struct RealtimeTicket {
+    pub user: Arc<crate::auth_middleware::AuthenticatedUser>,
+    pub workspace_id: Uuid,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
 #[derive(Clone, Default)]
 pub struct AppState {
     pub explore: Option<Arc<ExploreStore>>,
