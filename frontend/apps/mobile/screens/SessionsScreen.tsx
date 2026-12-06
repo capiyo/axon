@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../../packages/cache/src/queryKeys";
 import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
 import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
 import WorkspaceView from "../views/WorkspaceView";
@@ -137,12 +138,19 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
   const { theme: futureTheme, resolvedMode } = useFutureTheme();
   const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
+  const { theme: futureTheme, resolvedMode } = useFutureTheme();
+  const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
+  const queryClient = useQueryClient();
   const [health, setHealth] = useState<Health | null>(null);
-  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") });
+  const workspaces = workspacesQuery.data ?? [];
   const [selected, setSelected] = useState<Workspace | null>(null);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
-  const [tasks, setTasks] = useState<Task[]>([]);
+  const agentsQuery = useQuery({ queryKey: queryKeys.agents(user.uid, selected?.id ?? "none"), queryFn: () => request<Agent[]>(`/api/v1/workspaces/${selected!.id}/agents`), enabled: Boolean(selected?.id) });
+  const artifactsQuery = useQuery({ queryKey: queryKeys.artifacts(user.uid, selected?.id ?? "none"), queryFn: () => request<Artifact[]>(`/api/v1/workspaces/${selected!.id}/artifacts`), enabled: Boolean(selected?.id) });
+  const tasksQuery = useQuery({ queryKey: queryKeys.tasks(user.uid, selected?.id ?? "none"), queryFn: () => request<Task[]>(`/api/v1/workspaces/${selected!.id}/tasks`), enabled: Boolean(selected?.id) });
+  const agents = agentsQuery.data ?? [];
+  const artifacts = artifactsQuery.data ?? [];
+  const tasks = tasksQuery.data ?? [];
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeTab, setActiveTab] = useState<"chats" | "explore">("chats");
   const [quickChatOpen, setQuickChatOpen] = useState(false);
@@ -239,13 +247,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   async function refreshWorkspace(workspace: Workspace) {
     const [agentItems, artifactItems, taskItems] = await Promise.all([
-      request<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`),
-      request<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`),
-      request<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`)
+      queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => request<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) }),
+      queryClient.fetchQuery({ queryKey: queryKeys.artifacts(user.uid, workspace.id), queryFn: () => request<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`) }),
+      queryClient.fetchQuery({ queryKey: queryKeys.tasks(user.uid, workspace.id), queryFn: () => request<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`) })
     ]);
-    setAgents(agentItems);
-    setArtifacts(artifactItems);
-    setTasks(taskItems);
     const chatItems = await request<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`);
     setChats(chatItems);
     setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : chatItems[0]?.id ?? "");
