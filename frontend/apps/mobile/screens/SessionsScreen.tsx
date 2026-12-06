@@ -249,15 +249,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [editingMemoryId, setEditingMemoryId] = useState("");
   const [editMemoryDraft, setEditMemoryDraft] = useState("");
   const [workspaceName, setWorkspaceName] = useState("");
-  const [agentName, setAgentName] = useState("");
-  const [provider, setProvider] = useState("claude");
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactContent, setArtifactContent] = useState("");
-  const [taskTitle, setTaskTitle] = useState("");
-  const [taskObjective, setTaskObjective] = useState("");
-  const [assignee, setAssignee] = useState("");
-  const [selectedArtifactIds, setSelectedArtifactIds] = useState<string[]>([]);
-  const [responseDrafts, setResponseDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -868,18 +861,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     });
   }
 
-  function registerAgent() {
-    if (!selected || !agentName.trim()) return;
-    void perform(async () => {
-      await request<Agent>(`/api/v1/workspaces/${selected.id}/agents`, {
-        method: "POST",
-        body: JSON.stringify({ display_name: agentName.trim(), provider })
-      });
-      setAgentName("");
-      await refreshWorkspace(selected);
-    });
-  }
-
   function captureArtifact() {
     if (!selected || !artifactTitle.trim() || !artifactContent.trim()) return;
     void perform(async () => {
@@ -892,90 +873,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       await refreshWorkspace(selected);
     });
   }
-
-  function createTask() {
-    if (!selected || !assignee || !taskTitle.trim() || !taskObjective.trim()) return;
-    void perform(async () => {
-      await request<Task>(`/api/v1/workspaces/${selected.id}/tasks`, {
-        method: "POST",
-        body: JSON.stringify({
-          title: taskTitle.trim(),
-          objective: taskObjective.trim(),
-          assignee_agent_id: assignee,
-          source_chat_id: mobileChatOpen ? activeChat || null : null,
-          context_artifact_ids: selectedArtifactIds
-        })
-      });
-      setTaskTitle("");
-      setTaskObjective("");
-      setSelectedArtifactIds([]);
-      await refreshWorkspace(selected);
-    });
-  }
-
-  async function advanceTask(task: Task, status: string) {
-    if (!selected) return;
-    await perform(async () => {
-      await request<Task>(`/api/v1/tasks/${task.id}/transition`, {
-        method: "POST",
-        body: JSON.stringify({
-          expected_version: task.version,
-          status,
-          note: `Moved to ${status.replaceAll("_", " ")} from the mobile workspace.`
-        })
-      });
-      await refreshWorkspace(selected);
-    });
-  }
-
-  async function submitTaskResponse(task: Task) {
-    if (!selected) return;
-    const content = responseDrafts[task.id]?.trim() ?? "";
-    if (!content) return;
-    await perform(async () => {
-      await request(`/api/v1/tasks/${task.id}/submit`, {
-        method: "POST",
-        body: JSON.stringify({
-          expected_version: task.version,
-          title: `${task.title} — response`,
-          content
-        })
-      });
-      setResponseDrafts(current => ({ ...current, [task.id]: "" }));
-      await refreshWorkspace(selected);
-    });
-  }
-
-  async function executeTask(task: Task) {
-    if (!selected) return;
-    await perform(async () => {
-      const memoryRequest = qoinVector
-        ? {
-            memory_query: qoinVector.symbol,
-            heads: 2,
-            tags: [`symbol:${qoinVector.symbol}`],
-            progressive_limit: 10
-          }
-        : {};
-      await request<{ task: Task; artifact: Artifact }>(`/api/v1/tasks/${task.id}/execute`, {
-        method: "POST",
-        body: JSON.stringify(memoryRequest)
-      });
-      await refreshWorkspace(selected);
-      if (task.source_chat_id && activeChat === task.source_chat_id && mobileChatOpen) {
-        setChatDetail(await request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`));
-      }
-    });
-  }
-
-  const nextTaskStatus: Record<string, string> = {
-    offered: "acknowledged",
-    acknowledged: "in_progress",
-    submitted: "review_required",
-    review_required: "accepted",
-    changes_requested: "in_progress",
-    accepted: "completed"
-  };
 
   const profileContent = (
 <>
@@ -1005,11 +902,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   <Text style={styles.rowMeta}>API · {health?.status === "ok" ? "Connected" : "Unavailable"}</Text>
                   <Text style={styles.rowMeta}>Storage · {health?.storage === "persistent" ? "Persistent" : health?.storage ?? "Unknown"}</Text>
                 </View>
-                <Text style={styles.fieldLabel}>AGENT REGISTRY</Text>
-                <TextInput value={agentName} onChangeText={setAgentName} placeholder="Agent name" style={styles.input}/>
-                <TextInput value={provider} onChangeText={setProvider} placeholder="Provider" style={styles.input}/>
-                <ActionButton label="Register agent" onPress={registerAgent} disabled={!agentName.trim() || busy}/>
-                {agents.map(agent => <View key={agent.id} style={styles.listRow}><Text style={styles.rowTitle}>{agent.display_name}</Text><Text style={styles.rowMeta}>{agent.provider} · manually registered</Text></View>)}
+                <Text style={styles.fieldLabel}>AGENT NETWORK</Text>
+                <Text style={styles.rowMeta}>Future discovers, qualifies and assigns agents automatically. Manual registration and assignment are disabled.</Text>
+                {agents.map(agent => <View key={agent.id} style={styles.listRow}><Text style={styles.rowTitle}>{agent.display_name}</Text><Text style={styles.rowMeta}>{agent.provider} · registry profile</Text></View>)}
                 <Text style={styles.fieldLabel}>PUBLISH TO EXPLORE</Text>
                 {agents.map(agent => <Pressable key={agent.id} onPress={() => setPublishAgentId(agent.id)} style={[styles.agentChoice,publishAgentId===agent.id && styles.agentChoiceActive]}><Text style={styles.rowTitle}>{agent.display_name} · {agent.provider}</Text><Text style={styles.rowMeta}>{publishAgentId===agent.id ? "Selected for publishing" : "Select to publish"}</Text></Pressable>)}
                 <TextInput value={publishCategory} onChangeText={setPublishCategory} placeholder="Category" style={styles.input} maxLength={80}/>
@@ -1028,13 +923,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 {agents.map(agent => <Pressable key={agent.id} onPress={() => {setHandoverAgentId(agent.id);setHandover(null);setProgressiveContext(null);}} style={[styles.agentChoice,handoverAgentId===agent.id && styles.agentChoiceActive]}><Text style={styles.rowTitle}>{agent.display_name} · {agent.provider}</Text></Pressable>)}
                 <ActionButton label="Prepare first 20% context" onPress={prepareAgentHandover} disabled={busy || !qoinVector || !handoverAgentId || agents.length===0} secondary/>
                 {handover ? <View style={styles.listRow}><Text style={styles.rowTitle}>Epoch {handover.epoch.epoch_number} · {handover.initial.length} initial memories</Text><Text style={styles.rowMeta}>{(handover.achieved_coverage*100).toFixed(1)}% contribution coverage · {handover.deferred_count} deferred</Text>{handover.initial.map(item => <View key={item.memory_id} style={styles.contextChoice}><Text style={styles.rowTitle}>{item.source_kind} · {(item.attention_score*100).toFixed(1)}%</Text><Text style={styles.rowMeta}>{item.payload_json}</Text></View>)}<ActionButton label="Retrieve next 10 historical memories" onPress={retrieveMoreContext} disabled={busy || handover.deferred_count===0} secondary/>{progressiveContext ? progressiveContext.memories.map(item => <View key={item.memory_id} style={styles.contextChoice}><Text style={styles.rowTitle}>{item.source_kind} · {(item.attention_score*100).toFixed(1)}%</Text><Text style={styles.rowMeta}>{item.payload_json}</Text></View>) : null}</View> : null}
-                <Text style={styles.fieldLabel}>TASK HANDOFFS</Text>
-                <TextInput value={taskTitle} onChangeText={setTaskTitle} placeholder="Task title" style={styles.input}/>
-                <TextInput value={taskObjective} onChangeText={setTaskObjective} placeholder="Expected outcome and instructions…" style={[styles.input,styles.multiline]} multiline/>
-                {agents.map(agent => <Pressable key={agent.id} onPress={() => setAssignee(agent.id)} style={[styles.agentChoice,assignee===agent.id && styles.agentChoiceActive]}><Text style={styles.rowTitle}>{agent.display_name} · {agent.provider}</Text></Pressable>)}
-                <ActionButton label="Create handoff" onPress={createTask} disabled={!taskTitle.trim() || !taskObjective.trim() || !assignee || busy}/>
-                {tasks.map(task => <View key={task.id} style={styles.listRow}><Text style={styles.rowTitle}>{task.title}</Text><Text style={styles.rowMeta}>{task.status.replaceAll("_"," ")} · {task.transitions.length} events</Text>{["offered","acknowledged","in_progress","changes_requested"].includes(task.status) ? <ActionButton label="Run assigned agent" onPress={() => void executeTask(task)} disabled={busy}/> : null}{nextTaskStatus[task.status] ? <ActionButton label={`Advance to ${nextTaskStatus[task.status].replaceAll("_"," ")}`} onPress={() => advanceTask(task,nextTaskStatus[task.status])} disabled={busy} secondary/> : null}{task.status === "in_progress" ? <><TextInput value={responseDrafts[task.id] ?? ""} onChangeText={value => setResponseDrafts(current => ({...current,[task.id]:value}))} placeholder="Capture agent response…" style={[styles.input,styles.multiline]} multiline/><ActionButton label="Submit response" onPress={() => submitTaskResponse(task)} disabled={busy || !(responseDrafts[task.id] ?? "").trim()} secondary/></> : null}</View>)}
-                <ActionButton label="Sign out" onPress={() => { onSignOut() }} secondary/>
+                <Text style={styles.fieldLabel}>AUTONOMOUS EXECUTION</Text>
+                <Text style={styles.rowMeta}>Describe the outcome in a Session. Future creates the plan, assigns qualified specialists after supervisor approval and verifies the deliverables. Manual task assignment is disabled.</Text>
+                {tasks.map(task => <View key={task.id} style={styles.listRow}><Text style={styles.rowTitle}>{task.title}</Text><Text style={styles.rowMeta}>{task.status.replaceAll("_"," ")} · {task.transitions.length} persisted events</Text></View>)}
+                {tasks.length === 0 ? <Text style={styles.rowMeta}>No execution records yet. Send a meaningful objective in a Session to begin.</Text> : null}
               </View>
             </>
   );
