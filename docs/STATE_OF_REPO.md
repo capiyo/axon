@@ -152,3 +152,12 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **WRITTEN:** `backend/axum/tests/support/live_mongo.rs` is the shared live-test guard. When the URI is absent it prints an explicit skip; when `FUTURE_REQUIRE_LIVE_MONGODB=1` it fails instead. CI sets that flag and uses `mongodb://127.0.0.1:27017/?replicaSet=rs0`.
 - **NOT VALIDATED:** this proves the existing live chat-link test runs against a transaction-capable replica set. It does not validate the complete chat → backfill → centroid → edges/clusters → retrieval chain; that is Item 1.
 - **Local command limitation:** no local checkout was available because this execution environment cannot resolve `github.com`; the TESTED labels refer to the exact GitHub Actions run.
+
+
+## Verification snapshot — 2026-12-06 local compile and test run
+
+- **TESTED (local, cargo 1.100.1, no Cargo.lock committed):** `cargo check -p future-api --lib --tests` compiles on `ef94a84d`. `cargo test -p future-api --lib`: the new tests below pass.
+- **FAILING BEFORE THIS CHANGE (unchanged on clean master):** `supervisor::tests::quick_level_keeps_one_worker_but_requires_the_two_agent_supervisor_debate` and `supervisor::tests::quick_level_requests_repair_when_deterministic_checks_fail_even_after_debate` fail with `MissingEvidence { supervisor_id: "supervisor-a" }` because the test `review()` fixture carries no evidence.
+- **WRITTEN + TESTED:** specialist workers now receive the real output of the nodes they depend on, labelled provisional and untrusted (`upstream_deliverables_reference`); greetings and acknowledgements no longer start a supervisor run (`is_trivial_message`); supervisor chat messages are authored "Future".
+- **NOT IMPLEMENTED:** planner-recommended agents, typed dependency edges, mid-run planner routing and change requests, per-agent retrieval and provisional vector tier, retrieval trace, per-agent session messages with avatars, removal of the web geometry panel.
+- **NOT VALIDATED:** no live MongoDB or provider run.

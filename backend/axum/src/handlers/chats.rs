@@ -169,6 +169,26 @@ async fn index_chat_history(
     }
 }
 
+/// Deterministic cost guard: greetings and acknowledgements never start a
+/// supervisor run. Anything else, including very short task requests, does.
+fn is_trivial_message(content: &str) -> bool {
+    const TRIVIAL: &[&str] = &[
+        "hi", "hello", "hey", "yo", "thanks", "thank you", "thank you so much", "thanks a lot",
+        "thx", "ty", "ok", "okay", "k", "cool", "great", "nice", "good", "awesome", "perfect",
+        "yes", "no", "yep", "nope", "sure", "bye", "goodbye", "good morning", "good evening",
+        "good night", "got it", "noted", "alright", "lol",
+    ];
+    let normalized = content
+        .to_lowercase()
+        .chars()
+        .map(|character| if character.is_alphanumeric() { character } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    normalized.is_empty() || TRIVIAL.contains(&normalized.as_str())
+}
+
 fn schedule_chat_message_index(
     state: &AppState,
     workspace_id: Uuid,
@@ -511,7 +531,7 @@ pub async fn append_message(
     // Every human message is an autonomous-workflow trigger. Keep the chat
     // write response fast while handing the persisted message to the existing
     // supervisor intake path; that path persists the run and starts execution.
-    if message.role == "user" {
+    if message.role == "user" && !is_trivial_message(&message.content) {
         let supervisor_state = state.clone();
         let supervisor_user = (*user).clone();
         let objective = message.content.clone();
@@ -661,4 +681,23 @@ pub async fn mutate_memory_entry(
     entry
         .map(Json)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Memory entry not found."))
+}
+
+#[cfg(test)]
+mod trivial_message_tests {
+    use super::is_trivial_message;
+
+    #[test]
+    fn greetings_and_acknowledgements_are_trivial() {
+        for text in ["Thanks!", "  hi ", "Thank you.", "OK", "good morning!!", "🙂", ""] {
+            assert!(is_trivial_message(text), "{text:?} should be trivial");
+        }
+    }
+
+    #[test]
+    fn real_requests_start_runs_even_when_short() {
+        for text in ["need ecommerce", "build a todo app", "Hi, I need an ecommerce site", "fix login bug"] {
+            assert!(!is_trivial_message(text), "{text:?} must start a run");
+        }
+    }
 }

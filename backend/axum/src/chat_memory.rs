@@ -966,7 +966,7 @@ impl ChatMemoryStore {
                         "$set": {
                             "content": &content,
                             "created_at": now.to_rfc3339(),
-                            "answered_by": "Axon",
+                            "answered_by": "Future",
                             "index_status": "pending",
                         }
                     },
@@ -991,7 +991,7 @@ impl ChatMemoryStore {
                 role: "assistant".into(),
                 content,
                 created_at: now,
-                answered_by: Some("Axon".into()),
+                answered_by: Some("Future".into()),
                 source_run_id: Some(run_id),
                 index_status: default_index_status(),
             }));
@@ -1004,7 +1004,7 @@ impl ChatMemoryStore {
             role: "assistant".into(),
             content,
             created_at: now.clone(),
-            answered_by: Some("Axon".into()),
+            answered_by: Some("Future".into()),
             source_run_id: Some(run_id),
             index_status: default_index_status(),
         };

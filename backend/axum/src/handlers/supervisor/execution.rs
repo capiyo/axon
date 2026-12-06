@@ -903,6 +903,50 @@ struct SpecialistWorkerPayload {
     limitations: Vec<String>,
 }
 
+/// Real output of the nodes a specialist depends on, so a downstream agent
+/// builds against what upstream agents actually produced and not only against
+/// the contract. The content is provisional (not yet independently verified)
+/// and is untrusted data for the receiving model.
+fn upstream_deliverables_reference(
+    planned: &crate::task_graph::PlannerTaskNode,
+    nodes: &[crate::task_graph::PlannerTaskNode],
+    results: &[WorkerResult],
+    artifacts: &BTreeMap<Uuid, crate::model::Artifact>,
+    per_item_chars: usize,
+) -> Option<String> {
+    let mut sections = Vec::new();
+    for dependency_id in &planned.dependencies {
+        let Some(upstream) = nodes.iter().find(|node| node.id == *dependency_id) else {
+            continue;
+        };
+        let dependency_key = dependency_id.to_string();
+        let Some(result) = results.iter().find(|item| item.worker_id == dependency_key) else {
+            continue;
+        };
+        let content = result
+            .artifact_ids
+            .iter()
+            .filter_map(|id| Uuid::parse_str(id).ok())
+            .filter_map(|id| artifacts.get(&id))
+            .map(|artifact| artifact.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let body = if content.trim().is_empty() { result.summary.as_str() } else { content.as_str() };
+        let key = upstream
+            .deliverable
+            .as_ref()
+            .map(|item| item.key.as_str())
+            .unwrap_or(upstream.key.as_str());
+        sections.push(format!(
+            "Upstream {} deliverable '{}' (provisional, not yet independently verified):\n{}",
+            specialist_role_label(upstream.specialist_role),
+            key,
+            truncate(body, per_item_chars),
+        ));
+    }
+    if sections.is_empty() { None } else { Some(sections.join("\n\n")) }
+}
+
 fn contract_item_keys(contract: &crate::supervisor::Contract) -> std::collections::BTreeSet<String> {
     let mut keys = std::collections::BTreeSet::new();
     keys.extend(contract.endpoints.iter().map(|endpoint| format!("endpoint:{}", endpoint.key)));
@@ -1143,6 +1187,23 @@ async fn execute_specialist_workers_fenced(
                 format!("Supervisor-approved contract version {}:\n{contract_reference}", contract.version),
                 format!("Contract item identifiers this deliverable may implement:\n{}", allowed_contract_items.iter().cloned().collect::<Vec<_>>().join("\n")),
             ];
+            let run_artifacts: BTreeMap<Uuid, crate::model::Artifact> = state
+                .artifacts
+                .read()
+                .await
+                .iter()
+                .filter(|(_, artifact)| artifact.run_id == run.id)
+                .map(|(id, artifact)| (*id, artifact.clone()))
+                .collect();
+            if let Some(upstream) = upstream_deliverables_reference(
+                &planned,
+                &run.planned_nodes,
+                &run.worker_results,
+                &run_artifacts,
+                6_000,
+            ) {
+                references.insert(4, upstream);
+            }
             if !targeted_feedback.is_empty() {
                 references.push(format!("Independent checker feedback for this deliverable; repair only these failed items:\n{}", targeted_feedback.join("\n")));
             }
@@ -2331,3 +2392,84 @@ mod planner_payload_tests {
     }
 }
 
+
+#[cfg(test)]
+mod upstream_reference_tests {
+    use super::*;
+    use crate::task_graph::{Deliverable, PlannerTaskNode, SpecialistRole};
+
+    fn node(key: &str, role: SpecialistRole, deps: &[Uuid]) -> PlannerTaskNode {
+        let mut node = PlannerTaskNode::new(key, format!("Do {key}"));
+        node.specialist_role = role;
+        node.deliverable = Some(Deliverable {
+            key: format!("{key}-deliverable"),
+            summary: "s".into(),
+            acceptance_criteria: vec!["c".into()],
+            owner_role: role,
+        });
+        node.dependencies = deps.iter().copied().collect();
+        node
+    }
+
+    fn artifact(run_id: Uuid, node_id: Uuid, content: &str) -> crate::model::Artifact {
+        crate::model::Artifact {
+            id: Uuid::new_v4(),
+            workspace_id: Uuid::new_v4(),
+            title: "t".into(),
+            content: content.into(),
+            source_agent_id: None,
+            captured_at: Utc::now(),
+            run_id,
+            node_id,
+            provider_id: String::new(),
+            model_id: String::new(),
+            attempt_number: 1,
+            input_tokens: 0,
+            output_tokens: 0,
+            kind: crate::model::ArtifactKind::Output,
+            verdict_passed: None,
+        }
+    }
+
+    #[test]
+    fn downstream_node_receives_upstream_output_and_unrelated_nodes_do_not() {
+        let run_id = Uuid::new_v4();
+        let backend = node("api", SpecialistRole::Backend, &[]);
+        let design = node("ui-kit", SpecialistRole::Design, &[]);
+        let frontend = node("web", SpecialistRole::Frontend, &[backend.id]);
+        let stored = artifact(run_id, backend.id, "POST /orders accepts {sku, qty}");
+        let results = vec![WorkerResult {
+            worker_id: backend.id.to_string(),
+            summary: "orders api".into(),
+            artifact_ids: vec![stored.id.to_string()],
+        }];
+        let artifacts = BTreeMap::from([(stored.id, stored)]);
+        let nodes = vec![backend.clone(), design.clone(), frontend.clone()];
+
+        let reference = upstream_deliverables_reference(&frontend, &nodes, &results, &artifacts, 6_000)
+            .expect("frontend depends on backend output");
+        assert!(reference.contains("POST /orders accepts {sku, qty}"));
+        assert!(reference.contains("backend"));
+        assert!(reference.contains("provisional"));
+        assert!(upstream_deliverables_reference(&design, &nodes, &results, &artifacts, 6_000).is_none());
+    }
+
+    #[test]
+    fn unfinished_upstream_and_oversized_output_are_handled() {
+        let run_id = Uuid::new_v4();
+        let backend = node("api", SpecialistRole::Backend, &[]);
+        let frontend = node("web", SpecialistRole::Frontend, &[backend.id]);
+        let nodes = vec![backend.clone(), frontend.clone()];
+        assert!(upstream_deliverables_reference(&frontend, &nodes, &[], &BTreeMap::new(), 100).is_none());
+
+        let stored = artifact(run_id, backend.id, &"x".repeat(500));
+        let results = vec![WorkerResult {
+            worker_id: backend.id.to_string(),
+            summary: "s".into(),
+            artifact_ids: vec![stored.id.to_string()],
+        }];
+        let artifacts = BTreeMap::from([(stored.id, stored)]);
+        let reference = upstream_deliverables_reference(&frontend, &nodes, &results, &artifacts, 100).unwrap();
+        assert!(reference.matches('x').count() == 100);
+    }
+}
