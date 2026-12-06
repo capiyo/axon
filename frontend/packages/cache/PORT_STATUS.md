@@ -1,0 +1,55 @@
+# Funspot → Future cache parity matrix
+
+Last audited against Funspot `master` and Future `master` on 2026-12-06.
+
+This is a live implementation record. A foundation, type, key, or allowlist entry is not proof that a screen consumes the cache. “Not wired” means the corresponding Future UI/network path still needs migration and tests.
+
+## Source-to-destination matrix
+
+| Funspot source | Domain | Future destination | Screens / mutations | Status |
+|---|---|---|---|---|
+| `packages/core/src/queryClient.ts` | Shared query client, offline-first defaults, allowlist | `frontend/packages/cache/src/queryClient.ts` | Provider mounted at web/mobile roots; domain consumers not yet migrated | Foundation wired |
+| `packages/core/src/queries/queryKeys.ts` | Canonical keys and merge helpers | `frontend/packages/cache/src/queryKeys.ts` | Account/workspace-scoped keys exist; screen adoption pending | Foundation wired |
+| `packages/core/src/persistence/serialization.ts` | Date/undefined serialization, bounded snapshots | `frontend/packages/cache/src/serialization.ts` | Unit tests added; runtime verification pending | Implemented, CI pending |
+| `packages/storage/src/types.ts` | Platform-neutral persistence contract | TanStack `Persister` contract in `frontend/packages/cache/src/QueryProvider.tsx` | Shared provider consumes platform persister | Implemented |
+| `apps/web/src/lib/query-persistence.ts` | AES-GCM IndexedDB persistence and key race protection | `frontend/packages/cache/src/persistence/webPersister.ts` | Web app root wired; desktop deliberately memory-only pending OS-keychain integration | Web wired; desktop partial |
+| `packages/storage/src/mobile.ts` | SecureStore-protected AES-128 MMKV | `frontend/packages/cache/src/persistence/nativePersister.ts` | Android/iOS app root wired; physical-device verification pending | Wired; device verification pending |
+| Flutter `AppCache` / `LocalDatabase` fixture fields | Fixtures, votes, voters, channels, counts, football chat, history, live events, aftermatch | No equivalent Future football domain/API currently identified | Not applicable unless a Future product surface/API is introduced | Not ported; domain applicability audit required |
+| Funspot profile/account hooks | Profile and preferences | `queryKeys.profile`, `queryKeys.account`, `queryKeys.preferences` | Future profile/auth consumers still use existing Firebase/API state | Not wired |
+| Funspot channels/comrades | Channels and relationships | No direct Future equivalent; workspace membership/agent registry are related but not interchangeable | Workspace/agent screens need canonical hooks | Not wired |
+| Funspot feed/posts/comments/likes/followers | Social feed | Future Explore listings/comments/reactions | Explore consumers and mutations still use screen-local state/fetches | Not wired |
+| Funspot messages/chat hooks | Chat messages and conversation history | `queryKeys.chats`, `queryKeys.chat`, `queryKeys.chatMessages` | Web/mobile SessionsScreen and ChatsScreen still need migration | Not wired |
+| Funspot notifications hooks | Notification pages and unread summaries | `queryKeys.notifications`, `queryKeys.notificationSummary` | Web/mobile notification flows still use local state and direct API calls | Not wired |
+| Future-specific API contracts | Workspaces, agents, artifacts, tasks, task graphs | `queryKeys.workspaces/workspace/agents/artifacts/tasks/taskGraph` | WorkspaceView, SessionsScreen, ChatsScreen and task consumers still need migration | Keys only |
+| Future-specific chat and Qoin APIs | Agent-attributed messages, session memory, retrieval traces/indexing status | `queryKeys.chatMessages/qoinMemory/qoinRetrievalTrace` | Chat and memory consumers still need migration; Qoin remains backend-authoritative | Keys only |
+
+## Platform status
+
+| Platform | Shared query client | Durable cache | Connectivity / lifecycle | Account cleanup | Status |
+|---|---|---|---|---|---|
+| React web | Yes | AES-GCM encrypted IndexedDB with non-extractable CryptoKey and add()-based concurrent key creation | Browser focus/reconnect defaults | Not yet wired to Firebase logout/account changes | Partial |
+| Android | Yes | AES-128 encrypted MMKV; random key stored with Expo SecureStore | NetInfo and AppState wired | Not yet wired to auth/logout | Partial |
+| iOS | Yes | AES-128 encrypted MMKV; SecureStore uses device-only Keychain accessibility | NetInfo and AppState wired | Not yet wired to auth/logout | Partial |
+| Tauri desktop | Yes, same React web entry and client | Memory-only until an OS-backed Tauri secure-storage adapter is configured | Browser focus/reconnect defaults | Not yet wired | Partial |
+
+## Current implementation commits
+
+- `c88dc3dd5a34158aeae5863cfac720b6ccb0a357` — canonical Future query keys.
+- `1d796b8d693a4b4870a0262b55a3f5263ff15334` — bounded serialization.
+- `0be71d9b538cefbf8a5e7f5fdf789665e67ab0e2` — shared query client and persistence security filter.
+- `f12f3ff09c3ca9c2d33e2850308d9e233f852bed` — encrypted IndexedDB persister.
+- `9da152c5c301ed4340782f6bd1011266eac22d6b` — encrypted native MMKV persister.
+- `bfd23ee2fcedd28f75abf70b94b2089bce9f9892` — shared persisted query provider.
+- `7bdd72f3695c780278d207fd74be93e40e51cf02` — web startup integration.
+- `9810675678e11fffae3720a22e1cceb66d7f5309` — mobile startup, NetInfo and AppState integration.
+
+## Known blockers / remaining work
+
+1. Migrate real Future API reads out of `frontend/apps/web/src/screens/SessionsScreen.tsx`, `frontend/apps/mobile/screens/SessionsScreen.tsx`, and their child screens into shared query options/hooks. Existing component-local arrays are not cache-backed merely because the provider exists.
+2. Wire every mutation to canonical cache updates and optimistic rollback, including chats/messages, Explore reactions/comments, tasks, artifacts, notifications, and workspace changes.
+3. Add account/workspace transition handling that cancels requests, prevents stale private data rendering, clears old durable snapshots, and synchronizes logout across browser tabs.
+4. Add domain-specific pagination, partial-response merge and stale-data UI.
+5. Add a Tauri OS secure-storage adapter; until then desktop is memory-only by design and is not durable-cache parity.
+6. Add integration tests for cold/warm/offline startup, reconnect, account/workspace switches, logout during pending writes and agent identity preservation.
+7. Run web build, mobile typecheck, desktop build and CI on the final commit. Physical Android/iOS and multi-tab browser tests remain external verification gates.
+8. The cache is not an authority for Qoin indexing, task execution, balances, transactions or provider credentials. Do not persist credentials or mutation queues.
