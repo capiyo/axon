@@ -85,8 +85,7 @@ $sdkCandidates = @(
 $AndroidSdkPath = $null
 foreach ($candidate in $sdkCandidates) {
     if ((Test-Path -LiteralPath $candidate -PathType Container) -and
-        (Test-Path -LiteralPath (Join-Path $candidate "platform-tools") -PathType Container) -and
-        (Test-Path -LiteralPath (Join-Path $candidate "platforms") -PathType Container)) {
+        (Test-Path -LiteralPath (Join-Path $candidate "platform-tools") -PathType Container)) {
         $AndroidSdkPath = (Resolve-Path -LiteralPath $candidate).Path
         break
     }
