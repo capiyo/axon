@@ -22,6 +22,9 @@ function bound(value: unknown, field = "", depth = 0): unknown {
     return value;
   }
   if (Array.isArray(value)) {
+    // Preserve model vectors and numeric matrices exactly; list retention is for
+    // record collections such as messages, comments and notifications.
+    if (value.length > 0 && value.every(item => typeof item === "number" && Number.isFinite(item))) return value;
     const limit = LIST_LIMIT;
     return value.slice(-limit).map(item => bound(item, "", depth + 1)).filter(item => item !== undefined);
   }
