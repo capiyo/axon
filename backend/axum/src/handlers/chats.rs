@@ -635,6 +635,7 @@ pub async fn append_message(
                 required_context_tokens: 0,
                 privacy: None,
                 source_chat_id: Some(chat_id),
+                source_message_id: Some(message_id),
             };
             if let Err((status, _)) = crate::handlers::supervisor::create_run(
                 State(supervisor_state),
