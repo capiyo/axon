@@ -39,9 +39,10 @@ async function encryptionKey(db: IDBDatabase): Promise<CryptoKey> {
     const { invoke } = await import("@tauri-apps/api/core");
     const encoded = await invoke<string>("get_or_create_query_cache_key");
     if (!/^[0-9a-f]{64}$/i.test(encoded)) throw new Error("The desktop OS keyring returned an invalid cache key");
-    const raw = new Uint8Array(32);
-    for (let index = 0; index < raw.length; index += 1) {
-      raw[index] = Number.parseInt(encoded.slice(index * 2, index * 2 + 2), 16);
+    const raw = new ArrayBuffer(32);
+    const bytes = new Uint8Array(raw);
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Number.parseInt(encoded.slice(index * 2, index * 2 + 2), 16);
     }
     return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   }
