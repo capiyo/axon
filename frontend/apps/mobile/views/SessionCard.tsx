@@ -1,4 +1,5 @@
 import type { Chat } from "../../../packages/contracts/src";
+import AgentAvatar from "./AgentAvatar";
 import { Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
 
 interface SessionCardStyles {
@@ -27,7 +28,8 @@ export default function SessionCard({ session, styles, onOpen }: SessionCardProp
       style={styles.chatCardMobile}
     >
       <View style={styles.chatCardMobileHeader}>
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 }}>
+          <AgentAvatar identity={last?.answered_by || session.id || session.title} size={32} />
           <Text numberOfLines={1} style={styles.chatCardMobileTitle}>{session.title}</Text>
         </View>
         <Text style={styles.chatCardMobileTime}>{new Date(session.updated_at).toLocaleDateString()}</Text>
