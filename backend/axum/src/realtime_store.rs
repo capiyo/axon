@@ -58,7 +58,7 @@ impl MongoRealtimeEventStore {
         self.backend.collection::<StoredRealtimeEvent>("session_execution_events")
             .create_index(
                 IndexModel::builder()
-                    .keys(doc! { "workspace_id": 1, "chat_scope_id": 1, "sequence": 1 })
+                    .keys(doc! { "workspace_id": 1, "sequence": 1 })
                     .options(IndexOptions::builder().unique(true).build())
                     .build(),
                 None,
@@ -86,6 +86,7 @@ impl MongoRealtimeEventStore {
     pub async fn append(&self, event: &RealtimeEvent) -> Result<i64, RealtimeEventStoreError> {
         let workspace_id = event.workspace_id.to_string();
         let chat_scope_id = event.chat_id.map(|id| id.to_string()).unwrap_or_else(|| "_workspace".to_owned());
+        let sequence_scope_id = "_workspace";
         let events = self.backend.collection::<StoredRealtimeEvent>("session_execution_events");
         if let Some(existing) = events.find_one(doc! { "event_id": &event.id }, None).await? {
             return Ok(existing.sequence);
@@ -93,12 +94,12 @@ impl MongoRealtimeEventStore {
 
         let sequence = self.backend.collection::<EventSequence>("session_execution_event_sequences")
             .find_one_and_update(
-                doc! { "workspace_id": &workspace_id, "chat_scope_id": &chat_scope_id },
+                doc! { "workspace_id": &workspace_id, "chat_scope_id": sequence_scope_id },
                 doc! {
                     "$inc": { "sequence": 1_i64 },
                     "$setOnInsert": {
                         "workspace_id": &workspace_id,
-                        "chat_scope_id": &chat_scope_id
+                        "chat_scope_id": sequence_scope_id
                     }
                 },
                 FindOneAndUpdateOptions::builder()
@@ -143,15 +144,17 @@ impl MongoRealtimeEventStore {
         limit: usize,
     ) -> Result<Vec<RealtimeEvent>, RealtimeEventStoreError> {
         let chat_scope_id = chat_id.map(|id| id.to_string()).unwrap_or_else(|| "_workspace".to_owned());
-        let filter = doc! {
+        let mut filter = doc! {
             "workspace_id": workspace_id.to_string(),
-            "chat_scope_id": chat_scope_id,
             "sequence": { "$gt": after_sequence.max(0) },
             "$or": [
                 { "recipient_user_id": mongodb::bson::Bson::Null },
                 { "recipient_user_id": user_id.to_string() }
             ]
         };
+        if let Some(chat_id) = chat_id {
+            filter.insert("chat_scope_id", chat_id.to_string());
+        }
         let options = FindOptions::builder()
             .sort(doc! { "sequence": 1 })
             .limit(Some(limit.clamp(1, 500) as i64))
