@@ -110,3 +110,42 @@ Not verified: behavior against a live MongoDB replica set, real provider credent
 - Arbitrary code execution on the API host.
 - Automatic production deployments, payments, destructive database actions or robotics actuation.
 - Treating a model catalog entry, provider name or self-reported skill as proof of identity, capability or authorization.
+
+## Economic-feasibility and operational-proof work (2026-12-06)
+
+This section tracks the requested routing, cost, evaluation, deletion and interaction improvements separately from the existing supervisor foundations. A feature is not marked tested merely because its source exists.
+
+### Verified baseline
+
+- CI run **47710613068** passed on commit `c68460b112f884b6a0304c2dd5796ad603793ac1`. The run executed `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`, the live Mongo retrieval test, web cache tests/build, mobile TypeScript check, Python connector checks and Tauri desktop build.
+- The Mongo integration-test trait import was added in that commit. This confirms the all-targets compile failure described in the preceding audit was fixed on that SHA.
+- Later UI commits on this branch have not yet been covered by a CI run at the time of this update.
+
+### Requested improvements and current status
+
+| Improvement | Status on current master | Evidence / boundary |
+|---|---|---|
+| Complexity routing (chat, quick answer, research, build) | NOT IMPLEMENTED | Intake still excludes only trivial acknowledgements; other user messages start a supervisor run. |
+| Provisional immediate answer upgraded in place | NOT IMPLEMENTED | No provisional/final message replacement contract is present. |
+| Accepted-run cosine reuse | NOT IMPLEMENTED | Geometry retrieval exists, but no accepted-run cosine threshold reuse path or hit/miss receipt is verified. |
+| Cheapest-approved cascade with bounded escalation | NOT IMPLEMENTED | Existing role assignment considers eligibility, cost and latency; a checker-failure escalation cascade with a per-run cap is not verified. |
+| Debate early-stop by centroid movement | NOT IMPLEMENTED | Debate rounds remain bounded/fixed; no measured centroid convergence stop is verified. |
+| Durable stage/run cost and latency receipts, budgets and admin kill switch | PARTIAL / NOT VERIFIED | Existing run data contains retrieval traces and repair counts, and provider usage/budget primitives exist. Complete per-stage receipts, hard per-user/per-run stops, alarm evidence and an admin kill switch are not verified as an integrated path. |
+| Three-arm 30+ prompt evaluation harness and report | NOT IMPLEMENTED | No executed comparative evaluation or measured report is available. No performance/quality claims are made. |
+| Chat/memory deletion with vector/link/geometry cleanup | PARTIAL | Memory-document lifecycle deletion exists; complete chat deletion and proof that all vector, link and geometry retrieval paths stop returning deleted content are not verified. |
+| Web/mobile immediate state, active-stage indicator and agent avatars | PARTIAL / NOT VERIFIED | Existing realtime event streams and chat UI exist. Full immediate provisional answer and active-stage UX are not implemented. |
+| Work activity collapsed by default | IMPLEMENTED, CI PENDING | Web Session Work activity now uses a native collapsed-by-default disclosure. Mobile has no equivalent expanded Work activity panel in this screen. |
+| Debounced realtime refetch | IMPLEMENTED, CI PENDING | Web and React Native workspace event invalidation is coalesced over 180 ms; timers are cleared on unmount. |
+| Dogfood code-review, web-research and restart-mid-run tests | PARTIAL | A Mongo lifecycle/restart integration test exists. Separate code-review and web-search dogfood scenarios are not verified. |
+
+### Measurement policy
+
+The evaluation report must include all three arms for the same fixed prompt set: full pipeline with retrieval, one strong model with retrieval, and full pipeline with retrieval disabled. Report acceptance rate, quality score, measured cost and latency for every arm, including cases where the pipeline loses. Do not publish synthetic or estimated measurements as observed results. If provider credentials, reviewed provider terms, or a live MongoDB replica set are unavailable, mark the corresponding evaluation as blocked rather than substituting fabricated data.
+
+### Safety constraints retained
+
+- Provider terms remain subject to explicit human review. Candidate discovery or auto-qualification must not bypass that gate.
+- Model assignment remains restricted to approved, healthy and privacy-eligible providers.
+- Missing independent verification, budget exhaustion, unavailable dependencies or uncertain deletion state must fail closed.
+- MongoDB remains the authoritative backend persistence layer; do not reintroduce backend SQLite.
+
