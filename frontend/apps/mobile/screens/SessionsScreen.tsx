@@ -245,7 +245,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   type CachedQoinMemory = { handover: HandoverContext | null; progressive: ProgressiveMemoryContext | null; updatedAt: number };
   const qoinMemoryKey = queryKeys.qoinMemory(user.uid, selected?.id ?? "none", activeChat || "workspace");
   const qoinMemoryQuery = useQuery<CachedQoinMemory>({ queryKey: qoinMemoryKey, queryFn: async () => ({ handover: null, progressive: null, updatedAt: Date.now() }), enabled: false });
-  const updateQoinMemory = (patch: Partial<CachedQoinMemory>) => queryClient.setQueryData<CachedQoinMemory>(qoinMemoryKey, current => ({ handover: null, progressive: null, updatedAt: Date.now(), ...(current ?? {}), ...patch, updatedAt: Date.now() }));
+  const updateQoinMemory = (patch: Partial<CachedQoinMemory>) => queryClient.setQueryData<CachedQoinMemory>(qoinMemoryKey, (current: CachedQoinMemory | undefined) => ({ handover: null, progressive: null, ...(current ?? {}), ...patch, updatedAt: Date.now() }));
   const handover = qoinMemoryQuery.data?.handover ?? null;
   const progressiveContext = qoinMemoryQuery.data?.progressive ?? null;
   const setHandover = (value: HandoverContext | null) => updateQoinMemory({ handover: value });
