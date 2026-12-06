@@ -3,7 +3,7 @@ use future_api::{
     audit::AuditEvent,
     chat_memory::{ChatMemoryStore, CreateMessage},
     AppState,
-    memory_documents::{MemoryDocument, MongoMemoryDocumentRepository},
+    memory_documents::{MemoryDocument, MemoryDocumentRepository, MongoMemoryDocumentRepository},
     mongo_backend::MongoBackend,
     models::{Artifact, ArtifactKind},
     storage::{
