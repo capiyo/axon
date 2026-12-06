@@ -52,7 +52,7 @@ export function createFutureQueryClient(): QueryClient {
 export const futureQueryClient = createFutureQueryClient();
 
 export interface CachePersisterBoundary {
-  removeClient?: () => Promise<void> | void;
+  removeClient?: () => PromiseLike<void> | void;
 }
 
 const BOUNDARY_CHANNEL = "future-private-cache-boundary";
