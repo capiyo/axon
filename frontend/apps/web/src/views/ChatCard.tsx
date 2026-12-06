@@ -1,4 +1,5 @@
 import type { Chat } from "../../../../packages/contracts/src";
+import AgentAvatar from "./AgentAvatar";
 
 interface ChatCardProps {
   chat: Chat;
@@ -15,7 +16,7 @@ export default function ChatCard({ chat, linkedTaskCount, progress, active, onOp
   const replyLabel = lastMessage?.role === "assistant" ? "Agent replied" : lastMessage?.role === "user" ? "Your message" : "New session";
   return (
     <button type="button" className={active ? "chat-list-item active" : "chat-list-item"} onClick={onOpen}>
-      <span className="chat-card-avatar">{(lastMessage?.answered_by || chat.title || "A").slice(0, 1).toUpperCase()}</span>
+      <AgentAvatar identity={lastMessage?.answered_by || chat.id || chat.title} size={38} />
       <span className="chat-card-content">
         <span className="chat-card-heading"><strong>{chat.title}</strong><small>{new Date(chat.updated_at).toLocaleString()}</small></span>
         <small className="chat-card-agent">{lastMessage?.answered_by || "Session"}</small>
