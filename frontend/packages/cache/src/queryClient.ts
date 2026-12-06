@@ -10,7 +10,7 @@ const PERSISTED_DOMAINS = new Set([
 ]);
 
 const SECRET_FIELD = /^(authorization|authorizationheader|authheader|proxy-authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|secret|client[_-]?secret|api[_-]?key|private[_-]?key|cookie|set-cookie|credential|credentials|session[_-]?token|bearer|jwt)$/i;
-const CREDENTIAL_STRING = /^(?:Bearer\\s+\\S+|eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]{20,})$/i;
+const CREDENTIAL_STRING = /^(?:Bearer\s+\S+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]{20,})$/i;
 
 export function containsCredential(value: unknown, depth = 0): boolean {
   if (depth > 16) return true;
