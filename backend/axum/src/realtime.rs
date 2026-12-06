@@ -18,6 +18,8 @@ pub struct RealtimeEvent {
     pub id: String,
     pub workspace_id: Uuid,
     pub chat_id: Option<Uuid>,
+    /// When set, deliver only to this workspace member (private Session events).
+    pub recipient_user_id: Option<Uuid>,
     pub kind: String,
     pub payload: serde_json::Value,
     pub emitted_at: chrono::DateTime<chrono::Utc>,
@@ -29,10 +31,23 @@ impl RealtimeEvent {
             id: Uuid::new_v4().to_string(),
             workspace_id,
             chat_id,
+            recipient_user_id: None,
             kind: kind.into(),
             payload,
             emitted_at: chrono::Utc::now(),
         }
+    }
+
+    pub fn new_for_user(
+        workspace_id: Uuid,
+        chat_id: Option<Uuid>,
+        recipient_user_id: Uuid,
+        kind: impl Into<String>,
+        payload: serde_json::Value,
+    ) -> Self {
+        let mut event = Self::new(workspace_id, chat_id, kind, payload);
+        event.recipient_user_id = Some(recipient_user_id);
+        event
     }
 }
 
@@ -66,7 +81,7 @@ async fn websocket(
     upgrade: WebSocketUpgrade,
 ) -> impl IntoResponse {
     match state.is_workspace_member(user.user_id, workspace_id).await {
-        Ok(true) => upgrade.on_upgrade(move |socket| stream_events(socket, state, workspace_id)),
+        Ok(true) => upgrade.on_upgrade(move |socket| stream_events(socket, state, workspace_id, user.user_id)),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::error!(%error, %workspace_id, "realtime websocket membership check failed");
@@ -75,7 +90,7 @@ async fn websocket(
     }
 }
 
-async fn stream_events(mut socket: WebSocket, state: AppState, workspace_id: Uuid) {
+async fn stream_events(mut socket: WebSocket, state: AppState, workspace_id: Uuid, user_id: Uuid) {
     let mut events = state.subscribe_realtime().await;
     let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -83,7 +98,7 @@ async fn stream_events(mut socket: WebSocket, state: AppState, workspace_id: Uui
         tokio::select! {
             event = events.recv() => {
                 match event {
-                    Ok(event) if event.workspace_id == workspace_id => {
+                    Ok(event) if event.workspace_id == workspace_id && event.recipient_user_id.map_or(true, |recipient| recipient == user_id) => {
                         let Ok(serialized) = serde_json::to_string(&event) else { continue; };
                         if socket.send(Message::Text(serialized)).await.is_err() { break; }
                     }
