@@ -6,7 +6,7 @@ const PERSISTED_DOMAINS = new Set([
   "account", "profile", "preferences", "workspaces", "workspace", "agents", "agent",
   "artifacts", "tasks", "taskGraph", "chats", "chat", "chatMessages", "exploreAgents",
   "exploreComments", "moderationReports", "notifications", "notificationSummary",
-  "qoinMemory", "qoinRetrievalTrace",
+  "qoinVector", "qoinMemory", "qoinRetrievalTrace",
 ]);
 
 const SECRET_FIELD = /^(authorization|proxy-authorization|access_token|refresh_token|id_token|token|password|passwd|secret|client_secret|api_key|private_key|cookie|set-cookie|credential|credentials|session_token)$/i;
