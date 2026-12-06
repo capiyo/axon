@@ -1670,7 +1670,7 @@ async fn execute_specialist_workers(
     let heartbeat_store = Arc::clone(store);
     let heartbeat = tokio::spawn(async move {
         loop {
-            tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await?;
+            tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await;
             match heartbeat_store
                 .renew_run_lease(run_id, owner_id, fencing_token, lease_duration)
                 .await
