@@ -119,7 +119,7 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                 .iter().any(|phrase| normalized == *phrase)
         {
             if let Err(error) = chat_store.record_supervisor_intake_result(
-                item.message_id, true, None, attempts,
+                item.message_id, true, false, None, attempts,
             ).await {
                 tracing::error!(%error, message_id = %item.message_id, "trivial chat intake could not be acknowledged");
             }
@@ -154,7 +154,7 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
         match result {
             Ok(_) => {
                 if let Err(error) = chat_store.record_supervisor_intake_result(
-                    item.message_id, true, None, attempts,
+                    item.message_id, true, false, None, attempts,
                 ).await {
                     // Reconciliation will safely call create_run again; the
                     // deterministic source-message run ID makes this idempotent.
@@ -168,10 +168,44 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                     attempts,
                     "autonomous chat intake failed; durable outbox will retry"
                 );
+                let retryable = status.is_server_error()
+                    || matches!(status.as_u16(), 408 | 409 | 425 | 429);
                 if let Err(error) = chat_store.record_supervisor_intake_result(
-                    item.message_id, false, Some(&status.as_u16().to_string()), attempts,
+                    item.message_id,
+                    false,
+                    retryable,
+                    Some(&status.as_u16().to_string()),
+                    attempts,
                 ).await {
-                    tracing::error!(%error, message_id = %item.message_id, "failed to schedule autonomous intake retry");
+                    tracing::error!(%error, message_id = %item.message_id, "failed to record autonomous intake failure");
+                }
+                if !retryable {
+                    let notice = crate::chat_memory::CreateMessage {
+                        role: "assistant".to_owned(),
+                        content: format!(
+                            "Future saved your prompt, but could not start autonomous execution ({}). The request needs an authorization or configuration correction before it can continue.",
+                            status.as_u16()
+                        ),
+                        answered_by: Some("Future".to_owned()),
+                    };
+                    match chat_store.append_message(
+                        item.workspace_id,
+                        item.chat_id,
+                        &format!("human:{}", item.owner_id),
+                        notice,
+                    ).await {
+                        Ok(Some(message)) => {
+                            state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
+                                item.workspace_id,
+                                Some(item.chat_id),
+                                item.owner_id,
+                                "chat.message.created",
+                                json!({"message_id":message.id,"role":message.role,"created_at":message.created_at}),
+                            )).await;
+                        }
+                        Ok(None) => tracing::warn!(message_id = %item.message_id, "permanent intake failure notice could not find its Session"),
+                        Err(error) => tracing::error!(%error, message_id = %item.message_id, "permanent intake failure notice could not be saved"),
+                    }
                 }
             }
         }
