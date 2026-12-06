@@ -4,6 +4,7 @@ const TYPE_TAG = "__future_cache_type";
 const MAX_QUERIES = 150;
 const MAX_BYTES = 2_000_000;
 const LIST_LIMIT = 50;
+const HIGH_VOLUME_LIST = /^(messages|items|comments|replies|notifications|events|transitions|chats|agents|tasks|artifacts|workspaces|memories|documents|history|posts|votes|voters|followers|following|fixtures|channels|memberships|sessions|conversations|entries|logs|nodes|task_nodes|search_results)$/i;
 const priorities: Record<string, number> = {
   chatMessages: 100, chat: 98, chats: 96, workspace: 94, workspaces: 92,
   agents: 90, tasks: 88, artifacts: 86, profile: 84, account: 82,
