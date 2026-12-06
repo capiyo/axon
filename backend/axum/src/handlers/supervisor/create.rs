@@ -555,9 +555,10 @@ pub async fn create_run(
         }
     }
     let run = persist_created_run(&state, &user, run).await?;
-    state.publish_realtime(crate::realtime::RealtimeEvent::new(
+    state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
         run.workspace_id,
         run.source_chat_id,
+        run.created_by,
         "supervisor.run.created",
         serde_json::json!({"run_id":run.id,"status":run.status,"title":run.title}),
     )).await;
@@ -609,9 +610,10 @@ pub async fn create_run(
         {
             tracing::warn!(%error, run_id = %run.id, chat_id = %chat_id, "could not publish supervisor status to the source Session");
         }
-        state.publish_realtime(crate::realtime::RealtimeEvent::new(
+        state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
             run.workspace_id,
             Some(chat_id),
+            run.created_by,
             "supervisor.session.updated",
             serde_json::json!({"run_id":run.id,"status":run.status}),
         )).await;
