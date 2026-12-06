@@ -170,3 +170,10 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **WRITTEN + TESTED (pure logic only):** `MessageAuthor` (idempotency key, https-only avatar, length bounds).
 - **WRITTEN, NOT RUN AGAINST MONGODB:** `append_agent_message` and its three call sites (specialist deliverable, discussion proposal, supervisor debate turn). Web and mobile render the author name, role and avatar when present; the web geometry panel is removed.
 - **NOT IMPLEMENTED:** agent avatar upload and default avatars (fields exist, no source yet), `review_by` peer feedback, planner routing and change requests mid-run, per-agent retrieval with a provisional vector tier, retrieval trace, checker/verdict session messages.
+
+## Slice 3 — 2026-12-06 (per-agent retrieval and trace)
+
+- **TESTED:** `cargo test -p future-api --lib`: 217 passed, 2 failed (same two pre-existing `quick_level_*` failures).
+- **WRITTEN + TESTED (unit):** `RetrievalTrace` (ids and weights in thousandths, query fingerprint, never text), capped to 300 per run.
+- **WRITTEN, NOT RUN AGAINST MONGODB OR A LIVE PROVIDER:** `retrieve_for_agent`. Each discussion proposal and each specialist worker now retrieves with its own query (objective, role, deliverable) and its own model id, over accepted work plus centroid-connected chat history, within a 6,000-character budget. It falls back to the run-wide context when the per-agent result is empty. Traces are stored on the run (`retrieval_traces`) and readable only through the existing owner-authenticated run endpoint; there is no UI.
+- **STILL NOT IMPLEMENTED:** provisional in-run vector tier (a downstream agent gets upstream output via consumed dependencies, not via vector search), per-agent retrieval for planner, checker and supervisors, `review_by` peer feedback, planner routing and change requests, agent avatar upload, verdict session messages.

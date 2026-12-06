@@ -141,6 +141,44 @@ pub struct ProviderCallFailure {
     pub failed_at: DateTime<Utc>,
 }
 
+pub const MAX_RETRIEVAL_TRACES: usize = 300;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RetrievalTraceSource {
+    /// `accepted_work`, `chat_history` or `linked_chat`.
+    pub kind: String,
+    pub id: String,
+    /// Attention or link weight in thousandths (keeps the type `Eq`).
+    pub weight_milli: i64,
+}
+
+/// One retrieval performed for one agent call. Stores ids and weights only.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RetrievalTrace {
+    pub node_id: Option<Uuid>,
+    pub agent_id: Uuid,
+    pub stage: String,
+    pub query_hash: String,
+    pub sources: Vec<RetrievalTraceSource>,
+    pub links_followed: usize,
+    pub budget_chars: usize,
+    pub used_chars: usize,
+    pub created_at: DateTime<Utc>,
+}
+
+impl RetrievalTrace {
+    /// Short stable fingerprint of the query, so repeated queries can be
+    /// recognised without storing the query text.
+    pub fn hash_query(query: &str) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(query.as_bytes())
+            .iter()
+            .take(8)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SpecialistAssignment {
     pub node_id: Uuid,
@@ -319,6 +357,10 @@ pub struct SupervisorRun {
     pub planner_model_id: Option<Uuid>,
     #[serde(default)]
     pub specialist_assignments: Vec<SpecialistAssignment>,
+    /// What each agent was shown before a call. Ids and numbers only, never
+    /// message text. Capped; the oldest entries are dropped first.
+    #[serde(default)]
+    pub retrieval_traces: Vec<RetrievalTrace>,
     #[serde(default)]
     pub checker_model_id: Option<Uuid>,
     #[serde(default)]
@@ -458,6 +500,7 @@ impl SupervisorRun {
             assignment_profile: None,
             planner_model_id: None,
             specialist_assignments: Vec::new(),
+            retrieval_traces: Vec::new(),
             checker_model_id: None,
             deliverable_verdicts: Vec::new(),
             repair_target_node_ids: Vec::new(),
@@ -886,6 +929,14 @@ impl SupervisorRun {
     }
 
     /// Persist one bounded debate turn from an assigned supervisor.
+    pub fn record_retrieval_trace(&mut self, trace: RetrievalTrace) {
+        self.retrieval_traces.push(trace);
+        if self.retrieval_traces.len() > MAX_RETRIEVAL_TRACES {
+            let excess = self.retrieval_traces.len() - MAX_RETRIEVAL_TRACES;
+            self.retrieval_traces.drain(..excess);
+        }
+    }
+
     pub fn record_supervisor_debate_turn(
         &mut self,
         turn: SupervisorDebateTurn,
@@ -1849,4 +1900,42 @@ mod tests {
         assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
     }
 
+}
+
+#[cfg(test)]
+mod retrieval_trace_tests {
+    use super::*;
+
+    fn trace(stage: &str) -> RetrievalTrace {
+        RetrievalTrace {
+            node_id: None,
+            agent_id: Uuid::new_v4(),
+            stage: stage.into(),
+            query_hash: RetrievalTrace::hash_query("build checkout"),
+            sources: vec![RetrievalTraceSource { kind: "chat_history".into(), id: "c1".into(), weight_milli: 500 }],
+            links_followed: 1,
+            budget_chars: 6_000,
+            used_chars: 120,
+            created_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn query_hash_is_stable_short_and_hides_the_text() {
+        let first = RetrievalTrace::hash_query("build checkout");
+        assert_eq!(first, RetrievalTrace::hash_query("build checkout"));
+        assert_ne!(first, RetrievalTrace::hash_query("build login"));
+        assert_eq!(first.len(), 16);
+        assert!(!first.contains("checkout"));
+    }
+
+    #[test]
+    fn trace_log_is_capped_and_drops_the_oldest_first() {
+        let mut run = SupervisorRun::new(Uuid::new_v4(), "T".into(), "O".into()).unwrap();
+        for index in 0..(MAX_RETRIEVAL_TRACES + 5) {
+            run.record_retrieval_trace(trace(&format!("stage-{index}")));
+        }
+        assert_eq!(run.retrieval_traces.len(), MAX_RETRIEVAL_TRACES);
+        assert_eq!(run.retrieval_traces[0].stage, "stage-5");
+    }
 }

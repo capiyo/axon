@@ -722,7 +722,26 @@ async fn execute_discussion_stage(
                 ),
                 format!("Other specialists' previous-round proposals:\n{}", prior_proposals.join("\n")),
             ];
-            if !prior_work_context.trim().is_empty() {
+            let node_query = format!(
+                "{} {} {}",
+                node.objective,
+                specialist_role_label(node.specialist_role),
+                node.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(node.key.as_str()),
+            );
+            let (node_context, node_trace) = retrieve_for_agent(
+                state,
+                &run,
+                assigned_model_id,
+                Some(node.id),
+                "discussion",
+                &node_query,
+            ).await;
+            if let Some(trace) = node_trace {
+                run.record_retrieval_trace(trace);
+            }
+            if !node_context.trim().is_empty() {
+                references.push(format!("Relevant prior work and connected chats for this task:\n{node_context}"));
+            } else if !prior_work_context.trim().is_empty() {
                 references.push(format!("Previously accepted work:\n{prior_work_context}"));
             }
             let (reference_data, _) = crate::qoin_algorithm::build_reference_data_section(
@@ -954,6 +973,126 @@ struct SpecialistWorkerPayload {
     assumptions: Vec<String>,
     #[serde(default)]
     limitations: Vec<String>,
+}
+
+/// Retrieve history for ONE agent call: the query is built from that node, the
+/// attention is computed for that agent's id, and the result is traced as ids
+/// and weights only. Returns an empty context when memory is unavailable.
+async fn retrieve_for_agent(
+    state: &AppState,
+    run: &SupervisorRun,
+    agent_model_id: Uuid,
+    node_id: Option<Uuid>,
+    stage: &str,
+    query: &str,
+) -> (String, Option<crate::supervisor::RetrievalTrace>) {
+    const BUDGET_CHARS: usize = 6_000;
+    let (Some(memory_store), Some(vector_provider)) = (
+        state.memory_store.as_ref(),
+        state.memory_vector_provider.as_deref(),
+    ) else {
+        return (String::new(), None);
+    };
+    let query: String = query.chars().take(1_000).collect();
+    let mut sections: Vec<String> = Vec::new();
+    let mut sources: Vec<crate::supervisor::RetrievalTraceSource> = Vec::new();
+    let mut used = 0usize;
+    let mut links_followed = 0usize;
+
+    let retrieval = crate::memory_system::RetrievalContext {
+        workspace_id: run.workspace_id,
+        task_id: None,
+        agent_id: agent_model_id,
+        allowed_sensitivity: crate::memory_system::MemorySensitivity::Internal,
+        granted_memory_ids: Default::default(),
+        now: chrono::Utc::now(),
+    };
+    match memory_store.allocate_attended(&retrieval, &query, 4_000, vector_provider, 2).await {
+        Ok(allocation) => {
+            let ids = allocation.selected.iter().map(|item| item.memory_id).collect::<Vec<_>>();
+            if let Ok(records) = memory_store.selected_records(&retrieval, &ids).await {
+                for record in records.iter().take(3) {
+                    let text = format!(
+                        "<verified-prior-work source=\"{}\">\n{}\n</verified-prior-work>",
+                        record.source.replace(['<', '>', '"'], ""),
+                        truncate(&record.content, 2_000),
+                    );
+                    if used + text.len() > BUDGET_CHARS {
+                        break;
+                    }
+                    used += text.len();
+                    sections.push(text);
+                }
+            }
+            for item in allocation.selected.iter().take(3) {
+                sources.push(crate::supervisor::RetrievalTraceSource {
+                    kind: "accepted_work".into(),
+                    id: item.memory_id.to_string(),
+                    weight_milli: (item.utility * 1000.0).round() as i64,
+                });
+            }
+        }
+        Err(error) => tracing::warn!(%error, run_id = %run.id, stage, "agent memory allocation failed"),
+    }
+
+    if let Some(source_chat_id) = run.source_chat_id {
+        match memory_store
+            .retrieve_chat_history(
+                run.workspace_id,
+                run.created_by,
+                &query,
+                8_000,
+                vector_provider,
+                Some(source_chat_id),
+                4,
+            )
+            .await
+        {
+            Ok(hits) => {
+                for hit in hits.iter().take(8) {
+                    let text = format!(
+                        "<centroid-connected-chat chat_id=\"{}\" role=\"{}\" attention=\"{:.4}\">\n{}\n</centroid-connected-chat>",
+                        hit.chat_id,
+                        hit.role.replace(['<', '>', '"'], ""),
+                        hit.attention,
+                        truncate(&hit.content, 1_500),
+                    );
+                    if used + text.len() > BUDGET_CHARS {
+                        break;
+                    }
+                    used += text.len();
+                    sections.push(text);
+                    sources.push(crate::supervisor::RetrievalTraceSource {
+                        kind: "chat_history".into(),
+                        id: hit.chat_id.to_string(),
+                        weight_milli: (hit.attention * 1000.0).round() as i64,
+                    });
+                    for link in &hit.followed_links {
+                        links_followed += 1;
+                        sources.push(crate::supervisor::RetrievalTraceSource {
+                            kind: "linked_chat".into(),
+                            id: link.to_id.to_string(),
+                            weight_milli: (link.score * 1000.0).round() as i64,
+                        });
+                    }
+                }
+            }
+            Err(error) => tracing::warn!(%error, run_id = %run.id, stage, "agent chat history retrieval failed"),
+        }
+    }
+
+    let trace = crate::supervisor::RetrievalTrace {
+        node_id,
+        agent_id: agent_model_id,
+        stage: stage.to_owned(),
+        query_hash: crate::supervisor::RetrievalTrace::hash_query(&query),
+        sources,
+        links_followed,
+        budget_chars: BUDGET_CHARS,
+        used_chars: used,
+        created_at: chrono::Utc::now(),
+    };
+    (sections.join("\n"), Some(trace))
 }
 
 /// Write one agent's output into the originating session as that agent
@@ -1293,7 +1432,26 @@ async fn execute_specialist_workers_fenced(
             if !targeted_feedback.is_empty() {
                 references.push(format!("Independent checker feedback for this deliverable; repair only these failed items:\n{}", targeted_feedback.join("\n")));
             }
-            if !prior_work_context.trim().is_empty() {
+            let node_query = format!(
+                "{} {} {}",
+                planned.objective,
+                specialist_role_label(planned.specialist_role),
+                planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str()),
+            );
+            let (node_context, node_trace) = retrieve_for_agent(
+                state,
+                &run,
+                assigned_model_id,
+                Some(planned.id),
+                "worker",
+                &node_query,
+            ).await;
+            if let Some(trace) = node_trace {
+                run.record_retrieval_trace(trace);
+            }
+            if !node_context.trim().is_empty() {
+                references.push(format!("Relevant prior work and connected chats for this task:\n{node_context}"));
+            } else if !prior_work_context.trim().is_empty() {
                 references.push(format!("Previously accepted work:\n{prior_work_context}"));
             }
             let (reference_data, _) = crate::qoin_algorithm::build_reference_data_section(&references, 48_000);
