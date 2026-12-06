@@ -144,6 +144,10 @@ pub struct TaskNode {
     #[serde(default)]
     pub blocked_reason: Option<String>,
     pub dependencies: BTreeSet<Uuid>,
+    /// Preserve planner edge semantics in the durable graph, not just the
+    /// scheduler's flattened prerequisite set.
+    #[serde(default)]
+    pub dependency_edges: Vec<DependencyEdge>,
     pub state: NodeState,
     pub attempts: u8,
     pub max_attempts: u8,
@@ -172,6 +176,7 @@ impl TaskNode {
             privacy: TaskPrivacy::Private,
             blocked_reason: None,
             dependencies: BTreeSet::new(),
+            dependency_edges: Vec::new(),
             state: NodeState::Pending,
             attempts: 0,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
@@ -303,6 +308,7 @@ impl TaskGraph {
             privacy: planned.privacy,
             blocked_reason: None,
             dependencies,
+            dependency_edges: planned.dependency_edges,
             state: NodeState::Pending,
             attempts: 0,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
@@ -376,6 +382,16 @@ impl TaskGraph {
                     .dependencies
                     .iter()
                     .any(|id| !self.nodes.contains_key(id))
+                || {
+                    let mut edge_ids = BTreeSet::new();
+                    node.dependency_edges.iter().any(|edge| {
+                        !edge_ids.insert(edge.node_id)
+                            || !node.dependencies.contains(&edge.node_id)
+                            || !self.nodes.contains_key(&edge.node_id)
+                            || edge.node_id == node.id
+                            || (edge.kind == DependencyKind::ReviewBy && node.role != TaskRole::Reviewer)
+                    })
+                }
             {
                 return Err(TaskGraphError::InvalidDependency);
             }
@@ -824,6 +840,7 @@ mod tests {
         let graph = TaskGraph::from_planner(Uuid::new_v4(), vec![upstream, reviewer]).unwrap();
         let review_node = graph.nodes.values().find(|node| node.role == TaskRole::Reviewer).unwrap();
         assert!(review_node.dependencies.contains(&upstream_id));
+        assert_eq!(review_node.dependency_edges[0].kind, DependencyKind::ReviewBy);
         assert_eq!(graph.ready_nodes().len(), 1);
 
         let mut invalid = PlannerTaskNode::new("not-reviewer", "Do unrelated work");
