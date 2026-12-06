@@ -2701,7 +2701,7 @@ async fn execute_assigned_run(
     // partitioning and QKV attention used by specialist retrieval.
     if let Some(source_chat_id) = run.source_chat_id {
         let hits = match memory_store
-            .retrieve_chat_history(
+            .retrieve_chat_history_with_qoin_config(
                 run.workspace_id,
                 run.created_by,
                 &query,
@@ -2709,6 +2709,7 @@ async fn execute_assigned_run(
                 vector_provider.as_ref(),
                 Some(source_chat_id),
                 4,
+                &state.qoin_algorithm_scoring,
             )
             .await
         {
