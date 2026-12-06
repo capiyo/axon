@@ -202,6 +202,12 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                                 "chat.message.created",
                                 json!({"message_id":message.id,"role":message.role,"created_at":message.created_at}),
                             )).await;
+                            if let Some(cache) = &state.cache {
+                                let namespace = format!("chat-detail:{}:{}", item.workspace_id, item.owner_id);
+                                if let Err(error) = cache.invalidate_namespace(&namespace).await {
+                                    tracing::warn!(%error, message_id = %item.message_id, "Session cache invalidation failed after intake failure notice");
+                                }
+                            }
                         }
                         Ok(None) => tracing::warn!(message_id = %item.message_id, "permanent intake failure notice could not find its Session"),
                         Err(error) => tracing::error!(%error, message_id = %item.message_id, "permanent intake failure notice could not be saved"),
