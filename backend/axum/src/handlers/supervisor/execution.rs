@@ -1329,7 +1329,14 @@ async fn retrieve_for_agent(
         now: chrono::Utc::now(),
     };
     let allocation = memory_store
-        .allocate_attended(&retrieval, &query, 4_000, vector_provider, 2)
+        .allocate_attended(
+            &retrieval,
+            &query,
+            4_000,
+            vector_provider,
+            2,
+            &state.qoin_algorithm_scoring,
+        )
         .await
         .map_err(|cause| {
             tracing::error!(error = %cause, run_id = %run.id, stage, "continuous Qoin memory allocation failed");
