@@ -481,13 +481,22 @@ impl MongoTaskGraphStore {
         replacement.lease_owner_id = lease_owner_id;
         replacement.provisional_memory = document.provisional_memory;
         replacement.lease_expires_at = lease_expires_at;
+        // Compare the outbox snapshot as part of the replacement predicate.
+        // Otherwise a concurrent fenced append between find_one and replace_one
+        // could be silently erased by this graph checkpoint.
+        let evidence_snapshot = mongodb::bson::to_bson(&document.provisional_memory)
+            .map_err(|_| TaskGraphStoreError::InvalidDocument)?;
         let result = collection
             .replace_one(
                 doc! {
                     "run_id": graph.run_id.to_string(),
                     "lease_owner_id": owner_id.to_string(),
                     "fencing_token": fencing_token as i64,
-                    "lease_expires_at": { "$gt": now }
+                    "lease_expires_at": { "$gt": now },
+                    "$or": [
+                        { "provisional_memory": evidence_snapshot },
+                        { "provisional_memory": { "$exists": false } }
+                    ]
                 },
                 replacement,
                 ReplaceOptions::builder().upsert(false).build(),
