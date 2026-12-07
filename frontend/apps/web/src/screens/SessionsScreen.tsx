@@ -897,7 +897,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <p className="muted">Future discovers, qualifies and assigns agents automatically. Manual registration and assignment are disabled.</p>
                 <div className="item-list">
                   {agents.map(agent => <div className="agent-item" key={agent.id}><AgentAvatar identity={agent.id} size={34} /><div><strong>{agent.display_name}</strong><small>{agent.provider} · registry profile</small></div></div>)}
-                  {agents.length === 0 && <p className="muted">The approved agent pool is populated automatically by Future.</p>}
+                  {agents.length === 0 && <p className="muted">Future's eligible provider pool is populated automatically.</p>}
                 </div>
               </section>
 
@@ -919,7 +919,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
             <section className="panel task-panel">
               <div className="panel-heading"><div><span className="kicker">03 · AUTONOMOUS WORK</span><h3>Execution activity</h3></div><span className="count">{tasks.length} RECORDS</span></div>
-              <p className="muted">Describe the outcome you want in a Session. Future plans the work, selects qualified specialists after supervisor approval and verifies the deliverables. Manual task assignment and handoffs are disabled.</p>
+              <p className="muted">Describe the outcome you want in a Session. Future plans the work, selects qualified specialists after automated plan review and verifies the deliverables. Manual task assignment and handoffs are disabled.</p>
               <div className="task-list">
                 {tasks.map(task => {
                   const assigneeAgent = agents.find(agent => agent.id === task.assignee_agent_id);
@@ -941,7 +941,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         {availableAgentsOpen && <div className="agent-directory-overlay" role="dialog" aria-modal="true" aria-label="Available agents">
           <div className="agent-directory-sheet">
             <div className="agent-directory-heading"><div><strong>Available agents</strong><small>Qualified agents currently registered in this workspace.</small></div><button type="button" onClick={() => setAvailableAgentsOpen(false)}>Close</button></div>
-            {agents.length ? agents.map(agent => <div className="agent-directory-row" key={agent.id}><AgentAvatar identity={agent.id} size={34} /><span><strong>{agent.display_name}</strong><small>{agent.provider}</small></span><button type="button" disabled title="Adding and assignment are disabled for now">Unavailable</button></div>) : <p className="muted">No workspace agents are registered. The global approved model catalogue is not currently exposed to the client.</p>}
+            {agents.length ? agents.map(agent => <div className="agent-directory-row" key={agent.id}><AgentAvatar identity={agent.id} size={34} /><span><strong>{agent.display_name}</strong><small>{agent.provider}</small></span><button type="button" disabled title="Adding and assignment are disabled for now">Unavailable</button></div>) : <p className="muted">No workspace agents are registered. The global eligible provider catalogue is not currently exposed to the client.</p>}
             <p className="agent-directory-note">Adding and manual assignment are disabled for now.</p>
           </div>
         </div>}
