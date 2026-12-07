@@ -29,7 +29,7 @@ use crate::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex as StdMutex, Weak},
 };
 use tokio::sync::{broadcast, RwLock};
 use uuid::Uuid;
@@ -77,6 +77,8 @@ pub struct AppState {
     pub provider_selection_counts: Arc<RwLock<HashMap<String, u64>>>,
     /// Per-run process-local locks allow independent projects to execute concurrently.
     pub supervisor_run_locks: Arc<tokio::sync::Mutex<HashMap<Uuid, Weak<tokio::sync::Mutex<()>>>>>,
+    /// Atomic process-local reservations close the race between chat intake and run persistence.
+    pub intake_reservations: Arc<StdMutex<HashMap<Uuid, usize>>>,
     execution_claims: Arc<tokio::sync::Mutex<HashMap<Uuid, Uuid>>>,
     assignment_engine: Option<Arc<dyn ModelAssigner>>,
     /// Bounded in-memory simulator stream; never treated as durable device telemetry.
@@ -110,6 +112,32 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Reserve one autonomous-run slot while the durable run record is being created.
+    /// The persisted run count remains authoritative; reservations only close the
+    /// short concurrent-intake window before create_run has written that record.
+    pub fn try_reserve_intake_slot(&self, user_id: Uuid, active_runs: usize, maximum: usize) -> bool {
+        let Ok(mut reservations) = self.intake_reservations.lock() else {
+            return false;
+        };
+        let reserved = reservations.get(&user_id).copied().unwrap_or(0);
+        if active_runs.saturating_add(reserved) >= maximum {
+            return false;
+        }
+        *reservations.entry(user_id).or_insert(0) += 1;
+        true
+    }
+
+    pub fn release_intake_slot(&self, user_id: Uuid) {
+        if let Ok(mut reservations) = self.intake_reservations.lock() {
+            if let Some(count) = reservations.get_mut(&user_id) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    reservations.remove(&user_id);
+                }
+            }
+        }
+    }
+
     pub async fn publish_realtime(&self, mut event: crate::realtime::RealtimeEvent) {
         if let Some(store) = &self.realtime_event_store {
             match store.append(&event).await {
