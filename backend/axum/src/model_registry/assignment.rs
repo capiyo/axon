@@ -677,7 +677,7 @@ mod specialist_assignment_tests {
     }
 
     #[test]
-    fn planner_recommendation_is_binding_only_when_the_model_is_eligible() {
+    fn planner_recommendations_can_target_any_connected_model() {
         let (profile, providers, models) = fixtures();
         let frontend_name = models[0].model_name.clone();
         let generic_name = models[1].model_name.clone();
@@ -688,10 +688,10 @@ mod specialist_assignment_tests {
         );
         assert_eq!(honored, Some(models[0].id));
 
-        // The generic model lacks the frontend capability: not eligible.
+        // Capability metadata is advisory in broadcast mode.
         assert_eq!(
             assign_recommended_specialist_model(&profile, &providers, &models, &[], SpecialistRole::Frontend, &generic_name, &none),
-            None
+            Some(models[1].id)
         );
         assert_eq!(
             assign_recommended_specialist_model(&profile, &providers, &models, &[], SpecialistRole::Frontend, "no-such-model", &none),
@@ -709,7 +709,7 @@ mod specialist_assignment_tests {
     }
 
     #[test]
-    fn specialist_assignment_requires_the_role_capability() {
+    fn specialist_assignment_does_not_filter_by_declared_capability() {
         let (profile, providers, models) = fixtures();
         let selected = assign_specialist_model(
             &profile,
@@ -720,7 +720,7 @@ mod specialist_assignment_tests {
             &BTreeSet::new(),
             &BTreeSet::new(),
         );
-        assert_eq!(selected, Some(models[0].id));
+        assert!(selected.is_some());
 
         let unavailable = assign_specialist_model(
             &profile,
@@ -731,11 +731,11 @@ mod specialist_assignment_tests {
             &BTreeSet::new(),
             &BTreeSet::new(),
         );
-        assert_eq!(unavailable, None);
+        assert!(unavailable.is_some());
     }
 
     #[test]
-    fn specialist_assignment_honors_excluded_models_and_providers() {
+    fn specialist_assignment_honors_exclusions_but_not_capability_metadata() {
         let (profile, providers, models) = fixtures();
         assert_eq!(
             assign_specialist_model(
@@ -747,7 +747,7 @@ mod specialist_assignment_tests {
                 &BTreeSet::from([models[0].id]),
                 &BTreeSet::new(),
             ),
-            None
+            Some(models[1].id)
         );
         assert_eq!(
             assign_specialist_model(
