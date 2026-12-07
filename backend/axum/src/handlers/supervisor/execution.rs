@@ -619,36 +619,40 @@ async fn execute_discussion_stage(
     } else {
         decisions.to_vec()
     };
-    let planner_model_id = if let Some(model_id) = run.planner_model_id.or_else(|| {
+    let live_model_ids = {
+        let agents = state.agents.read().await;
+        let runtimes = state.provider_runtimes.read().await;
+        agents.values()
+            .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by)
+                && agent.status == "active"
+                && (!agent.discovered || agent.canary_passed)
+                && runtimes.contains_key(&agent.id))
+            .filter_map(|agent| agent.registry_model_id)
+            .filter(|model_id| models.get(model_id).is_some_and(|model| {
+                model.status != crate::model_registry::RegistryStatus::Disabled
+                    && !model.flagged_for_review
+                    && providers.get(&model.provider_id).is_some_and(|provider| provider.status == "active")
+            }))
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let requested_planner_id = run.planner_model_id.or_else(|| {
         effective_decisions.iter()
             .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
             .map(|decision| decision.chosen_model_id)
-    }) {
-        model_id
-    } else {
-        // Assignment hints are advisory. Recover a planner identity from the
-        // live, canary-passed runtime pool when the initial role assignment was
-        // empty or stale.
-        let fallback_model_id = {
-            let agents = state.agents.read().await;
-            let runtimes = state.provider_runtimes.read().await;
-            agents.values()
-                .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by)
-                    && agent.status == "active"
-                    && (!agent.discovered || agent.canary_passed)
-                    && runtimes.contains_key(&agent.id))
-                .filter_map(|agent| agent.registry_model_id)
-                .find(|model_id| models.get(model_id).is_some_and(|model| {
-                    model.status != crate::model_registry::RegistryStatus::Disabled
-                        && !model.flagged_for_review
-                        && providers.get(&model.provider_id).is_some_and(|provider| provider.status == "active")
-                }))
-        };
-        fallback_model_id.ok_or_else(|| api_error(
+    });
+    let planner_model_id = requested_planner_id
+        .filter(|model_id| live_model_ids.contains(model_id))
+        .or_else(|| live_model_ids.iter().next().copied())
+        .ok_or_else(|| api_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "No canary-passed workspace runtime is currently available for planning; the saved run will retry automatically.",
-        ))?
-    };
+            "No eligible workspace provider runtime is currently available for planning; the saved run will retry automatically.",
+        ))?;
+    for decision in &mut effective_decisions {
+        if decision.role == AssignmentRole::ChecklistWriter && !live_model_ids.contains(&decision.chosen_model_id) {
+            decision.chosen_model_id = planner_model_id;
+            decision.reason = "Automatically rebound to a connected, validated workspace runtime.".into();
+        }
+    }
     if !effective_decisions.iter().any(|decision| decision.role == AssignmentRole::ChecklistWriter) {
         effective_decisions.push(crate::model_registry::AssignmentDecision {
             id: uuid::Uuid::from_u128(run.id.as_u128() ^ 0x465554555245504C414E4E4552303031),
@@ -1028,7 +1032,10 @@ async fn execute_discussion_stage(
     }
 
     let provider_list = providers.values().cloned().collect::<Vec<_>>();
-    let model_list = models.values().cloned().collect::<Vec<_>>();
+    let model_list = models.values()
+        .filter(|model| live_model_ids.contains(&model.id))
+        .cloned()
+        .collect::<Vec<_>>();
     let stat_entities = state.list_entities(EntityKind::ModelStat, None).await.map_err(|cause| {
             tracing::error!(error = %cause, module = module_path!(), "API operation failed");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "Model performance statistics could not be loaded.")
@@ -1039,7 +1046,21 @@ async fn execute_discussion_stage(
     }).collect::<Vec<_>>();
 
     for node in run.planned_nodes.clone() {
-        if run.specialist_assignments.iter().any(|assignment| assignment.node_id == node.id) {
+        if let Some(existing_index) = run.specialist_assignments.iter().position(|assignment| assignment.node_id == node.id) {
+            let existing_model_id = run.specialist_assignments[existing_index].model_id;
+            if live_model_ids.contains(&existing_model_id) {
+                continue;
+            }
+            let replacement_model_id = live_model_ids.iter().copied()
+                .find(|model_id| *model_id != planner_model_id)
+                .unwrap_or(planner_model_id);
+            let replacement_model = models.get(&replacement_model_id).ok_or_else(|| {
+                api_error(StatusCode::SERVICE_UNAVAILABLE, "A connected specialist runtime is missing its registry record.")
+            })?;
+            run.specialist_assignments[existing_index].model_id = replacement_model_id;
+            run.specialist_assignments[existing_index].provider_id = replacement_model.provider_id;
+            run.specialist_assignments[existing_index].selection = "runtime_recovery".into();
+            run = persist_run(state, user, run, "supervisor_run.specialist_assignment_recovered").await?;
             continue;
         }
         let mut excluded_model_ids = std::collections::BTreeSet::new();
@@ -1090,7 +1111,7 @@ async fn execute_discussion_stage(
                 &std::collections::BTreeSet::new(),
                 &std::collections::BTreeSet::new(),
             )
-        }).ok_or_else(|| api_error(
+        }).or(Some(planner_model_id)).ok_or_else(|| api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "No connected provider runtime is currently eligible for this specialist task.",
         ))?;
