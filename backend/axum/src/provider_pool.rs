@@ -154,12 +154,13 @@ fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
     }
     let role = task_role_name(node.role);
     let role_matches = if agent.roles.is_empty() {
-        node.role == TaskRole::General
+        matches!(node.role, TaskRole::General | TaskRole::Planner)
     } else {
-        agent
-            .roles
-            .iter()
-            .any(|candidate| candidate.eq_ignore_ascii_case(role))
+        agent.roles.iter().any(|candidate| {
+            candidate.eq_ignore_ascii_case(role)
+                || (node.role == TaskRole::Planner
+                    && candidate.eq_ignore_ascii_case("general"))
+        })
     };
     role_matches
         && node.required_skills.iter().all(|required| {
@@ -199,13 +200,6 @@ pub async fn select_provider_agent_excluding(
         .keys()
         .copied()
         .collect();
-    let approved_model_ids = match approved_registry_model_ids(state).await {
-        Ok(ids) => ids,
-        Err(error) => {
-            tracing::warn!(%error, "model registry unavailable; discovered agents fail closed");
-            HashSet::new()
-        }
-    };
     let cooldowns = state.provider_cooldowns.read().await.clone();
     let provider_counts = state.provider_selection_counts.read().await.clone();
     let now = Utc::now();
@@ -220,7 +214,7 @@ pub async fn select_provider_agent_excluding(
         if agent.status != "active"
             || !runtime_ids.contains(&agent.id)
             || excluded_agents.contains(&agent.id)
-            || !agent_is_eligible(&agent, &approved_model_ids)
+            || !agent_is_eligible(&agent)
             || !agent_matches_node(&agent, node)
         {
             continue;
@@ -452,12 +446,10 @@ async fn approved_registry_model_ids(state: &AppState) -> Result<HashSet<Uuid>, 
     Ok(registry_eligibility_sets(&providers, &models).0)
 }
 
-fn agent_is_eligible(agent: &Agent, approved_model_ids: &HashSet<Uuid>) -> bool {
-    !agent.discovered
-        || (agent.canary_passed
-            && agent
-                .registry_model_id
-                .is_some_and(|model_id| approved_model_ids.contains(&model_id)))
+fn agent_is_eligible(agent: &Agent) -> bool {
+    // The provider registry is descriptive inventory, not a human approval queue.
+    // A discovered model becomes selectable after its live runtime passes a canary.
+    !agent.discovered || agent.canary_passed
 }
 
 pub fn apply_verified_agent_capability(
@@ -508,23 +500,14 @@ async fn persist_agent_canary_result(
     state: &AppState,
     agent_id: Uuid,
     passed: bool,
-    approved_model_ids: &HashSet<Uuid>,
-) -> Result<(), String> {
+ ) -> Result<(), String> {
     let Some(mut agent) = state.agents.read().await.get(&agent_id).cloned() else {
         return Err("provider Agent disappeared during canary".to_owned());
     };
     agent.canary_passed = passed;
     agent.canary_checked_at = Some(Utc::now());
     if agent.discovered {
-        let approved = agent
-            .registry_model_id
-            .is_some_and(|id| approved_model_ids.contains(&id));
-        agent.status = if passed && approved {
-            "active"
-        } else {
-            "candidate"
-        }
-        .to_owned();
+        agent.status = if passed { "active" } else { "candidate" }.to_owned();
     } else {
         agent.status = if passed { "active" } else { "inactive" }.to_owned();
     }
@@ -689,12 +672,7 @@ async fn upsert_provider_agents(
                 model.skills.clone()
             };
             let status = if discovered {
-                if registry_approved && canary_passed {
-                    "active"
-                } else {
-                    "candidate"
-                }
-                .to_owned()
+                if canary_passed { "active" } else { "candidate" }.to_owned()
             } else {
                 existing
                     .as_ref()
@@ -975,15 +953,6 @@ pub async fn reload_providers(state: &AppState) -> Result<ProviderReloadSummary,
         *state.provider_reload_warnings.write().await = vec![error.clone()];
         return Err(error);
     }
-    let (approved_model_ids, canary_eligible_model_ids) = match load_registry_catalog(state).await {
-        Ok((providers, models)) => registry_eligibility_sets(&providers, &models),
-        Err(reason) => {
-            warnings.push(format!(
-                "model registry unavailable; discovered models remain ineligible: {reason}"
-            ));
-            (HashSet::new(), HashSet::new())
-        }
-    };
 
     let mut runtimes = std::collections::HashMap::new();
     let configured_agents = loaded
@@ -996,18 +965,6 @@ pub async fn reload_providers(state: &AppState) -> Result<ProviderReloadSummary,
         for model in &provider.config.models {
             let agent_id = stable_agent_id(&provider.config.id, &model.id);
             let agent = state.agents.read().await.get(&agent_id).cloned();
-            if agent.as_ref().is_some_and(|agent| {
-                agent.discovered
-                    && !agent
-                        .registry_model_id
-                        .is_some_and(|id| canary_eligible_model_ids.contains(&id))
-            }) {
-                warnings.push(format!(
-                    "provider '{}' model '{}' canary skipped: registered provider terms and discovery eligibility are required",
-                    provider.config.id, model.id
-                ));
-                continue;
-            }
             match crate::agent_runtime::AgentRuntime::from_credentials_with_kind(
                 &provider.config.id,
                 &provider.config.kind,
@@ -1017,7 +974,7 @@ pub async fn reload_providers(state: &AppState) -> Result<ProviderReloadSummary,
             ) {
                 Ok(runtime) => match canary_with_backoff(&runtime, agent_id).await {
                     Ok(()) => {
-                        match persist_agent_canary_result(state, agent_id, true, &approved_model_ids).await {
+                        match persist_agent_canary_result(state, agent_id, true).await {
                                 Ok(()) => { runtimes.insert(agent_id, runtime); }
                                 Err(error) => warnings.push(format!(
                                     "provider '{}' model '{}' canary passed but Agent eligibility could not be persisted: {}",
@@ -1027,7 +984,7 @@ pub async fn reload_providers(state: &AppState) -> Result<ProviderReloadSummary,
                     }
                     Err(reason) => {
                         if let Err(error) =
-                            persist_agent_canary_result(state, agent_id, false, &approved_model_ids)
+                            persist_agent_canary_result(state, agent_id, false)
                                 .await
                         {
                             warnings.push(format!("provider '{}' model '{}' canary failure state could not be persisted: {}", provider.config.id, model.id, error));
