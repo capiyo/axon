@@ -6,11 +6,8 @@ import { clearPrivateCache } from "../../../../packages/cache/src/queryClient";
 import { webQueryPersister } from "../../../../packages/cache/src/persistence/webPersister";
 import type { FormEvent } from "react";
 import WorkspaceView from "../views/WorkspaceView";
-import HomeScreen from "./HomeScreen";
 import SessionPanel from "./ChatsScreen";
-import ExploreScreen from "./ExploreScreen";
 import ProfileModal from "../modals/ProfileModal";
-import SessionCard from "../views/SessionCard";
 import AgentAvatar from "../views/AgentAvatar";
 import ChatMessageBubble from "../views/ChatMessageBubble";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
@@ -106,20 +103,6 @@ function supervisorStatusLabel(status: string): string {
     failed: "Failed",
   };
   return labels[status] ?? status.replaceAll("_", " ");
-}
-
-function taskProgress(status: string): number {
-  switch (status) {
-    case "completed": return 100;
-    case "accepted": return 90;
-    case "review_required":
-    case "submitted": return 80;
-    case "in_progress": return 60;
-    case "acknowledged": return 30;
-    case "offered": return 10;
-    case "changes_requested": return 55;
-    default: return 0;
-  }
 }
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
@@ -467,7 +450,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       if (workspace) setSelected(workspace);
       setActiveView("chats");
     } else {
-      setActiveView("explore");
+      setActiveView("chats");
     }
     await refreshNotifications();
   }
@@ -738,28 +721,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setMobileConversationOpen(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not archive session."); }
     finally { setBusy(false); }
-  }
-
-  async function toggleChatLike(chatId: string) {
-    if (!selected) return;
-    try {
-      await api(`/api/v1/workspaces/${selected.id}/chats/${chatId}/like`, { method: "POST" });
-      setChats(await api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not update session reaction.");
-    }
-  }
-
-  async function archiveChatById(chatId: string) {
-    if (!selected) return;
-    setBusy(true);
-    try {
-      await api(`/api/v1/workspaces/${selected.id}/chats/${chatId}/archive`, { method: "PATCH" });
-      await refreshWorkspace(selected);
-      if (activeChat === chatId) setMobileConversationOpen(false);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not archive session.");
-    } finally { setBusy(false); }
   }
 
   async function sendChatMessage(event: FormEvent<HTMLFormElement>) {
