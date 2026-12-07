@@ -1039,7 +1039,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <section className="content">
         <header className="topbar">
           <div className="topbar-brand"><img className="brand-mark" src="/funspot-app-icon.png" alt="Future" /><div><p className="eyebrow">FUTURE WORKSPACE</p><h1>{selected?.name ?? "Your workspace"}</h1></div></div>
-          <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);setActiveView("chats");}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setActiveView("chats");setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" onClick={() => {setActiveView("explore");setMobileConversationOpen(false);setMenuOpen(false);}}>Explore agents</button><button type="button" className="mobile-only-add-agents" onClick={() => {setAvailableAgentsOpen(true);setMenuOpen(false);}}>Add agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
+          <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);setActiveView("chats");}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setActiveView("chats");setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" className="mobile-only-add-agents" onClick={() => {setAvailableAgentsOpen(true);setMenuOpen(false);}}>Add agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
         </header>
 
         {!selected ? (
@@ -1090,7 +1090,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           </>
         ) : (
           <>
-            <div className="mobile-floating-home-nav"><HomeScreen activeTab={activeView} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveView(tab); setMobileConversationOpen(false); }} /></div>
+            
             {activeView === "chats" ? <SessionPanel><section className="panel chat-panel">
               <div className="panel-heading"><div><span className="kicker">04 · CONVERSATIONS</span><h3>Chats</h3></div><span className="count">{chats.length} CHATS</span></div>
               <div className={mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}>
@@ -1101,70 +1101,48 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     <button disabled={!chatTitle.trim() || busy}>Create chat</button>
                   </form>
                   <div className="chat-list">
-                    {chats.map(chat => {
-                      const linkedTasks = tasks.filter(task => task.source_chat_id === chat.id);
-                      const taskAgentNames = linkedTasks
-                        .map(task => agents.find(agent => agent.id === task.assignee_agent_id)?.display_name)
-                        .filter((value): value is string => Boolean(value));
-                      const answeredBy = chat.last_message?.answered_by;
-                      const messageAgentName = answeredBy
-                        ? agents.find(agent => agent.id === answeredBy || agent.display_name === answeredBy)?.display_name ?? null
-                        : null;
-                      const involvedAgents = Array.from(new Set([...(chat.involved_agents ?? []), ...taskAgentNames, ...(messageAgentName ? [messageAgentName] : [])]));
-                      const progress = linkedTasks.length ? Math.round(linkedTasks.reduce((sum, task) => sum + taskProgress(task.status), 0) / linkedTasks.length) : null;
-                      return <SessionCard key={chat.id} session={chat} linkedTaskCount={linkedTasks.length} progress={progress} involvedAgents={involvedAgents} active={activeChat === chat.id} onOpen={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }} onLike={() => void toggleChatLike(chat.id)} onArchive={() => void archiveChatById(chat.id)} />;
-                    })}
+                    {chats.map(chat => <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }}>
+                      <span className="chat-list-row-avatar">{chat.title.slice(0,1).toUpperCase()}</span>
+                      <span className="chat-list-row-copy"><strong>{chat.title}</strong><small>{chat.last_message?.content ?? "No messages yet"}</small></span>
+                      <time>{new Date(chat.updated_at).toLocaleDateString()}</time>
+                    </button>)}
                     {chats.length === 0 && <div className="chat-list-empty"><span className="chat-empty-mark">＋</span><strong>No chats yet</strong><p>Create a chat topic. Open it to enter its session and work with Future and its agents.</p></div>}
                   </div>
                 </aside>
                 <div className="chat-main">
-                  {!chatDetail ? <div className="chat-welcome"><span className="chat-welcome-mark">✳</span><span className="kicker">YOUR CONVERSATIONS</span><h3>Open a chat.</h3><p>Choose a chat topic or create one. Opening it takes you into its session, where you message Future and coordinate agents.</p><div className="chat-welcome-note"><strong>{selected.name}</strong><span>Shared project Hub</span></div></div> : <>
-                    <div className="chat-mobile-back"><button type="button" onClick={() => setMobileConversationOpen(false)}>← Chats</button></div><div className="chat-conversation-heading"><div><span className="kicker">SESSION · {selected.name}</span><h3>{chatDetail.chat.title}</h3><p>{chatMessages.length} {chatMessages.length === 1 ? "message" : "messages"} · Updated {new Date(chatDetail.chat.updated_at).toLocaleString()}</p></div><span className="chat-live-mark">●</span></div>
-                    <div className="resume-brief"><div className="panel-heading"><span className="kicker">RESUME BRIEF · APPROVED MEMORY ONLY</span><button type="button" className="secondary" disabled={busy} onClick={() => void archiveChat()}>Archive session</button></div><p>{chatDetail.resume_brief || "No context yet. Add messages and approve useful memory to build a concise handoff."}</p></div>
-                    {chatDetail.supervisor_runs?.length ? <details className="memory-section supervisor-run-activity">
-                      <summary className="panel-heading"><div><span className="kicker">AGENT EXECUTION</span><h3>Work activity</h3></div><span className="count">{chatDetail.supervisor_runs.length} RUNS</span></summary>
-                      {chatDetail.supervisor_runs.map(run => <article className="memory-item" key={run.id}>
-                        <div><strong>{run.title}</strong><small> · {supervisorStatusLabel(run.status)} · repair {run.repair_rounds_used}/2</small></div>
-                        <p>{run.objective}</p>
-                        {chatDetail.chat.involved_agents?.length ? <div><strong>Assigned agents</strong><p>{chatDetail.chat.involved_agents.join(" · ")}</p></div> : null}
-                        {run.assignment_notice ? <p>{run.assignment_notice}</p> : null}
-                        {run.repair_feedback?.length ? <div><strong>Repair feedback</strong>{run.repair_feedback.map((reason, index) => <p key={index}>{reason}</p>)}</div> : null}
-                        {run.previous_worker_results?.map((result, index) => <div key={result.worker_id}><strong>Previous worker {index + 1}</strong><p>{result.summary}</p></div>)}
-                        {run.previous_deterministic_checks?.map(check => <p key={"previous-" + check.id}>{check.passed ? "✓" : "!"} Previous check: {check.id}</p>)}
-                        {run.checklist_proposals.map((proposal, index) => <div key={proposal.writer_id}><strong>Planner {index + 1}</strong>{proposal.items.map(item => <p key={item.key}>{item.summary} — {item.acceptance_criteria.join("; ")}</p>)}</div>)}
-                        {run.worker_results.map((result, index) => <div key={result.worker_id}><strong>Worker {index + 1}</strong><p>{result.summary}</p><small>{result.artifact_ids.length} saved artifacts</small></div>)}
-                        {run.deterministic_checks.map(check => <p key={check.id}>{check.passed ? "✓" : "!"} {check.id}{check.evidence_uri ? " · " + check.evidence_uri : ""}</p>)}
-                        {run.supervisor_debate?.length ? <div className="supervisor-debate"><strong>Two-agent supervisor debate</strong>{run.supervisor_debate.map((turn, index) => <div key={turn.round + "-" + turn.supervisor_id}><small>Round {turn.round} · Supervisor {index % 2 + 1} · {turn.supervisor_id}</small><p>{turn.response}</p></div>)}</div> : null}
-                        {run.reviews.map((review, index) => <div key={review.supervisor_id}><strong>Final supervisor verdict {index + 1} · {review.verdict.replaceAll("_", " ")}</strong>{review.evidence.map((evidence, evidenceIndex) => <p key={evidenceIndex}>{evidence.observation}</p>)}</div>)}
-                        {run.discussion_proposals?.map(proposal => <div key={proposal.node_id + "-" + proposal.round}><strong>Discussion · round {proposal.round} · {proposal.specialist_role.replaceAll("_", " ")}</strong>{proposal.interfaces_exposed.map(item => <p key={"ex-" + item}>Exposes: {item}</p>)}{proposal.interfaces_needed.map(item => <p key={"need-" + item}>Needs: {item}</p>)}{proposal.assumptions.map((item, itemIndex) => <p key={"assume-" + itemIndex}>Assumption: {item}</p>)}{proposal.conflicts.map((item, itemIndex) => <p key={"conflict-" + itemIndex}>Conflict: {item}</p>)}</div>)}
-                        {run.contract ? <div className="supervisor-contract"><strong>Shared contract · v{run.contract.version}</strong>{run.contract.auth_model ? <p>Authentication: {run.contract.auth_model}</p> : null}{run.contract.endpoints.map(endpoint => <p key={endpoint.key}><strong>{endpoint.method} {endpoint.path}</strong> · {endpoint.key} · {endpoint.owner_role.replaceAll("_", " ")}</p>)}{run.contract.data_schema.map(schema => <p key={schema.name}>Schema {schema.name}: {schema.fields.map(field => field.name + (field.required ? " (required)" : "") + " · " + field.field_type).join(", ")}</p>)}{run.contract.naming_conventions.map((item, index) => <p key={"name-" + index}>Naming: {item}</p>)}{run.contract.open_conflicts.map((item, index) => <p key={"open-" + index}>Open conflict: {item}</p>)}{run.contract.resolutions.map(item => <p key={item.conflict_key}>Resolved {item.conflict_key}: {item.resolution} · {item.rationale}</p>)}</div> : null}
-                        {run.planned_nodes?.map(node => node.deliverable ? <div key={node.id}><strong>Deliverable · {node.deliverable.key} · {node.specialist_role.replaceAll("_", " ")}</strong><p>{node.deliverable.summary}</p>{node.deliverable.acceptance_criteria.map((criterion, index) => <p key={index}>• {criterion}</p>)}</div> : null)}
-                        {run.deliverable_verdicts?.map(verdict => <div key={verdict.node_id}><strong>Independent verdict · {verdict.deliverable_key}</strong><small> · artifact {verdict.artifact_id}</small>{verdict.criteria.map((criterion, index) => <p key={index}>{criterion.status.replaceAll("_", " ")} · {criterion.criterion}{criterion.evidence.map(evidence => " · " + evidence.observation).join("")}</p>)}</div>)}
-                        {run.needs_human_report ? <p><strong>Human review required</strong> · {run.needs_human_report}</p> : null}
-                        {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
-                      </article>)}
-                    </details> : null}
-                    <div className="chat-messages">{(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status" aria-live="polite"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</small></div>{(chatDetail?.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={28} />)}</div> : null}{chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}{liveDeltas.map(item => {
-                      const identity = agents.find(agent => agent.id === item.agent_id);
-                      const right = /planner|checker|arbiter|supervisor/.test(item.stage);
-                      return <div key={item.id} className={`future-message-row ${right ? "is-right is-supervisor" : "is-left"} future-live-message`}>
-                        {!right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
-                        <div className={`future-message-bubble ${right ? "bubble-right" : "bubble-left"}`}>
-                          <div className="future-message-meta"><strong>{identity?.display_name ?? "Agent"}</strong><span>{item.stage.replaceAll("_", " ")} · Live</span></div>
-                          <p>{item.content}</p>
-                        </div>
-                        {right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
-                      </div>;
-                    })}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
-                    <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || chatSending}>Send prompt</button></form>
-                    <div className="memory-section">
-                      <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>
-                      <form className="memory-compose" onSubmit={proposeMemory}><select value={memoryType} onChange={event => setMemoryType(event.target.value as ProjectMemoryEntry["type"])}><option value="decision">Decision</option><option value="fact">Fact</option><option value="constraint">Constraint</option><option value="open_task">Open task</option><option value="note">Note</option></select><input value={memoryDraft} onChange={event => setMemoryDraft(event.target.value)} placeholder="Capture a decision, fact, constraint or open task…" maxLength={4000} required /><button disabled={!memoryDraft.trim() || busy}>Propose memory</button></form>
-                      {chatDetail.memory.map(entry => <article className="memory-item" key={entry.id}><div><strong>{entry.type.replaceAll("_", " ")}</strong><small> · {entry.status}</small></div>{editingMemoryId === entry.id ? <div className="memory-compose"><input value={editMemoryDraft} onChange={event => setEditMemoryDraft(event.target.value)} maxLength={4000} /><button type="button" disabled={busy || !editMemoryDraft.trim()} onClick={() => void saveMemoryEdit(entry)}>Save</button><button type="button" className="secondary" onClick={() => setEditingMemoryId("")}>Cancel</button></div> : <p>{entry.text}</p>}<div className="memory-actions">{entry.status === "proposed" && <><button type="button" disabled={busy} onClick={() => void reviewMemory(entry, "approve")}>Approve</button><button type="button" className="secondary" disabled={busy} onClick={() => void reviewMemory(entry, "reject")}>Reject</button></>}<button type="button" className="secondary" disabled={busy} onClick={() => { setEditingMemoryId(entry.id); setEditMemoryDraft(entry.text); }}>Edit</button><button type="button" className="secondary" disabled={busy || entry.status !== "approved"} onClick={() => void indexMemoryWithQoin(entry)}>Index with Qoin</button><button type="button" className="secondary" disabled={busy} onClick={() => void reviewMemory(entry, "delete")}>Delete</button></div></article>)}
-                      {chatDetail.memory.length === 0 && <p className="muted">No project memory proposed yet. Only approved entries shape future resume briefs.</p>}
+                  {!chatDetail ? (
+                    <div className="chat-welcome">
+                      <h3>Your messages</h3>
+                      <p>Select a conversation to continue.</p>
                     </div>
+                  ) : <>
+                    <header className="chat-conversation-heading">
+                      <div><h3>{chatDetail.chat.title}</h3><p>{chatDetail.chat.involved_agents?.length ? chatDetail.chat.involved_agents.length + " agents in this conversation" : "Private conversation"}</p></div>
+                      <button type="button" className="secondary" disabled={busy} onClick={() => void archiveChat()}>Archive</button>
+                    </header>
+                    <div className="chat-messages" role="log" aria-live="polite">
+                      {(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Preparing a response…"}</small></div></div> : null}
+                      {chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
+                      {liveDeltas.map(item => {
+                        const identity = agents.find(agent => agent.id === item.agent_id);
+                        const right = /planner|checker|arbiter|supervisor/.test(item.stage);
+                        return <div key={item.id} className={`future-message-row ${right ? "is-right is-supervisor" : "is-left"} future-live-message`}>
+                          {!right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
+                          <div className={`future-message-bubble ${right ? "bubble-right" : "bubble-left"}`}>
+                            <div className="future-message-meta"><strong>{identity?.display_name ?? "Agent"}</strong><span>Live</span></div>
+                            <p>{item.content}</p>
+                          </div>
+                          {right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
+                        </div>;
+                      })}
+                      {chatMessages.length === 0 && liveDeltas.length === 0 ? <div className="chat-first-message"><h4>Start a conversation</h4><p>Send a message to Future.</p></div> : null}
+                    </div>
+                    <form className="chat-compose" onSubmit={sendChatMessage}>
+                      <textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={2} maxLength={256000} placeholder="Message…" required />
+                      <button disabled={!messageDraft.trim() || chatSending}>{chatSending ? "Sending…" : "Send"}</button>
+                    </form>
                   </>}
-                </div>
+                </div></div>
               </div>
             </section></SessionPanel> : <ExploreScreen><section className="panel explore-panel">
               <div className="panel-heading"><div><span className="kicker">PUBLIC AGENT DISCOVERY</span><h3>Explore agents</h3></div>{!selectedExploreAgent && <label className="explore-sort">Sort <select value={exploreSort} onChange={event => setExploreSort(event.target.value as "recent" | "popular" | "discussed")}><option value="recent">Newest</option><option value="popular">Most liked</option><option value="discussed">Most discussed</option></select></label>}</div>
