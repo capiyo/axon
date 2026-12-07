@@ -64,10 +64,17 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   }
 
   if (!response.ok) {
-    if (response.status === 401 && token && auth?.currentUser === currentUser) {
+    const error = await apiErrorFromResponse(response, `Future API request failed for ${path}.`);
+    // A 401 is not always a Firebase-session failure. Only authentication
+    // middleware codes may clear private state and sign the user out.
+    if (
+      response.status === 401
+      && token
+      && auth?.currentUser === currentUser
+      && (error.code === "AUTHENTICATION_REQUIRED" || error.code === "GOOGLE_TOKEN_INVALID")
+    ) {
       window.dispatchEvent(new Event("future:auth-expired"));
     }
-    const error = await apiErrorFromResponse(response, `Future API request failed for ${path}.`);
     reportClientError(`API request ${path}`, error);
     throw error;
   }
