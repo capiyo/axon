@@ -244,7 +244,7 @@ impl ProviderTaskNodeExecutor {
         if verifier_id.is_none() {
             prefer_different_provider = false;
             excluded = HashSet::from([producer.id]);
-            verifier_id = crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, &verifier_node, &excluded)
+            verifier_id = crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, run.created_by, &verifier_node, &excluded)
                 .await
                 .ok();
         }
@@ -279,7 +279,7 @@ impl ProviderTaskNodeExecutor {
             excluded.insert(current_verifier);
             let Some((verifier, runtime)) = self.runtime_for(current_verifier).await else {
                 current_verifier =
-                    match crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, &verifier_node, &excluded)
+                    match crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, run.created_by, &verifier_node, &excluded)
                         .await
                     {
                         Ok(id) => id,
@@ -442,6 +442,7 @@ impl ProviderTaskNodeExecutor {
                                     .await
                                     .values()
                                     .filter(|agent| agent.id != producer.id)
+                                    .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by))
                                     .filter(|agent| {
                                         agent.external_provider_id != producer.external_provider_id
                                     })
@@ -450,6 +451,7 @@ impl ProviderTaskNodeExecutor {
                             match crate::provider_pool::select_provider_agent_excluding_for_workspace(
                                 &self.state,
                                 run.workspace_id,
+                                run.created_by,
                                 &verifier_node,
                                 &excluded,
                             )
@@ -771,7 +773,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                     }
                     // Continue through the remaining runtimes so every connected
                     // agent receives the same task and its own verification pass.
-                    next_agent = crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, &node, &excluded)
+                    next_agent = crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, run.created_by, &node, &excluded)
                         .await
                         .ok();
                 }
@@ -817,7 +819,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                             "agent rejected this task; continuing broadcast to remaining agents"
                         );
                     }
-                    next_agent = crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, &node, &excluded)
+                    next_agent = crate::provider_pool::select_provider_agent_excluding_for_workspace(&self.state, run.workspace_id, run.created_by, &node, &excluded)
                         .await
                         .ok();
                 }
