@@ -642,16 +642,6 @@ async fn upsert_provider_agents(
             }
 
             let registry_model_id = registry_model.as_ref().map(|record| record.id);
-            let registry_approved = registry_model.as_ref().is_some_and(|record| {
-                record.status == RegistryStatus::Approved
-                    && record.healthy
-                    && !record.flagged_for_review
-            }) && registry_provider.as_ref().is_some_and(|record| {
-                record.status == "active"
-                    && record.discovery_enabled
-                    && record.terms_reviewed_at.is_some()
-                    && record.reviewed_by.is_some()
-            });
             let canary_passed = existing.as_ref().is_some_and(|agent| agent.canary_passed);
             let roles = if discovered {
                 existing
