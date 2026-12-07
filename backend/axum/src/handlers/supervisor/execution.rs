@@ -614,18 +614,62 @@ async fn execute_discussion_stage(
             "The persisted model assignment profile is unavailable for specialist planning.",
         )
     })?;
-    let planner_model_id = run
-        .planner_model_id
-        .or_else(|| {
-            decisions
-                .iter()
-                .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
-                .map(|decision| decision.chosen_model_id)
-        })
-        .ok_or_else(|| api_error(
+    let mut effective_decisions = if decisions.is_empty() {
+        run.assignment_decisions.clone()
+    } else {
+        decisions.to_vec()
+    };
+    let planner_model_id = if let Some(model_id) = run.planner_model_id.or_else(|| {
+        effective_decisions.iter()
+            .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
+            .map(|decision| decision.chosen_model_id)
+    }) {
+        model_id
+    } else {
+        // Assignment hints are advisory. Recover a planner identity from the
+        // live, canary-passed runtime pool when the initial role assignment was
+        // empty or stale.
+        let fallback_model_id = {
+            let agents = state.agents.read().await;
+            let runtimes = state.provider_runtimes.read().await;
+            agents.values()
+                .filter(|agent| agent.workspace_id == run.workspace_id
+                    && agent.status == "active"
+                    && agent.canary_passed
+                    && runtimes.contains_key(&agent.id))
+                .filter_map(|agent| agent.registry_model_id)
+                .find(|model_id| models.get(model_id).is_some_and(|model| {
+                    model.status != crate::model_registry::RegistryStatus::Disabled
+                        && !model.flagged_for_review
+                        && providers.get(&model.provider_id).is_some_and(|provider| provider.status == "active")
+                }))
+        };
+        fallback_model_id.ok_or_else(|| api_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "No model-registry planner assignment is available for this run.",
-        ))?;
+            "No canary-passed workspace runtime is currently available for planning; the saved run will retry automatically.",
+        ))?
+    };
+    if !effective_decisions.iter().any(|decision| decision.role == AssignmentRole::ChecklistWriter) {
+        effective_decisions.push(crate::model_registry::AssignmentDecision {
+            id: uuid::Uuid::from_u128(run.id.as_u128() ^ 0x465554555245504C414E4E4552303031),
+            run_id: run.id,
+            role: AssignmentRole::ChecklistWriter,
+            slot: 0,
+            candidates_considered: vec![planner_model_id],
+            filters_applied: vec!["live_workspace_canary_runtime_fallback".into()],
+            chosen_model_id: planner_model_id,
+            reason: "Automatically recovered from the live workspace provider pool; no human model assignment is required.".into(),
+            estimated_cost_micros: 0,
+            created_at: chrono::Utc::now(),
+        });
+        run.assignment_notice = Some("Future recovered its planner assignment from the live workspace runtime pool.".into());
+    }
+    if run.planner_model_id != Some(planner_model_id) || run.assignment_decisions != effective_decisions {
+        run.planner_model_id = Some(planner_model_id);
+        run.assignment_decisions = effective_decisions.clone();
+        run = persist_run(state, user, run, "supervisor_run.planner_assignment_recovered").await?;
+    }
+    let decisions = effective_decisions.as_slice();
 
     if run.planned_nodes.is_empty() {
         // The shared planner path broadcasts the complete task and Qoin context
