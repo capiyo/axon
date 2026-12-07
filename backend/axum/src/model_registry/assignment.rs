@@ -480,8 +480,24 @@ pub fn assign_independent_checker(
     planner_model_id: Uuid,
     worker_model_ids: &BTreeSet<Uuid>,
 ) -> Result<Uuid, AssignmentError> {
+    assign_independent_checker_excluding(
+        profile, providers, models, stats, planner_model_id, worker_model_ids,
+        &BTreeSet::new(),
+    )
+}
+
+pub fn assign_independent_checker_excluding(
+    profile: &AssignmentProfile,
+    providers: &[ModelProvider],
+    models: &[ModelRecord],
+    stats: &[ModelStat],
+    planner_model_id: Uuid,
+    worker_model_ids: &BTreeSet<Uuid>,
+    failed_checker_model_ids: &BTreeSet<Uuid>,
+) -> Result<Uuid, AssignmentError> {
     let excluded = std::iter::once(planner_model_id)
         .chain(worker_model_ids.iter().copied())
+        .chain(failed_checker_model_ids.iter().copied())
         .collect::<BTreeSet<_>>();
     let participant_providers = models
         .iter()
