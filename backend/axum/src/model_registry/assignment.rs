@@ -839,7 +839,8 @@ mod independent_checker_tests {
     #[test]
     fn independent_checker_failover_excludes_a_previously_failed_reviewer() {
         let (profile, providers, mut models) = fixture();
-        let replacement = model(Uuid::new_v4(), providers[1].id);
+        let mut replacement = models[2].clone();
+        replacement.id = Uuid::new_v4();
         let failed_checker = models[2].id;
         let replacement_id = replacement.id;
         models.push(replacement);
