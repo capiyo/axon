@@ -631,7 +631,7 @@ async fn execute_discussion_stage(
         // The shared planner path broadcasts the complete task and Qoin context
         // to every connected provider runtime, records each attempt, and accepts
         // only structurally valid DAGs. Do not pin execution to the intake hint.
-        let planned_nodes = crate::handlers::supervisor::task_graph::generate_planner_nodes(
+        let planned_nodes = crate::handlers::supervisor::generate_planner_nodes(
             state,
             user,
             &mut run,
