@@ -615,6 +615,25 @@ impl TaskGraph {
         recovered
     }
 
+    /// Requeue bounded provider failures so the durable executor can broadcast
+    /// the next attempt to the current connected pool after cooldown/recovery.
+    pub fn retry_failed_nodes(&mut self) -> usize {
+        let mut retried = 0;
+        for node in self.nodes.values_mut() {
+            if node.state == NodeState::Failed && node.attempts < node.max_attempts {
+                node.state = NodeState::Pending;
+                node.assigned_agent_id = None;
+                node.assigned_model_id = None;
+                node.last_error = Some("automatically requeued after bounded provider failure".into());
+                retried += 1;
+            }
+        }
+        if retried > 0 {
+            self.version = self.version.saturating_add(1);
+        }
+        retried
+    }
+
     /// Reopen only the failed specialist nodes once per repair round. The
     /// round marker makes this safe to repeat after a process restart.
     pub fn begin_repair(
