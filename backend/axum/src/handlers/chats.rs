@@ -625,7 +625,7 @@ pub async fn append_message(
         } else {
             let active_runs = runs.values().filter(|run| {
                 run.created_by == user.user_id && !matches!(
-                    run.status,
+                    &run.status,
                     crate::supervisor::SupervisorRunStatus::Accepted
                         | crate::supervisor::SupervisorRunStatus::Failed
                         | crate::supervisor::SupervisorRunStatus::NeedsHuman
