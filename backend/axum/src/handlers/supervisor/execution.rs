@@ -2550,8 +2550,18 @@ async fn execute_independent_deliverable_check(
             worker_ids.insert(model_id);
         }
     }
+    let runtimes = state.provider_runtimes.read().await;
+    let eligible_model_ids = agents.values()
+        .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by))
+        .filter(|agent| agent.status == "active" && (!agent.discovered || agent.canary_passed) && runtimes.contains_key(&agent.id))
+        .filter_map(|agent| agent.registry_model_id)
+        .collect::<std::collections::BTreeSet<_>>();
+    drop(runtimes);
     drop(agents);
-    let model_values = models.values().cloned().collect::<Vec<_>>();
+    let model_values = models.values()
+        .filter(|model| eligible_model_ids.contains(&model.id))
+        .cloned()
+        .collect::<Vec<_>>();
     let provider_values = providers.values().cloned().collect::<Vec<_>>();
     let stats = state.list_entities(EntityKind::ModelStat, None).await.map_err(|cause| {
             tracing::error!(error = %cause, module = module_path!(), "API operation failed");
@@ -2566,7 +2576,7 @@ async fn execute_independent_deliverable_check(
         .map(|failure| failure.model_id)
         .collect::<std::collections::BTreeSet<_>>();
     let checker_id = match run.checker_model_id {
-        Some(id) if id != planner_id && !worker_ids.contains(&id) && !failed_checker_ids.contains(&id) => id,
+        Some(id) if id != planner_id && !worker_ids.contains(&id) && !failed_checker_ids.contains(&id) && eligible_model_ids.contains(&id) => id,
         Some(id) if id != planner_id && !worker_ids.contains(&id) => {
             match crate::model_registry::assign_independent_checker_excluding(
                 &profile, &provider_values, &model_values, &stats, planner_id, &worker_ids, &failed_checker_ids,
@@ -2578,12 +2588,15 @@ async fn execute_independent_deliverable_check(
                 ).await,
             }
         }
-        Some(_) => {
-            return fail_closed_without_checker(
+        Some(_) => match crate::model_registry::assign_independent_checker_excluding(
+            &profile, &provider_values, &model_values, &stats, planner_id, &worker_ids, &failed_checker_ids,
+        ) {
+            Ok(next) => next,
+            Err(_) => return fail_closed_without_checker(
                 state, user, run,
-                "The persisted checker is not independent from the planner and reviewed workers.",
-            ).await;
-        }
+                "No eligible independent checker is available outside the planner and worker pool; verification remains retryable.",
+            ).await,
+        },
         None => match crate::model_registry::assign_independent_checker_excluding(
             &profile, &provider_values, &model_values, &stats, planner_id, &worker_ids, &failed_checker_ids,
         ) {
