@@ -1521,6 +1521,23 @@ async fn post_agent_message(
             )
         })?
     {
+        // Notify every connected client as soon as this agent's completed
+        // stage is durably appended. The event is transient; MongoDB remains
+        // the source of truth and reconnects reload the Session transcript.
+        state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
+            run.workspace_id,
+            Some(chat_id),
+            run.created_by,
+            "chat.agent.message",
+            serde_json::json!({
+                "message_id": message.id,
+                "run_id": run.id,
+                "model_id": model_id,
+                "role": role,
+                "stage": stage,
+                "node_id": node_id,
+            }),
+        )).await;
         if let (Some(memory_store), Some(provider)) = (
             state.memory_store.as_ref(),
             state.memory_vector_provider.as_deref(),
