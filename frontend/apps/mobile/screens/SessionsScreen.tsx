@@ -172,6 +172,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") });
   const workspaces = workspacesQuery.data ?? [];
   const [selected, setSelected] = useState<Workspace | null>(null);
+  useEffect(() => {
+    if (!selected && workspaces.length > 0) setSelected(workspaces[0]);
+  }, [selected, workspaces]);
 
   // Native WebSocket stream follows app foreground and network reachability.
   useEffect(() => {
@@ -1240,7 +1243,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <Pressable style={styles.mobileMenuItem} onPress={() => { setActiveTab("chats"); setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Chats</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setAvailableAgentsOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Add agents</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
-          <Pressable style={styles.mobileMenuItem} onPress={() => { setSelected(null); setActiveTab("chats"); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>All workspaces</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: futureTheme.color.errorText }]}>Sign out</Text></Pressable>
         </View> : null}
         {selected ? <HomeScreen activeTab={activeTab} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveTab(tab); setMobileChatOpen(false); }} /> : null}
