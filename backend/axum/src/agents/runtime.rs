@@ -484,7 +484,7 @@ impl AgentRuntime {
             pending.extend_from_slice(&chunk);
             while let Some(newline) = pending.iter().position(|byte| *byte == b'\n') {
                 let mut line = pending.drain(..=newline).collect::<Vec<_>>();
-                while matches!(line.last(), Some(b'\n' | b'\r')) { line.pop(); }
+                while line.last().is_some_and(|byte| *byte == b'\n' || *byte == b'\r') { line.pop(); }
                 let line = String::from_utf8_lossy(&line);
                 let Some(data) = line.strip_prefix("data:").map(str::trim) else { continue; };
                 if data.is_empty() || data == "[DONE]" { continue; }
