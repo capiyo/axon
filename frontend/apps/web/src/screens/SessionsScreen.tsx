@@ -1093,7 +1093,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       {chatMessages.length === 0 && liveDeltas.length === 0 ? <div className="chat-first-message"><h4>Start a conversation</h4><p>Send a message to Future.</p></div> : null}
                     </div>
                     <form className="chat-compose" onSubmit={sendChatMessage}>
-                      <textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={2} maxLength={256000} placeholder="Message…" required />
+                      <textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} rows={2} maxLength={256000} placeholder="Message…" required />
                       <button disabled={!messageDraft.trim() || chatSending}>{chatSending ? "Sending…" : "Send"}</button>
                     </form>
                   </>}
