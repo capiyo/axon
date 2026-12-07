@@ -37,7 +37,9 @@ export default function ChatMessageBubble({ message }: { message: Message }) {
   };
   return (
     <article className={`future-message-row ${rightAligned ? "is-right" : "is-left"} ${supervisor ? "is-supervisor" : ""}`}>
-      {!rightAligned ? <AgentAvatar identity={message.author?.agent_id ?? label} size={32} /> : null}
+      {!rightAligned ? (message.author?.avatar_url
+        ? <img className="future-message-agent-avatar" src={message.author.avatar_url} alt="" />
+        : <AgentAvatar identity={message.author?.agent_id ?? label} size={32} />) : null}
       <div className={`future-message-bubble ${rightAligned ? "bubble-right" : "bubble-left"}`}>
         <header className="future-message-meta">
           <strong>{label}</strong>
@@ -54,7 +56,9 @@ export default function ChatMessageBubble({ message }: { message: Message }) {
           <button type="button" onClick={() => void copy()} aria-label="Copy message">{copied ? "Copied" : "Copy"}</button>
         </footer>
       </div>
-      {rightAligned ? <span className="future-message-spacer" aria-hidden="true" /> : null}
+      {rightAligned ? (message.role !== "user" ? (message.author?.avatar_url
+        ? <img className="future-message-agent-avatar" src={message.author.avatar_url} alt="" />
+        : <AgentAvatar identity={message.author?.agent_id ?? label} size={32} />) : <span className="future-message-spacer" aria-hidden="true" />) : null}
     </article>
   );
 }
