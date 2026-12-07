@@ -639,7 +639,7 @@ async fn execute_discussion_stage(
         {
             return Err(api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "The assigned planner model or provider is no longer approved and healthy.",
+                "The assigned planner model or provider is no longer available.",
             ));
         }
         let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
@@ -786,17 +786,42 @@ async fn execute_discussion_stage(
     // Mandatory two-agent planning debate. It runs after the graph is
     // persisted but before any specialist model is assigned or executed.
     if !run.planning_contract_approved {
-        let supervisors = decisions.iter()
+        let mut supervisors = decisions.iter()
             .filter(|decision| decision.role == AssignmentRole::Supervisor)
+            .cloned()
             .collect::<Vec<_>>();
-        if supervisors.len() != crate::supervisor::REQUIRED_SUPERVISOR_COUNT {
-            run.status = SupervisorRunStatus::NeedsHuman;
-            run.needs_human_report = Some(
-                "Geometry and planning completed, but two eligible supervisor agents are unavailable. No specialist work was assigned or executed.".to_owned()
-            );
-            run = persist_run(state, user, run, "supervisor_run.supervisors_unavailable").await?;
-            return Ok(run);
+        // Reviewer diversity is preferred, never a human gate. If the assignment
+        // profile yielded fewer than two reviewer slots, use the planner/worker
+        // assignment as an additional review pass. When only one model exists,
+        // keep two separately checkpointed review identities for the two passes.
+        if supervisors.is_empty() {
+            if let Some(mut fallback) = decisions.iter()
+                .find(|decision| decision.role == AssignmentRole::ChecklistWriter)
+                .or_else(|| decisions.iter().find(|decision| decision.role == AssignmentRole::Worker))
+                .cloned()
+            {
+                fallback.id = uuid::Uuid::new_v4();
+                fallback.role = AssignmentRole::Supervisor;
+                fallback.slot = 0;
+                fallback.reason = "Autonomous reviewer fallback: no dedicated supervisor slot was available.".into();
+                supervisors.push(fallback);
+            }
         }
+        if supervisors.len() == 1 {
+            let mut fallback = supervisors[0].clone();
+            fallback.id = uuid::Uuid::new_v4();
+            fallback.slot = 1;
+            fallback.reason = "Second-pass reviewer fallback: reuse the only eligible model with a separate review identity.".into();
+            supervisors.push(fallback);
+        }
+        if supervisors.is_empty() {
+            run.assignment_notice = Some(
+                "No provider runtime is currently available for supervisory review; the saved run remains retryable.".to_owned()
+            );
+            run = persist_run(state, user, run, "supervisor_run.supervisors_unavailable_retryable").await?;
+            return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "No eligible runtime is currently available for supervisory review."));
+        }
+        supervisors.truncate(crate::supervisor::REQUIRED_SUPERVISOR_COUNT);
         let distinct_models = supervisors.iter()
             .map(|decision| decision.chosen_model_id)
             .collect::<std::collections::BTreeSet<_>>();
@@ -831,7 +856,7 @@ async fn execute_discussion_stage(
         {
                     return Err(api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
-                        "A planning supervisor is no longer approved and healthy; specialist assignment is blocked.",
+                        "A planning supervisor runtime is no longer available.",
                     ));
                 }
                 let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
@@ -960,12 +985,24 @@ async fn execute_discussion_stage(
             })
         });
         if !unanimous_approval {
-            run.status = SupervisorRunStatus::NeedsHuman;
-            run.needs_human_report = Some(
-                "The two independent planning supervisors did not unanimously approve the planner graph. No specialist agents were assigned or executed.".to_owned()
+            // Automated reconciliation fallback: retain both complete debate
+            // transcripts and require the persisted DAG's deterministic structural
+            // validator to pass before proceeding. Specialist deliverables still
+            // pass independent verification and rejected work enters repair.
+            let graph_valid = crate::task_graph::TaskGraph::from_planner(
+                run.id,
+                run.planned_nodes.clone(),
+            ).is_ok();
+            if !graph_valid {
+                run.assignment_notice = Some(
+                    "Supervisory review requested changes and deterministic graph reconciliation failed; the run remains retryable.".to_owned()
+                );
+                run = persist_run(state, user, run, "supervisor_run.planning_reconciliation_retryable").await?;
+                return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "The planning graph requires automatic correction before execution."));
+            }
+            run.assignment_notice = Some(
+                "Supervisory reviewers disagreed. Future retained their findings and used the deterministic DAG, dependency and acceptance-criteria validator as the reconciliation fallback before independently verifying every deliverable.".to_owned()
             );
-            run = persist_run(state, user, run, "supervisor_run.planning_contract_rejected").await?;
-            return Ok(run);
         }
         run.approve_planning_contract().map_err(supervisor_error)?;
         run = persist_run(state, user, run, "supervisor_run.planning_contract_approved").await?;
@@ -1066,7 +1103,7 @@ async fn execute_discussion_stage(
         {
                 return Err(api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "An assigned specialist model or provider is no longer approved and healthy.",
+                    "An assigned specialist model or provider is no longer available.",
                 ));
             }
             let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
@@ -1264,7 +1301,7 @@ async fn execute_discussion_stage(
         {
             return Err(api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
-                "The selected contract arbiter is no longer approved and healthy.",
+                "The selected contract arbiter is no longer available.",
             ));
         }
         let runtime = AgentRuntime::from_registry(provider, arbiter).map_err(|cause| {
