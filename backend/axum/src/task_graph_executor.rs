@@ -451,7 +451,7 @@ impl ProviderTaskNodeExecutor {
             }
         }
         if saw_rate_limit_or_quota {
-            Err("blocked_no_eligible_agent: independent reviewer rate limits or daily quotas are exhausted".into())
+            Err("blocked_no_eligible_agent: provider-enforced rate limits prevented an independent review".into())
         } else {
             Err(last_error)
         }
@@ -749,6 +749,9 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                     }
                     // Continue through the remaining runtimes so every connected
                     // agent receives the same task and its own verification pass.
+                    next_agent = select_provider_agent_excluding(&self.state, &node, &excluded)
+                        .await
+                        .ok();
                 }
                 Err(error) => {
                     let (kind, should_failover, is_rate_limited) = match &error {
@@ -778,14 +781,17 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         None,
                     )
                     .await?;
-                    if !should_failover {
-                        last_retryable_error = error.to_string();
-                        continue;
-                    }
                     if is_rate_limited {
                         saw_rate_limit_or_quota = true;
                     }
                     last_retryable_error = error.to_string();
+                    if !should_failover {
+                        tracing::warn!(
+                            agent_id = %agent.id,
+                            error_kind = kind,
+                            "agent rejected this task; continuing broadcast to remaining agents"
+                        );
+                    }
                     next_agent = select_provider_agent_excluding(&self.state, &node, &excluded)
                         .await
                         .ok();
