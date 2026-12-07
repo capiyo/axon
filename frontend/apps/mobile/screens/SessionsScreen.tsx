@@ -1223,7 +1223,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         : <AgentAvatar identity={item.agent_id} size={30} />) : null}
                       <View style={[styles.messageBubbleMobile, right ? styles.userMessageBubble : styles.agentMessageBubble]}>
                         <Text style={styles.messageSenderMobile}>{identity?.display_name ?? "Agent"} · {item.stage.replaceAll("_", " ")} · Live</Text>
-                        <Text selectable style={styles.messageTextMobile}>{item.content}</Text>
+                        <Text selectable style={[styles.messageTextMobile, { minHeight: 110 }]}>{item.content}</Text>
                       </View>
                       {right ? (identity?.avatar_url
                         ? <Image source={{ uri: identity.avatar_url }} style={styles.agentMessageAvatar} resizeMode="cover" />
