@@ -395,10 +395,13 @@ impl ProviderTaskNodeExecutor {
                         }
                         ProviderError::Timeout => ("timeout", true),
                         ProviderError::ServerError => ("server_error", true),
-                        ProviderError::Unauthorized => ("unauthorized", false),
-                        ProviderError::ContextTooLong => ("context_too_long", false),
-                        ProviderError::Malformed => ("malformed", false),
-                        ProviderError::Other(_) => ("other", false),
+                        ProviderError::Unauthorized => {
+                            cooldown_provider(&self.state, &verifier.external_provider_id, 900).await;
+                            ("unauthorized", true)
+                        }
+                        ProviderError::ContextTooLong => ("context_too_long", true),
+                        ProviderError::Malformed => ("malformed", true),
+                        ProviderError::Other(_) => ("other", true),
                     };
                     self.persist_attempt(
                         run_id,
@@ -783,7 +786,10 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         }
                         ProviderError::Timeout => ("timeout", true, false),
                         ProviderError::ServerError => ("server_error", true, false),
-                        ProviderError::Unauthorized => ("unauthorized", false, false),
+                        ProviderError::Unauthorized => {
+                            cooldown_provider(&self.state, &agent.external_provider_id, 900).await;
+                            ("unauthorized", false, false)
+                        }
                         ProviderError::ContextTooLong => ("context_too_long", false, false),
                         ProviderError::Malformed => ("malformed", false, false),
                         ProviderError::Other(_) => ("other", false, false),
