@@ -59,7 +59,9 @@ function bound(value: unknown, field = "", depth = 0): unknown {
 export function compactPersistedClient(client: PersistedClient): PersistedClient {
   const ranked = client.clientState.queries.map((query, index) => {
     const domain = String(query.queryKey[0] ?? "");
-    const next = { ...query, state: { ...query.state, data: bound(query.state.data, domain) } };
+    // Persisted snapshots are displayable offline, but must never be treated
+    // as authoritative after a reload. Force an HTTP refresh on hydration.
+    const next = { ...query, state: { ...query.state, data: bound(query.state.data, domain), dataUpdatedAt: 0 } };
     return { index, query: next, priority: priorities[domain] ?? 10, updatedAt: query.state.dataUpdatedAt ?? 0, size: utf8ByteLength(JSON.stringify(next)) };
   }).sort((a, b) => b.priority - a.priority || b.updatedAt - a.updatedAt);
   const keep = new Set<number>();
