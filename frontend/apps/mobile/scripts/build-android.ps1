@@ -356,7 +356,7 @@ try {
     }
 '@
         if ($gradle -notmatch "(?m)^\s*buildTypes\s*\{") { throw "Could not locate Gradle buildTypes block; refusing unsafe edit." }
-        $gradle = [regex]::Replace($gradle, "(?m)^(\\s*)buildTypes\\s*\\{", ($signingBlock + [Environment]::NewLine + '$1buildTypes {'), 1)
+        $gradle = [regex]::Replace($gradle, "(?m)^(s*)buildTypess*{", ($signingBlock + [Environment]::NewLine + '$1buildTypes {'), 1)
     }
 
     $releasePattern = "(?s)(buildTypes\s*\{.*?\brelease\s*\{.*?)(signingConfig\s+signingConfigs\.(?:debug|release))"
