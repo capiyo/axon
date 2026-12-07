@@ -555,13 +555,18 @@ pub fn recover_assignment(
     excluded.insert(failed_model_id);
     let decision_cost = plan.decisions[index].estimated_cost_micros;
     let base_total = plan.estimated_cost_micros.saturating_sub(decision_cost);
-    let next_candidate = candidates(profile, providers, models, stats, &plan.level, &role)
-        .into_iter()
+    let pool = candidates(profile, providers, models, stats, &plan.level, &role);
+    let next_candidate = pool
+        .iter()
         .find(|candidate| {
             !excluded.contains(&candidate.model.id)
                 && !forbidden_providers.contains(&candidate.provider.id)
         })
-        .ok_or(AssignmentError::DiversityUnavailable)?;
+        .or_else(|| {
+            // Provider diversity is preferred, not a reason to strand a run.
+            pool.iter().find(|candidate| !excluded.contains(&candidate.model.id))
+        })
+        .ok_or(AssignmentError::NoEligibleModels)?;
     let next = next_candidate.model.id;
     let cost = next_candidate.estimated_cost;
     let decision = &mut plan.decisions[index];
@@ -569,7 +574,7 @@ pub fn recover_assignment(
     decision.chosen_model_id = next;
     decision.estimated_cost_micros = cost;
     decision.reason =
-        "Fallback selected after provider failure; role diversity constraints preserved.".into();
+        "Fallback selected after provider failure; diversity was relaxed only when necessary.".into();
     decision
         .filters_applied
         .push("provider_failure_fallback".into());
