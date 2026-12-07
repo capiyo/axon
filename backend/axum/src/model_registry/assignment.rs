@@ -121,18 +121,12 @@ fn candidates<'a>(
         .collect();
     let mut result = Vec::new();
     for model in models {
-        if model.status == RegistryStatus::Disabled || !model.healthy {
+        if model.status == RegistryStatus::Disabled {
             continue;
         }
-        if !model.categories.contains(&profile.category)
-            || !profile
-                .required_abilities
-                .iter()
-                .all(|ability| model.abilities.contains(ability))
-            || model.context_length < profile.required_context_tokens
-        {
-            continue;
-        }
+        // In broadcast mode, discovery metadata is advisory: empty or stale
+        // capability/context fields must not prevent a connected model from
+        // receiving the full task. Live runtime availability is checked later.
         let Some(provider) = provider_map.get(&model.provider_id).copied() else {
             continue;
         };
