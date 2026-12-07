@@ -1044,16 +1044,29 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             <SessionPanel>
               <View style={styles.chatListHeading}><Text style={styles.screenTitle}>Chats</Text><Text style={styles.chatListCaption}>Your conversations</Text></View>
               <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="New conversation" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
-              {chats.map(chat => (
-                <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} style={styles.chatRow}>
-                  <View style={styles.chatRowAvatar}><Text style={styles.chatRowAvatarText}>{chat.title.slice(0,1).toUpperCase()}</Text></View>
-                  <View style={styles.chatRowCopy}>
-                    <Text numberOfLines={1} style={styles.chatRowTitle}>{chat.title}</Text>
-                    <Text numberOfLines={1} style={styles.chatRowPreview}>{chat.last_message?.content ?? "No messages yet"}</Text>
-                  </View>
-                  <Text style={styles.chatRowTime}>{new Date(chat.updated_at).toLocaleDateString()}</Text>
-                </Pressable>
-              ))}
+              {chats.map(chat => {
+                const chatAgents = chat.involved_agents ?? [];
+                const isRunning = activeChat === chat.id && Boolean(activeSupervisorRun || chatSending);
+                const cardStatus = isRunning ? progressLabel || "Future is working" : chat.last_message ? "Ready to continue" : "New conversation";
+                return (
+                  <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} style={styles.chatCard}>
+                    <View style={styles.chatCardHeader}>
+                      <View style={styles.chatRowAvatar}><AgentAvatar identity={chatAgents[0] ?? chat.id} size={44} /></View>
+                      <View style={styles.chatRowCopy}>
+                        <Text numberOfLines={2} style={styles.chatRowTitle}>{chat.title}</Text>
+                        <Text style={styles.chatCardAgentCount}>{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved</Text>
+                      </View>
+                      <Text style={styles.chatRowTime}>{new Date(chat.updated_at).toLocaleDateString()}</Text>
+                    </View>
+                    <Text numberOfLines={2} style={styles.chatRowPreview}>{chat.last_message?.content ?? "No messages yet — send a prompt to get started."}</Text>
+                    <View style={styles.chatCardProgress}><View style={[styles.chatCardProgressFill, isRunning && styles.chatCardProgressRunning]} /></View>
+                    <View style={styles.chatCardFooter}>
+                      <Text style={styles.chatCardStatus}>{cardStatus}</Text>
+                      <Text style={styles.chatCardOpen}>OPEN SESSION ›</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
               {chats.length === 0 ? <View style={styles.panel}><Text style={styles.rowTitle}>No chats yet</Text><Text style={styles.muted}>Your conversations will appear here.</Text></View> : null}
             </SessionPanel>
             )}
@@ -1244,12 +1257,21 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatListCaption: { color: futureTheme.color.textMuted, fontSize: 11 },
 
   chatRow: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 68, paddingVertical: 10, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
-  chatRowAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surfaceRaised },
+  chatCard: { width: "100%", padding: 15, borderRadius: 17, backgroundColor: futureTheme.color.canvas, marginBottom: 10, gap: 11, borderWidth: 1, borderColor: futureTheme.color.surfaceRaised },
+  chatCardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
+  chatRowAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surfaceRaised, overflow: "hidden" },
   chatRowAvatarText: { color: futureTheme.color.primary, fontSize: 16, fontWeight: "800" },
   chatRowCopy: { flex: 1, minWidth: 0, gap: 4 },
-  chatRowTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "700" },
-  chatRowPreview: { color: futureTheme.color.textMuted, fontSize: 11 },
-  chatRowTime: { color: futureTheme.color.textSubtle, fontSize: 9 },  chatScreenContent: { flexGrow: 1, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 112 },
+  chatRowTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "800", lineHeight: 18 },
+  chatRowPreview: { color: futureTheme.color.textMuted, fontSize: 11, lineHeight: 17 },
+  chatRowTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
+  chatCardAgentCount: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 3 },
+  chatCardProgress: { width: "100%", height: 3, borderRadius: 999, overflow: "hidden", backgroundColor: futureTheme.color.surfaceRaised },
+  chatCardProgressFill: { width: "18%", height: 3, borderRadius: 999, backgroundColor: futureTheme.color.textSubtle, opacity: 0.45 },
+  chatCardProgressRunning: { width: "68%", backgroundColor: futureTheme.color.accent },
+  chatCardFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  chatCardStatus: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
+  chatCardOpen: { color: futureTheme.color.accent, fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },  chatScreenContent: { flexGrow: 1, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 112 },
   chatTopBar: { minHeight: 62, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
   chatBackButton: { width: 34, height: 38, justifyContent: "center" },
   chatBackText: { color: futureTheme.color.text, fontSize: 32, lineHeight: 36 },
