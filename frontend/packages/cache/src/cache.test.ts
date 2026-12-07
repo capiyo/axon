@@ -113,6 +113,17 @@ describe("cache serialization and security", () => {
 
 
 
+  it("marks persisted cache entries stale so reloads revalidate against MongoDB", () => {
+    const compacted = compactPersistedClient({
+      timestamp: Date.now(), buster: "test",
+      clientState: { mutations: [], queries: [{
+        queryKey: queryKeys.chats("u1", "w1"),
+        state: { data: [{ id: "c1" }], dataUpdatedAt: Date.now() },
+      }] },
+    } as never);
+    expect(compacted.clientState.queries[0].state.dataUpdatedAt).toBe(0);
+  });
+
   it("trims nested lists and respects the serialized snapshot budget", () => {
     const long = "x".repeat(500_000);
     const compacted = compactPersistedClient({
