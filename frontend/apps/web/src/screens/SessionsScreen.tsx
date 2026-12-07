@@ -80,7 +80,7 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
     if (
       response.status === 401
       && firebaseAuth.currentUser === currentUser
-      && (error.code === "AUTHENTICATION_REQUIRED" || error.code === "GOOGLE_TOKEN_INVALID")
+      && error.code === "GOOGLE_TOKEN_INVALID"
     ) {
       window.dispatchEvent(new Event("future:auth-expired"));
     }
