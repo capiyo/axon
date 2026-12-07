@@ -192,11 +192,10 @@ pub fn assign_models(
     models: &[ModelRecord],
     stats: &[ModelStat],
 ) -> Result<AssignmentPlan, AssignmentError> {
-    if profile.exploration_percent > 100
-        || profile.minimum_history_runs == 0
-        || (!profile.curated_model_ids.is_empty()
-            && !(4..=6).contains(&profile.curated_model_ids.len()))
-    {
+    // Curated lists and historical sample sizes are ranking inputs, never
+    // prerequisites for autonomous assignment. Only malformed exploration
+    // configuration is rejected.
+    if profile.exploration_percent > 100 {
         return Err(AssignmentError::InvalidConfiguration);
     }
     let mut level = profile.level;
@@ -227,7 +226,7 @@ pub fn assign_models(
                 break;
             }
             for slot in 0..count {
-                let chosen = if role == AssignmentRole::Worker {
+                let preferred = if role == AssignmentRole::Worker {
                     pool.iter().find(|candidate| {
                         !worker_models.contains(&candidate.model.id)
                             && !writer_models.contains(&candidate.model.id)
@@ -241,12 +240,14 @@ pub fn assign_models(
                 } else {
                     pool.iter().find(|candidate| !writer_models.contains(&candidate.model.id))
                 };
+                // Prefer distinct models, but never block a run because the
+                // connected pool is smaller than the ideal role topology.
+                let chosen = preferred.or_else(|| {
+                    diversity_degraded = true;
+                    pool.first()
+                });
                 let Some(chosen) = chosen else {
-                    if role == AssignmentRole::ChecklistWriter {
-                        diversity_degraded = true;
-                        continue;
-                    }
-                    failure = Some(AssignmentError::DiversityUnavailable);
+                    failure = Some(AssignmentError::NoEligibleModels);
                     break;
                 };
                 let cost = chosen.estimated_cost;
@@ -281,7 +282,7 @@ pub fn assign_models(
                     {
                         "Selected by category performance, cost and latency history.".into()
                     } else {
-                        "Selected by the configured curated cold-start ranking.".into()
+                        "Selected as an available cold-start model; performance history is used only for ranking.".into()
                     },
                     estimated_cost_micros: cost,
                     created_at: Utc::now(),
@@ -320,7 +321,7 @@ pub fn assign_models(
                                 .filters_applied
                                 .push("low_risk_quick_exploration".into());
                             decision.chosen_model_id = exploration.model.id;
-                            decision.reason = "Approved recently-seen model selected by configured low-risk exploration.".into();
+                            decision.reason = "Recently-seen model selected by configured low-risk exploration.".into();
                             decision.estimated_cost_micros = exploration.estimated_cost;
                             exploration_used = true;
                         }
@@ -328,7 +329,7 @@ pub fn assign_models(
                 }
             }
             if budget_downgraded {
-                notices.push("The requested supervision level exceeded the configured budget; Axon selected a lower-cost level.".into());
+                notices.push("The requested supervision level exceeded an internal budget; Future retained the configured execution level.".into());
             }
             if diversity_degraded {
                 notices.push("Multiple distinct planner models were not available; planner diversity was reduced.".into());
@@ -363,7 +364,7 @@ pub fn assign_models(
                 };
                 diversity_degraded = true;
                 notices.push(
-                    "The connected model pool could not satisfy the requested supervision level; Future reduced the supervision level.".into(),
+                    "The connected model pool is smaller than the ideal team; available models are reused across roles.".into(),
                 );
             }
             other => return Err(other),
