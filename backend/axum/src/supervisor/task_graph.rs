@@ -704,6 +704,20 @@ mod tests {
     }
 
     #[test]
+    fn exhausted_nodes_reenter_only_after_run_level_backoff() {
+        let mut node = TaskNode::new("bounded", "Retry after autonomous backoff");
+        node.max_attempts = 1;
+        let id = node.id;
+        let mut graph = TaskGraph::new(Uuid::new_v4(), vec![node]).unwrap();
+        graph.mark_running(id).unwrap();
+        graph.mark_failed(id, "provider unavailable").unwrap();
+        assert_eq!(graph.nodes[&id].state, NodeState::Failed);
+        assert_eq!(graph.retry_failed_nodes(), 1);
+        assert_eq!(graph.nodes[&id].state, NodeState::Pending);
+        assert_eq!(graph.nodes[&id].attempts, 0);
+    }
+
+    #[test]
     fn graph_rejects_cycles() {
         let mut first = TaskNode::new("first", "First step");
         let mut second = TaskNode::new("second", "Second step");
