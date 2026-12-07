@@ -355,15 +355,15 @@ try {
         }
     }
 '@
-        if ($gradle -notmatch "(?m)^\\s*buildTypes\\s*\\{") { throw "Could not locate Gradle buildTypes block; refusing unsafe edit." }
+        if ($gradle -notmatch "(?m)^\s*buildTypes\s*\{") { throw "Could not locate Gradle buildTypes block; refusing unsafe edit." }
         $gradle = [regex]::Replace($gradle, "(?m)^(\\s*)buildTypes\\s*\\{", ($signingBlock + [Environment]::NewLine + '$1buildTypes {'), 1)
     }
 
-    $releasePattern = "(?s)(buildTypes\\s*\\{.*?\\brelease\\s*\\{.*?)(signingConfig\\s+signingConfigs\\.(?:debug|release))"
+    $releasePattern = "(?s)(buildTypes\s*\{.*?\brelease\s*\{.*?)(signingConfig\s+signingConfigs\.(?:debug|release))"
     if ([regex]::IsMatch($gradle, $releasePattern)) {
         $gradle = [regex]::Replace($gradle, $releasePattern, '$1signingConfig signingConfigs.release', 1)
     } else {
-        $releaseOpen = "(?s)(buildTypes\\s*\\{.*?\\brelease\\s*\\{)"
+        $releaseOpen = "(?s)(buildTypes\s*\{.*?\brelease\s*\{)"
         if (-not [regex]::IsMatch($gradle, $releaseOpen)) { throw "Could not locate release buildType in Gradle file." }
         $gradle = [regex]::Replace($gradle, $releaseOpen, ('$1' + [Environment]::NewLine + '            signingConfig signingConfigs.release'), 1)
     }
