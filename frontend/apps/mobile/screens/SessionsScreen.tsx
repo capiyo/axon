@@ -36,6 +36,7 @@ import { getCurrentDevicePushToken, onFcmNotificationOpened, onFcmTokenRefresh, 
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
+type LiveAgentDelta = { id: string; chat_id: string; run_id: string; agent_id: string; model_id: string; stage: string; node_id?: string | null; content: string; updated_at: string };
 let handleAuthExpired: (() => void) | null = null;
 
 import { useIdTokenAuthRequest } from "expo-auth-session/providers/google";
@@ -222,8 +223,35 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             const message = JSON.parse(String(event.data)) as {
               kind?: string;
               workspace_id?: string;
+              chat_id?: string | null;
               sequence?: number;
+              payload?: Record<string, unknown>;
             };
+            if (message.kind === "chat.agent.delta" && message.workspace_id === workspaceId && message.chat_id && typeof message.payload?.delta === "string") {
+              const payload = message.payload;
+              const id = [payload.run_id, payload.agent_id, payload.stage, payload.node_id ?? "none"].join(":");
+              const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
+              queryClient.setQueryData<LiveAgentDelta[]>(key, current => {
+                const items = current ?? [];
+                const previous = items.find(item => item.id === id);
+                const next: LiveAgentDelta = {
+                  id, chat_id: message.chat_id!, run_id: String(payload.run_id ?? ""),
+                  agent_id: String(payload.agent_id ?? ""), model_id: String(payload.model_id ?? ""),
+                  stage: String(payload.stage ?? "worker"), node_id: typeof payload.node_id === "string" ? payload.node_id : null,
+                  content: (previous?.content ?? "") + String(payload.delta),
+                  updated_at: new Date().toISOString(),
+                };
+                return previous ? items.map(item => item.id === id ? next : item) : [...items, next];
+              });
+              return;
+            }
+            if (message.kind === "chat.agent.message" && message.workspace_id === workspaceId && message.chat_id) {
+              const payload = message.payload ?? {};
+              const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
+              queryClient.setQueryData<LiveAgentDelta[]>(key, current => (current ?? []).filter(item =>
+                !(item.run_id === String(payload.run_id ?? "") && item.model_id === String(payload.model_id ?? "") && item.stage === String(payload.stage ?? ""))
+              ));
+            }
             if (typeof message.sequence === "number") {
               lastSequence = Math.max(lastSequence, message.sequence);
             }
@@ -345,6 +373,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     initialData: () => chatDetail?.messages,
   });
   const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
+  const liveDeltasQuery = useQuery<LiveAgentDelta[]>({
+    queryKey: ["chat-live-deltas", user.uid, selected?.id ?? "none", activeChat || "none"],
+    queryFn: async () => [],
+    initialData: [],
+    enabled: Boolean(selected?.id && activeChat),
+    staleTime: Infinity,
+  });
+  const liveDeltas = liveDeltasQuery.data ?? [];
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -1165,6 +1201,19 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                           {message.content.split("\n").length > 5 || message.content.length > 420 ? <Pressable onPress={() => setExpandedMessages(current => ({ ...current, [message.id]: !current[message.id] }))}><Text style={{ color: futureTheme.color.link, fontSize: 10, fontWeight: "700" }}>{expandedMessages[message.id] ? "Show less" : "Expand"}</Text></Pressable> : null}
                           <Text style={styles.messageTime}>{new Date(message.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
                         </View>
+                      </View>
+                    </View>
+                  );
+                })}
+                {liveDeltas.map(item => {
+                  const identity = agents.find(agent => agent.id === item.agent_id);
+                  const right = /planner|checker|arbiter|supervisor/.test(item.stage);
+                  return (
+                    <View key={item.id} style={[styles.chatMessageRow, right && styles.chatUserRow]}>
+                      {!right ? <AgentAvatar identity={identity ?? item.agent_id} size={30} /> : null}
+                      <View style={[styles.messageBubbleMobile, right ? styles.userMessageBubble : styles.agentMessageBubble]}>
+                        <Text style={styles.messageSenderMobile}>{identity?.display_name ?? "Agent"} · {item.stage.replaceAll("_", " ")} · Live</Text>
+                        <Text selectable style={styles.messageTextMobile}>{item.content}</Text>
                       </View>
                     </View>
                   );
