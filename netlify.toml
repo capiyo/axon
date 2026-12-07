@@ -20,3 +20,10 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# Google Firebase popup flows need the opener relationship to remain available.
+# same-origin-allow-popups avoids COOP blocking popup completion checks.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
