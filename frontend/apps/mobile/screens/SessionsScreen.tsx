@@ -1112,7 +1112,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 </View>
                 <Text style={[styles.rowMeta, { opacity: 0.55 }]}>Unavailable</Text>
               </View>
-            )) : <Text style={styles.muted}>No workspace agents are currently registered. The global approved model catalogue is not exposed to this screen yet.</Text>}
+            )) : <Text style={styles.muted}>No workspace agents are currently registered. The global eligible provider catalogue is not exposed to this screen yet.</Text>}
           </View>
         </ProfileModal>
         <ProfileModal visible={profileOpen} onClose={() => setProfileOpen(false)}>
