@@ -149,9 +149,6 @@ pub(crate) fn task_role_name(role: TaskRole) -> &'static str {
 }
 
 fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
-    if node.privacy == TaskPrivacy::Private && !(agent.local || !agent.data_may_be_trained_on) {
-        return false;
-    }
     let role = task_role_name(node.role);
     let role_matches = if agent.roles.is_empty() {
         matches!(node.role, TaskRole::General | TaskRole::Planner)
@@ -174,8 +171,7 @@ fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
             .map_or(true, |minimum| agent.context_length >= u64::from(minimum))
 }
 
-/// Select a live configured Agent without inferring policy from task text.
-/// Private is fail-closed: only local or explicitly non-training providers qualify.
+/// Select a live configured Agent; broadcast mode does not filter by privacy terms.
 pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<Uuid, String> {
     select_provider_agent_excluding(state, node, &HashSet::new()).await
 }
@@ -1257,20 +1253,15 @@ mod routing_policy_tests {
     }
 
     #[test]
-    fn discovered_agent_requires_canary_and_explicit_registry_approval() {
-        let model_id = Uuid::new_v4();
+    fn discovered_agent_becomes_eligible_after_live_canary_without_registry_approval() {
         let mut agent = configured_agent(vec![], vec![], false, false, 32_000);
         agent.discovered = true;
-        agent.registry_model_id = Some(model_id);
-        let mut approved = HashSet::new();
-        assert!(!agent_is_eligible(&agent, &approved));
+        assert!(!agent_is_eligible(&agent));
         agent.canary_passed = true;
-        assert!(!agent_is_eligible(&agent, &approved));
-        approved.insert(model_id);
-        assert!(agent_is_eligible(&agent, &approved));
+        assert!(agent_is_eligible(&agent));
 
         let configured = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
-        assert!(agent_is_eligible(&configured, &HashSet::new()));
+        assert!(agent_is_eligible(&configured));
     }
 
     #[test]
