@@ -187,12 +187,16 @@ try {
     Write-Step "Checking Expo and Firebase mobile dependencies."
     $expoCli = "node_modules\\expo\\bin\\cli"
     $firebasePlugin = "node_modules\\@react-native-firebase\\app\\app.plugin.js"
+    $netInfoPackage = "node_modules\\@react-native-community\\netinfo\\package.json"
     $mobilePackage = Get-Content -Raw "package.json" | ConvertFrom-Json
+    if ($mobilePackage.main -ne "index.js" -or -not (Test-Path -LiteralPath "index.js" -PathType Leaf)) {
+        throw "The mobile app must use its workspace-safe index.js Expo entry point."
+    }
     $installedExpoPackage = "node_modules\\expo\\package.json"
     $installedExpoVersion = if (Test-Path $installedExpoPackage) { (Get-Content -Raw $installedExpoPackage | ConvertFrom-Json).version } else { $null }
     $expectedExpoRange = $mobilePackage.dependencies.expo.TrimStart([char[]]@("~", "^"))
     $expoVersionMismatch = $installedExpoVersion -ne $expectedExpoRange
-    if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin) -or $expoVersionMismatch) {
+    if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin) -or -not (Test-Path $netInfoPackage) -or $expoVersionMismatch) {
         Write-Step "Synchronizing mobile dependencies with package.json (npm cache is on D:)."
         npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --loglevel=error --cache $env:npm_config_cache
         $npmExitCode = $LASTEXITCODE
