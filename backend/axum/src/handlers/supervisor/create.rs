@@ -58,9 +58,6 @@ pub(crate) async fn discover_models_for_task(
         for item in catalog {
             let key = (provider.id, item.model_name.trim().to_ascii_lowercase());
             if item.model_name.trim().is_empty()
-                || item.categories.is_empty()
-                || item.abilities.is_empty()
-                || item.context_length == 0
                 || item.retired
                 || !known.insert(key)
             {
