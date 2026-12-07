@@ -290,7 +290,6 @@ pub fn assign_models(
                         "category".into(),
                         "abilities".into(),
                         "context_length".into(),
-                        "privacy_terms".into(),
                         "provider_active".into(),
                     ],
                     chosen_model_id: chosen.model.id,
