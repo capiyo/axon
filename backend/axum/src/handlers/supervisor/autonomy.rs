@@ -421,6 +421,9 @@ async fn assign_waiting_run(state: &AppState, workspace_id: Uuid, run_id: Uuid) 
             .collect(),
         Err(_) => return false,
     };
+    if let Err(error) = discover_models_for_task(state, &providers).await {
+        tracing::warn!(%error, %run_id, "provider model discovery refresh failed during assignment recovery; using persisted registry snapshot");
+    }
     let models: Vec<ModelRecord> = match state.list_entities(EntityKind::Model, None).await {
         Ok(entities) => entities
             .into_iter()
