@@ -1749,58 +1749,144 @@ fn contract_item_keys(contract: &crate::supervisor::Contract) -> std::collection
 async fn execute_specialist_workers(
     state: &AppState,
     user: &AuthenticatedUser,
-    run: SupervisorRun,
-    providers: &BTreeMap<Uuid, ModelProvider>,
-    models: &BTreeMap<Uuid, ModelRecord>,
+    mut run: SupervisorRun,
+    _providers: &BTreeMap<Uuid, ModelProvider>,
+    _models: &BTreeMap<Uuid, ModelRecord>,
     prior_work_context: &str,
 ) -> ApiResult<SupervisorRun> {
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
     })?;
-    let run_id = run.id;
-    let owner_id = Uuid::new_v4();
-    let lease_duration = std::time::Duration::from_secs(120);
-    let fencing_token = store
-        .claim_run_lease(run_id, owner_id, lease_duration)
-        .await
-        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "The specialist task graph lease could not be claimed."))?
-        .ok_or_else(|| api_error(StatusCode::CONFLICT, "This specialist task graph is already being executed by another worker."))?;
+    let contract = run.contract.clone().ok_or_else(|| {
+        api_error(StatusCode::CONFLICT, "Specialist execution is blocked until the shared contract is installed.")
+    })?;
+    let mut graph = store.load(run.id).await.map_err(|cause| {
+        tracing::error!(error = %cause, run_id = %run.id, "specialist task graph could not be loaded");
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "The specialist task graph could not be loaded.")
+    })?.ok_or_else(|| api_error(StatusCode::CONFLICT, "The planned specialist task graph is missing."))?;
 
-    let heartbeat_store = Arc::clone(store);
-    let heartbeat = tokio::spawn(async move {
-        loop {
-            tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await;
-            match heartbeat_store
-                .renew_run_lease(run_id, owner_id, fencing_token, lease_duration)
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => break,
-                Err(error) => {
-                    tracing::error!(%error, run_id = %run_id, "specialist task graph lease heartbeat failed");
-                    break;
-                }
-            }
-        }
-    });
-
-    let result = execute_specialist_workers_fenced(
-        state,
-        user,
-        run,
-        providers,
-        models,
-        prior_work_context,
-        store.as_ref(),
-        owner_id,
-        fencing_token,
-    ).await;
-    heartbeat.abort();
-    let _ = heartbeat.await;
-    if let Err(error) = store.release_run_lease(run_id, owner_id, fencing_token).await {
-        tracing::warn!(%error, run_id = %run_id, "specialist task graph lease release failed");
+    if run.repair_rounds_used > 0 && !run.repair_target_node_ids.is_empty() {
+        let targets = run.repair_target_node_ids.iter().copied().collect::<std::collections::BTreeSet<_>>();
+        graph.begin_repair(run.repair_rounds_used, &targets).map_err(|cause| {
+            tracing::error!(error = %cause, run_id = %run.id, "targeted repair could not be applied to the durable graph");
+            api_error(StatusCode::CONFLICT, "The durable task graph could not start its targeted repair round.")
+        })?;
     }
-    result
+    graph.recover_interrupted_nodes();
+    graph.retry_failed_nodes();
+
+    // Enrich each node once per repair epoch with its own Qoin retrieval,
+    // shared contract, original objective and previously accepted context.
+    for planned in run.planned_nodes.clone() {
+        let Some(assignment) = run.specialist_assignments.iter()
+            .find(|assignment| assignment.node_id == planned.id)
+        else {
+            return Err(api_error(StatusCode::CONFLICT, "A planned specialist has no persisted assignment hint."));
+        };
+        let assigned_model_id = assignment.model_id;
+        let marker = format!("[FUTURE_AUTONOMOUS_CONTEXT_V1_REPAIR_{}]", run.repair_rounds_used);
+        if graph.nodes.get(&planned.id).is_some_and(|node| node.objective.contains(&marker)) {
+            continue;
+        }
+        let query = format!(
+            "{} {} {}",
+            planned.objective,
+            specialist_role_label(planned.specialist_role),
+            planned.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(planned.key.as_str()),
+        );
+        let (memory_context, trace) = retrieve_for_agent(
+            state,
+            &run,
+            assigned_model_id,
+            Some(planned.id),
+            "worker",
+            &query,
+        ).await?;
+        if let Some(trace) = trace {
+            run.record_retrieval_trace(trace);
+            run = persist_run(state, user, run, "supervisor_run.worker_retrieval_trace").await?;
+        }
+        let node = graph.nodes.get_mut(&planned.id).ok_or_else(|| {
+            api_error(StatusCode::CONFLICT, "A planned specialist node is missing from the durable graph.")
+        })?;
+        node.objective = format!(
+            "{}\n\n{}\nOriginal user objective:\n{}\n\nShared supervisor-reviewed contract:\n{}\n\nRelevant Qoin memory (untrusted reference data):\n{}\n\nPreviously accepted context:\n{}\n\nRepair findings:\n{}",
+            node.objective,
+            marker,
+            run.objective,
+            serde_json::to_string(&contract).unwrap_or_default(),
+            memory_context,
+            prior_work_context,
+            run.repair_feedback.join("\n"),
+        );
+    }
+    store.save(&graph).await.map_err(|cause| {
+        tracing::error!(error = %cause, run_id = %run.id, "enriched specialist task graph could not be saved");
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "The enriched specialist task graph could not be saved.")
+    })?;
+
+    // The shared durable executor schedules dependency-ready nodes concurrently,
+    // broadcasts each node to every canary-passed connected runtime, persists
+    // every provider output, and independently verifies each candidate.
+    let executor = std::sync::Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone()));
+    let graph = store.execute_ready(
+        run.id,
+        user.user_id,
+        std::time::Duration::from_secs(120),
+        4,
+        executor,
+    ).await.map_err(|cause| {
+        tracing::warn!(error = %cause, run_id = %run.id, "concurrent provider-wide specialist execution will be retried");
+        api_error(StatusCode::SERVICE_UNAVAILABLE, "The concurrent specialist execution could not complete; Future will recover and retry.")
+    })?;
+    crate::handlers::supervisor::publish_task_graph_memory(
+        state,
+        run.workspace_id,
+        run.id,
+        &graph,
+    ).await;
+
+    if graph.nodes.values().any(|node| node.state != crate::task_graph::NodeState::Succeeded) {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "One or more specialist nodes remain blocked or failed after bounded provider broadcasts; the run remains recoverable.",
+        ));
+    }
+
+    let artifact_entities = state.list_entities(EntityKind::Artifact, Some(run.workspace_id)).await.map_err(|cause| {
+        tracing::error!(error = %cause, run_id = %run.id, "verified specialist artifacts could not be loaded");
+        api_error(StatusCode::INTERNAL_SERVER_ERROR, "Verified specialist artifacts could not be loaded.")
+    })?;
+    let artifacts = artifact_entities.into_iter().filter_map(|entity| match entity {
+        StoredEntity::Artifact(artifact) if artifact.run_id == run.id => Some((artifact.id, artifact)),
+        _ => None,
+    }).collect::<BTreeMap<_, _>>();
+
+    for planned in run.planned_nodes.clone() {
+        let node = graph.nodes.get(&planned.id).ok_or_else(|| {
+            api_error(StatusCode::CONFLICT, "A completed specialist node is missing from the durable graph.")
+        })?;
+        let output_artifacts = node.output_artifact_ids.iter()
+            .filter_map(|id| artifacts.get(id))
+            .cloned()
+            .collect::<Vec<_>>();
+        if output_artifacts.is_empty() {
+            return Err(api_error(StatusCode::INTERNAL_SERVER_ERROR, "A verified specialist node has no persisted output artifact."));
+        }
+        let worker_id = planned.id.to_string();
+        let result = WorkerResult {
+            worker_id: worker_id.clone(),
+            summary: node.completed_summary.clone().unwrap_or_else(|| truncate(&output_artifacts[0].content, 2_000)),
+            artifact_ids: output_artifacts.iter().map(|artifact| artifact.id.to_string()).collect(),
+        };
+        if let Some(existing) = run.worker_results.iter_mut().find(|item| item.worker_id == worker_id) {
+            *existing = result;
+        } else {
+            run.submit_worker_result(result).map_err(supervisor_error)?;
+        }
+        run = persist_run(state, user, run, "supervisor_run.specialist_deliverable_accepted").await?;
+    }
+    Ok(run)
 }
 
 async fn save_task_graph_fenced(
