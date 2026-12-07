@@ -14,6 +14,7 @@ import SessionCard from "../views/SessionCard";
 import AgentAvatar from "../views/AgentAvatar";
 import ChatMessageBubble from "../views/ChatMessageBubble";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
+type LiveAgentDelta = { id: string; chat_id: string; run_id: string; agent_id: string; model_id: string; stage: string; node_id?: string | null; content: string; updated_at: string };
 import { auth } from "../firebase";
 import { getRegisteredBrowserPushToken, registerForBrowserPush } from "../firebase-messaging";
 import { uploadProfilePhoto } from "../firebase-storage";
@@ -178,8 +179,35 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             const message = JSON.parse(String(event.data)) as {
               kind?: string;
               workspace_id?: string;
+              chat_id?: string | null;
               sequence?: number;
+              payload?: Record<string, unknown>;
             };
+            if (message.kind === "chat.agent.delta" && message.workspace_id === workspaceId && message.chat_id && typeof message.payload?.delta === "string") {
+              const payload = message.payload;
+              const id = [payload.run_id, payload.agent_id, payload.stage, payload.node_id ?? "none"].join(":");
+              const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
+              queryClient.setQueryData<LiveAgentDelta[]>(key, current => {
+                const items = current ?? [];
+                const previous = items.find(item => item.id === id);
+                const next: LiveAgentDelta = {
+                  id, chat_id: message.chat_id!, run_id: String(payload.run_id ?? ""),
+                  agent_id: String(payload.agent_id ?? ""), model_id: String(payload.model_id ?? ""),
+                  stage: String(payload.stage ?? "worker"), node_id: typeof payload.node_id === "string" ? payload.node_id : null,
+                  content: (previous?.content ?? "") + String(payload.delta),
+                  updated_at: new Date().toISOString(),
+                };
+                return previous ? items.map(item => item.id === id ? next : item) : [...items, next];
+              });
+              return;
+            }
+            if (message.kind === "chat.agent.message" && message.workspace_id === workspaceId && message.chat_id) {
+              const payload = message.payload ?? {};
+              const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
+              queryClient.setQueryData<LiveAgentDelta[]>(key, current => (current ?? []).filter(item =>
+                !(item.run_id === String(payload.run_id ?? "") && item.model_id === String(payload.model_id ?? "") && item.stage === String(payload.stage ?? ""))
+              ));
+            }
             if (typeof message.sequence === "number") {
               lastSequence = Math.max(lastSequence, message.sequence);
             }
@@ -284,6 +312,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     initialData: () => chatDetail?.messages,
   });
   const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
+  const liveDeltasQuery = useQuery<LiveAgentDelta[]>({
+    queryKey: ["chat-live-deltas", user.uid, selected?.id ?? "none", activeChat || "none"],
+    queryFn: async () => [],
+    initialData: [],
+    enabled: Boolean(selected?.id && activeChat),
+    staleTime: Infinity,
+  });
+  const liveDeltas = liveDeltasQuery.data ?? [];
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -1085,7 +1121,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
                     </details> : null}
-                    <div className="chat-messages">{(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status" aria-live="polite"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</small></div>{(chatDetail?.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={28} />)}</div> : null}{chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
+                    <div className="chat-messages">{(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status" aria-live="polite"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</small></div>{(chatDetail?.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={28} />)}</div> : null}{chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}{liveDeltas.map(item => {
+                      const identity = agents.find(agent => agent.id === item.agent_id);
+                      const right = /planner|checker|arbiter|supervisor/.test(item.stage);
+                      return <div key={item.id} className={`future-message-row ${right ? "future-message-row-right" : "future-message-row-left"} future-live-message`}>
+                        {!right ? <AgentAvatar identity={identity ?? item.agent_id} size={30} /> : null}
+                        <div className={`future-message-bubble ${right ? "future-message-bubble-right future-message-bubble-supervisor" : "future-message-bubble-left"}`}>
+                          <div className="future-message-meta"><strong>{identity?.display_name ?? "Agent"}</strong><span>{item.stage.replaceAll("_", " ")} · Live</span></div>
+                          <p>{item.content}</p>
+                        </div>
+                      </div>;
+                    })}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || chatSending}>Send prompt</button></form>
                     <div className="memory-section">
                       <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>
