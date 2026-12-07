@@ -2128,10 +2128,13 @@ async fn execute_specialist_workers_fenced(
                 change_requests: Vec::new(),
             };
             let role = specialist_role_label(planned.specialist_role);
-            let actual_model_id = artifact.source_agent_id
-                .and_then(|agent_id| futures_util::future::ready(agent_id).now_or_never().flatten())
-                .and_then(|agent_id| None::<Uuid>.or(Some(agent_id)))
-                .unwrap_or(assigned_model_id);
+            let actual_model_id = if let Some(agent_id) = artifact.source_agent_id {
+                state.agents.read().await.get(&agent_id)
+                    .and_then(|agent| agent.registry_model_id)
+                    .unwrap_or(assigned_model_id)
+            } else {
+                assigned_model_id
+            };
             let actual_display_name = format!("{} · {}", artifact.model_id, artifact.provider_id);
 
             if let Some(stored_node) = graph.nodes.get_mut(&planned.id) {
@@ -2196,8 +2199,8 @@ async fn execute_specialist_workers_fenced(
                     post_agent_message(
                         state,
                         &run,
-                        assigned_model_id,
-                        &format!("{} · {}", model.model_name, provider.name),
+                        actual_model_id,
+                        &actual_display_name,
                         role,
                         &stage,
                         Some(planned.id),
