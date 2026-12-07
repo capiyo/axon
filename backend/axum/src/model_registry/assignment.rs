@@ -837,6 +837,28 @@ mod independent_checker_tests {
     }
 
     #[test]
+    fn independent_checker_failover_excludes_a_previously_failed_reviewer() {
+        let (profile, providers, mut models) = fixture();
+        let replacement = model(Uuid::new_v4(), providers[1].id);
+        let failed_checker = models[2].id;
+        let replacement_id = replacement.id;
+        models.push(replacement);
+
+        let selected = assign_independent_checker_excluding(
+            &profile,
+            &providers,
+            &models,
+            &[],
+            models[0].id,
+            &BTreeSet::from([models[1].id]),
+            &BTreeSet::from([failed_checker]),
+        ).expect("a second eligible reviewer should be selected");
+
+        assert_eq!(selected, replacement_id);
+        assert_ne!(selected, failed_checker);
+    }
+
+    #[test]
     fn candidate_model_without_curated_list_can_fill_all_roles() {
         let (mut profile, providers, mut models) = fixture();
         models.truncate(1);
