@@ -2255,7 +2255,24 @@ async fn execute_independent_deliverable_check(
     let planner_id = run.planner_model_id.ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "The planner model identity is missing; independent verification is blocked.")
     })?;
-    let worker_ids = run.specialist_assignments.iter().map(|item| item.model_id).collect::<std::collections::BTreeSet<_>>();
+    let mut worker_ids = run.specialist_assignments.iter().map(|item| item.model_id).collect::<std::collections::BTreeSet<_>>();
+    // Broadcast execution may use a provider-pool agent other than the intake
+    // assignment hint. Exclude every actual producer from the final reviewer.
+    let artifact_ids = run.worker_results.iter()
+        .flat_map(|result| result.artifact_ids.iter())
+        .filter_map(|value| Uuid::parse_str(value).ok())
+        .collect::<std::collections::BTreeSet<_>>();
+    let producer_agent_ids = state.artifacts.read().await.iter()
+        .filter(|(id, artifact)| artifact_ids.contains(id) && artifact.run_id == run.id)
+        .filter_map(|(_, artifact)| artifact.source_agent_id)
+        .collect::<std::collections::BTreeSet<_>>();
+    let agents = state.agents.read().await;
+    for agent_id in producer_agent_ids {
+        if let Some(model_id) = agents.get(&agent_id).and_then(|agent| agent.registry_model_id) {
+            worker_ids.insert(model_id);
+        }
+    }
+    drop(agents);
     let model_values = models.values().cloned().collect::<Vec<_>>();
     let provider_values = providers.values().cloned().collect::<Vec<_>>();
     let stats = state.list_entities(EntityKind::ModelStat, None).await.map_err(|cause| {
