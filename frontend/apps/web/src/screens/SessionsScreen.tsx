@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { queryKeys, mergeById } from "../../../../packages/cache/src/queryKeys";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../../../packages/cache/src/queryKeys";
 import { futureQueryClient, invalidateCachesForMutation } from "../../../../packages/cache/src/queryClient";
 import { clearPrivateCache } from "../../../../packages/cache/src/queryClient";
 import { webQueryPersister } from "../../../../packages/cache/src/persistence/webPersister";
@@ -22,8 +22,8 @@ declare global { interface Window { google?: any } }
 import { apiErrorFromResponse, normalizeClientError, reportClientError } from "../../../../packages/contracts/src/errors";
 import type {
   Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage,
-  ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, AgentSessionMemoryContext,
-  QoinMemoryIndexReceipt, ExploreAgent, ExploreComment, ModerationReport, Notification, NotificationPage
+  QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, AgentSessionMemoryContext,
+  Notification, NotificationPage
 } from "../../../../packages/contracts/src";
 
 
@@ -268,37 +268,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       typeof updater === "function" ? updater(current ?? []) : updater
     );
   };
-  const [activeView, setActiveView] = useState<"chats" | "explore">("chats");
   const [profileOpen, setProfileOpen] = useState(false);
   const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
-  const [exploreSort, setExploreSort] = useState<"recent" | "popular" | "discussed">("recent");
-  const exploreAgentsQuery = useQuery({
-    queryKey: queryKeys.exploreAgents(user.uid, exploreSort),
-    queryFn: () => api<ExploreAgent[]>(`/api/v1/explore/agents?sort=${exploreSort}&limit=30&offset=0`),
-    enabled: activeView === "explore",
-  });
-  const exploreAgents = exploreAgentsQuery.data ?? [];
-  const [selectedExploreAgent, setSelectedExploreAgent] = useState<ExploreAgent | null>(null);
-  const exploreCommentQueries = useQueries({
-    queries: exploreAgents.map(listing => ({
-      queryKey: queryKeys.exploreComments(user.uid, listing.id),
-      queryFn: () => api<ExploreComment[]>(`/api/v1/explore/agents/${listing.id}/comments?limit=50&offset=0`),
-    })),
-  });
-  const exploreComments = Object.fromEntries(exploreAgents.map((listing, index) => [listing.id, exploreCommentQueries[index]?.data ?? []]));
-  const [exploreDrafts, setExploreDrafts] = useState<Record<string, string>>({});
-  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
-  const [editingCommentDraft, setEditingCommentDraft] = useState("");
-  const [reportTarget, setReportTarget] = useState<{ listingId: string; commentId?: string } | null>(null);
-  const [reportReason, setReportReason] = useState("");
-  const [moderationReports, setModerationReports] = useState<Record<string, ModerationReport[]>>({});
-  const [moderationOpenListing, setModerationOpenListing] = useState<string | null>(null);
-  const [replyTarget, setReplyTarget] = useState<{ listingId: string; parentId: string } | null>(null);
-  const [publishAgentId, setPublishAgentId] = useState("");
-  const [publishDescription, setPublishDescription] = useState("");
-  const [publishCategory, setPublishCategory] = useState("Productivity");
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => api<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
   const notificationUnread = notificationsQuery.data?.unread_count ?? 0;
@@ -347,10 +320,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   };
   const [chatTitle, setChatTitle] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
-  const [memoryDraft, setMemoryDraft] = useState("");
-  const [memoryType, setMemoryType] = useState<ProjectMemoryEntry["type"]>("note");
-  const [editingMemoryId, setEditingMemoryId] = useState("");
-  const [editMemoryDraft, setEditMemoryDraft] = useState("");
   const [name, setName] = useState("");
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactContent, setArtifactContent] = useState("");
@@ -442,13 +411,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       if (workspace) {
         setSelected(workspace);
         setActiveChat(item.entity_id);
-        setActiveView("chats");
         setMobileConversationOpen(true);
       }
     } else if (item.entity_type === "task" && item.workspace_id) {
       const workspace = workspaces.find(candidate => candidate.id === item.workspace_id);
       if (workspace) setSelected(workspace);
-      setActiveView("chats");
     } else {
       setActiveView("chats");
     }
@@ -458,157 +425,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   async function markAllNotificationsRead() {
     await api("/api/v1/notifications/read-all", { method: "POST" });
     await refreshNotifications();
-  }
-
-  async function openExploreAgent(listing: ExploreAgent) {
-    setBusy(true); setError(""); try {
-      const detail = await queryClient.fetchQuery({
-        queryKey: queryKeys.exploreAgent(user.uid, listing.id),
-        queryFn: () => api<ExploreAgent>(`/api/v1/explore/agents/${listing.id}`),
-      });
-      setSelectedExploreAgent(detail);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not load agent details."); } finally { setBusy(false); }
-  }
-
-  async function refreshExplore() {
-    const listings = await queryClient.fetchQuery({
-      queryKey: queryKeys.exploreAgents(user.uid, exploreSort),
-      queryFn: () => api<ExploreAgent[]>(`/api/v1/explore/agents?sort=${exploreSort}&limit=30&offset=0`),
-    });
-    await Promise.all(listings.map(listing => queryClient.fetchQuery({
-      queryKey: queryKeys.exploreComments(user.uid, listing.id),
-      queryFn: () => api<ExploreComment[]>(`/api/v1/explore/agents/${listing.id}/comments?limit=50&offset=0`),
-    })));
-  }
-
-  async function loadMoreExploreComments(listingId: string) {
-    const key = queryKeys.exploreComments(user.uid, listingId);
-    const current = queryClient.getQueryData<ExploreComment[]>(key) ?? [];
-    const next = await api<ExploreComment[]>(`/api/v1/explore/agents/${listingId}/comments?limit=50&offset=${current.length}`);
-    queryClient.setQueryData<ExploreComment[]>(key, (cached: ExploreComment[] | undefined) => mergeById(cached, next, comment => comment.id));
-  }
-
-  async function publishExploreAgent(event: FormEvent<HTMLFormElement>) {
-    if (!selected || !publishAgentId || !publishDescription.trim() || !publishCategory.trim()) return;
-    await runForm(event, async () => {
-      await api(`/api/v1/workspaces/${selected.id}/agents/${publishAgentId}/publish`, {
-        method: "POST",
-        body: JSON.stringify({ description: publishDescription.trim(), category: publishCategory.trim() })
-      });
-      setPublishDescription("");
-      await refreshExplore();
-    });
-  }
-
-  async function toggleExploreAction(path: string) {
-    setBusy(true);
-    setError("");
-    try {
-      await api(path, { method: "POST" });
-      await refreshExplore();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Explore action failed.");
-    } finally { setBusy(false); }
-  }
-
-  async function submitExploreComment(listingId: string, parentId: string | null = null) {
-    const body = exploreDrafts[listingId]?.trim() ?? "";
-    if (!body) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api(`/api/v1/explore/agents/${listingId}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ body, parent_comment_id: parentId })
-      });
-      setExploreDrafts(current => ({ ...current, [listingId]: "" }));
-      setReplyTarget(null);
-      await refreshExplore();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not post comment.");
-    } finally { setBusy(false); }
-  }
-
-  async function toggleCommentLike(commentId: string) {
-    await toggleExploreAction(`/api/v1/explore/comments/${commentId}/like`);
-  }
-
-  async function loadModerationReports(listingId: string) {
-    const reports = await queryClient.fetchQuery({
-      queryKey: queryKeys.moderationReports(user.uid, listingId),
-      queryFn: () => api<ModerationReport[]>(`/api/v1/explore/agents/${listingId}/reports?limit=50&offset=0`),
-    });
-    setModerationReports(current => ({ ...current, [listingId]: reports }));
-    setModerationOpenListing(listingId);
-  }
-
-  async function resolveModerationReport(listingId: string, reportId: string, action: "dismiss" | "hide_comment") {
-    setBusy(true);
-    try {
-      await api(`/api/v1/explore/reports/${reportId}/resolve`, { method: "POST", body: JSON.stringify({ action }) });
-      await loadModerationReports(listingId);
-      await refreshExplore();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not resolve report."); }
-    finally { setBusy(false); }
-  }
-
-  async function submitExploreReport() {
-    if (!reportTarget || !reportReason.trim()) return;
-    setBusy(true);
-    try {
-      await api("/api/v1/explore/reports", { method: "POST", body: JSON.stringify({ listing_id: reportTarget.listingId, comment_id: reportTarget.commentId ?? null, reason: reportReason.trim() }) });
-      setReportTarget(null);
-      setReportReason("");
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not submit report."); }
-    finally { setBusy(false); }
-  }
-
-  async function saveExploreComment(commentId: string) {
-    if (!editingCommentDraft.trim()) return;
-    setBusy(true);
-    try {
-      await api(`/api/v1/explore/comments/${commentId}`, { method: "PATCH", body: JSON.stringify({ body: editingCommentDraft.trim() }) });
-      setEditingCommentId(null);
-      setEditingCommentDraft("");
-      await refreshExplore();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not edit comment."); }
-    finally { setBusy(false); }
-  }
-
-  async function deleteExploreComment(commentId: string) {
-    setBusy(true);
-    try {
-      await api(`/api/v1/explore/comments/${commentId}`, { method: "DELETE" });
-      await refreshExplore();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not delete comment."); }
-    finally { setBusy(false); }
-  }
-
-  async function unpublishExploreAgent(listing: ExploreAgent) {
-    setBusy(true);
-    try {
-      await api(`/api/v1/workspaces/${listing.workspace_id}/agents/${listing.agent_id}/publish`, { method: "DELETE" });
-      await refreshExplore();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not unpublish agent."); }
-    finally { setBusy(false); }
-  }
-
-  async function startExploreConversation(listing: ExploreAgent) {
-    if (!selected) return;
-    setBusy(true);
-    setError("");
-    try {
-      const chat = await api<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
-        method: "POST",
-        body: JSON.stringify({ title: listing.title })
-      });
-      setChats(current => [chat, ...current]);
-      setActiveChat(chat.id);
-      setActiveView("chats");
-      setMobileConversationOpen(true);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not start a session.");
-    } finally { setBusy(false); }
   }
 
   useEffect(() => {
@@ -642,12 +458,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   useEffect(() => {
     void refreshWorkspaces().catch(cause => setError(cause instanceof Error ? cause.message : "Could not reach the Future API."));
   }, []);
-
-  useEffect(() => {
-    if (activeView === "explore") {
-      void refreshExplore().catch(cause => setError(cause instanceof Error ? cause.message : "Could not load Explore."));
-    }
-  }, [activeView, exploreSort, selected?.id]);
 
   useEffect(() => {
     if (selected) {
@@ -761,44 +571,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     }
   }
 
-  async function proposeMemory(event: FormEvent<HTMLFormElement>) {
-    if (!selected || !activeChat || !memoryDraft.trim()) return;
-    await runForm(event, async () => {
-      await api<ProjectMemoryEntry>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/memory`, {
-        method: "POST", body: JSON.stringify({ type: memoryType, text: memoryDraft.trim() })
-      });
-      setMemoryDraft("");
-      setChatDetail(await api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`));
-    });
-  }
-
-  async function saveMemoryEdit(entry: ProjectMemoryEntry) {
-    if (!selected || !activeChat || !editMemoryDraft.trim()) return;
-    setBusy(true);
-    try {
-      await api<ProjectMemoryEntry>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/memory/${entry.id}/edit`, {
-        method: "POST", body: JSON.stringify({ text: editMemoryDraft.trim(), reason: entry.reason })
-      });
-      setEditingMemoryId("");
-      setEditMemoryDraft("");
-      setChatDetail(await api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Memory edit failed."); }
-    finally { setBusy(false); }
-  }
-
-  async function reviewMemory(entry: ProjectMemoryEntry, action: "approve" | "reject" | "delete") {
-    if (!selected || !activeChat) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api<ProjectMemoryEntry>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/memory/${entry.id}/${action}`, { method: "POST" });
-      setChatDetail(await api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Memory update failed.");
-    } finally { setBusy(false); }
-  }
-
-
   async function loadQoinVector() {
     if (!selected || !qoinSymbol.trim()) return;
     setBusy(true);
@@ -818,33 +590,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     } catch (cause) {
      
       setError(cause instanceof Error ? cause.message : "Could not load the Qoin market vector.");
-    } finally { setBusy(false); }
-  }
-
-  async function indexMemoryWithQoin(entry: ProjectMemoryEntry) {
-    if (!selected || !activeChat || !qoinSymbol.trim()) return;
-    setBusy(true);
-    setError("");
-    try {
-      const receipt = await api<QoinMemoryIndexReceipt>(
-        `/api/v1/workspaces/${selected.id}/chats/${activeChat}/memory-index/${entry.id}/qoin`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            symbol: qoinSymbol.trim(),
-            visibility: "workspace_shared",
-            tags: [entry.type, `symbol:${qoinSymbol.trim().toUpperCase()}`],
-            dependency_ids: [],
-            outcome_score: 0.5,
-            evidence_score: 0.5
-          })
-        }
-      );
-      queryClient.setQueryData(queryKeys.qoinIndexStatus(user.uid, selected.id, activeChat, entry.id), receipt);
-      setQoinNotice(`Indexed ${receipt.memory_id.slice(0, 8)} using ${receipt.symbol} at ${new Date(receipt.qoin_event_ts_ms).toLocaleString()} · available after the next hourly epoch.`);
-      setError("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not index this memory with Qoin.");
     } finally { setBusy(false); }
   }
 
