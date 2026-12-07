@@ -2551,8 +2551,9 @@ async fn execute_independent_deliverable_check(
     let Some(provider) = providers.get(&model.provider_id) else {
         return fail_closed_without_checker(state, user, run, "The independently assigned checker provider is unavailable.").await;
     };
-    if model.status != crate::model_registry::RegistryStatus::Approved
-        || !model.healthy || model.flagged_for_review || provider.status != "active"
+    if model.status == crate::model_registry::RegistryStatus::Disabled
+        || model.flagged_for_review
+        || provider.status != "active"
         || checker_id == planner_id || worker_ids.contains(&checker_id)
     {
         return fail_closed_without_checker(state, user, run, "The independent checker is no longer eligible.").await;
