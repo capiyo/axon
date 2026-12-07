@@ -7,7 +7,6 @@ import { futureQueryClient, invalidateCachesForMutation } from "../../../package
 import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
 import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
 import WorkspaceView from "../views/WorkspaceView";
-import HomeScreen from "./HomeScreen";
 import SessionPanel from "./ChatsScreen";
 import NotificationsModal from "../modals/NotificationsModal";
 import ProfileModal from "../modals/ProfileModal";
@@ -1239,7 +1238,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: futureTheme.color.errorText }]}>Sign out</Text></Pressable>
         </View> : null}
-        {selected ? <HomeScreen activeTab={activeTab} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveTab(tab); setMobileChatOpen(false); }} /> : null}
 
         {selected && !profileOpen ? (
           <>
