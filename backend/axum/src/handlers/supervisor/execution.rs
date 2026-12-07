@@ -517,6 +517,27 @@ async fn execute_structured_with_retry(
             }
             Err(error) => {
                 if let Some(task) = stream_task { let _ = task.await; }
+                if let Some(chat_id) = run.source_chat_id {
+                    let stage_name = match stage {
+                        crate::supervisor::ProviderCallStage::Planner => "planner",
+                        crate::supervisor::ProviderCallStage::Discussion => "discussion",
+                        crate::supervisor::ProviderCallStage::Arbiter => "arbiter",
+                        crate::supervisor::ProviderCallStage::Worker => "worker",
+                        crate::supervisor::ProviderCallStage::Checker => "checker",
+                    };
+                    state.publish_realtime_ephemeral(crate::realtime::RealtimeEvent::new_for_user(
+                        run.workspace_id,
+                        Some(chat_id),
+                        run.created_by,
+                        "chat.agent.delta.clear",
+                        serde_json::json!({
+                            "run_id": run.id,
+                            "model_id": model_id,
+                            "stage": stage_name,
+                            "node_id": node_id,
+                        }),
+                    )).await;
+                }
                 let (failure_kind, retryable) = match error {
                     AiProviderError::Timeout => (crate::supervisor::ProviderFailureKind::Timeout, true),
                     AiProviderError::RateLimited { .. } => (crate::supervisor::ProviderFailureKind::RateLimited, true),
