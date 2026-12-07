@@ -19,7 +19,7 @@ pub(crate) async fn generate_planner_nodes(
         run.objective.clone(),
     );
     planner_node.role = crate::task_graph::TaskRole::Planner;
-    planner_node.privacy = crate::task_graph::TaskPrivacy::Public;
+    planner_node.privacy = crate::task_graph::TaskPrivacy::Private;
     let mut excluded = std::collections::HashSet::new();
     let usage_date = chrono::Utc::now().date_naive().to_string();
     let estimated_tokens = (run.objective.chars().count() as u64 / 4).saturating_add(2048);
