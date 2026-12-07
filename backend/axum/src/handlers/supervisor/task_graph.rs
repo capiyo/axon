@@ -19,7 +19,7 @@ async fn generate_planner_nodes(
         run.objective.clone(),
     );
     planner_node.role = crate::task_graph::TaskRole::Planner;
-    planner_node.privacy = crate::task_graph::TaskPrivacy::Private;
+    planner_node.privacy = crate::task_graph::TaskPrivacy::Public;
     let mut excluded = std::collections::HashSet::new();
     let usage_date = chrono::Utc::now().date_naive().to_string();
     let estimated_tokens = (run.objective.chars().count() as u64 / 4).saturating_add(2048);
@@ -28,14 +28,16 @@ async fn generate_planner_nodes(
         run.objective
     );
     let system = "You are Axon's structured task planner. Produce valid JSON only. Never include credentials or provider configuration.";
-    let max_attempts = state.provider_runtimes.read().await.len().clamp(1, 3) as u8;
+    // Fan out the full task to every currently connected provider runtime.
+    let max_attempts = state.provider_runtimes.read().await.len().clamp(1, u8::MAX as usize) as u8;
+    let mut selected_plan: Option<Vec<crate::task_graph::PlannerTaskNode>> = None;
 
     for attempt in 1..=max_attempts {
         let agent_id = crate::provider_pool::select_provider_agent_excluding(
             state, &planner_node, &excluded
         ).await.map_err(|_| api_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "No private-safe Planner Agent is currently eligible.",
+            "No connected Planner runtime is currently available.",
         ))?;
         excluded.insert(agent_id);
         let planner_query = run.objective.clone();
@@ -62,24 +64,7 @@ async fn generate_planner_nodes(
         let runtime = state.provider_runtimes.read().await.get(&agent_id).cloned().ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "Selected Planner runtime is unavailable.")
         })?;
-        let reserved = state.reserve_provider_daily_quota(
-            agent_id,
-            &usage_date,
-            agent.rate_limit_per_day,
-            agent.token_limit_per_day,
-            estimated_tokens,
-        ).await.map_err(|_| api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Planner daily quota could not be reserved.",
-        ))?;
-        if !reserved {
-            state.record_provider_attempt(
-                run.id, planner_node.id, agent_id, &agent.external_provider_id,
-                &agent.model_id, attempt, "quota_exhausted", Some("daily_quota"), None
-            ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
-            continue;
-        }
-
+        // No Future-imposed daily quota reservation in unrestricted broadcast mode.
         let semaphore = state.provider_parallel_limits.read().await
             .get(&agent.external_provider_id)
             .cloned()
@@ -112,12 +97,26 @@ async fn generate_planner_nodes(
 
                 let parsed = serde_json::from_str::<PlannerGraphEnvelope>(&result.content)
                     .map(|envelope| envelope.nodes)
-                    .or_else(|_| serde_json::from_str::<Vec<crate::task_graph::PlannerTaskNode>>(&result.content))
-                    .map_err(|_| api_error(
-                        StatusCode::BAD_GATEWAY,
-                        "Planner returned invalid task graph JSON or an unsupported role.",
-                    ))?;
-                return Ok(parsed);
+                    .or_else(|_| serde_json::from_str::<Vec<crate::task_graph::PlannerTaskNode>>(&result.content));
+                match parsed {
+                    Ok(nodes) => {
+                        // Keep the first valid graph as the deterministic baseline while
+                        // still collecting a response from every other connected agent.
+                        if selected_plan.is_none() {
+                            selected_plan = Some(nodes);
+                        }
+                    }
+                    Err(_) => {
+                        state.record_provider_attempt(
+                            run.id, planner_node.id, agent_id, &agent.external_provider_id,
+                            &agent.model_id, attempt, "planner_invalid_output",
+                            Some("invalid_task_graph_json"), Some(result.latency_ms)
+                        ).await.map_err(|_| api_error(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Planner output failure could not be recorded.",
+                        ))?;
+                    }
+                }
             }
             Err(error) => {
                 let (kind, retryable) = match &error {
@@ -146,9 +145,9 @@ async fn generate_planner_nodes(
         }
     }
 
-    Err(api_error(
+    selected_plan.ok_or_else(|| api_error(
         StatusCode::SERVICE_UNAVAILABLE,
-        "No eligible Planner provider remains after quota and failover checks.",
+        "No connected agent returned a valid task graph.",
     ))
 }
 
