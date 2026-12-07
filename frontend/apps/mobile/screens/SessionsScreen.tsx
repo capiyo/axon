@@ -1249,6 +1249,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   notificationsOverlay: { position: "absolute", zIndex: 45, top: 64, left: 10, right: 10, bottom: 78, padding: 14, borderRadius: 18, backgroundColor: futureTheme.color.surface, elevation: 16 },
   notificationsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingBottom: 12 },
   notificationsHeaderActions: { flexDirection: "row", alignItems: "center", gap: 12 },
+  exploreActionText: { color: futureTheme.color.link, fontSize: 11, fontWeight: "700" },
   notificationsList: { gap: 8, paddingBottom: 20 },
   notificationItemMobile: { padding: 12, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, gap: 5 },
   notificationReadMobile: { opacity: 0.65 },
