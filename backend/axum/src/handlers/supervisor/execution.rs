@@ -695,7 +695,7 @@ async fn execute_discussion_stage(
                 .or_else(|| decisions.iter().find(|decision| decision.role == AssignmentRole::Worker))
                 .cloned()
             {
-                fallback.id = uuid::Uuid::new_v4();
+                fallback.id = uuid::Uuid::from_u128(run.id.as_u128() ^ if fallback.slot == 0 { 0x46555455524553555045525649533031 } else { 0x46555455524553555045525649533032 });
                 fallback.role = AssignmentRole::Supervisor;
                 fallback.slot = 0;
                 fallback.reason = "Autonomous reviewer fallback: no dedicated supervisor slot was available.".into();
@@ -704,7 +704,7 @@ async fn execute_discussion_stage(
         }
         if supervisors.len() == 1 {
             let mut fallback = supervisors[0].clone();
-            fallback.id = uuid::Uuid::new_v4();
+            fallback.id = uuid::Uuid::from_u128(run.id.as_u128() ^ if fallback.slot == 0 { 0x46555455524553555045525649533031 } else { 0x46555455524553555045525649533032 });
             fallback.slot = 1;
             fallback.reason = "Second-pass reviewer fallback: reuse the only eligible model with a separate review identity.".into();
             supervisors.push(fallback);
