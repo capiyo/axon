@@ -2992,7 +2992,7 @@ async fn execute_assigned_run(
                 None,
             ).await {
                 Ok(response) => response,
-                Err(error) => {
+                Err(_) => {
                     run.assignment_notice = Some("Checklist provider failed; deterministic acceptance fallback used.".into());
                     run = persist_run(state, &user, run, "supervisor_run.checklist_provider_failed_retryable").await?;
                     continue;
