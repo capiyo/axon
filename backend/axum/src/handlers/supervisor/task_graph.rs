@@ -9,7 +9,7 @@ struct PlannerGraphEnvelope {
     nodes: Vec<crate::task_graph::PlannerTaskNode>,
 }
 
-async fn generate_planner_nodes(
+pub(crate) async fn generate_planner_nodes(
     state: &AppState,
     user: &AuthenticatedUser,
     run: &mut crate::supervisor::SupervisorRun,
@@ -27,7 +27,7 @@ async fn generate_planner_nodes(
         "Decompose the user's task into a dependency graph. Return JSON only, either an array or an object with a nodes array. Each node must include: id (UUID), key, objective, role (planner|coder|reviewer|tester|researcher|general), specialist_role (frontend|backend|design|database_schema|security|generic), deliverable ({{ key, summary, acceptance_criteria, owner_role }}), required_skills (array of explicit capability strings), min_context_tokens (integer or null), privacy (private|public), and dependency_edges (array of {{node_id, kind}}, where kind is after|consumes|review_by; after waits without injecting output, consumes waits and injects the prerequisite deliverable, and review_by is a Reviewer node that waits for and inspects the prerequisite deliverable). Legacy dependencies and ordering_only are accepted for compatibility. The specialist_role and deliverable owner_role are structured policy fields; never infer them in downstream code from objective text. The deliverable owner_role must equal specialist_role. For an ecommerce product request, include frontend, backend, design, database_schema and security nodes when the plan requires them. Do not infer or invent requirements from wording: assign policy explicitly for each node. Privacy defaults to private; use public only when the node's data is explicitly safe for public processing. Keep objectives concrete, acceptance criteria testable, avoid empty nodes, use unique UUIDs and keys, and reference only existing dependency UUIDs. Maximum 64 nodes.\n\nUser task:\n{}",
         run.objective
     );
-    let system = "You are Axon's structured task planner. Produce valid JSON only. Never include credentials or provider configuration.";
+    let system = "You are Future's structured task planner. Produce valid JSON only. Never include credentials or provider configuration.";
     // Fan out the full task to every currently connected provider runtime.
     let max_attempts = state.provider_runtimes.read().await.len().clamp(1, u8::MAX as usize) as u8;
     let mut selected_plan: Option<Vec<crate::task_graph::PlannerTaskNode>> = None;
