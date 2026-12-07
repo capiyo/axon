@@ -15,7 +15,7 @@ pub struct DeterministicModelAssigner;
 pub enum AssignmentError {
     #[error("no connected, healthy model satisfies the task's capability and context requirements")]
     NoEligibleModels,
-    #[error("provider diversity requirements cannot be met at this supervision level")]
+    #[error("not enough distinct connected models are available for the requested supervision stages")]
     DiversityUnavailable,
     #[error("configured budgets cannot fund even the Quick assignment")]
     BudgetExceeded,
@@ -210,9 +210,6 @@ pub fn assign_models(
         let mut writer_models = Vec::new();
         let mut worker_models = Vec::new();
         let mut supervisor_models = Vec::new();
-        let mut writer_providers = BTreeSet::new();
-        let mut worker_providers = BTreeSet::new();
-        let mut supervisor_providers = BTreeSet::new();
         let mut estimated_total = 0u64;
         let mut failure = None;
 
@@ -233,19 +230,16 @@ pub fn assign_models(
                 let chosen = if role == AssignmentRole::Worker {
                     pool.iter().find(|candidate| {
                         !worker_models.contains(&candidate.model.id)
-                            && !worker_providers.contains(&candidate.provider.id)
                     })
                 } else if role == AssignmentRole::Supervisor {
                     pool.iter().find(|candidate| {
                         !supervisor_models.contains(&candidate.model.id)
                             && !worker_providers.contains(&candidate.provider.id)
-                            && !supervisor_providers.contains(&candidate.provider.id)
                     })
                 } else {
                     pool.iter()
                         .find(|candidate| {
                             !writer_models.contains(&candidate.model.id)
-                                && !writer_providers.contains(&candidate.provider.id)
                         })
                         .or_else(|| {
                             pool.iter()
@@ -266,15 +260,12 @@ pub fn assign_models(
                 match role {
                     AssignmentRole::ChecklistWriter => {
                         writer_models.push(chosen.model.id);
-                        writer_providers.insert(chosen.provider.id);
                     }
                     AssignmentRole::Worker => {
                         worker_models.push(chosen.model.id);
-                        worker_providers.insert(chosen.provider.id);
                     }
                     AssignmentRole::Supervisor => {
                         supervisor_models.push(chosen.model.id);
-                        supervisor_providers.insert(chosen.provider.id);
                     }
                 }
                 estimated_total = estimated_total.saturating_add(cost);
@@ -349,7 +340,7 @@ pub fn assign_models(
                 notices.push("The requested supervision level exceeded the configured budget; Axon selected a lower-cost level.".into());
             }
             if diversity_degraded {
-                notices.push("Checklist writers could not be assigned distinct providers; writer diversity was reduced.".into());
+                notices.push("Multiple distinct planner models were not available; planner diversity was reduced.".into());
             }
             return Ok(AssignmentPlan {
                 level,
@@ -381,7 +372,7 @@ pub fn assign_models(
                 };
                 diversity_degraded = true;
                 notices.push(
-                    "Eligible models or provider diversity could not satisfy the requested supervision level; Axon reduced the supervision level.".into(),
+                    "The connected model pool could not satisfy the requested supervision level; Future reduced the supervision level.".into(),
                 );
             }
             other => return Err(other),
