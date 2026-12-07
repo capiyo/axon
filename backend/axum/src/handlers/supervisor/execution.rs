@@ -664,7 +664,15 @@ async fn execute_discussion_stage(
         });
         run.assignment_notice = Some("Future recovered its planner assignment from the live workspace runtime pool.".into());
     }
-    if run.planner_model_id != Some(planner_model_id) || run.assignment_decisions != effective_decisions {
+    let assignment_changed = run.planner_model_id != Some(planner_model_id)
+        || run.assignment_decisions.len() != effective_decisions.len()
+        || effective_decisions.iter().any(|decision| !run.assignment_decisions.iter().any(|existing| {
+            existing.id == decision.id
+                && existing.role == decision.role
+                && existing.slot == decision.slot
+                && existing.chosen_model_id == decision.chosen_model_id
+        }));
+    if assignment_changed {
         run.planner_model_id = Some(planner_model_id);
         run.assignment_decisions = effective_decisions.clone();
         run = persist_run(state, user, run, "supervisor_run.planner_assignment_recovered").await?;
