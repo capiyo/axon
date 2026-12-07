@@ -205,26 +205,7 @@ pub async fn select_provider_agent_excluding(
             continue;
         }
 
-        let daily = match state.provider_daily_usage(agent.id, &usage_date).await {
-            Ok(usage) => usage,
-            Err(_) if agent.rate_limit_per_day.is_some() || agent.token_limit_per_day.is_some() => {
-                continue
-            }
-            Err(_) => (0, 0),
-        };
-        if agent
-            .rate_limit_per_day
-            .is_some_and(|limit| daily.0 >= u64::from(limit))
-        {
-            continue;
-        }
-        if agent
-            .token_limit_per_day
-            .is_some_and(|limit| daily.1.saturating_add(estimated_tokens) > limit)
-        {
-            continue;
-        }
-
+        // Do not apply Future-side daily request/token caps in unrestricted mode.
         let window = minute_usage.entry(agent.id).or_insert(ProviderMinuteUsage {
             window_started_at: now,
             requests: 0,
