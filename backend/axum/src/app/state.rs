@@ -127,6 +127,16 @@ impl AppState {
         let _ = sender.send(event);
     }
 
+    /// Broadcast a transient event without writing it to durable replay history.
+    /// Used for token deltas: completed messages are persisted separately.
+    pub async fn publish_realtime_ephemeral(&self, event: crate::realtime::RealtimeEvent) {
+        let sender = {
+            let mut slot = self.realtime_events.write().await;
+            slot.get_or_insert_with(|| tokio::sync::broadcast::channel(512).0).clone()
+        };
+        let _ = sender.send(event);
+    }
+
     pub async fn subscribe_realtime(&self) -> tokio::sync::broadcast::Receiver<crate::realtime::RealtimeEvent> {
         let sender = {
             let mut slot = self.realtime_events.write().await;
