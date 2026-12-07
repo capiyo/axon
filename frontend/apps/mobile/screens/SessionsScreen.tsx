@@ -10,7 +10,6 @@ import WorkspaceView from "../views/WorkspaceView";
 import SessionPanel from "./ChatsScreen";
 import NotificationsModal from "../modals/NotificationsModal";
 import ProfileModal from "../modals/ProfileModal";
-import SessionCard from "../views/SessionCard";
 import AgentAvatar from "../views/AgentAvatar";
 import {
   ActivityIndicator,
@@ -1218,12 +1217,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               <View style={styles.chatListHeading}><Text style={styles.screenTitle}>Chats</Text><Text style={styles.chatListCaption}>Your conversations</Text></View>
               <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="New conversation" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
               {chats.map(chat => (
-                <SessionCard
-                  key={chat.id}
-                  session={chat}
-                  styles={styles}
-                  onOpen={() => { setActiveChat(chat.id); setMobileChatOpen(true); }}
-                />
+                <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} style={styles.chatRow}>
+                  <View style={styles.chatRowAvatar}><Text style={styles.chatRowAvatarText}>{chat.title.slice(0,1).toUpperCase()}</Text></View>
+                  <View style={styles.chatRowCopy}>
+                    <Text numberOfLines={1} style={styles.chatRowTitle}>{chat.title}</Text>
+                    <Text numberOfLines={1} style={styles.chatRowPreview}>{chat.last_message?.content ?? "No messages yet"}</Text>
+                  </View>
+                  <Text style={styles.chatRowTime}>{new Date(chat.updated_at).toLocaleDateString()}</Text>
+                </Pressable>
               ))}
               {chats.length === 0 ? <View style={styles.panel}><Text style={styles.rowTitle}>No chats yet</Text><Text style={styles.muted}>Your conversations will appear here.</Text></View> : null}
             </SessionPanel>
@@ -1420,7 +1421,14 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   exploreMeta: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   chatListHeading: { marginBottom: 18, gap: 3 },
   chatListCaption: { color: futureTheme.color.textMuted, fontSize: 11 },
-  chatScreenContent: { flexGrow: 1, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 112 },
+
+  chatRow: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 68, paddingVertical: 10, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
+  chatRowAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surfaceRaised },
+  chatRowAvatarText: { color: futureTheme.color.primary, fontSize: 16, fontWeight: "800" },
+  chatRowCopy: { flex: 1, minWidth: 0, gap: 4 },
+  chatRowTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "700" },
+  chatRowPreview: { color: futureTheme.color.textMuted, fontSize: 11 },
+  chatRowTime: { color: futureTheme.color.textSubtle, fontSize: 9 },  chatScreenContent: { flexGrow: 1, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 112 },
   chatTopBar: { minHeight: 62, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
   chatBackButton: { width: 34, height: 38, justifyContent: "center" },
   chatBackText: { color: futureTheme.color.text, fontSize: 32, lineHeight: 36 },
