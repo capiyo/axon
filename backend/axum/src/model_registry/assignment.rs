@@ -13,7 +13,7 @@ pub struct DeterministicModelAssigner;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum AssignmentError {
-    #[error("no approved, healthy model satisfies the task's category, ability, context and privacy requirements")]
+    #[error("no connected, healthy model satisfies the task's capability and context requirements")]
     NoEligibleModels,
     #[error("provider diversity requirements cannot be met at this supervision level")]
     DiversityUnavailable,
@@ -64,24 +64,6 @@ fn estimate_cost(model: &ModelRecord, input: u64, output: u64) -> u64 {
         .min(u128::from(u64::MAX)) as u64
 }
 
-fn privacy_allows(provider: &ModelProvider, requirement: &PrivacyRequirement) -> bool {
-    if requirement.forbid_training && provider.data_terms.trains_on_api_inputs != Some(false) {
-        return false;
-    }
-    if requirement.forbid_retention && provider.data_terms.retention_days != Some(0) {
-        return false;
-    }
-    if !requirement.allowed_regions.is_empty()
-        && !provider
-            .data_terms
-            .processing_regions
-            .iter()
-            .any(|region| requirement.allowed_regions.contains(region))
-    {
-        return false;
-    }
-    true
-}
 
 pub fn score_candidate(
     stat: Option<&ModelStat>,
@@ -139,7 +121,7 @@ fn candidates<'a>(
         .collect();
     let mut result = Vec::new();
     for model in models {
-        if model.status != RegistryStatus::Approved || !model.healthy || model.flagged_for_review {
+        if model.status == RegistryStatus::Disabled || !model.healthy {
             continue;
         }
         if !model.categories.contains(&profile.category)
@@ -154,7 +136,7 @@ fn candidates<'a>(
         let Some(provider) = provider_map.get(&model.provider_id).copied() else {
             continue;
         };
-        if provider.status != "active" || !privacy_allows(provider, &profile.privacy) {
+        if provider.status != "active" {
             continue;
         }
         let stat = stats.iter().find(|item| {
@@ -165,9 +147,8 @@ fn candidates<'a>(
             .copied()
             .or_else(|| model.curated_rank.get(&profile.category).copied());
         let history_qualified = stat.is_some_and(|item| item.runs >= profile.minimum_history_runs);
-        if configured_rank.is_none() && !history_qualified {
-            continue;
-        }
+        // Cold-start models are eligible immediately; performance history only affects ranking.
+
         let rank = configured_rank.unwrap_or(0);
         let score = score_candidate(stat, level, profile.minimum_history_runs, rank);
         result.push(Candidate {
@@ -286,12 +267,7 @@ pub fn assign_models(
                     break;
                 };
                 let cost = chosen.estimated_cost;
-                if estimated_total.saturating_add(cost) > profile.per_task_budget_micros
-                    || estimated_total.saturating_add(cost) > profile.daily_budget_remaining_micros
-                {
-                    failure = Some(AssignmentError::BudgetExceeded);
-                    break;
-                }
+                // No Future-imposed spend ceiling. Provider-side quotas and billing still apply.
                 let considered = pool.iter().map(|candidate| candidate.model.id).collect();
                 match role {
                     AssignmentRole::ChecklistWriter => {
@@ -315,7 +291,7 @@ pub fn assign_models(
                     slot: slot as u8,
                     candidates_considered: considered,
                     filters_applied: vec![
-                        "approved_only".into(),
+                        "connected_provider".into(),
                         "healthy_only".into(),
                         "category".into(),
                         "abilities".into(),
@@ -362,8 +338,6 @@ pub fn assign_models(
                         let revised_total = estimated_total
                             .saturating_sub(decision.estimated_cost_micros)
                             .saturating_add(exploration.estimated_cost);
-                        if revised_total <= profile.per_task_budget_micros
-                            && revised_total <= profile.daily_budget_remaining_micros
                         {
                             decision.candidates_considered =
                                 pool.iter().map(|candidate| candidate.model.id).collect();
@@ -611,10 +585,6 @@ pub fn recover_assignment(
         .find(|candidate| {
             !excluded.contains(&candidate.model.id)
                 && !forbidden_providers.contains(&candidate.provider.id)
-                && base_total.saturating_add(candidate.estimated_cost)
-                    <= profile.per_task_budget_micros
-                && base_total.saturating_add(candidate.estimated_cost)
-                    <= profile.daily_budget_remaining_micros
         })
         .ok_or(AssignmentError::DiversityUnavailable)?;
     let next = next_candidate.model.id;
