@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { queryKeys, mergeById } from "../../../packages/cache/src/queryKeys";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../../packages/cache/src/queryKeys";
 import { futureQueryClient, invalidateCachesForMutation } from "../../../packages/cache/src/queryClient";
 import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
 import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
@@ -328,45 +328,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       typeof updater === "function" ? updater(current ?? []) : updater
     );
   };
-  const [activeTab, setActiveTab] = useState<"chats" | "explore">("chats");
   const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
-  const [exploreSort, setExploreSort] = useState<"recent" | "popular" | "discussed">("recent");
-  const exploreAgentsQuery = useQuery({
-    queryKey: queryKeys.exploreAgents(user.uid, exploreSort),
-    queryFn: () => request<ExploreAgent[]>(`/api/v1/explore/agents?sort=${exploreSort}&limit=30&offset=0`),
-    enabled: activeTab === "explore",
-  });
-  const exploreAgents = exploreAgentsQuery.data ?? [];
-  const [selectedExploreAgent, setSelectedExploreAgent] = useState<ExploreAgent | null>(null);
-  const exploreCommentQueries = useQueries({
-    queries: exploreAgents.map(listing => ({
-      queryKey: queryKeys.exploreComments(user.uid, listing.id),
-      queryFn: () => request<ExploreComment[]>(`/api/v1/explore/agents/${listing.id}/comments?limit=50&offset=0`),
-    })),
-  });
-  const exploreComments = Object.fromEntries(exploreAgents.map((listing, index) => [listing.id, exploreCommentQueries[index]?.data ?? []]));
-  const setExploreComments = (updater: Record<string, ExploreComment[]> | ((current: Record<string, ExploreComment[]>) => Record<string, ExploreComment[]>)) => {
-    const current = Object.fromEntries(exploreAgents.map((listing, index) => [listing.id, exploreCommentQueries[index]?.data ?? []]));
-    const next = typeof updater === "function" ? updater(current) : updater;
-    for (const [listingId, comments] of Object.entries(next)) {
-      queryClient.setQueryData(queryKeys.exploreComments(user.uid, listingId), comments);
-    }
-  };
-  const [exploreDrafts, setExploreDrafts] = useState<Record<string, string>>({});
-  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
-  const [editingCommentDraft, setEditingCommentDraft] = useState("");
-  const [reportTarget, setReportTarget] = useState<{ listingId: string; commentId?: string } | null>(null);
-  const [reportReason, setReportReason] = useState("");
-  const [moderationReports, setModerationReports] = useState<Record<string, ModerationReport[]>>({});
-  const [moderationOpenListing, setModerationOpenListing] = useState<string | null>(null);
-  const [replyTarget, setReplyTarget] = useState<{ listingId: string; parentId: string } | null>(null);
-  const [publishAgentId, setPublishAgentId] = useState("");
-  const [publishDescription, setPublishDescription] = useState("");
-  const [publishCategory, setPublishCategory] = useState("Productivity");
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => request<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
   const notificationUnread = notificationsQuery.data?.unread_count ?? 0;
@@ -577,7 +543,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         if (workspace) {
           setSelected(workspace);
           setActiveChat(item.entity_id);
-          setActiveTab("chats");
           setMobileChatOpen(true);
         }
       } else if (item.entity_type === "task" && item.workspace_id) {
@@ -585,7 +550,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         if (workspace) setSelected(workspace);
         setProfileOpen(true);
       } else {
-        setActiveTab("explore");
       }
       await refreshNotifications();
     });
@@ -598,145 +562,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     });
   }
 
-  function openExploreAgent(listing: ExploreAgent) {
-    void perform(async () => {
-      const detail = await queryClient.fetchQuery({
-        queryKey: queryKeys.exploreAgent(user.uid, listing.id),
-        queryFn: () => request<ExploreAgent>(`/api/v1/explore/agents/${listing.id}`),
-      });
-      setSelectedExploreAgent(detail);
-    });
-  }
-
-  async function refreshExplore() {
-    const listings = await queryClient.fetchQuery({
-      queryKey: queryKeys.exploreAgents(user.uid, exploreSort),
-      queryFn: () => request<ExploreAgent[]>(`/api/v1/explore/agents?sort=${exploreSort}&limit=30&offset=0`),
-    });
-    await Promise.all(listings.map(listing => queryClient.fetchQuery({
-      queryKey: queryKeys.exploreComments(user.uid, listing.id),
-      queryFn: () => request<ExploreComment[]>(`/api/v1/explore/agents/${listing.id}/comments?limit=50&offset=0`),
-    })));
-  }
-
-  function loadMoreExploreComments(listingId: string) {
-    const key = queryKeys.exploreComments(user.uid, listingId);
-    const current = queryClient.getQueryData<ExploreComment[]>(key) ?? [];
-    void perform(async () => {
-      const next = await request<ExploreComment[]>(`/api/v1/explore/agents/${listingId}/comments?limit=50&offset=${current.length}`);
-      queryClient.setQueryData<ExploreComment[]>(key, (cached: ExploreComment[] | undefined) => mergeById(cached, next, comment => comment.id));
-    });
-  }
-
-  function publishExploreAgent() {
-    if (!selected || !publishAgentId || !publishDescription.trim() || !publishCategory.trim()) return;
-    void perform(async () => {
-      await request(`/api/v1/workspaces/${selected.id}/agents/${publishAgentId}/publish`, {
-        method: "POST",
-        body: JSON.stringify({ description: publishDescription.trim(), category: publishCategory.trim() })
-      });
-      setPublishDescription("");
-      await refreshExplore();
-    });
-  }
-
-  function toggleExploreAction(path: string) {
-    void perform(async () => {
-      await request(path, { method: "POST" });
-      await refreshExplore();
-    });
-  }
-
-  function submitExploreComment(listingId: string, parentId: string | null = null) {
-    const body = exploreDrafts[listingId]?.trim() ?? "";
-    if (!body) return;
-    void perform(async () => {
-      await request(`/api/v1/explore/agents/${listingId}/comments`, {
-        method: "POST",
-        body: JSON.stringify({ body, parent_comment_id: parentId })
-      });
-      setExploreDrafts(current => ({ ...current, [listingId]: "" }));
-      setReplyTarget(null);
-      await refreshExplore();
-    });
-  }
-
-  function loadModerationReports(listingId: string) {
-    void perform(async () => {
-      const reports = await queryClient.fetchQuery({
-      queryKey: queryKeys.moderationReports(user.uid, listingId),
-      queryFn: () => request<ModerationReport[]>(`/api/v1/explore/agents/${listingId}/reports?limit=50&offset=0`),
-    });
-      setModerationReports(current => ({ ...current, [listingId]: reports }));
-      setModerationOpenListing(listingId);
-    });
-  }
-
-  function resolveModerationReport(listingId: string, reportId: string, action: "dismiss" | "hide_comment") {
-    void perform(async () => {
-      await request(`/api/v1/explore/reports/${reportId}/resolve`, { method: "POST", body: JSON.stringify({ action }) });
-      const reports = await request<ModerationReport[]>(`/api/v1/explore/agents/${listingId}/reports?limit=50&offset=0`);
-      setModerationReports(current => ({ ...current, [listingId]: reports }));
-      await refreshExplore();
-    });
-  }
-
-  function submitExploreReport() {
-    if (!reportTarget || !reportReason.trim()) return;
-    void perform(async () => {
-      await request("/api/v1/explore/reports", { method: "POST", body: JSON.stringify({ listing_id: reportTarget.listingId, comment_id: reportTarget.commentId ?? null, reason: reportReason.trim() }) });
-      setReportTarget(null);
-      setReportReason("");
-    });
-  }
-
-  function saveExploreComment(commentId: string) {
-    if (!editingCommentDraft.trim()) return;
-    void perform(async () => {
-      await request(`/api/v1/explore/comments/${commentId}`, { method: "PATCH", body: JSON.stringify({ body: editingCommentDraft.trim() }) });
-      setEditingCommentId(null);
-      setEditingCommentDraft("");
-      await refreshExplore();
-    });
-  }
-
-  function deleteExploreComment(commentId: string) {
-    void perform(async () => {
-      await request(`/api/v1/explore/comments/${commentId}`, { method: "DELETE" });
-      await refreshExplore();
-    });
-  }
-
-  function unpublishExploreAgent(listing: ExploreAgent) {
-    void perform(async () => {
-      await request(`/api/v1/workspaces/${listing.workspace_id}/agents/${listing.agent_id}/publish`, { method: "DELETE" });
-      await refreshExplore();
-    });
-  }
-
-  function startExploreConversation(listing: ExploreAgent) {
-    if (!selected) return;
-    void perform(async () => {
-      const chat = await request<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
-        method: "POST",
-        body: JSON.stringify({ title: listing.title })
-      });
-      setChats(current => [chat, ...current]);
-      setActiveChat(chat.id);
-      setActiveTab("chats");
-      setMobileChatOpen(true);
-    });
-  }
-
   useEffect(() => {
     refreshNotifications().catch(() => undefined);
   }, []);
-
-  useEffect(() => {
-    if (activeTab === "explore") {
-      refreshExplore().catch(cause => setError(cause instanceof Error ? cause.message : "Could not load Explore."));
-    }
-  }, [activeTab, exploreSort, selected?.id]);
 
   useEffect(() => {
     if (selected) {
