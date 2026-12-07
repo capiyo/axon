@@ -231,9 +231,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               const payload = message.payload ?? {};
               const id = [payload.run_id, payload.agent_id, payload.stage, payload.node_id ?? "none"].join(":");
               const key = ["chat-live-deltas", user.uid, message.chat_id];
-              queryClient.setQueryData<LiveAgentDelta[]>(key, current => {
+              queryClient.setQueryData<LiveAgentDelta[]>(key, (current: LiveAgentDelta[] | undefined) => {
                 const items = current ?? [];
-                const previous = items.find(item => item.id === id);
+                const previous = items.find((item: LiveAgentDelta) => item.id === id);
                 const next: LiveAgentDelta = {
                   id, chat_id: message.chat_id!, run_id: String(payload.run_id ?? ""),
                   agent_id: String(payload.agent_id ?? ""), model_id: String(payload.model_id ?? ""),
@@ -241,14 +241,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   content: (previous?.content ?? "") + String(payload.delta),
                   updated_at: new Date().toISOString(),
                 };
-                return previous ? items.map(item => item.id === id ? next : item) : [...items, next];
+                return previous ? items.map((item: LiveAgentDelta) => item.id === id ? next : item) : [...items, next];
               });
               return;
             }
             if (message.kind === "chat.agent.delta.clear" && message.workspace_id === workspaceId && message.chat_id) {
               const payload = message.payload ?? {};
               const key = ["chat-live-deltas", user.uid, message.chat_id];
-              queryClient.setQueryData<LiveAgentDelta[]>(key, current => (current ?? []).filter(item =>
+              queryClient.setQueryData<LiveAgentDelta[]>(key, (current: LiveAgentDelta[] | undefined) => (current ?? []).filter((item: LiveAgentDelta) =>
                 !(item.run_id === String(payload.run_id ?? "") && item.model_id === String(payload.model_id ?? "") && (payload.node_id == null || item.node_id === String(payload.node_id)))
               ));
               return;
@@ -806,14 +806,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       created_at: new Date().toISOString(), answered_by: null, index_status: "pending",
     };
     setSendingChats(current => ({ ...current, [activeChat]: true }));
-    queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => [...(current ?? chatMessages), optimistic]);
-    queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: [...current.messages, optimistic] } : current);
+    queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), (current: ChatMessage[] | undefined) => [...(current ?? chatMessages), optimistic]);
+    queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), (current: ChatDetail | undefined) => current ? { ...current, messages: [...current.messages, optimistic] } : current);
     void perform(async () => {
       try {
         const saved = await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
           method: "POST", body: JSON.stringify({ role: "user", content: prompt })
         });
-        queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).map(message => message.id === optimistic.id ? saved : message));
+        queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), (current: ChatMessage[] | undefined) => (current ?? []).map((message: ChatMessage) => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
         // The realtime stream and Session refreshes keep later agent stages visible.
         const [detail, items] = await Promise.all([
@@ -823,8 +823,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         setChatDetail(detail);
         setChats(items);
       } catch (cause) {
-        queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).filter(message => message.id !== optimistic.id));
-        queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: current.messages.filter(message => message.id !== optimistic.id) } : current);
+        queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), (current: ChatMessage[] | undefined) => (current ?? []).filter((message: ChatMessage) => message.id !== optimistic.id));
+        queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), (current: ChatDetail | undefined) => current ? { ...current, messages: current.messages.filter((message: ChatMessage) => message.id !== optimistic.id) } : current);
         throw cause;
       }
     }).finally(() => setSendingChats(current => { const next = { ...current }; delete next[activeChat]; return next; }));
