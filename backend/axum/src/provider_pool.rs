@@ -164,12 +164,31 @@ pub async fn select_provider_agent_excluding(
     node: &TaskNode,
     excluded_agents: &HashSet<Uuid>,
 ) -> Result<Uuid, String> {
+    select_provider_agent_excluding_with_scope(state, None, node, excluded_agents).await
+}
+
+pub async fn select_provider_agent_excluding_for_workspace(
+    state: &AppState,
+    workspace_id: Uuid,
+    node: &TaskNode,
+    excluded_agents: &HashSet<Uuid>,
+) -> Result<Uuid, String> {
+    select_provider_agent_excluding_with_scope(state, Some(workspace_id), node, excluded_agents).await
+}
+
+async fn select_provider_agent_excluding_with_scope(
+    state: &AppState,
+    workspace_id: Option<Uuid>,
+    node: &TaskNode,
+    excluded_agents: &HashSet<Uuid>,
+) -> Result<Uuid, String> {
     let agents: Vec<Agent> = state
         .agents
         .read()
         .await
         .values()
         .filter(|agent| matches!(&agent.connection_mode, ConnectionMode::Configured))
+        .filter(|agent| workspace_id.is_none_or(|workspace_id| agent.workspace_id == workspace_id))
         .cloned()
         .collect();
     let runtime_ids: HashSet<Uuid> = state
