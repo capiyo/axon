@@ -633,7 +633,7 @@ async fn execute_discussion_stage(
             let agents = state.agents.read().await;
             let runtimes = state.provider_runtimes.read().await;
             agents.values()
-                .filter(|agent| agent.workspace_id == run.workspace_id
+                .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by)
                     && agent.status == "active"
                     && (!agent.discovered || agent.canary_passed)
                     && runtimes.contains_key(&agent.id))
@@ -802,7 +802,7 @@ async fn execute_discussion_stage(
             let agents = state.agents.read().await;
             let runtimes = state.provider_runtimes.read().await;
             agents.values()
-                .filter(|agent| agent.workspace_id == run.workspace_id
+                .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by)
                     && agent.status == "active"
                     && (!agent.discovered || agent.canary_passed)
                     && runtimes.contains_key(&agent.id))
@@ -1999,7 +1999,7 @@ async fn execute_specialist_workers_fenced_v2(
     // The shared durable executor schedules dependency-ready nodes concurrently,
     // broadcasts each node to every canary-passed connected runtime, persists
     // every provider output, and independently verifies each candidate.
-    let executor = std::sync::Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), run.workspace_id));
+    let executor = std::sync::Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), run.workspace_id, run.created_by));
     let graph = store.execute_ready_with_lease(
         run.id,
         owner_id,
@@ -2358,7 +2358,7 @@ async fn execute_specialist_workers_fenced(
                 node_context,
                 prior_work_context,
             );
-            let executor = crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), run.workspace_id);
+            let executor = crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), run.workspace_id, run.created_by);
             let artifact_id = crate::task_graph::TaskNodeExecutor::execute(
                 &executor,
                 run.id,
