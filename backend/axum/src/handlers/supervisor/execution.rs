@@ -1896,7 +1896,7 @@ async fn execute_specialist_workers_fenced_v2(
     // The shared durable executor schedules dependency-ready nodes concurrently,
     // broadcasts each node to every canary-passed connected runtime, persists
     // every provider output, and independently verifies each candidate.
-    let executor = std::sync::Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone()));
+    let executor = std::sync::Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), run.workspace_id));
     let graph = store.execute_ready_with_lease(
         run.id,
         owner_id,
@@ -2255,7 +2255,7 @@ async fn execute_specialist_workers_fenced(
                 node_context,
                 prior_work_context,
             );
-            let executor = crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone());
+            let executor = crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), run.workspace_id);
             let artifact_id = crate::task_graph::TaskNodeExecutor::execute(
                 &executor,
                 run.id,
