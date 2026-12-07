@@ -635,7 +635,7 @@ async fn execute_discussion_stage(
             agents.values()
                 .filter(|agent| agent.workspace_id == run.workspace_id
                     && agent.status == "active"
-                    && agent.canary_passed
+                    && (!agent.discovered || agent.canary_passed)
                     && runtimes.contains_key(&agent.id))
                 .filter_map(|agent| agent.registry_model_id)
                 .find(|model_id| models.get(model_id).is_some_and(|model| {
@@ -760,7 +760,7 @@ async fn execute_discussion_stage(
                 let agents = state.agents.read().await;
                 let runtimes = state.provider_runtimes.read().await;
                 agents.values()
-                    .filter(|agent| agent.status == "active" && agent.canary_passed && runtimes.contains_key(&agent.id))
+                    .filter(|agent| agent.status == "active" && (!agent.discovered || agent.canary_passed) && runtimes.contains_key(&agent.id))
                     .filter_map(|agent| agent.registry_model_id)
                     .find(|model_id| {
                         *model_id != primary_model_id
@@ -804,7 +804,7 @@ async fn execute_discussion_stage(
             agents.values()
                 .filter(|agent| agent.workspace_id == run.workspace_id
                     && agent.status == "active"
-                    && agent.canary_passed
+                    && (!agent.discovered || agent.canary_passed)
                     && runtimes.contains_key(&agent.id))
                 .filter_map(|agent| agent.registry_model_id)
                 .filter(|model_id| !failed_supervisor_models.contains(model_id))
