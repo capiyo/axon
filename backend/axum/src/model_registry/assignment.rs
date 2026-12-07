@@ -384,11 +384,15 @@ pub fn fallback_model(
     excluded_model_ids: &BTreeSet<Uuid>,
     forbidden_provider_ids: &BTreeSet<Uuid>,
 ) -> Option<Uuid> {
-    candidates(profile, providers, models, stats, &profile.level, role)
-        .into_iter()
+    let pool = candidates(profile, providers, models, stats, &profile.level, role);
+    pool.iter()
         .find(|candidate| {
             !excluded_model_ids.contains(&candidate.model.id)
                 && !forbidden_provider_ids.contains(&candidate.provider.id)
+        })
+        .or_else(|| {
+            // Reuse the provider when no provider-diverse fallback exists.
+            pool.iter().find(|candidate| !excluded_model_ids.contains(&candidate.model.id))
         })
         .map(|candidate| candidate.model.id)
 }
