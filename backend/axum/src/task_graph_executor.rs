@@ -266,7 +266,7 @@ impl ProviderTaskNodeExecutor {
         let mut saw_rate_limit_or_quota = false;
         let verifier_runtime_ids = self.state.provider_runtimes.read().await.keys().copied().collect::<HashSet<_>>();
         let max_attempts = all_agents.iter()
-            .filter(|agent| agent.status == "active" && agent.canary_passed && verifier_runtime_ids.contains(&agent.id))
+            .filter(|agent| agent.status == "active" && (!agent.discovered || agent.canary_passed) && verifier_runtime_ids.contains(&agent.id))
             .count().clamp(1, 4) as u8;
         let mut last_error = "independent verifier could not complete".to_owned();
 
@@ -622,7 +622,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         // Broadcast each graph node to every connected runtime, not merely the
         // first successful model or a small retry subset.
         let workspace_agents = self.state.agents.read().await.values()
-            .filter(|agent| agent.workspace_id == run.workspace_id && agent.status == "active" && agent.canary_passed)
+            .filter(|agent| agent.workspace_id == run.workspace_id && agent.status == "active" && (!agent.discovered || agent.canary_passed))
             .map(|agent| agent.id).collect::<HashSet<_>>();
         let runtime_ids = self.state.provider_runtimes.read().await.keys().copied().collect::<HashSet<_>>();
         let max_provider_attempts = workspace_agents.intersection(&runtime_ids).count()
