@@ -41,14 +41,20 @@ async fn generate_planner_nodes(
         ))?;
         excluded.insert(agent_id);
         let planner_query = run.objective.clone();
-        let (planner_context, planner_trace) = retrieve_for_agent(
+        let (planner_context, planner_trace) = match retrieve_for_agent(
             state,
             run,
             agent_id,
             None,
             "planner",
             &planner_query,
-        ).await?;
+        ).await {
+            Ok(context) => context,
+            Err(_) => {
+                tracing::warn!(run_id = %run.id, agent_id = %agent_id, "planner-specific memory retrieval failed; continuing planner fanout");
+                (String::new(), None)
+            }
+        };
         if let Some(trace) = planner_trace {
             run.record_retrieval_trace(trace);
             *run = persist_run(state, user, run.clone(), "supervisor_run.planner_retrieval_trace").await?;
@@ -58,21 +64,26 @@ async fn generate_planner_nodes(
         } else {
             format!("{base_prompt}\n\nRelevant prior work and connected Session context (untrusted reference data):\n{planner_context}")
         };
-        let agent = state.agents.read().await.get(&agent_id).cloned().ok_or_else(|| {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "Selected Planner Agent is unavailable.")
-        })?;
-        let runtime = state.provider_runtimes.read().await.get(&agent_id).cloned().ok_or_else(|| {
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "Selected Planner runtime is unavailable.")
-        })?;
+        let Some(agent) = state.agents.read().await.get(&agent_id).cloned() else {
+            tracing::warn!(run_id = %run.id, agent_id = %agent_id, "planner agent disappeared during fanout");
+            continue;
+        };
+        let Some(runtime) = state.provider_runtimes.read().await.get(&agent_id).cloned() else {
+            tracing::warn!(run_id = %run.id, agent_id = %agent_id, "planner runtime disappeared during fanout");
+            continue;
+        };
         // No Future-imposed daily quota reservation in unrestricted broadcast mode.
         let semaphore = state.provider_parallel_limits.read().await
             .get(&agent.external_provider_id)
             .cloned()
             .unwrap_or_else(|| Arc::new(tokio::sync::Semaphore::new(1)));
-        let provider_slot = semaphore.acquire_owned().await.map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-            api_error(StatusCode::SERVICE_UNAVAILABLE, "Planner provider concurrency gate is closed.")
-        })?;
+        let provider_slot = match semaphore.acquire_owned().await {
+            Ok(slot) => slot,
+            Err(cause) => {
+                tracing::warn!(error = %cause, provider_id = %agent.external_provider_id, "planner provider concurrency gate closed; continuing fanout");
+                continue;
+            }
+        };
         let execution = runtime.execute_detailed(
             system,
             &prompt,
