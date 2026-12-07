@@ -186,7 +186,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             if (message.kind === "chat.agent.delta" && message.workspace_id === workspaceId && message.chat_id && typeof message.payload?.delta === "string") {
               const payload = message.payload;
               const id = [payload.run_id, payload.agent_id, payload.stage, payload.node_id ?? "none"].join(":");
-              const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
+              const key = ["chat-live-deltas", user.uid, message.chat_id];
               queryClient.setQueryData<LiveAgentDelta[]>(key, current => {
                 const items = current ?? [];
                 const previous = items.find(item => item.id === id);
@@ -313,7 +313,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   });
   const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
   const liveDeltasQuery = useQuery<LiveAgentDelta[]>({
-    queryKey: ["chat-live-deltas", user.uid, selected?.id ?? "none", activeChat || "none"],
+    queryKey: ["chat-live-deltas", user.uid, activeChat || "none"],
     queryFn: async () => [],
     initialData: [],
     enabled: Boolean(selected?.id && activeChat),
@@ -1125,7 +1125,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       const identity = agents.find(agent => agent.id === item.agent_id);
                       const right = /planner|checker|arbiter|supervisor/.test(item.stage);
                       return <div key={item.id} className={`future-message-row ${right ? "future-message-row-right" : "future-message-row-left"} future-live-message`}>
-                        {!right ? <AgentAvatar identity={identity ?? item.agent_id} size={30} /> : null}
+                        {!right ? <AgentAvatar identity={item.agent_id} size={30} /> : null}
                         <div className={`future-message-bubble ${right ? "future-message-bubble-right future-message-bubble-supervisor" : "future-message-bubble-left"}`}>
                           <div className="future-message-meta"><strong>{identity?.display_name ?? "Agent"}</strong><span>{item.stage.replaceAll("_", " ")} · Live</span></div>
                           <p>{item.content}</p>
