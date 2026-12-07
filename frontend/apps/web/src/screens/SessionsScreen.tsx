@@ -137,6 +137,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const workspacesQuery = useQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => api<Workspace[]>("/api/v1/workspaces") });
   const workspaces = workspacesQuery.data ?? [];
   const [selected, setSelected] = useState<Workspace | null>(null);
+  useEffect(() => {
+    if (!selected && workspaces.length > 0) setSelected(workspaces[0]);
+  }, [selected, workspaces]);
 
   // Workspace event stream: one-use tickets keep Firebase tokens out of WebSocket URLs.
   useEffect(() => {
