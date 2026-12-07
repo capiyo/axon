@@ -34,25 +34,37 @@ const API_BASE_URL = (import.meta.env.VITE_FUTURE_API_URL ?? "").replace(/\/$/, 
 
 
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
-  const currentUser = auth?.currentUser;
-  let token: string | undefined;
+  // Firebase restores persisted browser sessions asynchronously. Never issue a
+  // protected API request while that restoration is still in progress, or with
+  // an absent token (which the backend correctly rejects as AUTHENTICATION_REQUIRED).
+  const firebaseAuth = auth;
+  if (!firebaseAuth) throw new Error("Google authentication is not configured.");
+  let currentUser: NonNullable<typeof firebaseAuth.currentUser>;
+  let token: string;
   try {
-    token = await currentUser?.getIdToken();
+    await firebaseAuth.authStateReady();
+    const restoredUser = firebaseAuth.currentUser;
+    if (!restoredUser) throw new Error("Sign in to Future before loading workspace data.");
+    currentUser = restoredUser;
+    token = await currentUser.getIdToken();
+    if (firebaseAuth.currentUser !== currentUser) {
+      throw new Error("Your Google sign-in changed while preparing the request. Please retry.");
+    }
   } catch (cause) {
-    const error = normalizeClientError(cause, "Could not refresh your Google sign-in token.");
-    reportClientError("Refresh Google authentication token", error);
+    const error = normalizeClientError(cause, "Could not restore your Google sign-in session.");
+    reportClientError("Prepare Google authentication", error);
     throw error;
   }
 
-  const send = async (bearerToken?: string): Promise<Response> => fetch(`${API_BASE_URL}${path}`, {
+  const send = async (bearerToken: string): Promise<Response> => fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}), ...init?.headers }
+    headers: { "Content-Type": "application/json", ...init?.headers, Authorization: `Bearer ${bearerToken}` }
   });
 
   let response: Response;
   try {
     response = await send(token);
-    if (response.status === 401 && currentUser && auth?.currentUser === currentUser) {
+    if (response.status === 401 && firebaseAuth.currentUser === currentUser) {
       // Firebase ID tokens are short-lived. Refresh once before ending a valid session.
       token = await currentUser.getIdToken(true);
       response = await send(token);
@@ -65,12 +77,9 @@ const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
 
   if (!response.ok) {
     const error = await apiErrorFromResponse(response, `Future API request failed for ${path}.`);
-    // A 401 is not always a Firebase-session failure. Only authentication
-    // middleware codes may clear private state and sign the user out.
     if (
       response.status === 401
-      && token
-      && auth?.currentUser === currentUser
+      && firebaseAuth.currentUser === currentUser
       && (error.code === "AUTHENTICATION_REQUIRED" || error.code === "GOOGLE_TOKEN_INVALID")
     ) {
       window.dispatchEvent(new Event("future:auth-expired"));
