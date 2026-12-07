@@ -868,6 +868,7 @@ body {
 .future-message-row { display:flex; align-items:flex-end; gap:9px; width:100%; min-width:0; }
 .future-message-agent-avatar { width:32px; height:32px; flex:0 0 32px; border-radius:11px; object-fit:cover; border:1px solid rgba(255,255,255,.16); }
 .future-live-message .future-message-bubble { white-space:pre-wrap; overflow-wrap:anywhere; }
+.future-live-message .future-message-bubble p { min-height:7.9em; white-space:pre-wrap; overflow-wrap:anywhere; }
 .future-message-row.is-left { justify-content:flex-start; }
 .future-message-row.is-right { justify-content:flex-end; }
 .future-message-spacer { flex:0 1 7%; }
