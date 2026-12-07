@@ -230,21 +230,16 @@ pub fn assign_models(
                 let chosen = if role == AssignmentRole::Worker {
                     pool.iter().find(|candidate| {
                         !worker_models.contains(&candidate.model.id)
+                            && !writer_models.contains(&candidate.model.id)
                     })
                 } else if role == AssignmentRole::Supervisor {
                     pool.iter().find(|candidate| {
                         !supervisor_models.contains(&candidate.model.id)
-                            && !worker_providers.contains(&candidate.provider.id)
+                            && !worker_models.contains(&candidate.model.id)
+                            && !writer_models.contains(&candidate.model.id)
                     })
                 } else {
-                    pool.iter()
-                        .find(|candidate| {
-                            !writer_models.contains(&candidate.model.id)
-                        })
-                        .or_else(|| {
-                            pool.iter()
-                                .find(|candidate| !writer_models.contains(&candidate.model.id))
-                        })
+                    pool.iter().find(|candidate| !writer_models.contains(&candidate.model.id))
                 };
                 let Some(chosen) = chosen else {
                     if role == AssignmentRole::ChecklistWriter {
@@ -255,7 +250,7 @@ pub fn assign_models(
                     break;
                 };
                 let cost = chosen.estimated_cost;
-                // No Future-imposed spend ceiling. Provider-side quotas and billing still apply.
+                // No Future-imposed spend ceiling; provider billing still applies.
                 let considered = pool.iter().map(|candidate| candidate.model.id).collect();
                 match role {
                     AssignmentRole::ChecklistWriter => {
@@ -277,10 +272,6 @@ pub fn assign_models(
                     candidates_considered: considered,
                     filters_applied: vec![
                         "connected_provider".into(),
-                        "healthy_only".into(),
-                        "category".into(),
-                        "abilities".into(),
-                        "context_length".into(),
                         "provider_active".into(),
                     ],
                     chosen_model_id: chosen.model.id,
