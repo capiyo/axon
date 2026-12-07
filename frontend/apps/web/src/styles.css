@@ -1091,3 +1091,11 @@ body {
   .shell:has(.chat-panel) .chat-welcome p { color: var(--future-color-text-muted); }
   .shell:has(.chat-panel) .qoin-memory-panel { display: none; }
 }
+
+
+@media (min-width: 761px) {
+  .shell:has(.chat-panel) .content section.panel:not(.chat-panel),
+  .shell:has(.chat-panel) .content section.task-panel {
+    display: none !important;
+  }
+}
