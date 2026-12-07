@@ -463,6 +463,13 @@ impl AgentRuntime {
             retry_after: response_header(&headers, "retry-after"),
         };
         if !response.status().is_success() {
+            if matches!(response.status().as_u16(), 400 | 404 | 405 | 501) {
+                let result = self.execute_with_tools(
+                    system_context, objective, idempotency_key, timeout, max_output_tokens,
+                ).await?;
+                let _ = deltas.send(result.content.clone()).await;
+                return Ok(result);
+            }
             return Err(provider_error_for_status(response.status(), &headers));
         }
 
@@ -515,7 +522,13 @@ impl AgentRuntime {
                 }
             }
         }
-        if content.trim().is_empty() { return Err(ProviderError::Malformed); }
+        if content.trim().is_empty() {
+            let result = self.execute_with_tools(
+                system_context, objective, idempotency_key, timeout, max_output_tokens,
+            ).await?;
+            let _ = deltas.send(result.content.clone()).await;
+            return Ok(result);
+        }
         let input_tokens = ((system_context.chars().count() + objective.chars().count()) as u64 / 4).max(1);
         let output_tokens = (content.chars().count() as u64 / 4).max(1);
         Ok(AgentExecutionResult {
