@@ -2489,16 +2489,15 @@ async fn fail_closed_without_checker(
     mut run: SupervisorRun,
     reason: &str,
 ) -> ApiResult<SupervisorRun> {
-    run.status = SupervisorRunStatus::NeedsHuman;
-    run.needs_human_report = Some(reason.to_owned());
-    run.decision = Some(crate::supervisor::SupervisionDecision {
-        outcome: crate::supervisor::SupervisionOutcome::Failed,
-        repair_rounds_used: run.repair_rounds_used,
-        reasons: vec![reason.to_owned()],
-    });
+    // Missing reviewer capacity is a retryable infrastructure condition, not
+    // a request for the user to manually approve unverified work.
+    run.status = SupervisorRunStatus::AwaitingChecks;
+    run.needs_human_report = None;
+    run.assignment_notice = Some(reason.to_owned());
+    run.decision = None;
     run.version = run.version.saturating_add(1);
     run.updated_at = chrono::Utc::now();
-    let _ = persist_run(state, user, run, "supervisor_run.no_independent_checker").await?;
+    let _ = persist_run(state, user, run, "supervisor_run.checker_unavailable_retryable").await?;
     Err(api_error(StatusCode::SERVICE_UNAVAILABLE, reason))
 }
 
