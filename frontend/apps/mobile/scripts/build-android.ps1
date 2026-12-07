@@ -188,6 +188,7 @@ try {
     $expoCli = "node_modules\\expo\\bin\\cli"
     $firebasePlugin = "node_modules\\@react-native-firebase\\app\\app.plugin.js"
     $netInfoPackage = "node_modules\\@react-native-community\\netinfo\\package.json"
+    $mobileLockNeedsSync = -not (Get-Content -Raw "package-lock.json").Contains('"@react-native-community/netinfo":')
     $mobilePackage = Get-Content -Raw "package.json" | ConvertFrom-Json
     if ($mobilePackage.main -ne "index.js" -or -not (Test-Path -LiteralPath "index.js" -PathType Leaf)) {
         throw "The mobile app must use its workspace-safe index.js Expo entry point."
@@ -196,7 +197,7 @@ try {
     $installedExpoVersion = if (Test-Path $installedExpoPackage) { (Get-Content -Raw $installedExpoPackage | ConvertFrom-Json).version } else { $null }
     $expectedExpoRange = $mobilePackage.dependencies.expo.TrimStart([char[]]@("~", "^"))
     $expoVersionMismatch = $installedExpoVersion -ne $expectedExpoRange
-    if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin) -or -not (Test-Path $netInfoPackage) -or $expoVersionMismatch) {
+    if (-not (Test-Path $expoCli) -or -not (Test-Path $firebasePlugin) -or -not (Test-Path $netInfoPackage) -or $mobileLockNeedsSync -or $expoVersionMismatch) {
         Write-Step "Synchronizing mobile dependencies with package.json (npm cache is on D:)."
         npm.cmd install --prefix $MobileRoot --include=dev --no-audit --no-fund --loglevel=error --cache $env:npm_config_cache
         $npmExitCode = $LASTEXITCODE
@@ -204,6 +205,9 @@ try {
     }
     if (-not (Test-Path $firebasePlugin)) {
         throw "Firebase Expo config plugin is missing after dependency installation: '$firebasePlugin'."
+    }
+    if (-not (Test-Path $netInfoPackage)) {
+        throw "NetInfo is imported by App.tsx but is still missing after npm install: '$netInfoPackage'."
     }
 
     if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
