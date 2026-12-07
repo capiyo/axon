@@ -1132,9 +1132,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     <div className="chat-messages">{(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status" aria-live="polite"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</small></div>{(chatDetail?.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={28} />)}</div> : null}{chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}{liveDeltas.map(item => {
                       const identity = agents.find(agent => agent.id === item.agent_id);
                       const right = /planner|checker|arbiter|supervisor/.test(item.stage);
-                      return <div key={item.id} className={`future-message-row ${right ? "future-message-row-right" : "future-message-row-left"} future-live-message`}>
+                      return <div key={item.id} className={`future-message-row ${right ? "is-right is-supervisor" : "is-left"} future-live-message`}>
                         {!right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
-                        <div className={`future-message-bubble ${right ? "future-message-bubble-right future-message-bubble-supervisor" : "future-message-bubble-left"}`}>
+                        <div className={`future-message-bubble ${right ? "bubble-right" : "bubble-left"}`}>
                           <div className="future-message-meta"><strong>{identity?.display_name ?? "Agent"}</strong><span>{item.stage.replaceAll("_", " ")} · Live</span></div>
                           <p>{item.content}</p>
                         </div>
