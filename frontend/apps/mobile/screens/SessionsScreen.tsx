@@ -606,7 +606,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       const initialPrompt = chatTitle.trim();
       setChatTitle("");
       setQuickChatOpen(false);
-      setActiveTab("chats");
+      
       setChats(current => [chat, ...current]);
       setActiveChat(chat.id);
       setMobileChatOpen(true);
@@ -1062,7 +1062,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         </ScrollView>
 
         {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="Session workspace menu">
-          <Pressable style={styles.mobileMenuItem} onPress={() => { setActiveTab("chats"); setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Chats</Text></Pressable>
+          <Pressable style={styles.mobileMenuItem} onPress={() => { setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Chats</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setAvailableAgentsOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Add agents</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: futureTheme.color.errorText }]}>Sign out</Text></Pressable>
@@ -1078,7 +1078,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <ActionButton label="Cancel" onPress={() => { setQuickChatOpen(false); setChatTitle(""); }} secondary />
               </View>
             </View> : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Create a new session" onPress={() => { setActiveTab("chats"); setMobileChatOpen(false); setQuickChatOpen(value => !value); }} style={styles.homeFab}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Create a new session" onPress={() => { setMobileChatOpen(false); setQuickChatOpen(value => !value); }} style={styles.homeFab}>
               <Text style={styles.homeFabText}>{quickChatOpen ? "×" : "+"}</Text>
             </Pressable>
           </>
