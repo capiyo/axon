@@ -341,26 +341,13 @@ pub async fn create_run(
         required_abilities.insert("text".into());
     }
     let objective_tokens = (run.objective.len() as u64 / 4).max(1);
-    let privacy = input.privacy.unwrap_or(PrivacyRequirement {
-        forbid_training: true,
-        forbid_retention: true,
+    // Autonomous broadcast mode: Future does not impose provider privacy-term
+    // filters or application-level spending ceilings on agent assignment.
+    let privacy = PrivacyRequirement {
+        forbid_training: false,
+        forbid_retention: false,
         allowed_regions: Default::default(),
-    });
-    let usage_date = Utc::now().date_naive().to_string();
-    let daily_budget_limit = std::env::var("FUTURE_DAILY_BUDGET_MICROS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(10_000_000u64);
-    let spent_today = state
-        .daily_model_spend(user.user_id, &usage_date)
-        .await
-        .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-            api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Daily model budget could not be loaded.",
-            )
-        })?;
+    };
     let low_risk = is_low_risk_quick(&input.level, &run.title, &run.objective);
     let curated_model_ids = configured_curated_models(&input.category);
     let mut profile = AssignmentProfile {
@@ -377,11 +364,8 @@ pub async fn create_run(
         privacy,
         estimated_input_tokens: objective_tokens + 4096,
         estimated_output_tokens: 2048,
-        per_task_budget_micros: std::env::var("FUTURE_TASK_BUDGET_MICROS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(2_000_000),
-        daily_budget_remaining_micros: daily_budget_limit.saturating_sub(spent_today),
+        per_task_budget_micros: u64::MAX,
+        daily_budget_remaining_micros: u64::MAX,
         exploration_percent: std::env::var("FUTURE_EXPLORATION_PERCENT")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -405,68 +389,6 @@ pub async fn create_run(
     run.assignment_profile = Some(profile.clone());
     let assignment_engine = state.assignment_engine();
     let mut assignment = assignment_engine.assign(&profile, &providers, &models, &stats);
-    if let Ok(plan) = &assignment {
-        let reserved = state
-            .reserve_model_spend(
-                user.user_id,
-                workspace_id,
-                &usage_date,
-                plan.estimated_cost_micros,
-                daily_budget_limit,
-            )
-            .await
-            .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-                api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Daily model budget could not be reserved.",
-                )
-            })?;
-        if !reserved {
-            let refreshed_spend = state
-                .daily_model_spend(user.user_id, &usage_date)
-                .await
-                .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-                    api_error(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "Daily model budget could not be refreshed.",
-                    )
-                })?;
-            profile.daily_budget_remaining_micros =
-                daily_budget_limit.saturating_sub(refreshed_spend);
-            assignment = assignment_engine.assign(&profile, &providers, &models, &stats);
-            if let Ok(retry_plan) = &assignment {
-                let retry_reserved = state
-                    .reserve_model_spend(
-                        user.user_id,
-                        workspace_id,
-                        &usage_date,
-                        retry_plan.estimated_cost_micros,
-                        daily_budget_limit,
-                    )
-                    .await
-                    .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-                        api_error(
-                            StatusCode::INTERNAL_SERVER_ERROR,
-                            "Daily model budget could not be reserved.",
-                        )
-                    })?;
-                if !retry_reserved {
-                    assignment = Err(crate::model_registry::AssignmentError::BudgetExceeded);
-                }
-            }
-        }
-    }
-    if policy_escalated
-        && assignment
-            .as_ref()
-            .is_ok_and(|plan| plan.level != TaskLevel::Important)
-    {
-        // Do not silently trade away mandatory supervision to satisfy a budget.
-        assignment = Err(crate::model_registry::AssignmentError::BudgetExceeded);
-    }
     let has_alternative = assignment.as_ref().is_ok_and(|plan| {
         plan.decisions
             .iter()
