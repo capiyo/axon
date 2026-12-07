@@ -345,7 +345,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     initialData: () => chatDetail?.messages,
   });
   const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
-  const [chatSending, setChatSending] = useState(false);
+  const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
+  const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
     ["collecting_checklists", "discussing", "ready_for_workers", "workers_running", "awaiting_checks", "awaiting_reviews", "repair_required"].includes(run.status)
   );
@@ -362,6 +363,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   };
   const [chatTitle, setChatTitle] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
+  const [expandedMessages, setExpandedMessages] = useState<Record<string, boolean>>({});
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryType, setMemoryType] = useState<ProjectMemoryEntry["type"]>("note");
   const [editingMemoryId, setEditingMemoryId] = useState("");
@@ -759,7 +761,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       id: `optimistic-${Date.now()}`, chat_id: activeChat, role: "user", content: prompt,
       created_at: new Date().toISOString(), answered_by: null, index_status: "pending",
     };
-    setChatSending(true);
+    setSendingChats(current => ({ ...current, [activeChat]: true }));
     queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => [...(current ?? chatMessages), optimistic]);
     queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: [...current.messages, optimistic] } : current);
     void perform(async () => {
@@ -781,7 +783,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: current.messages.filter(message => message.id !== optimistic.id) } : current);
         throw cause;
       }
-    }).finally(() => setChatSending(false));
+    }).finally(() => setSendingChats(current => { const next = { ...current }; delete next[activeChat]; return next; }));
   }
 
   function toggleChatLike(chatId: string) {
@@ -1145,21 +1147,24 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     : undefined;
                   const assistantMessage = message.role !== "user";
                   const author = message.author ?? null;
+                  const supervisor = /supervisor|planner|orchestrator/i.test(author?.role ?? "");
+                  const rightAligned = message.role === "user" || supervisor;
                   const agentLabel = author?.display_name ?? respondingAgent?.display_name ?? "Future";
                   const avatarUri = author?.avatar_url ?? respondingAgent?.avatar_url ?? null;
                   const avatarIdentity = author?.agent_id ?? respondingAgent?.id ?? message.answered_by ?? agentLabel;
                   const avatarSource = avatarUri ? { uri: avatarUri } : null;
                   return (
-                    <View key={message.id} style={[styles.chatMessageRow, message.role === "user" && styles.chatUserRow]}>
-                      {assistantMessage ? (
-                        avatarSource
-                          ? <Image source={avatarSource} style={styles.agentMessageAvatar} resizeMode="cover" />
-                          : <AgentAvatar identity={avatarIdentity} size={34} />
-                      ) : null}
-                      <View style={[styles.messageBubbleMobile, message.role === "user" && styles.userMessageBubble, assistantMessage && styles.agentMessageBubble]}>
-                        {assistantMessage ? <Text style={styles.messageSenderMobile}>{author ? `${agentLabel} · ${author.role}` : agentLabel}</Text> : null}
-                        <Text style={styles.messageTextMobile}>{message.content}</Text>
-                        <Text style={styles.messageTime}>{new Date(message.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
+                    <View key={message.id} style={[styles.chatMessageRow, rightAligned && styles.chatUserRow]}>
+                      {!rightAligned ? (avatarSource
+                        ? <Image source={avatarSource} style={styles.agentMessageAvatar} resizeMode="cover" />
+                        : <AgentAvatar identity={avatarIdentity} size={34} />) : null}
+                      <View style={[styles.messageBubbleMobile, rightAligned && styles.userMessageBubble, !rightAligned && styles.agentMessageBubble, supervisor && { backgroundColor: futureTheme.color.surfaceRaised }]}>
+                        <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : author ? `${agentLabel} · ${author.role}` : agentLabel}</Text>
+                        <Text style={styles.messageTextMobile} numberOfLines={expandedMessages[message.id] ? undefined : 5}>{message.content}</Text>
+                        <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 14 }}>
+                          {message.content.split("\n").length > 5 || message.content.length > 420 ? <Pressable onPress={() => setExpandedMessages(current => ({ ...current, [message.id]: !current[message.id] }))}><Text style={{ color: futureTheme.color.link, fontSize: 10, fontWeight: "700" }}>{expandedMessages[message.id] ? "Show less" : "Expand"}</Text></Pressable> : null}
+                          <Text style={styles.messageTime}>{new Date(message.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
+                        </View>
                       </View>
                     </View>
                   );
@@ -1168,7 +1173,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               </View>
               <View style={styles.chatComposerDock}>
                 <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message Future…" style={[styles.input, styles.multiline]} multiline />
-                <ActionButton label={busy ? "Sending…" : "Send"} onPress={sendChatMessage} disabled={!messageDraft.trim() || busy} />
+                <ActionButton label={busy ? "Sending…" : "Send"} onPress={sendChatMessage} disabled={!messageDraft.trim() || chatSending} />
               </View>
             </>
           ) : (
@@ -1393,9 +1398,9 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   agentMessageAvatar: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.surfaceRaised },
   agentMessageAvatarFallback: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
   agentMessageAvatarText: { color: futureTheme.color.primaryText, fontSize: 12, fontWeight: "800" },
-  messageBubbleMobile: { maxWidth: "88%", paddingVertical: 2, paddingHorizontal: 0, borderRadius: 0, backgroundColor: "transparent", marginBottom: 0, gap: 6, flexShrink: 1 },
+  messageBubbleMobile: { maxWidth: "88%", paddingVertical: 11, paddingHorizontal: 13, borderRadius: 17, backgroundColor: futureTheme.color.surfaceRaised, marginBottom: 0, gap: 6, flexShrink: 1 },
   agentMessageBubble: { flex: 1 },
-  userMessageBubble: { maxWidth: "88%", padding: 12, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
+  userMessageBubble: { maxWidth: "88%", padding: 12, borderRadius: 18, borderBottomRightRadius: 5, backgroundColor: futureTheme.color.primary + "22" },
   messageSenderMobile: { color: futureTheme.color.link, fontSize: 11, fontWeight: "700" },
   messageTextMobile: { color: futureTheme.color.text, fontSize: 14, lineHeight: 22 },
   messageTime: { color: futureTheme.color.textSubtle, fontSize: 9, marginTop: 2 },
