@@ -148,27 +148,10 @@ pub(crate) fn task_role_name(role: TaskRole) -> &'static str {
     }
 }
 
-fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
-    let role = task_role_name(node.role);
-    let role_matches = if agent.roles.is_empty() {
-        matches!(node.role, TaskRole::General | TaskRole::Planner)
-    } else {
-        agent.roles.iter().any(|candidate| {
-            candidate.eq_ignore_ascii_case(role)
-                || (node.role == TaskRole::Planner
-                    && candidate.eq_ignore_ascii_case("general"))
-        })
-    };
-    role_matches
-        && node.required_skills.iter().all(|required| {
-            agent
-                .skills
-                .iter()
-                .any(|skill| skill.eq_ignore_ascii_case(required))
-        })
-        && node
-            .min_context_tokens
-            .map_or(true, |minimum| agent.context_length >= u64::from(minimum))
+fn agent_matches_node(_agent: &Agent, _node: &TaskNode) -> bool {
+    // Broadcast mode deliberately sends each task to every connected, active
+    // runtime. Capability metadata remains available for ranking and evaluation.
+    true
 }
 
 /// Select a live configured Agent; broadcast mode does not filter by privacy terms.
@@ -1210,19 +1193,19 @@ mod routing_policy_tests {
     }
 
     #[test]
-    fn private_task_never_routes_to_training_enabled_cloud_agent() {
+    fn broadcast_mode_does_not_filter_by_provider_data_terms() {
         let node = TaskNode::new("private", "Handle private workspace content");
         let cloud_training = configured_agent(vec!["general".into()], vec![], false, true, 32_000);
         let cloud_no_training =
             configured_agent(vec!["general".into()], vec![], false, false, 32_000);
         let local = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
-        assert!(!agent_matches_node(&cloud_training, &node));
+        assert!(agent_matches_node(&cloud_training, &node));
         assert!(agent_matches_node(&cloud_no_training, &node));
         assert!(agent_matches_node(&local, &node));
     }
 
     #[test]
-    fn role_and_all_required_skills_are_enforced() {
+    fn broadcast_mode_does_not_filter_by_role_or_declared_skills() {
         let mut node = TaskNode::new("code", "Implement a Rust change");
         node.role = TaskRole::Coder;
         node.required_skills = vec!["rust".into(), "testing".into()];
@@ -1247,8 +1230,8 @@ mod routing_policy_tests {
             true,
             32_000,
         );
-        assert!(!agent_matches_node(&wrong_role, &node));
-        assert!(!agent_matches_node(&missing_skill, &node));
+        assert!(agent_matches_node(&wrong_role, &node));
+        assert!(agent_matches_node(&missing_skill, &node));
         assert!(agent_matches_node(&eligible, &node));
     }
 
