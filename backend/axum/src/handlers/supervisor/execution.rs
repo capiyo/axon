@@ -738,6 +738,35 @@ async fn execute_discussion_stage(
             return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "No eligible runtime is currently available for supervisory review."));
         }
         supervisors.truncate(crate::supervisor::REQUIRED_SUPERVISOR_COUNT);
+        let available_supervisor_models = {
+            let agents = state.agents.read().await;
+            let runtimes = state.provider_runtimes.read().await;
+            agents.values()
+                .filter(|agent| agent.workspace_id == run.workspace_id
+                    && agent.status == "active"
+                    && agent.canary_passed
+                    && runtimes.contains_key(&agent.id))
+                .filter_map(|agent| agent.registry_model_id)
+                .filter(|model_id| models.get(model_id).is_some_and(|model| {
+                    model.status != crate::model_registry::RegistryStatus::Disabled
+                        && !model.flagged_for_review
+                        && providers.get(&model.provider_id).is_some_and(|provider| provider.status == "active")
+                }))
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let mut used_supervisor_models = std::collections::BTreeSet::new();
+        for decision in &mut supervisors {
+            if (!available_supervisor_models.contains(&decision.chosen_model_id)
+                || used_supervisor_models.contains(&decision.chosen_model_id))
+                && let Some(alternate) = available_supervisor_models.iter()
+                    .find(|model_id| !used_supervisor_models.contains(model_id))
+                    .copied()
+            {
+                decision.chosen_model_id = alternate;
+                decision.reason = "Automatically rebound to an active canary-passed workspace reviewer runtime.".into();
+            }
+            used_supervisor_models.insert(decision.chosen_model_id);
+        }
         let distinct_models = supervisors.iter()
             .map(|decision| decision.chosen_model_id)
             .collect::<std::collections::BTreeSet<_>>();
