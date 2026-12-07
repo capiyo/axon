@@ -72,4 +72,16 @@ pub trait AiProvider: Send + Sync {
     fn model_id(&self) -> &str;
 
     async fn generate(&self, request: AiRequest) -> Result<AiResponse, AiProviderError>;
+
+    /// Generate a response while forwarding transient text deltas to the caller.
+    /// Providers without native streaming retain compatibility and emit one final chunk.
+    async fn generate_stream(
+        &self,
+        request: AiRequest,
+        deltas: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<AiResponse, AiProviderError> {
+        let response = self.generate(request).await?;
+        let _ = deltas.send(response.content.clone()).await;
+        Ok(response)
+    }
 }
