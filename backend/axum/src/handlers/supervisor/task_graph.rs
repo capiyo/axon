@@ -158,7 +158,10 @@ pub(crate) async fn generate_planner_nodes(
                     }
                     crate::agent_runtime::ProviderError::Timeout => ("timeout", true),
                     crate::agent_runtime::ProviderError::ServerError => ("server_error", true),
-                    crate::agent_runtime::ProviderError::Unauthorized => ("unauthorized", false),
+                    crate::agent_runtime::ProviderError::Unauthorized => {
+                        crate::provider_pool::cooldown_provider(state, &agent.external_provider_id, 900).await;
+                        ("unauthorized", true)
+                    },
                     crate::agent_runtime::ProviderError::ContextTooLong => ("context_too_long", false),
                     crate::agent_runtime::ProviderError::Malformed => ("malformed", false),
                     crate::agent_runtime::ProviderError::Other(_) => ("other", false),
