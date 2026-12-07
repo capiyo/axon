@@ -1240,13 +1240,6 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   notificationItemMobile: { padding: 12, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, gap: 5 },
   notificationReadMobile: { opacity: 0.65 },
   notificationTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
-  exploreCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: futureTheme.color.surface, marginBottom: 12, gap: 12 },
-  exploreCardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
-  exploreAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  exploreAvatarText: { color: futureTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
-  exploreStatus: { color: futureTheme.color.link, fontSize: 9, fontWeight: "700" },
-  exploreDescription: { color: futureTheme.color.text, fontSize: 12, lineHeight: 19 },
-  exploreMeta: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   chatListHeading: { marginBottom: 18, gap: 3 },
   chatListCaption: { color: futureTheme.color.textMuted, fontSize: 11 },
 
@@ -1280,21 +1273,6 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   newChatInput: { flex: 1, marginBottom: 0 },
   chatComposerDock: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16, borderTopWidth: 1, borderTopColor: futureTheme.color.border, backgroundColor: futureTheme.color.canvas },
 
-  exploreSortRow: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginBottom: 12 },
-  exploreSortChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
-  exploreActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 15, marginTop: 9 },
-  exploreActionText: { color: futureTheme.color.link, fontSize: 10, fontWeight: "700" },
-  exploreDiscussionMobile: { borderTopWidth: 1, borderTopColor: futureTheme.color.border, paddingTop: 12, marginTop: 4, gap: 12 },
-  exploreModerationMobile: { padding: 11, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, gap: 9 },
-  exploreModerationItemMobile: { gap: 5, paddingVertical: 8, borderTopWidth: 1, borderTopColor: futureTheme.color.border },
-  exploreReportForm: { padding: 10, borderRadius: 12, backgroundColor: futureTheme.color.surfaceRaised, gap: 8 },
-  exploreCommentMobile: { flexDirection: "row", alignItems: "flex-start", gap: 9 },
-  exploreCommentAvatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  exploreCommentAuthor: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
-  exploreCommentBody: { color: futureTheme.color.text, fontSize: 11, lineHeight: 17, marginTop: 4 },
-  exploreReplyMobile: { marginTop: 10, marginLeft: 10, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: futureTheme.color.selected },
-  exploreCommentInputRow: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 8 },
-  exploreCommentInput: { flex: 1, marginBottom: 0 },
 }); }
 
 
