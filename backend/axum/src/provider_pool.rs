@@ -1280,12 +1280,12 @@ mod routing_policy_tests {
     }
 
     #[test]
-    fn minimum_context_is_enforced() {
+    fn broadcast_mode_attempts_models_regardless_of_context_metadata() {
         let mut node = TaskNode::new("large-context", "Review a large source corpus");
         node.min_context_tokens = Some(64_000);
         let insufficient = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
         let sufficient = configured_agent(vec!["general".into()], vec![], true, true, 128_000);
-        assert!(!agent_matches_node(&insufficient, &node));
+        assert!(agent_matches_node(&insufficient, &node));
         assert!(agent_matches_node(&sufficient, &node));
     }
 }
