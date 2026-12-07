@@ -2622,6 +2622,11 @@ async fn execute_assigned_run(
         return Ok(run);
     }
 
+    if run.status == SupervisorRunStatus::RepairRequired {
+        run.start_repair().map_err(supervisor_error)?;
+        run = persist_run(state, &user, run, "supervisor_run.automatic_repair_started").await?;
+    }
+
     let decision_entities = state
         .list_entities(EntityKind::AssignmentDecision, None)
         .await
