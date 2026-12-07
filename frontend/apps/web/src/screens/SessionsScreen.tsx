@@ -809,7 +809,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         <span className="chat-list-row-avatar"><AgentAvatar identity={chatAgents[0] ?? chat.id} size={42} /></span>
                         <span className="chat-list-row-copy">
                           <span className="chat-list-row-heading"><strong>{chat.title}</strong><time>{new Date(chat.updated_at).toLocaleDateString()}</time></span>
-                          <span className="chat-list-row-agents">{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved <span>·</span> {chatMessages.length && activeChat === chat.id ? chatMessages.length : "Conversation"} messages</span>
+                          <span className="chat-list-row-agents">{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved <span>·</span> collaborative session</span>
                           <small className="chat-list-row-preview">{chat.last_message?.content ?? "No messages yet — send a prompt to get started."}</small>
                           <span className="chat-list-row-progress"><span className={isRunning ? "chat-list-row-progress-fill running" : "chat-list-row-progress-fill"} /></span>
                           <span className="chat-list-row-status"><i className={isRunning ? "is-running" : ""} />{cardStatus}</span>
