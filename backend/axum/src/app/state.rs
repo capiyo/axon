@@ -1215,4 +1215,20 @@ mod supervisor_run_lock_tests {
         assert!(Arc::ptr_eq(&first, &same));
         assert!(!Arc::ptr_eq(&first, &second));
     }
+
+    #[test]
+    fn intake_reservations_enforce_the_concurrent_run_limit_per_user() {
+        let state = AppState::default();
+        let user = Uuid::new_v4();
+        let other_user = Uuid::new_v4();
+
+        for _ in 0..5 {
+            assert!(state.try_reserve_intake_slot(user, 0, 5));
+        }
+        assert!(!state.try_reserve_intake_slot(user, 0, 5));
+        assert!(state.try_reserve_intake_slot(other_user, 0, 5));
+
+        state.release_intake_slot(user);
+        assert!(state.try_reserve_intake_slot(user, 0, 5));
+    }
 }
