@@ -129,11 +129,14 @@ impl AppState {
 
     pub fn release_intake_slot(&self, user_id: Uuid) {
         if let Ok(mut reservations) = self.intake_reservations.lock() {
-            if let Some(count) = reservations.get_mut(&user_id) {
+            let remove = if let Some(count) = reservations.get_mut(&user_id) {
                 *count = count.saturating_sub(1);
-                if *count == 0 {
-                    reservations.remove(&user_id);
-                }
+                *count == 0
+            } else {
+                false
+            };
+            if remove {
+                reservations.remove(&user_id);
             }
         }
     }
