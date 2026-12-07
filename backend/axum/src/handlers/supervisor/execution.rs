@@ -2925,46 +2925,32 @@ async fn execute_assigned_run(
     }
 
     if run.status == SupervisorRunStatus::CollectingChecklists {
-        for decision in decisions
-            .iter()
-            .filter(|item| item.role == AssignmentRole::ChecklistWriter)
-        {
+        for decision in decisions.iter().filter(|item| item.role == AssignmentRole::ChecklistWriter) {
             let writer_id = decision.id.to_string();
             if run.checklist_proposals.iter().any(|proposal| proposal.writer_id == writer_id) {
                 continue;
             }
-            let model = models.get(&decision.chosen_model_id)
-                .ok_or_else(|| {
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "An assigned model is no longer in the registry.",
-                    )
-                })?;
-            let provider = providers.get(&model.provider_id)
-                .ok_or_else(|| {
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "An assigned provider is no longer in the registry.",
-                    )
-                })?;
-            if model.status == crate::model_registry::RegistryStatus::Disabled
-            || provider.status != "active"
-        {
-                return Err(api_error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "An assigned model or provider is no longer available.",
-                ));
+            let Some(model) = models.get(&decision.chosen_model_id) else {
+                run.assignment_notice = Some("The checklist writer registry record is unavailable; Future will use its deterministic acceptance checklist.".into());
+                continue;
+            };
+            let Some(provider) = providers.get(&model.provider_id) else {
+                run.assignment_notice = Some("The checklist writer provider is unavailable; Future will use its deterministic acceptance checklist.".into());
+                continue;
+            };
+            if model.status == crate::model_registry::RegistryStatus::Disabled || provider.status != "active" {
+                run.assignment_notice = Some("The checklist writer runtime is unavailable; Future will use its deterministic acceptance checklist.".into());
+                continue;
             }
             let (system, mut objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
             objective.push_str(&prior_work_context);
-            let runtime = AgentRuntime::from_registry(provider, model)
-                .map_err(|cause| {
-            tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-                    api_error(
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        "An assigned provider is not configured on the server.",
-                    )
-                })?;
+            let runtime = match AgentRuntime::from_registry(provider, model) {
+                Ok(runtime) => runtime,
+                Err(_) => {
+                    run.assignment_notice = Some("The checklist writer runtime could not initialize; Future will use its deterministic acceptance checklist.".into());
+                    continue;
+                }
+            };
             let response_execution = match execute_structured_with_retry(
                 state,
                 &runtime,
@@ -2978,16 +2964,16 @@ async fn execute_assigned_run(
             ).await {
                 Ok(response) => response,
                 Err(error) => {
-                    persist_run(state, &user, run, "supervisor_run.checklist_provider_failed").await?;
-                    return Err(error);
+                    run.assignment_notice = Some(format!("Checklist provider failed; deterministic acceptance fallback used ({error})."));
+                    run = persist_run(state, &user, run, "supervisor_run.checklist_provider_failed_retryable").await?;
+                    continue;
                 }
             };
-            let response = response_execution.content;
             let proposal = ChecklistProposal {
                 writer_id,
                 items: vec![ChecklistItem {
                     key: "deliverable".into(),
-                    summary: truncate(&response, 2_000),
+                    summary: truncate(&response_execution.content, 2_000),
                     acceptance_criteria: vec![
                         "The deliverable addresses the stated objective.".into(),
                         "Assumptions, limitations and evidence are stated.".into(),
@@ -2997,6 +2983,29 @@ async fn execute_assigned_run(
             };
             run.submit_checklist(proposal).map_err(supervisor_error)?;
             run = persist_run(state, &user, run, "supervisor_run.checklist_executed").await?;
+        }
+
+        if run.checklist_proposals.is_empty() {
+            // A checklist writer is helpful, but not a prerequisite for the
+            // mandatory planner. Preserve a concrete acceptance contract even
+            // when every assigned writer runtime is unavailable.
+            run.submit_checklist(ChecklistProposal {
+                writer_id: "future-autonomous-fallback".into(),
+                items: vec![ChecklistItem {
+                    key: "deliverable".into(),
+                    summary: truncate(&run.objective, 2_000),
+                    acceptance_criteria: vec![
+                        "The deliverable directly addresses the original user objective.".into(),
+                        "The work is supported by persisted artifacts and evidence.".into(),
+                        "Limitations and unresolved failures are explicitly reported.".into(),
+                    ],
+                    required: true,
+                }],
+            }).map_err(supervisor_error)?;
+            run.assignment_notice = Some(
+                "Future created a deterministic acceptance checklist because no checklist-writer runtime completed successfully.".into()
+            );
+            run = persist_run(state, &user, run, "supervisor_run.checklist_fallback_created").await?;
         }
     }
 
