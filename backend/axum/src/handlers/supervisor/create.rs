@@ -82,7 +82,7 @@ pub(crate) async fn discover_models_for_task(
                 regions: item.regions,
                 version: item.version,
                 last_seen_at: now,
-                notes: "Discovered during task intake. Candidate requires evaluation and explicit approval before assignment.".into(),
+                notes: "Discovered during task intake. Eligible after the provider runtime passes live canary validation.".into(),
                 curated_rank: Default::default(),
                 healthy: false,
                 flagged_for_review: false,
@@ -504,7 +504,7 @@ pub async fn create_run(
         Err(error) => {
             run.assignment_level = None;
             let mut notice = format!(
-                "No AI assignment was made: {error}. Future will pause safely if no approved planner or supervisor is available; you do not need to add or assign agents."
+                "Initial role hints could not be populated ({error}); Future will continue with runtime-based autonomous discovery and assignment."
             );
             if let Some(action_notice) = action_notice {
                 notice.push(' ');
@@ -556,7 +556,7 @@ pub async fn create_run(
         }
         let session_message = if run.assignment_decisions.is_empty() {
             let notice = run.assignment_notice.clone().unwrap_or_else(|| {
-                "Future could not assign an approved and healthy agent team to this request. The run is saved for manual work.".into()
+                "Future is discovering available runtimes and will continue automatically when an eligible provider is available.".into()
             });
             format!("Future saved your request and is starting geometry-first processing. {notice}")
         } else {
@@ -588,11 +588,10 @@ pub async fn create_run(
             }
         }
     }
-    if source_message_id.is_some() || !run.assignment_decisions.is_empty() {
-        // A meaningful Session prompt always enters the durable pipeline, even
-        // when the assignment engine cannot yet find a qualified team. Geometry
-        // and planning still run; the supervisor gate then records a blocked
-        // review state rather than silently leaving the prompt unprocessed.
+    if !run.objective.trim().is_empty() {
+        // Every meaningful request enters the durable autonomous pipeline. Initial
+        // assignment hints are advisory; runtime discovery and retry/recovery
+        // determine actual eligibility.
         tokio::spawn(drive_run_autonomously(
             state.clone(),
             user.clone(),
