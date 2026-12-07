@@ -812,6 +812,22 @@ mod independent_checker_tests {
     }
 
     #[test]
+    fn candidate_model_without_curated_list_can_fill_all_roles() {
+        let (mut profile, providers, mut models) = fixture();
+        models.truncate(1);
+        models[0].status = RegistryStatus::Candidate;
+        models[0].healthy = false;
+        profile.curated_model_ids.clear();
+        profile.minimum_history_runs = 0;
+
+        let plan = assign_models(&profile, &providers, &models, &[])
+            .expect("a live candidate must not require approval or a curated list");
+        assert_eq!(plan.decisions.len(), 4);
+        assert!(plan.diversity_degraded);
+        assert!(plan.decisions.iter().all(|decision| decision.chosen_model_id == models[0].id));
+    }
+
+    #[test]
     fn independent_checker_fails_when_only_participant_models_are_eligible() {
         let (profile, providers, mut models) = fixture();
         models.pop();
