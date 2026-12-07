@@ -853,7 +853,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </form>
                   </>}
                 </div></div>
-              </div>
             </section></SessionPanel>
 
             <section className="panel qoin-memory-panel">
