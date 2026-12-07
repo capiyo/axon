@@ -1749,14 +1749,58 @@ fn contract_item_keys(contract: &crate::supervisor::Contract) -> std::collection
 async fn execute_specialist_workers(
     state: &AppState,
     user: &AuthenticatedUser,
-    mut run: SupervisorRun,
-    _providers: &BTreeMap<Uuid, ModelProvider>,
-    _models: &BTreeMap<Uuid, ModelRecord>,
+    run: SupervisorRun,
+    providers: &BTreeMap<Uuid, ModelProvider>,
+    models: &BTreeMap<Uuid, ModelRecord>,
     prior_work_context: &str,
 ) -> ApiResult<SupervisorRun> {
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Persistent task graph storage is unavailable.")
     })?;
+    let run_id = run.id;
+    let owner_id = Uuid::new_v4();
+    let lease_duration = std::time::Duration::from_secs(120);
+    let fencing_token = store.claim_run_lease(run_id, owner_id, lease_duration).await
+        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "The specialist execution lease could not be claimed."))?
+        .ok_or_else(|| api_error(StatusCode::CONFLICT, "Another worker currently owns the specialist execution lease."))?;
+
+    let heartbeat_store = std::sync::Arc::clone(store);
+    let heartbeat = tokio::spawn(async move {
+        loop {
+            tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await;
+            match heartbeat_store.renew_run_lease(run_id, owner_id, fencing_token, lease_duration).await {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(error) => {
+                    tracing::error!(%error, %run_id, "specialist execution lease heartbeat failed");
+                    break;
+                }
+            }
+        }
+    });
+
+    let result = execute_specialist_workers_fenced_v2(
+        state, user, run, providers, models, prior_work_context, store.as_ref(), owner_id, fencing_token,
+    ).await;
+    heartbeat.abort();
+    let _ = heartbeat.await;
+    if let Err(error) = store.release_run_lease(run_id, owner_id, fencing_token).await {
+        tracing::warn!(%error, %run_id, "specialist execution lease release failed");
+    }
+    result
+}
+
+async fn execute_specialist_workers_fenced_v2(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    mut run: SupervisorRun,
+    _providers: &BTreeMap<Uuid, ModelProvider>,
+    _models: &BTreeMap<Uuid, ModelRecord>,
+    prior_work_context: &str,
+    store: &crate::task_graph_store::MongoTaskGraphStore,
+    owner_id: Uuid,
+    fencing_token: u64,
+) -> ApiResult<SupervisorRun> {
     let contract = run.contract.clone().ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "Specialist execution is blocked until the shared contract is installed.")
     })?;
@@ -1820,19 +1864,22 @@ async fn execute_specialist_workers(
             run.repair_feedback.join("\n"),
         );
     }
-    store.save(&graph).await.map_err(|cause| {
+    let saved = store.save_fenced(&graph, owner_id, fencing_token).await.map_err(|cause| {
         tracing::error!(error = %cause, run_id = %run.id, "enriched specialist task graph could not be saved");
         api_error(StatusCode::INTERNAL_SERVER_ERROR, "The enriched specialist task graph could not be saved.")
     })?;
+    if !saved {
+        return Err(api_error(StatusCode::CONFLICT, "The specialist task graph lease was lost before dispatch."));
+    }
 
     // The shared durable executor schedules dependency-ready nodes concurrently,
     // broadcasts each node to every canary-passed connected runtime, persists
     // every provider output, and independently verifies each candidate.
     let executor = std::sync::Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone()));
-    let graph = store.execute_ready(
+    let graph = store.execute_ready_with_lease(
         run.id,
-        user.user_id,
-        std::time::Duration::from_secs(120),
+        owner_id,
+        fencing_token,
         4,
         executor,
     ).await.map_err(|cause| {
