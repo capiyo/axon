@@ -111,10 +111,28 @@ async fn generate_planner_nodes(
                     .or_else(|_| serde_json::from_str::<Vec<crate::task_graph::PlannerTaskNode>>(&result.content));
                 match parsed {
                     Ok(nodes) => {
-                        // Keep the first valid graph as the deterministic baseline while
-                        // still collecting a response from every other connected agent.
-                        if selected_plan.is_none() {
-                            selected_plan = Some(nodes);
+                        // JSON alone is not a usable plan. Validate UUIDs, stable keys,
+                        // dependency references, cycles and policy fields before allowing
+                        // this provider's response to become the selected graph.
+                        let graph_is_valid = crate::task_graph::TaskGraph::from_planner(
+                            run.id,
+                            nodes.clone(),
+                        ).is_ok();
+                        if graph_is_valid {
+                            // Keep the first structurally valid graph as the deterministic
+                            // baseline while still collecting every connected runtime.
+                            if selected_plan.is_none() {
+                                selected_plan = Some(nodes);
+                            }
+                        } else {
+                            state.record_provider_attempt(
+                                run.id, planner_node.id, agent_id, &agent.external_provider_id,
+                                &agent.model_id, attempt, "planner_invalid_graph",
+                                Some("task_graph_validation_failed"), Some(result.latency_ms)
+                            ).await.map_err(|_| api_error(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                "Planner graph validation failure could not be recorded.",
+                            ))?;
                         }
                     }
                     Err(_) => {
