@@ -18,7 +18,7 @@ pub struct IntakeLimits {
 
 impl Default for IntakeLimits {
     fn default() -> Self {
-        Self { max_active_runs: 2, max_runs_per_hour: 12, max_runs_per_day: 60 }
+        Self { max_active_runs: 5, max_runs_per_hour: 12, max_runs_per_day: 60 }
     }
 }
 
@@ -165,7 +165,7 @@ mod tests {
     fn notices_explain_the_limit_and_allow_has_none() {
         let limits = IntakeLimits::default();
         assert!(IntakeDecision::Allow.notice(&limits).is_none());
-        assert!(IntakeDecision::TooManyActive.notice(&limits).unwrap().contains('2'));
+        assert!(IntakeDecision::TooManyActive.notice(&limits).unwrap().contains('5'));
         assert!(IntakeDecision::HourlyLimit.notice(&limits).unwrap().contains("12"));
         assert!(IntakeDecision::DailyLimit.notice(&limits).unwrap().contains("60"));
     }
@@ -179,7 +179,7 @@ mod tests {
         std::env::remove_var("FUTURE_INTAKE_MAX_ACTIVE_RUNS");
         std::env::remove_var("FUTURE_INTAKE_MAX_RUNS_PER_HOUR");
         std::env::remove_var("FUTURE_INTAKE_MAX_RUNS_PER_DAY");
-        assert_eq!(limits.max_active_runs, 2);
+        assert_eq!(limits.max_active_runs, 5);
         assert_eq!(limits.max_runs_per_hour, 12);
         assert_eq!(limits.max_runs_per_day, 250);
     }
