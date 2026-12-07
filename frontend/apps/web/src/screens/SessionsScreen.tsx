@@ -801,11 +801,21 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     <button disabled={!chatTitle.trim() || busy}>Create chat</button>
                   </form>
                   <div className="chat-list">
-                    {chats.map(chat => <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }}>
-                      <span className="chat-list-row-avatar">{chat.title.slice(0,1).toUpperCase()}</span>
-                      <span className="chat-list-row-copy"><strong>{chat.title}</strong><small>{chat.last_message?.content ?? "No messages yet"}</small></span>
-                      <time>{new Date(chat.updated_at).toLocaleDateString()}</time>
-                    </button>)}
+                    {chats.map(chat => {
+                      const chatAgents = chat.involved_agents ?? [];
+                      const isRunning = activeChat === chat.id && Boolean(activeSupervisorRun || chatSending);
+                      const cardStatus = isRunning ? progressLabel || "Future is working" : chat.last_message ? "Ready to continue" : "New conversation";
+                      return <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }}>
+                        <span className="chat-list-row-avatar"><AgentAvatar identity={chatAgents[0] ?? chat.id} size={42} /></span>
+                        <span className="chat-list-row-copy">
+                          <span className="chat-list-row-heading"><strong>{chat.title}</strong><time>{new Date(chat.updated_at).toLocaleDateString()}</time></span>
+                          <span className="chat-list-row-agents">{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved <span>·</span> {chatMessages.length && activeChat === chat.id ? chatMessages.length : "Conversation"} messages</span>
+                          <small className="chat-list-row-preview">{chat.last_message?.content ?? "No messages yet — send a prompt to get started."}</small>
+                          <span className="chat-list-row-progress"><span className={isRunning ? "chat-list-row-progress-fill running" : "chat-list-row-progress-fill"} /></span>
+                          <span className="chat-list-row-status"><i className={isRunning ? "is-running" : ""} />{cardStatus}</span>
+                        </span>
+                      </button>;
+                    })}
                     {chats.length === 0 && <div className="chat-list-empty"><span className="chat-empty-mark">＋</span><strong>No chats yet</strong><p>Create a chat topic. Open it to enter its session and work with Future and its agents.</p></div>}
                   </div>
                 </aside>
