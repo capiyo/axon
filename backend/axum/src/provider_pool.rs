@@ -5,7 +5,7 @@ use crate::{
     model::{Agent, ConnectionMode},
     model_registry::{ModelProvider, ModelRecord, RegistryStatus},
     storage::{EntityKind, StoredEntity},
-    task_graph::{TaskNode, TaskPrivacy, TaskRole},
+    task_graph::{TaskNode, TaskRole},
     AppState,
 };
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -182,7 +182,6 @@ pub async fn select_provider_agent_excluding(
     let cooldowns = state.provider_cooldowns.read().await.clone();
     let provider_counts = state.provider_selection_counts.read().await.clone();
     let now = Utc::now();
-    let usage_date = now.date_naive().to_string();
     let estimated_tokens = (node.objective.chars().count() as u64 / 4)
         .saturating_add(1024)
         .max(1);
