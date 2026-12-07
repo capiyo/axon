@@ -247,7 +247,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             }
             if (message.kind === "chat.agent.message" && message.workspace_id === workspaceId && message.chat_id) {
               const payload = message.payload ?? {};
-              const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
+              const key = ["chat-live-deltas", user.uid, message.chat_id];
               queryClient.setQueryData<LiveAgentDelta[]>(key, current => (current ?? []).filter(item =>
                 !(item.run_id === String(payload.run_id ?? "") && item.model_id === String(payload.model_id ?? "") && (payload.node_id == null || item.node_id === String(payload.node_id)))
               ));
