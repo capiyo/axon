@@ -85,7 +85,7 @@ pub async fn resume_pending_task_graphs(state: AppState) {
             // which uses registry-assigned specialist models and the installed
             // shared contract. Never let the legacy provider-pool executor
             // bypass that contract gate after a process restart.
-            let (registry_supervisor_runs, workspace_by_run) = {
+            let (registry_supervisor_runs, execution_context_by_run) = {
                 let runs = state.supervisor_runs.read().await;
                 (
                     runs.values()
@@ -93,7 +93,7 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                         .map(|run| run.id)
                         .collect::<std::collections::BTreeSet<_>>(),
                     runs.values()
-                        .map(|run| (run.id, run.workspace_id))
+                        .map(|run| (run.id, (run.workspace_id, run.created_by)))
                         .collect::<std::collections::BTreeMap<_, _>>(),
                 )
             };
@@ -101,7 +101,7 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                 if registry_supervisor_runs.contains(&graph.run_id) {
                     continue;
                 }
-                let Some(workspace_id) = workspace_by_run.get(&graph.run_id).copied() else {
+                let Some((workspace_id, user_id)) = execution_context_by_run.get(&graph.run_id).copied() else {
                     tracing::warn!(run_id = %graph.run_id, "legacy task graph has no persisted owning workspace; refusing cross-workspace provider execution");
                     continue;
                 };
@@ -110,7 +110,7 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                 let run_id = graph.run_id;
                 tokio::spawn(async move {
                     let executor = std::sync::Arc::new(
-                        crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), workspace_id),
+                        crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), workspace_id, user_id),
                     );
                     match store.execute_ready(
                         run_id,
