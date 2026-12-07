@@ -42,6 +42,7 @@ pub mod memory_system;
 pub mod memory_vector_provider;
 pub mod model_discovery;
 pub mod model_qualification;
+pub mod intake_guard;
 pub mod model_registry;
 pub mod models;
 pub mod mongo_backend;

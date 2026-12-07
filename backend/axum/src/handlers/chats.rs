@@ -614,7 +614,34 @@ pub async fn append_message(
     // Every human message is an autonomous-workflow trigger. Keep the chat
     // write response fast while handing the persisted message to the existing
     // supervisor intake path; that path persists the run and starts execution.
-    if message.role == "user" && !is_trivial_message(&message.content) {
+    let intake_limits = crate::intake_guard::IntakeLimits::from_env();
+    let intake_decision = if message.role == "user" && !is_trivial_message(&message.content) {
+        let runs = state.supervisor_runs.read().await;
+        crate::intake_guard::evaluate_intake(runs.values(), user.user_id, chrono::Utc::now(), &intake_limits)
+    } else {
+        crate::intake_guard::IntakeDecision::Allow
+    };
+    if let (Some(notice), Some(chat_store)) = (intake_decision.notice(&intake_limits), state.chat_memory.as_ref()) {
+        let author = crate::chat_memory::MessageAuthor {
+            agent_id: "future".to_owned(),
+            display_name: "Future".to_owned(),
+            avatar_url: None,
+            role: "system".to_owned(),
+            stage: format!("intake_limit_{}", message.id),
+            node_id: None,
+            run_id: message.id.to_string(),
+        };
+        if let Err(error) = chat_store
+            .append_agent_message(workspace_id, chat_id, user.user_id, author, notice)
+            .await
+        {
+            tracing::warn!(%error, chat_id = %chat_id, "intake limit notice could not be stored");
+        }
+    }
+    if message.role == "user"
+        && !is_trivial_message(&message.content)
+        && intake_decision == crate::intake_guard::IntakeDecision::Allow
+    {
         let supervisor_state = state.clone();
         let supervisor_user = (*user).clone();
         let objective = message.content.clone();

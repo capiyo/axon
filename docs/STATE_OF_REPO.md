@@ -204,3 +204,9 @@ The earlier 2026-12-01 snapshot above is historical and is superseded for the ba
 - **TESTED (unit):** ability normalization and bounds; coverage counts only approved, healthy, unflagged models with the capability. `cargo test --lib`: 227 passed, 0 failed.
 - **WRITTEN, NOT RUN AGAINST MONGODB:** `PUT /api/v1/admin/models/:model_id/abilities` (audited with previous and new lists and a required note) and `GET /api/v1/admin/specialist-coverage`. See `docs/SPECIALIST_ABILITIES.md`.
 - **STILL BLOCKING:** abilities are an operator attestation, not a measured result; no specialist-specific evaluation exists.
+
+## Slice 7 — 2026-12-06 (blocker 6: cost guard on autonomous intake)
+
+- **TESTED (unit):** `intake_guard` decisions and environment fallback. `cargo test --lib`: 231 passed, 0 failed.
+- **WRITTEN, NOT RUN AGAINST MONGODB:** chat intake now checks per-account limits before starting a run: at most 2 active runs, 12 runs per hour and 60 per day by default, from persisted run records. Override with `FUTURE_INTAKE_MAX_ACTIVE_RUNS`, `FUTURE_INTAKE_MAX_RUNS_PER_HOUR`, `FUTURE_INTAKE_MAX_RUNS_PER_DAY` (1 to 10000; invalid values keep the defaults). A held-back message is still saved, and Future posts a plain notice in the session.
+- **LIMIT:** counts are per process memory of loaded runs; with more than one backend instance each instance would count only runs it loaded.
