@@ -2516,7 +2516,7 @@ async fn execute_independent_deliverable_check(
     {
         return fail_closed_without_checker(state, user, run, "The independent checker is no longer eligible.").await;
     }
-    if run.checker_model_id.is_none() {
+    if run.checker_model_id != Some(checker_id) {
         run.checker_model_id = Some(checker_id);
         run = persist_run(state, user, run, "supervisor_run.independent_checker_assigned").await?;
     }
