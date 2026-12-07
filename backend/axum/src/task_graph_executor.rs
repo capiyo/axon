@@ -279,39 +279,7 @@ impl ProviderTaskNodeExecutor {
                     };
                 continue;
             };
-            let reserved = self
-                .state
-                .reserve_provider_daily_quota(
-                    verifier.id,
-                    &usage_date,
-                    verifier.rate_limit_per_day,
-                    verifier.token_limit_per_day,
-                    estimated_tokens,
-                )
-                .await
-                .map_err(|_| "verifier daily quota could not be reserved".to_owned())?;
-            if !reserved {
-                saw_rate_limit_or_quota = true;
-                self.persist_attempt(
-                    run_id,
-                    node,
-                    &verifier,
-                    attempt_record,
-                    "quota_exhausted",
-                    Some("daily_quota"),
-                    None,
-                )
-                .await?;
-                current_verifier =
-                    match select_provider_agent_excluding(&self.state, &verifier_node, &excluded)
-                        .await
-                    {
-                        Ok(id) => id,
-                        Err(_) => break,
-                    };
-                continue;
-            }
-
+            // Future-side daily spend/token ceilings are disabled in broadcast mode.
             let provider_slot = self
                 .acquire_provider_slot(&verifier.external_provider_id)
                 .await?;
@@ -711,35 +679,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                 continue;
             };
 
-            let reserved = self
-                .state
-                .reserve_provider_daily_quota(
-                    agent.id,
-                    &usage_date,
-                    agent.rate_limit_per_day,
-                    agent.token_limit_per_day,
-                    estimated_tokens,
-                )
-                .await
-                .map_err(|_| "provider daily quota could not be reserved".to_owned())?;
-            if !reserved {
-                saw_rate_limit_or_quota = true;
-                self.persist_attempt(
-                    run_id,
-                    &node,
-                    &agent,
-                    attempt_record,
-                    "quota_exhausted",
-                    Some("daily_quota"),
-                    None,
-                )
-                .await?;
-                next_agent = select_provider_agent_excluding(&self.state, &node, &excluded)
-                    .await
-                    .ok();
-                continue;
-            }
-
+            // Future-side daily spend/token ceilings are disabled in broadcast mode.
             let provider_slot = self
                 .acquire_provider_slot(&agent.external_provider_id)
                 .await?;
