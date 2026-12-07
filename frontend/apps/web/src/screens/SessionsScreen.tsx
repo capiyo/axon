@@ -1022,19 +1022,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <aside className="rail profile-sidebar">
         <div className="profile-identity">
           <div className="profile-avatar">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0, 1).toUpperCase()}</div>
-          <div className="profile-identity-copy"><strong>{profile.displayName || profile.email || "Future user"}</strong><small>{selected?.name ?? "Personal workspace"}</small></div>
-          <span className="profile-presence" title="Signed in" />
+          <div className="profile-identity-copy"><strong>{profile.displayName || "Future user"}</strong><small>{profile.email || "Personal account"}</small></div>
         </div>
-        <div className="profile-section"><span className="profile-section-label">WORKSPACE OVERVIEW</span><div className="profile-stat-grid">
-          <div><strong>{agents.length}</strong><small>Agents</small></div><div><strong>{chats.length}</strong><small>Chats</small></div>
-          <div><strong>{tasks.filter(task => task.status === "in_progress").length}</strong><small>Running</small></div><div><strong>{tasks.filter(task => task.status === "completed").length}</strong><small>Completed</small></div>
-          <div><strong>{tasks.filter(task => task.status === "offered" || task.status === "acknowledged").length}</strong><small>Queued</small></div><div><strong>{artifacts.length}</strong><small>Artifacts</small></div>
-        </div></div>
-        <div className="profile-section"><span className="profile-section-label">MEMORY & CONTEXT</span><div className="profile-metric"><span>Selected session approved memory entries</span><strong>{(chatDetail?.memory.filter(entry => entry.status === "approved").length ?? 0)}</strong></div><div className="profile-metric"><span>Selected session resume brief</span><strong>{(chatDetail?.resume_brief ? 1 : 0)}</strong></div><div className="profile-metric"><span>Session turns across active sessions</span><strong>{chats.reduce((total, chat) => total + chat.message_count, 0)}</strong></div></div>
-        <div className="profile-section"><span className="profile-section-label">EXECUTION & HEALTH</span><div className="profile-metric"><span>Awaiting review</span><strong>{tasks.filter(task => task.status === "review_required" || task.status === "submitted").length}</strong></div><div className="profile-metric"><span>Rejected / cancelled</span><strong>{tasks.filter(task => task.status === "rejected" || task.status === "cancelled").length}</strong></div><div className="profile-metric"><span>API status</span><strong>{health?.status === "ok" ? "Connected" : "Unavailable"}</strong></div><div className="profile-metric"><span>Storage</span><strong>{health?.storage === "persistent" ? "Persistent" : health?.storage ?? "Unknown"}</strong></div></div>
-        <div className="profile-section"><span className="profile-section-label">WORKSPACE RESOURCES</span><div className="profile-metric"><span>Captured artifacts</span><strong>{artifacts.length}</strong></div><div className="profile-metric"><span>Total tasks</span><strong>{tasks.length}</strong></div><div className="profile-metric"><span>Active sessions</span><strong>{chats.length} active</strong></div></div>
-        <div className="profile-section profile-activity"><span className="profile-section-label">RECENT WORK</span>{tasks.slice().sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).slice(0,4).map(task => <div className="profile-activity-row" key={task.id}><span className={`activity-dot activity-${task.status}`} /><div><strong>{task.title}</strong><small>{task.status.replaceAll("_"," ")} · {new Date(task.updated_at).toLocaleDateString()}</small></div></div>)}{tasks.length === 0 && <p className="profile-empty">Task activity will appear here as work is assigned.</p>}</div>
-        <div className="profile-bottom"><span>FUTURE WORKSPACE</span><small>Private · Google authenticated</small></div>
+        <button type="button" className="profile-sidebar-action" onClick={() => setProfileOpen(true)}>Profile & settings</button>
+        <button type="button" className="profile-sidebar-action signout" onClick={onSignOut}>Sign out</button>
       </aside>
       <section className="content">
         <header className="topbar">
