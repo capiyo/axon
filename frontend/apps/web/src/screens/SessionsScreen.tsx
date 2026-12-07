@@ -1090,7 +1090,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           </>
         ) : (
           <>
-            <div className="desktop-home-tabs"><HomeScreen activeTab={activeView} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveView(tab); setMobileConversationOpen(false); }} /></div>
+            <div className="mobile-floating-home-nav"><HomeScreen activeTab={activeView} unreadCount={chats.reduce((total, chat) => total + chat.unread_count, 0)} onTabChange={tab => { setActiveView(tab); setMobileConversationOpen(false); }} /></div>
             {activeView === "chats" ? <SessionPanel><section className="panel chat-panel">
               <div className="panel-heading"><div><span className="kicker">04 · CONVERSATIONS</span><h3>Chats</h3></div><span className="count">{chats.length} CHATS</span></div>
               <div className={mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}>
