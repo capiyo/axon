@@ -617,7 +617,26 @@ pub async fn append_message(
     let intake_limits = crate::intake_guard::IntakeLimits::from_env();
     let intake_decision = if message.role == "user" && !is_trivial_message(&message.content) {
         let runs = state.supervisor_runs.read().await;
-        crate::intake_guard::evaluate_intake(runs.values(), user.user_id, chrono::Utc::now(), &intake_limits)
+        let decision = crate::intake_guard::evaluate_intake(
+            runs.values(), user.user_id, chrono::Utc::now(), &intake_limits,
+        );
+        if decision != crate::intake_guard::IntakeDecision::Allow {
+            decision
+        } else {
+            let active_runs = runs.values().filter(|run| {
+                run.created_by == user.user_id && !matches!(
+                    run.status,
+                    crate::supervisor::SupervisorRunStatus::Accepted
+                        | crate::supervisor::SupervisorRunStatus::Failed
+                        | crate::supervisor::SupervisorRunStatus::NeedsHuman
+                )
+            }).count();
+            if state.try_reserve_intake_slot(user.user_id, active_runs, intake_limits.max_active_runs) {
+                crate::intake_guard::IntakeDecision::Allow
+            } else {
+                crate::intake_guard::IntakeDecision::TooManyActive
+            }
+        }
     } else {
         crate::intake_guard::IntakeDecision::Allow
     };
@@ -659,6 +678,7 @@ pub async fn append_message(
         } else {
             title
         };
+        let reservation_user_id = supervisor_user.user_id;
         tokio::spawn(async move {
             let request = crate::handlers::supervisor::CreateSupervisorRun {
                 title,
@@ -671,14 +691,14 @@ pub async fn append_message(
                 source_chat_id: Some(chat_id),
                 source_message_id: Some(message_id),
             };
-            if let Err((status, _)) = crate::handlers::supervisor::create_run(
-                State(supervisor_state),
+            let create_result = crate::handlers::supervisor::create_run(
+                State(supervisor_state.clone()),
                 Extension(Arc::new(supervisor_user)),
                 Path(workspace_id),
                 Json(request),
-            )
-            .await
-            {
+            ).await;
+            supervisor_state.release_intake_slot(reservation_user_id);
+            if let Err((status, _)) = create_result {
                 tracing::error!(
                     %status,
                     %workspace_id,
