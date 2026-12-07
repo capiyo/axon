@@ -2468,22 +2468,37 @@ async fn execute_independent_deliverable_check(
         StoredEntity::ModelStat(item) => Some(item),
         _ => None,
     }).collect::<Vec<_>>();
+    let failed_checker_ids = run.provider_failures.iter()
+        .filter(|failure| failure.stage == crate::supervisor::ProviderCallStage::Checker)
+        .map(|failure| failure.model_id)
+        .collect::<std::collections::BTreeSet<_>>();
     let checker_id = match run.checker_model_id {
-        Some(id) if id != planner_id && !worker_ids.contains(&id) => id,
+        Some(id) if id != planner_id && !worker_ids.contains(&id) && !failed_checker_ids.contains(&id) => id,
+        Some(id) if id != planner_id && !worker_ids.contains(&id) => {
+            match crate::model_registry::assign_independent_checker_excluding(
+                &profile, &provider_values, &model_values, &stats, planner_id, &worker_ids, &failed_checker_ids,
+            ) {
+                Ok(next) => next,
+                Err(_) => return fail_closed_without_checker(
+                    state, user, run,
+                    "No unfailed independent checker runtime is currently available; verification remains retryable.",
+                ).await,
+            }
+        }
         Some(_) => {
             return fail_closed_without_checker(
                 state, user, run,
                 "The persisted checker is not independent from the planner and reviewed workers.",
             ).await;
         }
-        None => match crate::model_registry::assign_independent_checker(
-            &profile, &provider_values, &model_values, &stats, planner_id, &worker_ids,
+        None => match crate::model_registry::assign_independent_checker_excluding(
+            &profile, &provider_values, &model_values, &stats, planner_id, &worker_ids, &failed_checker_ids,
         ) {
             Ok(id) => id,
             Err(_) => {
                 return fail_closed_without_checker(
                     state, user, run,
-                    "No eligible independent checker exists. The checker must use a different model from the planner and every reviewed worker.",
+                    "No eligible independent checker exists. Verification remains retryable until a separate model becomes available.",
                 ).await;
             }
         },
@@ -2507,9 +2522,22 @@ async fn execute_independent_deliverable_check(
     }
     let runtime = match AgentRuntime::from_registry(provider, model) {
         Ok(runtime) => runtime,
-        Err(_) => return fail_closed_without_checker(
-            state, user, run, "The independent checker runtime is unavailable.",
-        ).await,
+        Err(_) => {
+            run.record_provider_failure(crate::supervisor::ProviderCallFailure {
+                stage: crate::supervisor::ProviderCallStage::Checker,
+                model_id: checker_id,
+                node_id: None,
+                attempts: 1,
+                failure_kind: crate::supervisor::ProviderFailureKind::RuntimeUnavailable,
+                retryable: true,
+                failed_at: chrono::Utc::now(),
+            });
+            run.checker_model_id = None;
+            run = persist_run(state, user, run, "supervisor_run.checker_runtime_unavailable").await?;
+            return fail_closed_without_checker(
+                state, user, run, "The independent checker runtime is unavailable; Future will select another reviewer.",
+            ).await;
+        }
     };
     let contract = run.contract.as_ref().ok_or_else(|| {
         api_error(StatusCode::CONFLICT, "Independent verification requires the installed shared contract.")
@@ -2604,7 +2632,8 @@ async fn execute_independent_deliverable_check(
     ).await {
         Ok(result) => result,
         Err(error) => {
-            persist_run(state, user, run, "supervisor_run.checker_provider_failed").await?;
+            run.checker_model_id = None;
+            run = persist_run(state, user, run, "supervisor_run.checker_provider_failed").await?;
             return Err(error);
         }
     };
