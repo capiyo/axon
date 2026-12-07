@@ -33,41 +33,40 @@ import type {
 const API_BASE_URL = (import.meta.env.VITE_FUTURE_API_URL ?? "").replace(/\/$/, "");
 
 
-async function verifyFirebaseToken(token: string): Promise<void> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}/api/v1/auth/session`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` }
-    });
-  } catch (cause) {
-    throw normalizeClientError(cause, "Unable to verify your Google session with the Future API.");
-  }
-  if (!response.ok) throw await apiErrorFromResponse(response, "Google sign-in could not be verified by Future.");
-}
-
 const api = async <T,>(path: string, init?: RequestInit): Promise<T> => {
+  const currentUser = auth?.currentUser;
   let token: string | undefined;
   try {
-    token = await auth?.currentUser?.getIdToken();
+    token = await currentUser?.getIdToken();
   } catch (cause) {
     const error = normalizeClientError(cause, "Could not refresh your Google sign-in token.");
     reportClientError("Refresh Google authentication token", error);
     throw error;
   }
+
+  const send = async (bearerToken?: string): Promise<Response> => fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {}), ...init?.headers }
+  });
+
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init?.headers }
-    });
+    response = await send(token);
+    if (response.status === 401 && currentUser && auth?.currentUser === currentUser) {
+      // Firebase ID tokens are short-lived. Refresh once before ending a valid session.
+      token = await currentUser.getIdToken(true);
+      response = await send(token);
+    }
   } catch (cause) {
     const error = normalizeClientError(cause, `Unable to reach the Future API for ${path}.`);
     reportClientError(`API request ${path}`, error);
     throw error;
   }
+
   if (!response.ok) {
-    if (response.status === 401 && token) window.dispatchEvent(new Event("future:auth-expired"));
+    if (response.status === 401 && token && auth?.currentUser === currentUser) {
+      window.dispatchEvent(new Event("future:auth-expired"));
+    }
     const error = await apiErrorFromResponse(response, `Future API request failed for ${path}.`);
     reportClientError(`API request ${path}`, error);
     throw error;
@@ -1326,25 +1325,15 @@ function AuthGate() {
         await clearPrivateCache(queryClient, webQueryPersister);
       }
       previousUserId.current = current.uid;
-      try {
-        const token = await current.getIdToken();
-        await verifyFirebaseToken(token);
-        if (!active) return;
-        setUser({
-          uid: current.uid,
-          displayName: current.displayName,
-          email: current.email,
-          photoURL: current.photoURL
-        });
-        setAuthError("");
-      } catch (cause) {
-        if (active) {
-          await firebaseSignOut(firebaseAuth);
-          setAuthError(cause instanceof Error ? cause.message : "Firebase session verification failed.");
-        }
-      } finally {
-        if (active) setReady(true);
-      }
+      if (!active) return;
+      setUser({
+        uid: current.uid,
+        displayName: current.displayName,
+        email: current.email,
+        photoURL: current.photoURL
+      });
+      setAuthError("");
+      setReady(true);
     });
     return () => {
       active = false;
@@ -1362,8 +1351,6 @@ function AuthGate() {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       const result = await signInWithPopup(firebaseAuth, provider);
-      const token = await result.user.getIdToken(true);
-      await verifyFirebaseToken(token);
       setUser({
         uid: result.user.uid,
         displayName: result.user.displayName,
