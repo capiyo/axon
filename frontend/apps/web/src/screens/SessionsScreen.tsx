@@ -12,6 +12,7 @@ import ExploreScreen from "./ExploreScreen";
 import ProfileModal from "../modals/ProfileModal";
 import SessionCard from "../views/SessionCard";
 import AgentAvatar from "../views/AgentAvatar";
+import ChatMessageBubble from "../views/ChatMessageBubble";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 import { auth } from "../firebase";
 import { getRegisteredBrowserPushToken, registerForBrowserPush } from "../firebase-messaging";
@@ -283,7 +284,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     initialData: () => chatDetail?.messages,
   });
   const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
-  const [chatSending, setChatSending] = useState(false);
+  const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
+  const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
     ["collecting_checklists", "discussing", "ready_for_workers", "workers_running", "awaiting_checks", "awaiting_reviews", "repair_required"].includes(run.status)
   );
@@ -705,7 +707,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       id: `optimistic-${Date.now()}`, chat_id: activeChat, role: "user", content: prompt,
       created_at: new Date().toISOString(), answered_by: null, index_status: "pending",
     };
-    setChatSending(true);
+    setSendingChats(current => ({ ...current, [activeChat]: true }));
     queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => [...(current ?? chatMessages), optimistic]);
     queryClient.setQueryData<ChatDetail>(queryKeys.chat(user.uid, selected.id, activeChat), current => current ? { ...current, messages: [...current.messages, optimistic] } : current);
     try {
@@ -732,7 +734,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         setChats(chatItems);
       });
     } finally {
-      setChatSending(false);
+      setSendingChats(current => { const next = { ...current }; delete next[activeChat]; return next; });
     }
   }
 
@@ -1083,8 +1085,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         {run.decision ? <p><strong>{run.decision.outcome.replaceAll("_", " ")}</strong>{run.decision.reasons.length ? " · " + run.decision.reasons.join(" · ") : ""}</p> : null}
                       </article>)}
                     </details> : null}
-                    <div className="chat-messages">{(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status" aria-live="polite"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</small></div>{(chatDetail?.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={28} />)}</div> : null}{chatMessages.map(message => <article className={`chat-message message-${message.role}`} key={message.id}><div className="chat-message-heading">{message.author ? <><AgentAvatar identity={message.author.agent_id} size={34} /><strong>{message.author.display_name}</strong><span className="chat-author-role">{message.author.role}</span></> : <strong>{message.role === "user" ? "You" : message.role === "assistant" ? "Future assistant" : "System"}</strong>}<small>{message.answered_by && !message.author ? ` · ${message.answered_by} · ` : " · "}{new Date(message.created_at).toLocaleString()}</small></div><p>{message.content}</p><small className={`chat-index-status index-${message.index_status ?? "pending"}`}>{message.index_status === "indexed" ? "Memory indexed" : message.index_status === "failed" ? "Index retry pending" : "Indexing memory"}</small></article>)}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
-                    <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || busy}>Send prompt</button></form>
+                    <div className="chat-messages">{(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status" aria-live="polite"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</small></div>{(chatDetail?.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={28} />)}</div> : null}{chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
+                    <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || chatSending}>Send prompt</button></form>
                     <div className="memory-section">
                       <div className="panel-heading"><div><span className="kicker">PROJECT MEMORY</span><h3>Review proposed knowledge</h3></div></div>
                       <form className="memory-compose" onSubmit={proposeMemory}><select value={memoryType} onChange={event => setMemoryType(event.target.value as ProjectMemoryEntry["type"])}><option value="decision">Decision</option><option value="fact">Fact</option><option value="constraint">Constraint</option><option value="open_task">Open task</option><option value="note">Note</option></select><input value={memoryDraft} onChange={event => setMemoryDraft(event.target.value)} placeholder="Capture a decision, fact, constraint or open task…" maxLength={4000} required /><button disabled={!memoryDraft.trim() || busy}>Propose memory</button></form>
