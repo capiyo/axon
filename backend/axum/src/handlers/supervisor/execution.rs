@@ -458,8 +458,54 @@ async fn execute_structured_with_retry(
             input: prompt.to_owned(),
             max_output_tokens: 8192,
         };
-        match runtime.generate(request).await {
+        let (delta_tx, mut delta_rx) = tokio::sync::mpsc::channel::<String>(32);
+        let state_for_stream = state.clone();
+        let stream_context = run.source_chat_id.map(|chat_id| {
+            let state = state_for_stream.clone();
+            (chat_id, state)
+        });
+        let stream_task = if let Some((chat_id, stream_state)) = stream_context {
+            let workspace_id = run.workspace_id;
+            let recipient_user_id = run.created_by;
+            let run_id = run.id;
+            let stage_name = match stage {
+                crate::supervisor::ProviderCallStage::Planner => "planner",
+                crate::supervisor::ProviderCallStage::Discussion => "discussion",
+                crate::supervisor::ProviderCallStage::Arbiter => "arbiter",
+                crate::supervisor::ProviderCallStage::Worker => "worker",
+                crate::supervisor::ProviderCallStage::Checker => "checker",
+            }.to_owned();
+            let agent_id = stream_state.agents.read().await.values()
+                .find(|agent| agent.registry_model_id == Some(model_id))
+                .map(|agent| agent.id)
+                .unwrap_or(model_id);
+            Some(tokio::spawn(async move {
+                while let Some(delta) = delta_rx.recv().await {
+                    stream_state.publish_realtime_ephemeral(
+                        crate::realtime::RealtimeEvent::new_for_user(
+                            workspace_id,
+                            Some(chat_id),
+                            recipient_user_id,
+                            "chat.agent.delta",
+                            serde_json::json!({
+                                "run_id": run_id,
+                                "agent_id": agent_id,
+                                "model_id": model_id,
+                                "stage": stage_name,
+                                "node_id": node_id,
+                                "delta": delta,
+                            }),
+                        ),
+                    ).await;
+                }
+            }))
+        } else {
+            drop(delta_rx);
+            None
+        };
+        match runtime.generate_stream(request, delta_tx).await {
             Ok(response) => {
+                if let Some(task) = stream_task { let _ = task.await; }
                 return Ok(crate::agent_runtime::AgentExecutionResult {
                     content: response.content,
                     input_tokens: response.usage.input_tokens,
@@ -470,6 +516,7 @@ async fn execute_structured_with_retry(
                 });
             }
             Err(error) => {
+                if let Some(task) = stream_task { let _ = task.await; }
                 let (failure_kind, retryable) = match error {
                     AiProviderError::Timeout => (crate::supervisor::ProviderFailureKind::Timeout, true),
                     AiProviderError::RateLimited { .. } => (crate::supervisor::ProviderFailureKind::RateLimited, true),
