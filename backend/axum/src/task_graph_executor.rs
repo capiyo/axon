@@ -588,7 +588,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                 .await
                 .get(&producer_id)
                 .cloned()
-                .filter(|agent| agent.workspace_id == run.workspace_id)
+                .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by))
                 .ok_or_else(|| "saved output producer is no longer registered in this workspace".to_owned())?;
             let passed = self
                 .verify_output(run_id, fencing_token, &node, &run, &producer, output.id)
@@ -626,7 +626,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         // Broadcast each graph node to every connected runtime, not merely the
         // first successful model or a small retry subset.
         let workspace_agents = self.state.agents.read().await.values()
-            .filter(|agent| agent.workspace_id == run.workspace_id && agent.status == "active" && (!agent.discovered || agent.canary_passed))
+            .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by) && agent.status == "active" && (!agent.discovered || agent.canary_passed))
             .map(|agent| agent.id).collect::<HashSet<_>>();
         let runtime_ids = self.state.provider_runtimes.read().await.keys().copied().collect::<HashSet<_>>();
         let max_provider_attempts = workspace_agents.intersection(&runtime_ids).count()
