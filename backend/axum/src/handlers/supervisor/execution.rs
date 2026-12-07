@@ -703,10 +703,31 @@ async fn execute_discussion_stage(
             }
         }
         if supervisors.len() == 1 {
+            let primary_model_id = supervisors[0].chosen_model_id;
+            let alternate_model_id = {
+                let agents = state.agents.read().await;
+                let runtimes = state.provider_runtimes.read().await;
+                agents.values()
+                    .filter(|agent| agent.status == "active" && agent.canary_passed && runtimes.contains_key(&agent.id))
+                    .filter_map(|agent| agent.registry_model_id)
+                    .find(|model_id| {
+                        *model_id != primary_model_id
+                            && models.get(model_id).is_some_and(|model| {
+                                model.status != crate::model_registry::RegistryStatus::Disabled
+                                    && !model.flagged_for_review
+                                    && providers.get(&model.provider_id).is_some_and(|provider| provider.status == "active")
+                            })
+                    })
+            };
             let mut fallback = supervisors[0].clone();
             fallback.id = uuid::Uuid::from_u128(run.id.as_u128() ^ 0x46555455524553555045525649533032);
             fallback.slot = 1;
-            fallback.reason = "Second-pass reviewer fallback: reuse the only eligible model with a separate review identity.".into();
+            if let Some(model_id) = alternate_model_id {
+                fallback.chosen_model_id = model_id;
+                fallback.reason = "Second-pass reviewer fallback: selected another canary-passed connected model.".into();
+            } else {
+                fallback.reason = "Second-pass reviewer fallback: reuse the only eligible model with a separate review identity.".into();
+            }
             supervisors.push(fallback);
         }
         if supervisors.is_empty() {
