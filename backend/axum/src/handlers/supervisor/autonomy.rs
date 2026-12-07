@@ -28,8 +28,8 @@ pub(super) fn deliverable_for_chat(summary: &str, artifact: &str) -> String {
 //   * `drive_run_autonomously`: bounded retries with backoff, patient about
 //     lease conflicts, and at most two chat notices per streak.
 //   * `run_supervisor_watchdog`: periodically re-drives stalled runs and
-//     assigns runs that were saved while no approved model was available.
-// Execution still runs only against approved, healthy models and budgets.
+//     assigns runs that were saved while no eligible runtime was available.
+// Execution uses available, validated provider runtimes; provider billing and technical limits still apply.
 
 static ACTIVE_DRIVERS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<Uuid>>> =
     std::sync::OnceLock::new();
@@ -441,29 +441,12 @@ async fn assign_waiting_run(state: &AppState, workspace_id: Uuid, run_id: Uuid) 
             .collect(),
         Err(_) => return false,
     };
-    let usage_date = Utc::now().date_naive().to_string();
-    let daily_budget_limit = autonomy_env_u64("FUTURE_DAILY_BUDGET_MICROS", 10_000_000);
-    let Ok(spent_today) = state.daily_model_spend(run.created_by, &usage_date).await else {
-        return false;
-    };
-    profile.daily_budget_remaining_micros = daily_budget_limit.saturating_sub(spent_today);
+    // Assignment recovery has no Future-imposed daily spend ceiling.
+    // Provider billing and provider-side limits remain authoritative.
+    profile.daily_budget_remaining_micros = u64::MAX;
     let Ok(plan) = state.assignment_engine().assign(&profile, &providers, &models, &stats) else {
         return false;
     };
-    if matches!(
-        state
-            .reserve_model_spend(
-                run.created_by,
-                workspace_id,
-                &usage_date,
-                plan.estimated_cost_micros,
-                daily_budget_limit,
-            )
-            .await,
-        Ok(false) | Err(_)
-    ) {
-        return false;
-    }
 
     run.assignment_level = Some(plan.level);
     run.planner_model_id = plan
@@ -514,7 +497,7 @@ async fn assign_waiting_run(state: &AppState, workspace_id: Uuid, run_id: Uuid) 
                 chat_id,
                 run.created_by,
                 run.id,
-                "An approved agent team is now available. Future has started coordinating this request automatically."
+                "An eligible agent runtime is now available. Future has resumed this request automatically."
                     .to_owned(),
             )
             .await
