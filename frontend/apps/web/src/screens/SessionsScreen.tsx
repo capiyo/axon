@@ -173,7 +173,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         const base = API_BASE_URL || window.location.origin;
         const wsBase = base.replace(/^http:/, "ws:").replace(/^https:/, "wss:");
         socket = new WebSocket(`${wsBase}/api/v1/workspaces/${workspaceId}/realtime?ticket=${encodeURIComponent(ticket.ticket)}`);
-        socket.onopen = () => { attempt = 0; void replayHistory(); };
+        socket.onopen = () => { attempt = 0; queryClient.removeQueries({ queryKey: ["chat-live-deltas", user.uid] }); void replayHistory(); };
         socket.onmessage = event => {
           try {
             const message = JSON.parse(String(event.data)) as {
@@ -205,7 +205,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               const payload = message.payload ?? {};
               const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
               queryClient.setQueryData<LiveAgentDelta[]>(key, current => (current ?? []).filter(item =>
-                !(item.run_id === String(payload.run_id ?? "") && item.model_id === String(payload.model_id ?? "") && item.stage === String(payload.stage ?? ""))
+                !(item.run_id === String(payload.run_id ?? "") && item.model_id === String(payload.model_id ?? "") && (payload.node_id == null || item.node_id === String(payload.node_id)))
               ));
             }
             if (typeof message.sequence === "number") {
