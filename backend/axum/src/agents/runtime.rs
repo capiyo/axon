@@ -386,6 +386,150 @@ impl AgentRuntime {
             .map_err(AgentRuntimeError::Provider)
     }
 
+
+    /// Consume the provider's server-sent event stream and forward only text deltas.
+    /// Tool-enabled requests use the established bounded tool loop and emit its final
+    /// answer as one chunk so streaming never silently disables configured tools.
+    async fn execute_streaming(
+        &self,
+        system_context: &str,
+        objective: &str,
+        idempotency_key: &str,
+        timeout: Duration,
+        max_output_tokens: u32,
+        deltas: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<AgentExecutionResult, ProviderError> {
+        if env::var("FUTURE_TOOL_WEB_SEARCH_API_KEY").ok().is_some_and(|key| !key.trim().is_empty()) {
+            let result = self.execute_with_tools(
+                system_context, objective, idempotency_key, timeout, max_output_tokens,
+            ).await?;
+            let _ = deltas.send(result.content.clone()).await;
+            return Ok(result);
+        }
+
+        let started = Instant::now();
+        let request = self.client.post(self.endpoint.clone()).timeout(timeout);
+        let response = if self.anthropic {
+            let request = request.header("anthropic-version", "2023-06-01");
+            let request = if let Some(api_key) = &self.api_key {
+                request.header("x-api-key", api_key)
+            } else { request };
+            request.header("idempotency-key", idempotency_key)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "text/event-stream")
+                .json(&json!({
+                    "model": self.model,
+                    "max_tokens": max_output_tokens.clamp(1, 8192),
+                    "system": system_context,
+                    "messages": [{"role":"user","content":objective}],
+                    "stream": true
+                }))
+                .send().await.map_err(|error| if error.is_timeout() {
+                    ProviderError::Timeout
+                } else { ProviderError::Other("stream request failed".into()) })?
+        } else {
+            let request = if let Some(api_key) = &self.api_key {
+                request.header(header::AUTHORIZATION, format!("Bearer {api_key}"))
+            } else { request };
+            request.header("idempotency-key", idempotency_key)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "text/event-stream")
+                .json(&json!({
+                    "model": self.model,
+                    "temperature": 0.2,
+                    "messages": [
+                        {"role":"system","content":system_context},
+                        {"role":"user","content":objective}
+                    ],
+                    "max_tokens": max_output_tokens.clamp(1, 8192),
+                    "stream": true
+                }))
+                .send().await.map_err(|error| if error.is_timeout() {
+                    ProviderError::Timeout
+                } else { ProviderError::Other("stream request failed".into()) })?
+        };
+
+        let headers = response.headers().clone();
+        let rate_limit = RateLimitHeaders {
+            limit: response_header(&headers, "x-ratelimit-limit")
+                .or_else(|| response_header(&headers, "x-ratelimit-limit-requests"))
+                .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-limit")),
+            remaining: response_header(&headers, "x-ratelimit-remaining")
+                .or_else(|| response_header(&headers, "x-ratelimit-remaining-requests"))
+                .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-remaining")),
+            reset: response_header(&headers, "x-ratelimit-reset")
+                .or_else(|| response_header(&headers, "x-ratelimit-reset-requests"))
+                .or_else(|| response_header(&headers, "anthropic-ratelimit-requests-reset")),
+            retry_after: response_header(&headers, "retry-after"),
+        };
+        if !response.status().is_success() {
+            return Err(provider_error_for_status(response.status(), &headers));
+        }
+
+        use futures_util::StreamExt;
+        let mut stream = response.bytes_stream();
+        let mut pending = Vec::<u8>::new();
+        let mut content = String::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|error| if error.is_timeout() {
+                ProviderError::Timeout
+            } else { ProviderError::Other("stream transport failed".into()) })?;
+            pending.extend_from_slice(&chunk);
+            while let Some(newline) = pending.iter().position(|byte| *byte == b'\n') {
+                let mut line = pending.drain(..=newline).collect::<Vec<_>>();
+                while matches!(line.last(), Some(b'\n' | b'\r')) { line.pop(); }
+                let line = String::from_utf8_lossy(&line);
+                let Some(data) = line.strip_prefix("data:").map(str::trim) else { continue; };
+                if data.is_empty() || data == "[DONE]" { continue; }
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(data) else { continue; };
+                let delta = if self.anthropic {
+                    if payload["type"] == "content_block_delta" {
+                        payload["delta"]["text"].as_str().unwrap_or_default()
+                    } else { "" }
+                } else {
+                    payload["choices"].as_array()
+                        .and_then(|choices| choices.first())
+                        .and_then(|choice| choice["delta"]["content"].as_str())
+                        .unwrap_or("")
+                };
+                if !delta.is_empty() {
+                    content.push_str(delta);
+                    let _ = deltas.send(delta.to_owned()).await;
+                }
+            }
+        }
+        if !pending.is_empty() {
+            let line = String::from_utf8_lossy(&pending);
+            if let Some(data) = line.strip_prefix("data:").map(str::trim) {
+                if let Ok(payload) = serde_json::from_str::<serde_json::Value>(data) {
+                    let delta = if self.anthropic {
+                        payload["delta"]["text"].as_str().unwrap_or("")
+                    } else {
+                        payload["choices"].as_array().and_then(|choices| choices.first())
+                            .and_then(|choice| choice["delta"]["content"].as_str()).unwrap_or("")
+                    };
+                    if !delta.is_empty() {
+                        content.push_str(delta);
+                        let _ = deltas.send(delta.to_owned()).await;
+                    }
+                }
+            }
+        }
+        if content.trim().is_empty() { return Err(ProviderError::Malformed); }
+        let input_tokens = ((system_context.chars().count() + objective.chars().count()) as u64 / 4).max(1);
+        let output_tokens = (content.chars().count() as u64 / 4).max(1);
+        Ok(AgentExecutionResult {
+            content,
+            input_tokens,
+            output_tokens,
+            tokens_estimated: true,
+            latency_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+            rate_limit: if rate_limit.limit.is_some() || rate_limit.remaining.is_some()
+                || rate_limit.reset.is_some() || rate_limit.retry_after.is_some()
+            { Some(rate_limit) } else { None },
+        })
+    }
+
     /// Execute a task and return structured usage, latency and rate-limit metadata.
     pub async fn execute_detailed(
         &self,
@@ -1070,6 +1214,51 @@ impl AiProvider for AgentRuntime {
     }
     fn model_id(&self) -> &str {
         self.model_name()
+    }
+
+
+    async fn generate_stream(
+        &self,
+        request: AiRequest,
+        deltas: tokio::sync::mpsc::Sender<String>,
+    ) -> Result<AiResponse, AiProviderError> {
+        if request.model_name != self.model_name()
+            || request.idempotency_key.trim().is_empty()
+            || request.system_prompt.trim().is_empty()
+            || request.input.trim().is_empty()
+            || request.max_output_tokens == 0
+        {
+            return Err(AiProviderError::Rejected("invalid or mismatched inference request".into()));
+        }
+        let result = self.execute_streaming(
+            &request.system_prompt,
+            &request.input,
+            &request.idempotency_key,
+            Duration::from_secs(90),
+            request.max_output_tokens,
+            deltas,
+        ).await.map_err(|error| match error {
+            ProviderError::Timeout => AiProviderError::Timeout,
+            ProviderError::RateLimited { retry_after } => AiProviderError::RateLimited {
+                retry_after_seconds: retry_after.map(|duration| duration.as_secs()),
+            },
+            ProviderError::Unauthorized => AiProviderError::Unauthorized,
+            ProviderError::ContextTooLong => AiProviderError::ContextTooLong,
+            ProviderError::ServerError | ProviderError::Other(_) => AiProviderError::Unavailable,
+            ProviderError::Malformed => AiProviderError::InvalidResponse,
+        })?;
+        Ok(AiResponse {
+            provider_id: self.provider.clone(),
+            model_id: self.model.clone(),
+            content: result.content,
+            usage: AiUsage {
+                input_tokens: result.input_tokens,
+                output_tokens: result.output_tokens,
+                estimated_cost_micros: None,
+            },
+            latency_ms: result.latency_ms,
+            tokens_estimated: result.tokens_estimated,
+        })
     }
 
     async fn generate(&self, request: AiRequest) -> Result<AiResponse, AiProviderError> {
