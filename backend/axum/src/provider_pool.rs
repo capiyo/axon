@@ -167,18 +167,26 @@ pub async fn select_provider_agent_excluding(
     select_provider_agent_excluding_with_scope(state, None, node, excluded_agents).await
 }
 
+pub fn agent_is_in_workspace_scope(agent: &Agent, workspace_id: Uuid, user_id: Uuid) -> bool {
+    agent.workspace_id == workspace_id
+        || (agent.workspace_id.is_nil()
+            && (agent.created_by_user_id.is_none()
+                || agent.created_by_user_id == Some(user_id)))
+}
+
 pub async fn select_provider_agent_excluding_for_workspace(
     state: &AppState,
     workspace_id: Uuid,
+    user_id: Uuid,
     node: &TaskNode,
     excluded_agents: &HashSet<Uuid>,
 ) -> Result<Uuid, String> {
-    select_provider_agent_excluding_with_scope(state, Some(workspace_id), node, excluded_agents).await
+    select_provider_agent_excluding_with_scope(state, Some((workspace_id, user_id)), node, excluded_agents).await
 }
 
 async fn select_provider_agent_excluding_with_scope(
     state: &AppState,
-    workspace_id: Option<Uuid>,
+    workspace_scope: Option<(Uuid, Uuid)>,
     node: &TaskNode,
     excluded_agents: &HashSet<Uuid>,
 ) -> Result<Uuid, String> {
@@ -188,7 +196,7 @@ async fn select_provider_agent_excluding_with_scope(
         .await
         .values()
         .filter(|agent| matches!(&agent.connection_mode, ConnectionMode::Configured))
-        .filter(|agent| workspace_id.is_none_or(|workspace_id| agent.workspace_id == workspace_id))
+        .filter(|agent| workspace_scope.is_none_or(|(workspace_id, user_id)| agent_is_in_workspace_scope(agent, workspace_id, user_id)))
         .cloned()
         .collect();
     let runtime_ids: HashSet<Uuid> = state
