@@ -1287,6 +1287,25 @@ mod routing_policy_tests {
     }
 
     #[test]
+    fn provider_scope_allows_same_workspace_and_authorized_global_agents_only() {
+        let workspace_id = Uuid::new_v4();
+        let other_workspace_id = Uuid::new_v4();
+        let owner_id = Uuid::new_v4();
+        let mut agent = configured_agent(vec![], vec![], true, false, 32_000);
+
+        assert!(agent_is_in_workspace_scope(&agent, workspace_id, owner_id));
+        agent.created_by_user_id = Some(Uuid::new_v4());
+        assert!(!agent_is_in_workspace_scope(&agent, workspace_id, owner_id));
+        agent.created_by_user_id = Some(owner_id);
+        assert!(agent_is_in_workspace_scope(&agent, workspace_id, owner_id));
+        agent.workspace_id = other_workspace_id;
+        assert!(!agent_is_in_workspace_scope(&agent, workspace_id, owner_id));
+        agent.workspace_id = workspace_id;
+        agent.created_by_user_id = Some(Uuid::new_v4());
+        assert!(agent_is_in_workspace_scope(&agent, workspace_id, owner_id));
+    }
+
+    #[test]
     fn broadcast_mode_attempts_models_regardless_of_context_metadata() {
         let mut node = TaskNode::new("large-context", "Review a large source corpus");
         node.min_context_tokens = Some(64_000);
