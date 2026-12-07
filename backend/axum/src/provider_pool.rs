@@ -568,7 +568,7 @@ async fn upsert_provider_agents(
                         regions: Default::default(),
                         version: None,
                         last_seen_at: now,
-                        notes: "Provider-catalog candidate; capabilities are unverified and require evaluation, canary and explicit approval.".into(),
+                        notes: "Discovered from the provider catalog; eligible for automatic live runtime validation and canary.".into(),
                         curated_rank: Default::default(),
                         healthy: false,
                         flagged_for_review: false,
