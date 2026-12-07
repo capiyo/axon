@@ -219,7 +219,7 @@ pub async fn create_task_graph(
     let background_state = state.clone();
     let owner_id = user.user_id;
     tokio::spawn(async move {
-        let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state.clone()));
+        let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state.clone(), workspace_id));
         match background_store.execute_ready(
             run_id,
             owner_id,
@@ -246,7 +246,7 @@ pub async fn execute_task_graph(
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Autonomous task graph execution is disabled.")
     })?;
-    let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone()));
+    let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), workspace_id));
     let graph = store.execute_ready(
         run_id,
         user.user_id,
