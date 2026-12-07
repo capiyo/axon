@@ -139,7 +139,12 @@ async fn generate_planner_nodes(
                     &agent.model_id, attempt, "failed", Some(kind), None
                 ).await.map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Planner attempt could not be recorded."))?;
                 if !retryable {
-                    return Err(api_error(StatusCode::BAD_GATEWAY, "Planner provider rejected or malformed the request."));
+                    tracing::warn!(
+                        run_id = %run.id,
+                        agent_id = %agent_id,
+                        error_kind = kind,
+                        "planner agent failed; continuing broadcast to remaining connected agents"
+                    );
                 }
             }
         }
