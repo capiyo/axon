@@ -29,7 +29,7 @@ pub(crate) async fn generate_planner_nodes(
     );
     let system = "You are Future's structured task planner. Produce valid JSON only. Never include credentials or provider configuration.";
     // Fan out the full task to every currently connected provider runtime.
-    let max_attempts = state.agents.read().await.values().filter(|agent| agent.workspace_id == run.workspace_id && agent.status == "active" && (!agent.discovered || agent.canary_passed)).count().clamp(1, u8::MAX as usize) as u8;
+    let max_attempts = state.agents.read().await.values().filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by) && agent.status == "active" && (!agent.discovered || agent.canary_passed)).count().clamp(1, u8::MAX as usize) as u8;
     let mut selected_plan: Option<Vec<crate::task_graph::PlannerTaskNode>> = None;
 
     for attempt in 1..=max_attempts {
