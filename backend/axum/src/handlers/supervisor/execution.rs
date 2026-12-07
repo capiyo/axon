@@ -459,7 +459,7 @@ async fn execute_structured_with_retry(
             max_output_tokens: 8192,
         };
         let (delta_tx, mut delta_rx) = tokio::sync::mpsc::channel::<String>(32);
-        let state_for_stream = state.clone();
+        let state_for_stream = (*state).clone();
         let stream_context = run.source_chat_id.map(|chat_id| {
             let state = state_for_stream.clone();
             (chat_id, state)
