@@ -1160,7 +1160,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         : <AgentAvatar identity={avatarIdentity} size={34} />) : null}
                       <View style={[styles.messageBubbleMobile, rightAligned && styles.userMessageBubble, !rightAligned && styles.agentMessageBubble, supervisor && { backgroundColor: futureTheme.color.surfaceRaised }]}>
                         <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : author ? `${agentLabel} · ${author.role}` : agentLabel}</Text>
-                        <Text style={styles.messageTextMobile} numberOfLines={expandedMessages[message.id] ? undefined : 5}>{message.content}</Text>
+                        <Text selectable style={styles.messageTextMobile} numberOfLines={expandedMessages[message.id] ? undefined : 5}>{message.content}</Text>
                         <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 14 }}>
                           {message.content.split("\n").length > 5 || message.content.length > 420 ? <Pressable onPress={() => setExpandedMessages(current => ({ ...current, [message.id]: !current[message.id] }))}><Text style={{ color: futureTheme.color.link, fontSize: 10, fontWeight: "700" }}>{expandedMessages[message.id] ? "Show less" : "Expand"}</Text></Pressable> : null}
                           <Text style={styles.messageTime}>{new Date(message.created_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
