@@ -738,8 +738,9 @@ async fn execute_discussion_stage(
             return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "No eligible runtime is currently available for supervisory review."));
         }
         supervisors.truncate(crate::supervisor::REQUIRED_SUPERVISOR_COUNT);
+        let supervisor_retry_cutoff = chrono::Utc::now() - chrono::Duration::minutes(15);
         let failed_supervisor_models = run.provider_failures.iter()
-            .filter(|failure| matches!(
+            .filter(|failure| failure.failed_at > supervisor_retry_cutoff && matches!(
                 &failure.stage,
                 crate::supervisor::ProviderCallStage::Planner | crate::supervisor::ProviderCallStage::Checker
             ))
@@ -2507,8 +2508,9 @@ async fn execute_independent_deliverable_check(
         StoredEntity::ModelStat(item) => Some(item),
         _ => None,
     }).collect::<Vec<_>>();
+    let checker_retry_cutoff = chrono::Utc::now() - chrono::Duration::minutes(15);
     let failed_checker_ids = run.provider_failures.iter()
-        .filter(|failure| failure.stage == crate::supervisor::ProviderCallStage::Checker)
+        .filter(|failure| failure.stage == crate::supervisor::ProviderCallStage::Checker && failure.failed_at > checker_retry_cutoff)
         .map(|failure| failure.model_id)
         .collect::<std::collections::BTreeSet<_>>();
     let checker_id = match run.checker_model_id {
