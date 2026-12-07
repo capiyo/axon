@@ -398,8 +398,9 @@ impl AgentRuntime {
         timeout: Duration,
         max_output_tokens: u32,
         deltas: tokio::sync::mpsc::Sender<String>,
+        allow_tools: bool,
     ) -> Result<AgentExecutionResult, ProviderError> {
-        if env::var("FUTURE_TOOL_WEB_SEARCH_API_KEY").ok().is_some_and(|key| !key.trim().is_empty()) {
+        if allow_tools && env::var("FUTURE_TOOL_WEB_SEARCH_API_KEY").ok().is_some_and(|key| !key.trim().is_empty()) {
             let result = self.execute_with_tools(
                 system_context, objective, idempotency_key, timeout, max_output_tokens,
             ).await?;
@@ -1013,6 +1014,59 @@ async fn execute_web_search(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn openai_compatible_adapter_forwards_sse_text_deltas() {
+        async fn streaming_provider(
+            axum::Json(body): axum::Json<serde_json::Value>,
+        ) -> axum::response::Response {
+            assert_eq!(body["stream"], true);
+            let stream = concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n",
+                "data: [DONE]\n\n"
+            );
+            axum::response::Response::builder()
+                .header("content-type", "text/event-stream")
+                .body(axum::body::Body::from(stream))
+                .unwrap()
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(streaming_provider),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let runtime = AgentRuntime::from_credentials(
+            "deterministic-openai-compatible",
+            &format!("http://{address}/v1"),
+            Some("test-secret".into()),
+            "fixture-model",
+        ).unwrap();
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(8);
+        let collector = tokio::spawn(async move {
+            let mut chunks = Vec::new();
+            while let Some(chunk) = receiver.recv().await { chunks.push(chunk); }
+            chunks
+        });
+        let result = runtime.execute_streaming(
+            "system instructions",
+            "stream a response",
+            "stream-test",
+            Duration::from_secs(5),
+            1024,
+            sender,
+            false,
+        ).await.unwrap();
+        let chunks = collector.await.unwrap();
+        server.abort();
+
+        assert_eq!(result.content, "Hello world");
+        assert_eq!(chunks, vec!["Hello ", "world"]);
+        assert!(result.tokens_estimated);
+    }
+
     #[test]
     fn provider_slug_is_safe_and_stable() {
         let slug = "open-ai/gpt-4.1"
@@ -1250,6 +1304,7 @@ impl AiProvider for AgentRuntime {
             Duration::from_secs(90),
             request.max_output_tokens,
             deltas,
+            true,
         ).await.map_err(|error| match error {
             ProviderError::Timeout => AiProviderError::Timeout,
             ProviderError::RateLimited { retry_after } => AiProviderError::RateLimited {
