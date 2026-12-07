@@ -954,9 +954,21 @@ async fn execute_discussion_stage(
                 &planner_only,
                 &std::collections::BTreeSet::new(),
             )
+        }).or_else(|| {
+            // The planner may also act as a specialist when it is the only
+            // connected model. Reuse is safer than stranding an executable run.
+            crate::model_registry::assign_specialist_model(
+                &profile,
+                &provider_list,
+                &model_list,
+                &stats,
+                node.specialist_role,
+                &std::collections::BTreeSet::new(),
+                &std::collections::BTreeSet::new(),
+            )
         }).ok_or_else(|| api_error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "No approved model has the explicit capability required by a planned specialist role.",
+            "No connected provider runtime is currently eligible for this specialist task.",
         ))?;
         let model = models.get(&model_id).ok_or_else(|| {
             api_error(StatusCode::SERVICE_UNAVAILABLE, "A selected specialist model is unavailable.")
@@ -2058,7 +2070,7 @@ async fn execute_specialist_workers_fenced(
         {
                 return Err(api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "An assigned specialist model or provider is no longer approved and healthy.",
+                    "An assigned specialist model or provider is no longer available.",
                 ));
             }
             let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
@@ -2938,7 +2950,7 @@ async fn execute_assigned_run(
         {
                 return Err(api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "An assigned model or provider is no longer approved and healthy.",
+                    "An assigned model or provider is no longer available.",
                 ));
             }
             let (system, mut objective) = role_prompt(&run, AssignmentRole::ChecklistWriter, "");
@@ -3266,7 +3278,7 @@ async fn execute_assigned_run(
         {
                     return Err(api_error(
                         StatusCode::SERVICE_UNAVAILABLE,
-                        "An assigned supervisor model or provider is no longer approved and healthy.",
+                        "An assigned supervisor model or provider is no longer available.",
                     ));
                 }
                 let runtime = AgentRuntime::from_registry(provider, model)
