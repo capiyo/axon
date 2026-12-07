@@ -552,6 +552,19 @@ impl MongoTaskGraphStore {
         result
     }
 
+    /// Execute under a lease already claimed by a caller that must first
+    /// enrich or recover the persisted graph. The caller owns heartbeat and release.
+    pub async fn execute_ready_with_lease(
+        &self,
+        run_id: Uuid,
+        owner_id: Uuid,
+        fencing_token: u64,
+        concurrency_limit: usize,
+        executor: Arc<dyn TaskNodeExecutor>,
+    ) -> Result<TaskGraph, TaskGraphStoreError> {
+        self.execute_ready_fenced(run_id, owner_id, fencing_token, concurrency_limit, executor).await
+    }
+
     async fn execute_ready_fenced(
         &self,
         run_id: Uuid,
