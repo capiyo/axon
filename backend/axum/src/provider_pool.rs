@@ -987,7 +987,7 @@ pub async fn reload_providers(state: &AppState) -> Result<ProviderReloadSummary,
                 },
                 Err(error) => {
                     if let Err(persist_error) =
-                        persist_agent_canary_result(state, agent_id, false, &approved_model_ids)
+                        persist_agent_canary_result(state, agent_id, false)
                             .await
                     {
                         warnings.push(format!("provider '{}' model '{}' runtime failure state could not be persisted: {}", provider.config.id, model.id, persist_error));
