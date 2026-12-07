@@ -34,7 +34,7 @@ pub(crate) async fn generate_planner_nodes(
 
     for attempt in 1..=max_attempts {
         let agent_id = crate::provider_pool::select_provider_agent_excluding_for_workspace(
-            state, run.workspace_id, &planner_node, &excluded
+            state, run.workspace_id, run.created_by, &planner_node, &excluded
         ).await.map_err(|_| api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "No connected Planner runtime is currently available.",
@@ -222,7 +222,7 @@ pub async fn create_task_graph(
     let background_state = state.clone();
     let owner_id = user.user_id;
     tokio::spawn(async move {
-        let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state.clone(), workspace_id));
+        let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state.clone(), workspace_id, owner_id));
         match background_store.execute_ready(
             run_id,
             owner_id,
@@ -249,7 +249,7 @@ pub async fn execute_task_graph(
     let store = state.task_graph_store.as_ref().ok_or_else(|| {
         api_error(StatusCode::SERVICE_UNAVAILABLE, "Autonomous task graph execution is disabled.")
     })?;
-    let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), workspace_id));
+    let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), workspace_id, run.created_by));
     let graph = store.execute_ready(
         run_id,
         user.user_id,
