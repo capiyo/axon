@@ -1133,11 +1133,12 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       const identity = agents.find(agent => agent.id === item.agent_id);
                       const right = /planner|checker|arbiter|supervisor/.test(item.stage);
                       return <div key={item.id} className={`future-message-row ${right ? "future-message-row-right" : "future-message-row-left"} future-live-message`}>
-                        {!right ? <AgentAvatar identity={item.agent_id} size={30} /> : null}
+                        {!right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
                         <div className={`future-message-bubble ${right ? "future-message-bubble-right future-message-bubble-supervisor" : "future-message-bubble-left"}`}>
                           <div className="future-message-meta"><strong>{identity?.display_name ?? "Agent"}</strong><span>{item.stage.replaceAll("_", " ")} · Live</span></div>
                           <p>{item.content}</p>
                         </div>
+                        {right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
                       </div>;
                     })}{chatMessages.length === 0 && <div className="chat-first-message"><span>✳</span><h4>{chatDetail.chat.title}</h4><p>This session is ready. Send the first message to give your agents a shared starting point.</p></div>}</div>
                     <form className="chat-compose" onSubmit={sendChatMessage}><textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} rows={3} maxLength={256000} placeholder="Write a message to this project session…" required /><button disabled={!messageDraft.trim() || chatSending}>Send prompt</button></form>
