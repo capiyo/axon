@@ -603,8 +603,10 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             next_agent =
                 Some(crate::provider_pool::select_provider_agent(&self.state, &node).await?);
         }
-        let max_provider_attempts =
-            self.state.provider_runtimes.read().await.len().clamp(1, 8) as u8;
+        // Broadcast each graph node to every connected runtime, not merely the
+        // first successful model or a small retry subset.
+        let max_provider_attempts = self.state.provider_runtimes.read().await.len()
+            .clamp(1, u8::MAX as usize) as u8;
         let usage_date = Utc::now().date_naive().to_string();
         let estimated_tokens = Self::estimated_tokens(&node, &run);
         let mut system_context = Self::system_context(&node, &run);
@@ -661,6 +663,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         let idempotency_key = format!("axon-task-{}-{}-{}", run_id, node.id, node.attempts);
         let mut saw_rate_limit_or_quota = false;
         let mut last_retryable_error = "provider execution failed".to_owned();
+        let mut accepted_output_id: Option<Uuid> = None;
 
         for provider_attempt in 1..=max_provider_attempts {
             let attempt_record = node
@@ -737,9 +740,15 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         }
                     }
                     if passed {
-                        return Ok(output_id);
+                        if accepted_output_id.is_none() {
+                            accepted_output_id = Some(output_id);
+                        }
+                    } else {
+                        last_retryable_error =
+                            "verification_failed: independent reviewer rejected this agent output".into();
                     }
-                    return Err("verification_failed: independent reviewer rejected the output; a bounded repair attempt is available".into());
+                    // Continue through the remaining runtimes so every connected
+                    // agent receives the same task and its own verification pass.
                 }
                 Err(error) => {
                     let (kind, should_failover, is_rate_limited) = match &error {
@@ -770,7 +779,8 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                     )
                     .await?;
                     if !should_failover {
-                        return Err(error.to_string());
+                        last_retryable_error = error.to_string();
+                        continue;
                     }
                     if is_rate_limited {
                         saw_rate_limit_or_quota = true;
@@ -783,8 +793,10 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             }
         }
 
-        if saw_rate_limit_or_quota {
-            Err("blocked_no_eligible_agent: provider rate limits or daily quotas are exhausted; node will wait without consuming a retry".into())
+        if let Some(output_id) = accepted_output_id {
+            Ok(output_id)
+        } else if saw_rate_limit_or_quota {
+            Err("blocked_no_eligible_agent: provider-enforced rate limits prevented all agent attempts".into())
         } else {
             Err(last_retryable_error)
         }
