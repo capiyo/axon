@@ -1054,7 +1054,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       <View style={styles.chatRowAvatar}><AgentAvatar identity={chatAgents[0] ?? chat.id} size={44} /></View>
                       <View style={styles.chatRowCopy}>
                         <Text numberOfLines={2} style={styles.chatRowTitle}>{chat.title}</Text>
-                        <Text style={styles.chatCardAgentCount}>{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved</Text>
+                        <Text style={styles.chatCardAgentCount}>{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved · collaborative session</Text>
                       </View>
                       <Text style={styles.chatRowTime}>{new Date(chat.updated_at).toLocaleDateString()}</Text>
                     </View>
@@ -1267,8 +1267,8 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatRowTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
   chatCardAgentCount: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 3 },
   chatCardProgress: { width: "100%", height: 3, borderRadius: 999, overflow: "hidden", backgroundColor: futureTheme.color.surfaceRaised },
-  chatCardProgressFill: { width: "18%", height: 3, borderRadius: 999, backgroundColor: futureTheme.color.textSubtle, opacity: 0.45 },
-  chatCardProgressRunning: { width: "68%", backgroundColor: futureTheme.color.accent },
+  chatCardProgressFill: { width: "0%", height: 3, borderRadius: 999, backgroundColor: futureTheme.color.textSubtle, opacity: 0.45 },
+  chatCardProgressRunning: { width: "38%", backgroundColor: futureTheme.color.accent },
   chatCardFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   chatCardStatus: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
   chatCardOpen: { color: futureTheme.color.accent, fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },  chatScreenContent: { flexGrow: 1, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 112 },
