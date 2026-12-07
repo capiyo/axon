@@ -193,15 +193,6 @@ try {
     if ($mobilePackage.main -ne "index.js" -or -not (Test-Path -LiteralPath "index.js" -PathType Leaf)) {
         throw "The mobile app must use its workspace-safe index.js Expo entry point."
     }
-    $resolvedExpoEntry = (& node -e "require('expo/scripts/resolveAppEntry')" $MobileRoot "android" "absolute" | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolvedExpoEntry)) {
-        throw "Expo could not resolve the mobile app entry point from '$MobileRoot'."
-    }
-    $expectedExpoEntry = [System.IO.Path]::GetFullPath((Join-Path $MobileRoot "index.js"))
-    if ([System.IO.Path]::GetFullPath($resolvedExpoEntry) -ne $expectedExpoEntry) {
-        throw "Expo resolved '$resolvedExpoEntry' instead of the expected app-local entry '$expectedExpoEntry'."
-    }
-    Write-Step "Verified Expo entry point: $resolvedExpoEntry."
     $installedExpoPackage = "node_modules\\expo\\package.json"
     $installedExpoVersion = if (Test-Path $installedExpoPackage) { (Get-Content -Raw $installedExpoPackage | ConvertFrom-Json).version } else { $null }
     $expectedExpoRange = $mobilePackage.dependencies.expo.TrimStart([char[]]@("~", "^"))
@@ -218,6 +209,15 @@ try {
     if (-not (Test-Path $netInfoPackage)) {
         throw "NetInfo is imported by App.tsx but is still missing after npm install: '$netInfoPackage'."
     }
+    $resolvedExpoEntry = (& node -e "require('expo/scripts/resolveAppEntry')" $MobileRoot "android" "absolute" | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolvedExpoEntry)) {
+        throw "Expo could not resolve the mobile app entry point from '$MobileRoot'."
+    }
+    $expectedExpoEntry = [System.IO.Path]::GetFullPath((Join-Path $MobileRoot "index.js"))
+    if ([System.IO.Path]::GetFullPath($resolvedExpoEntry) -ne $expectedExpoEntry) {
+        throw "Expo resolved '$resolvedExpoEntry' instead of the expected app-local entry '$expectedExpoEntry'."
+    }
+    Write-Step "Verified Expo entry point: $resolvedExpoEntry."
 
     if (-not $SkipPrebuild -or -not (Test-Path "android\gradlew.bat")) {
         Write-Step "Generating the native Android project with Expo."
