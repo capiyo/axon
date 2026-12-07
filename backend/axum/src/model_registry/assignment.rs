@@ -335,7 +335,7 @@ pub fn assign_models(
                         .iter_mut()
                         .find(|decision| decision.role == AssignmentRole::Worker)
                     {
-                        let revised_total = estimated_total
+                        estimated_total = estimated_total
                             .saturating_sub(decision.estimated_cost_micros)
                             .saturating_add(exploration.estimated_cost);
                         {
@@ -347,7 +347,6 @@ pub fn assign_models(
                             decision.chosen_model_id = exploration.model.id;
                             decision.reason = "Approved recently-seen model selected by configured low-risk exploration.".into();
                             decision.estimated_cost_micros = exploration.estimated_cost;
-                            estimated_total = revised_total;
                             exploration_used = true;
                         }
                     }
