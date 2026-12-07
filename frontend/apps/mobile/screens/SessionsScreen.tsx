@@ -230,7 +230,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             if (message.kind === "chat.agent.delta" && message.workspace_id === workspaceId && message.chat_id && typeof message.payload?.delta === "string") {
               const payload = message.payload;
               const id = [payload.run_id, payload.agent_id, payload.stage, payload.node_id ?? "none"].join(":");
-              const key = ["chat-live-deltas", user.uid, workspaceId, message.chat_id];
+              const key = ["chat-live-deltas", user.uid, message.chat_id];
               queryClient.setQueryData<LiveAgentDelta[]>(key, current => {
                 const items = current ?? [];
                 const previous = items.find(item => item.id === id);
@@ -374,7 +374,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   });
   const chatMessages = chatMessagesQuery.data ?? chatDetail?.messages ?? [];
   const liveDeltasQuery = useQuery<LiveAgentDelta[]>({
-    queryKey: ["chat-live-deltas", user.uid, selected?.id ?? "none", activeChat || "none"],
+    queryKey: ["chat-live-deltas", user.uid, activeChat || "none"],
     queryFn: async () => [],
     initialData: [],
     enabled: Boolean(selected?.id && activeChat),
@@ -1210,7 +1210,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   const right = /planner|checker|arbiter|supervisor/.test(item.stage);
                   return (
                     <View key={item.id} style={[styles.chatMessageRow, right && styles.chatUserRow]}>
-                      {!right ? <AgentAvatar identity={identity ?? item.agent_id} size={30} /> : null}
+                      {!right ? <AgentAvatar identity={item.agent_id} size={30} /> : null}
                       <View style={[styles.messageBubbleMobile, right ? styles.userMessageBubble : styles.agentMessageBubble]}>
                         <Text style={styles.messageSenderMobile}>{identity?.display_name ?? "Agent"} · {item.stage.replaceAll("_", " ")} · Live</Text>
                         <Text selectable style={styles.messageTextMobile}>{item.content}</Text>
