@@ -738,6 +738,13 @@ async fn execute_discussion_stage(
             return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "No eligible runtime is currently available for supervisory review."));
         }
         supervisors.truncate(crate::supervisor::REQUIRED_SUPERVISOR_COUNT);
+        let failed_supervisor_models = run.provider_failures.iter()
+            .filter(|failure| matches!(
+                &failure.stage,
+                crate::supervisor::ProviderCallStage::Planner | crate::supervisor::ProviderCallStage::Checker
+            ))
+            .map(|failure| failure.model_id)
+            .collect::<std::collections::BTreeSet<_>>();
         let available_supervisor_models = {
             let agents = state.agents.read().await;
             let runtimes = state.provider_runtimes.read().await;
@@ -747,6 +754,7 @@ async fn execute_discussion_stage(
                     && agent.canary_passed
                     && runtimes.contains_key(&agent.id))
                 .filter_map(|agent| agent.registry_model_id)
+                .filter(|model_id| !failed_supervisor_models.contains(model_id))
                 .filter(|model_id| models.get(model_id).is_some_and(|model| {
                     model.status != crate::model_registry::RegistryStatus::Disabled
                         && !model.flagged_for_review
@@ -804,10 +812,23 @@ async fn execute_discussion_stage(
                         "A planning supervisor runtime is no longer available.",
                     ));
                 }
-                let runtime = AgentRuntime::from_registry(provider, model).map_err(|cause| {
-                    tracing::error!(error = %cause, module = module_path!(), "planning supervisor runtime unavailable");
-                    api_error(StatusCode::SERVICE_UNAVAILABLE, "A planning supervisor runtime is unavailable.")
-                })?;
+                let runtime = match AgentRuntime::from_registry(provider, model) {
+                    Ok(runtime) => runtime,
+                    Err(cause) => {
+                        tracing::warn!(error = %cause, model_id = %decision.chosen_model_id, "planning supervisor runtime unavailable; selecting a replacement on retry");
+                        run.record_provider_failure(crate::supervisor::ProviderCallFailure {
+                            stage: crate::supervisor::ProviderCallStage::Planner,
+                            model_id: decision.chosen_model_id,
+                            node_id: None,
+                            attempts: 1,
+                            failure_kind: crate::supervisor::ProviderFailureKind::RuntimeUnavailable,
+                            retryable: true,
+                            failed_at: chrono::Utc::now(),
+                        });
+                        run = persist_run(state, user, run, "supervisor_run.planning_supervisor_runtime_unavailable").await?;
+                        return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "A planning supervisor runtime is unavailable; Future will select another reviewer."));
+                    }
+                };
                 let prior_debate = run.planning_supervisor_debate.iter()
                     .filter(|turn| turn.round < round)
                     .map(|turn| format!(
@@ -3342,14 +3363,23 @@ async fn execute_assigned_run(
                         "An assigned supervisor model or provider is no longer available.",
                     ));
                 }
-                let runtime = AgentRuntime::from_registry(provider, model)
-                    .map_err(|cause| {
-                        tracing::error!(error = %cause, module = module_path!(), "API operation failed");
-                        api_error(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            "An assigned supervisor provider is not configured on the server.",
-                        )
-                    })?;
+                let runtime = match AgentRuntime::from_registry(provider, model) {
+                    Ok(runtime) => runtime,
+                    Err(cause) => {
+                        tracing::warn!(error = %cause, model_id = %decision.chosen_model_id, "final supervisor runtime unavailable; selecting a replacement on retry");
+                        run.record_provider_failure(crate::supervisor::ProviderCallFailure {
+                            stage: crate::supervisor::ProviderCallStage::Checker,
+                            model_id: decision.chosen_model_id,
+                            node_id: None,
+                            attempts: 1,
+                            failure_kind: crate::supervisor::ProviderFailureKind::RuntimeUnavailable,
+                            retryable: true,
+                            failed_at: chrono::Utc::now(),
+                        });
+                        run = persist_run(state, &user, run, "supervisor_run.final_supervisor_runtime_unavailable").await?;
+                        return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, "A final supervisor runtime is unavailable; Future will select another reviewer."));
+                    }
+                };
                 let (system, mut objective) =
                     role_prompt(&run, AssignmentRole::Supervisor, &checklist_text);
                 objective.push_str(&prior_work_context);
