@@ -544,18 +544,19 @@ body {
 @media (max-width: 900px) { .desktop-primary-nav { display: none; } }
 
 
-/* Home is the single content surface: Chats and Explore are its tabs. */
-.future-home-tabs { display: flex; align-items: center; gap: 7px; width: fit-content; margin: 12px 0 18px; padding: 5px; border-radius: 999px; background: var(--future-surface-tint-4); }
-.future-home-tabs button { display: inline-flex; align-items: center; gap: 8px; min-width: 104px; justify-content: center; border: 0; border-radius: 999px; padding: 10px 16px; color: var(--future-color-text-muted); background: transparent; font: 700 12px "DM Sans", sans-serif; cursor: pointer; }
-.future-home-tabs button.active { color: var(--future-color-text); background: var(--future-color-primary); }
-.future-home-unread { display: inline-flex; min-width: 18px; height: 18px; align-items: center; justify-content: center; padding: 0 5px; border-radius: 999px; color: var(--future-color-text); background: var(--future-color-primary); font-size: 9px; font-weight: 900; }
+/* Funspot-style floating icon dock: exactly Chats and Explore, no text labels. */
+.mobile-floating-home-nav { display: none; }
+.future-floating-nav { position: fixed; z-index: 60; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 8px; width: 132px; padding: 6px; border-radius: 999px; background: var(--future-color-floating); box-shadow: 0 10px 34px var(--future-shadow-black-soft); }
+.future-floating-nav button { position: relative; display: inline-flex; width: 48px; height: 44px; flex: 0 0 48px; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: transparent; color: var(--future-color-text-muted); cursor: pointer; }
+.future-floating-nav button.active { background: var(--future-color-selected); color: var(--future-color-accent); }
+.future-floating-nav svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.future-floating-nav-badge { position: absolute; top: 1px; right: 1px; min-width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; border-radius: 999px; color: var(--future-color-primary-text); background: var(--future-color-primary); font-size: 9px; font-weight: 900; }
 .desktop-primary-nav { display: none !important; }
-@media (max-width: 900px) { .future-home-tabs { margin-top: 6px; } }
 
 
 /* Final Hub composition: persistent desktop profile rail, Chats column and Messaging column. */
 @media (min-width: 901px) {
-  .desktop-home-tabs { display: none; }
+  .mobile-floating-home-nav { display: none; }
   .content { min-width: 0; padding: 22px 28px 30px; }
   .topbar { margin-bottom: 16px; }
   .workspace-header { margin: 0 0 12px; }
@@ -575,7 +576,7 @@ body {
   .chat-card-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 }
 @media (max-width: 900px) {
-  .desktop-home-tabs { display: block; }
+  .mobile-floating-home-nav { display: block; }
   .hub-switch { display: none; }
 }
 
