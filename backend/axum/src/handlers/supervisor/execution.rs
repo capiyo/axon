@@ -759,7 +759,7 @@ async fn execute_discussion_stage(
             if (!available_supervisor_models.contains(&decision.chosen_model_id)
                 || used_supervisor_models.contains(&decision.chosen_model_id))
                 && let Some(alternate) = available_supervisor_models.iter()
-                    .find(|model_id| !used_supervisor_models.contains(model_id))
+                    .find(|model_id| !used_supervisor_models.contains(*model_id))
                     .copied()
             {
                 decision.chosen_model_id = alternate;
@@ -2993,7 +2993,7 @@ async fn execute_assigned_run(
             ).await {
                 Ok(response) => response,
                 Err(error) => {
-                    run.assignment_notice = Some(format!("Checklist provider failed; deterministic acceptance fallback used ({error})."));
+                    run.assignment_notice = Some("Checklist provider failed; deterministic acceptance fallback used.".into());
                     run = persist_run(state, &user, run, "supervisor_run.checklist_provider_failed_retryable").await?;
                     continue;
                 }
