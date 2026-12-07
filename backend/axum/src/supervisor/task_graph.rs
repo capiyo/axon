@@ -615,16 +615,19 @@ impl TaskGraph {
         recovered
     }
 
-    /// Requeue bounded provider failures so the durable executor can broadcast
-    /// the next attempt to the current connected pool after cooldown/recovery.
+    /// Start a fresh bounded provider-attempt cycle after the run-level
+    /// autonomous retry/backoff has elapsed. The supervisor driver itself has
+    /// bounded attempts and cooldown revivals, so this cannot create an
+    /// unbounded inner retry loop.
     pub fn retry_failed_nodes(&mut self) -> usize {
         let mut retried = 0;
         for node in self.nodes.values_mut() {
-            if node.state == NodeState::Failed && node.attempts < node.max_attempts {
+            if node.state == NodeState::Failed {
                 node.state = NodeState::Pending;
+                node.attempts = 0;
                 node.assigned_agent_id = None;
                 node.assigned_model_id = None;
-                node.last_error = Some("automatically requeued after bounded provider failure".into());
+                node.last_error = Some("requeued after run-level autonomous backoff".into());
                 retried += 1;
             }
         }
