@@ -276,7 +276,7 @@ async fn select_provider_agent_excluding_with_scope(
             .then_with(|| left.1.cmp(&right.1))
     });
     let Some((_, agent_id, provider_id)) = candidates.into_iter().next() else {
-        return Err("blocked_no_eligible_agent: no configured model satisfies role, skills, context, privacy, quota and cooldown".into());
+        return Err("blocked_no_eligible_agent: no active, canary-passed workspace runtime is outside cooldown and provider rate limits".into());
     };
 
     let window = minute_usage.entry(agent_id).or_insert(ProviderMinuteUsage {
