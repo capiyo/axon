@@ -2425,6 +2425,27 @@ async fn fail_closed_without_checker(
     Err(api_error(StatusCode::SERVICE_UNAVAILABLE, reason))
 }
 
+async fn retry_after_checker_unavailable(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    mut run: SupervisorRun,
+    checker_id: Uuid,
+    reason: &str,
+) -> ApiResult<SupervisorRun> {
+    run.record_provider_failure(crate::supervisor::ProviderCallFailure {
+        stage: crate::supervisor::ProviderCallStage::Checker,
+        model_id: checker_id,
+        node_id: None,
+        attempts: 1,
+        failure_kind: crate::supervisor::ProviderFailureKind::RuntimeUnavailable,
+        retryable: true,
+        failed_at: chrono::Utc::now(),
+    });
+    run.checker_model_id = None;
+    run = persist_run(state, user, run, "supervisor_run.checker_unavailable_failover").await?;
+    fail_closed_without_checker(state, user, run, reason).await
+}
+
 async fn execute_independent_deliverable_check(
     state: &AppState,
     user: &AuthenticatedUser,
@@ -2501,17 +2522,17 @@ async fn execute_independent_deliverable_check(
         },
     };
     let Some(model) = models.get(&checker_id) else {
-        return fail_closed_without_checker(state, user, run, "The independently assigned checker model is unavailable.").await;
+        return retry_after_checker_unavailable(state, user, run, checker_id, "The independently assigned checker model is unavailable; Future will select another reviewer.").await;
     };
     let Some(provider) = providers.get(&model.provider_id) else {
-        return fail_closed_without_checker(state, user, run, "The independently assigned checker provider is unavailable.").await;
+        return retry_after_checker_unavailable(state, user, run, checker_id, "The independently assigned checker provider is unavailable; Future will select another reviewer.").await;
     };
     if model.status == crate::model_registry::RegistryStatus::Disabled
         || model.flagged_for_review
         || provider.status != "active"
         || checker_id == planner_id || worker_ids.contains(&checker_id)
     {
-        return fail_closed_without_checker(state, user, run, "The independent checker is no longer eligible.").await;
+        return retry_after_checker_unavailable(state, user, run, checker_id, "The independent checker is no longer eligible; Future will select another reviewer.").await;
     }
     if run.checker_model_id != Some(checker_id) {
         run.checker_model_id = Some(checker_id);
