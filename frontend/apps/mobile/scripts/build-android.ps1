@@ -193,6 +193,15 @@ try {
     if ($mobilePackage.main -ne "index.js" -or -not (Test-Path -LiteralPath "index.js" -PathType Leaf)) {
         throw "The mobile app must use its workspace-safe index.js Expo entry point."
     }
+    $resolvedExpoEntry = (& node -e "require('expo/scripts/resolveAppEntry')" $MobileRoot "android" "absolute" | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolvedExpoEntry)) {
+        throw "Expo could not resolve the mobile app entry point from '$MobileRoot'."
+    }
+    $expectedExpoEntry = [System.IO.Path]::GetFullPath((Join-Path $MobileRoot "index.js"))
+    if ([System.IO.Path]::GetFullPath($resolvedExpoEntry) -ne $expectedExpoEntry) {
+        throw "Expo resolved '$resolvedExpoEntry' instead of the expected app-local entry '$expectedExpoEntry'."
+    }
+    Write-Step "Verified Expo entry point: $resolvedExpoEntry."
     $installedExpoPackage = "node_modules\\expo\\package.json"
     $installedExpoVersion = if (Test-Path $installedExpoPackage) { (Get-Content -Raw $installedExpoPackage | ConvertFrom-Json).version } else { $null }
     $expectedExpoRange = $mobilePackage.dependencies.expo.TrimStart([char[]]@("~", "^"))
@@ -244,7 +253,7 @@ try {
         throw "Failed to pin React Native Gradle root to the absolute mobile app directory."
     }
     Set-Content -LiteralPath $reactGradleFile -Value $reactGradle -NoNewline
-    Write-Step "Pinned React Native and Metro project root to $MobileRoot."
+    Write-Step "Pinned React Native Gradle project root to $MobileRoot; Expo manages the Metro workspace root."
     # Expo prebuild can leave launcher assets in both PNG and WebP formats
     # when a native project is reused with -SkipPrebuild. Android resource
     # merging treats equal resource names across extensions as duplicates.
