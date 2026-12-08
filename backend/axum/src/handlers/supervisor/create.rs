@@ -21,17 +21,18 @@ pub(crate) async fn discover_models_for_task(
 
     let source = ConfiguredHttpCatalog::new();
     let existing = state.list_entities(EntityKind::Model, None).await?;
-    let mut known: std::collections::BTreeSet<(Uuid, String)> = existing
-        .iter()
+    let mut known: std::collections::BTreeMap<(Uuid, String), ModelRecord> = existing
+        .into_iter()
         .filter_map(|entity| match entity {
             StoredEntity::Model(model) => Some((
-                model.provider_id,
-                model.model_name.trim().to_ascii_lowercase(),
+                (model.provider_id, model.model_name.trim().to_ascii_lowercase()),
+                model,
             )),
             _ => None,
         })
         .collect();
     let mut discovered_count = 0usize;
+    let mut refreshed_count = 0usize;
 
     for provider in providers
         .iter()
@@ -57,14 +58,47 @@ pub(crate) async fn discover_models_for_task(
 
         for item in catalog {
             let key = (provider.id, item.model_name.trim().to_ascii_lowercase());
-            if item.model_name.trim().is_empty()
-                || item.retired
-                || !known.insert(key)
-            {
+            if item.model_name.trim().is_empty() || item.retired {
                 continue;
             }
             let price = prices.get(&item.model_name);
             let now = Utc::now();
+            if let Some(existing_model) = known.get(&key).cloned() {
+                let mut model = existing_model;
+                // Refresh provider-owned metadata without overwriting operator
+                // disable/review state or local ranking preferences.
+                model.abilities = item.abilities;
+                model.categories = item.categories;
+                model.context_length = item.context_length;
+                if let Some(price) = price {
+                    model.input_cost_per_million = price.input_cost_per_million;
+                    model.output_cost_per_million = price.output_cost_per_million;
+                }
+                model.typical_latency_ms = item.typical_latency_ms;
+                model.regions = item.regions;
+                model.version = item.version;
+                model.last_seen_at = now;
+                model.updated_at = now;
+                state.persist_entity(
+                    StoredEntity::Model(model.clone()),
+                    Vec::new(),
+                    AuditEvent::attributed(
+                        "system:model_discovery",
+                        None,
+                        "model.discovery_refreshed",
+                        "model",
+                        model.id.to_string(),
+                        serde_json::json!({
+                            "provider_id": provider.id,
+                            "model_name": model.model_name,
+                            "status_preserved": format!("{:?}", model.status)
+                        }),
+                    ),
+                ).await?;
+                known.insert(key, model);
+                refreshed_count += 1;
+                continue;
+            }
             let model = ModelRecord {
                 id: discovered_model_id(provider.id, &item.model_name),
                 provider_id: provider.id,
@@ -104,11 +138,12 @@ pub(crate) async fn discover_models_for_task(
                     ),
                 )
                 .await?;
+            known.insert(key, model);
             discovered_count += 1;
         }
     }
 
-    Ok(discovered_count)
+    Ok(discovered_count.saturating_add(refreshed_count))
 }
 
 /// A duplicate intake is also a recovery opportunity: the process may
