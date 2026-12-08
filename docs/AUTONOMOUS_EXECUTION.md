@@ -104,6 +104,12 @@ Three gaps kept a prompt from reaching a delivered answer without a person:
 Verified: `cargo check`, and `cargo test -p future-api --lib` (218 passed) including new tests for probe grading, approval gating, backoff, single-driver ownership, revival caps and delivery bounding.
 Not verified: behavior against a live MongoDB replica set, real provider credentials, a deployed Render service, or the web/mobile clients. Artifact writes are still not fenced by the lease token (`handlers/supervisor/base.rs`), and agents still have no tool layer.
 
+## Provider circuit breaker
+
+Broadcast execution sends each task to every connected runtime, so a provider that is down would otherwise cost a full timeout for each of its models at every node and stage. `provider_health.rs` counts consecutive infrastructure failures (timeouts, server errors, network failures) per provider across the planner, producer and verifier paths. After `FUTURE_PROVIDER_BREAKER_THRESHOLD` failures (default 3, `0` disables) the provider enters the existing cooldown for 30s doubling to a 600s cap (`FUTURE_PROVIDER_BREAKER_BASE_SECS`, `FUTURE_PROVIDER_BREAKER_MAX_SECS`); agent selection already skips cooled-down providers. When the cooldown ends the next call is a trial: success clears the streak, failure lengthens the cooldown. Rate limits, credential failures and malformed output do not count, and an existing longer cooldown is never shortened.
+
+Verified by unit tests and `cargo check`; not exercised against real providers.
+
 ## Non-goals
 
 - Unrestricted autonomous internet crawling or hidden access to private provider sessions.

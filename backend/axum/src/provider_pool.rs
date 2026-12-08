@@ -314,6 +314,28 @@ pub async fn cooldown_provider(state: &AppState, provider_id: &str, seconds: u64
         .insert(provider_id.to_owned(), until);
 }
 
+/// Count an infrastructure failure (timeout, server error, network failure)
+/// against a provider. After enough consecutive failures the provider enters
+/// the normal cooldown so broadcast execution stops spending a timeout on each
+/// of its models. An existing longer cooldown is never shortened.
+pub async fn note_provider_failure(state: &AppState, provider_id: &str) {
+    let Some(seconds) = crate::provider_health::record_failure(provider_id) else {
+        return;
+    };
+    let until = Utc::now() + ChronoDuration::seconds(seconds.min(i64::MAX as u64) as i64);
+    let mut cooldowns = state.provider_cooldowns.write().await;
+    if cooldowns.get(provider_id).is_some_and(|existing| *existing >= until) {
+        return;
+    }
+    cooldowns.insert(provider_id.to_owned(), until);
+    tracing::warn!(%provider_id, cooldown_seconds = seconds, "provider circuit breaker opened after repeated infrastructure failures");
+}
+
+/// A successful provider call closes its circuit.
+pub fn note_provider_success(provider_id: &str) {
+    crate::provider_health::record_success(provider_id);
+}
+
 pub fn stable_agent_id(provider_id: &str, model_id: &str) -> Uuid {
     let name = format!("{provider_id}:{model_id}");
     Uuid::new_v5(&FUTURE_PROVIDER_AGENT_NAMESPACE, name.as_bytes())
@@ -1318,6 +1340,33 @@ mod routing_policy_tests {
 
 #[cfg(test)]
 mod tests {
+
+    #[tokio::test]
+    async fn repeated_infrastructure_failures_open_a_cooldown_and_success_closes_the_circuit() {
+        let state = AppState::default();
+        let provider = format!("breaker-pool-{}", Uuid::new_v4());
+        note_provider_failure(&state, &provider).await;
+        note_provider_failure(&state, &provider).await;
+        assert!(state.provider_cooldowns.read().await.get(&provider).is_none());
+        note_provider_failure(&state, &provider).await;
+        let opened = *state.provider_cooldowns.read().await.get(&provider).expect("third failure opens the circuit");
+        assert!(opened > Utc::now());
+        assert!(opened <= Utc::now() + ChronoDuration::seconds(31));
+
+        // A later, shorter breaker window never shortens a longer existing cooldown.
+        let longer = Utc::now() + ChronoDuration::seconds(3_000);
+        state.provider_cooldowns.write().await.insert(provider.clone(), longer);
+        note_provider_failure(&state, &provider).await;
+        assert_eq!(*state.provider_cooldowns.read().await.get(&provider).unwrap(), longer);
+
+        note_provider_success(&provider);
+        let fresh = format!("breaker-pool-{}", Uuid::new_v4());
+        note_provider_failure(&state, &fresh).await;
+        note_provider_failure(&state, &fresh).await;
+        note_provider_success(&fresh);
+        note_provider_failure(&state, &fresh).await;
+        assert!(state.provider_cooldowns.read().await.get(&fresh).is_none(), "success reset the streak");
+    }
     use super::*;
 
     #[test]

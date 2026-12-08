@@ -3,7 +3,7 @@ use crate::{
     agent_runtime::{AgentExecutionResult, AgentRuntime, ProviderError},
     audit::AuditEvent,
     model::{Agent, Artifact, ArtifactKind},
-    provider_pool::cooldown_provider,
+    provider_pool::{cooldown_provider, note_provider_failure, note_provider_success},
     storage::StoredEntity,
     task_graph::{DependencyKind, TaskNode, TaskNodeExecutor, TaskRole},
     AppState,
@@ -354,6 +354,7 @@ impl ProviderTaskNodeExecutor {
             drop(provider_slot);
             match execution {
                 Ok(result) => {
+                    note_provider_success(&verifier.external_provider_id);
                     self.state
                         .reconcile_provider_daily_tokens(
                             verifier.id,
@@ -448,15 +449,24 @@ impl ProviderTaskNodeExecutor {
                             saw_rate_limit_or_quota = true;
                             ("rate_limited", true)
                         }
-                        ProviderError::Timeout => ("timeout", true),
-                        ProviderError::ServerError => ("server_error", true),
+                        ProviderError::Timeout => {
+                            note_provider_failure(&self.state, &verifier.external_provider_id).await;
+                            ("timeout", true)
+                        }
+                        ProviderError::ServerError => {
+                            note_provider_failure(&self.state, &verifier.external_provider_id).await;
+                            ("server_error", true)
+                        }
                         ProviderError::Unauthorized => {
                             cooldown_provider(&self.state, &verifier.external_provider_id, 900).await;
                             ("unauthorized", true)
                         }
                         ProviderError::ContextTooLong => ("context_too_long", true),
                         ProviderError::Malformed => ("malformed", true),
-                        ProviderError::Other(_) => ("other", true),
+                        ProviderError::Other(_) => {
+                            note_provider_failure(&self.state, &verifier.external_provider_id).await;
+                            ("other", true)
+                        }
                     };
                     self.persist_attempt(
                         run_id,
@@ -770,6 +780,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             drop(provider_slot);
             match execution {
                 Ok(result) => {
+                    note_provider_success(&agent.external_provider_id);
                     self.state
                         .reconcile_provider_daily_tokens(
                             agent.id,
@@ -864,15 +875,24 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                                 .await;
                             ("rate_limited", true, true)
                         }
-                        ProviderError::Timeout => ("timeout", true, false),
-                        ProviderError::ServerError => ("server_error", true, false),
+                        ProviderError::Timeout => {
+                            note_provider_failure(&self.state, &agent.external_provider_id).await;
+                            ("timeout", true, false)
+                        }
+                        ProviderError::ServerError => {
+                            note_provider_failure(&self.state, &agent.external_provider_id).await;
+                            ("server_error", true, false)
+                        }
                         ProviderError::Unauthorized => {
                             cooldown_provider(&self.state, &agent.external_provider_id, 900).await;
                             ("unauthorized", false, false)
                         }
                         ProviderError::ContextTooLong => ("context_too_long", false, false),
                         ProviderError::Malformed => ("malformed", false, false),
-                        ProviderError::Other(_) => ("other", false, false),
+                        ProviderError::Other(_) => {
+                            note_provider_failure(&self.state, &agent.external_provider_id).await;
+                            ("other", false, false)
+                        }
                     };
                     self.persist_attempt(
                         run_id,

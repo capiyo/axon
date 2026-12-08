@@ -102,6 +102,7 @@ pub(crate) async fn generate_planner_nodes(
         drop(provider_slot);
         match execution {
             Ok(result) => {
+                crate::provider_pool::note_provider_success(&agent.external_provider_id);
                 state.reconcile_provider_daily_tokens(
                     agent_id,
                     &usage_date,
@@ -166,15 +167,24 @@ pub(crate) async fn generate_planner_nodes(
                         crate::provider_pool::cooldown_provider(state, &agent.external_provider_id, seconds).await;
                         ("rate_limited", true)
                     }
-                    crate::agent_runtime::ProviderError::Timeout => ("timeout", true),
-                    crate::agent_runtime::ProviderError::ServerError => ("server_error", true),
+                    crate::agent_runtime::ProviderError::Timeout => {
+                        crate::provider_pool::note_provider_failure(state, &agent.external_provider_id).await;
+                        ("timeout", true)
+                    }
+                    crate::agent_runtime::ProviderError::ServerError => {
+                        crate::provider_pool::note_provider_failure(state, &agent.external_provider_id).await;
+                        ("server_error", true)
+                    }
                     crate::agent_runtime::ProviderError::Unauthorized => {
                         crate::provider_pool::cooldown_provider(state, &agent.external_provider_id, 900).await;
                         ("unauthorized", true)
                     },
                     crate::agent_runtime::ProviderError::ContextTooLong => ("context_too_long", false),
                     crate::agent_runtime::ProviderError::Malformed => ("malformed", false),
-                    crate::agent_runtime::ProviderError::Other(_) => ("other", false),
+                    crate::agent_runtime::ProviderError::Other(_) => {
+                        crate::provider_pool::note_provider_failure(state, &agent.external_provider_id).await;
+                        ("other", false)
+                    }
                 };
                 state.record_provider_attempt(
                     run.id, planner_node.id, agent_id, &agent.external_provider_id,
