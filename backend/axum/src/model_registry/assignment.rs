@@ -867,6 +867,7 @@ mod independent_checker_tests {
         models[0].healthy = false;
         profile.curated_model_ids.clear();
         profile.minimum_history_runs = 0;
+        profile.level = TaskLevel::Quick;
 
         let plan = assign_models(&profile, &providers, &models, &[])
             .expect("a live candidate must not require approval or a curated list");
