@@ -57,6 +57,19 @@ fn autonomy_backoff(attempt: u32) -> std::time::Duration {
     std::time::Duration::from_secs((5u64 << attempt.min(6)).min(300))
 }
 
+/// Add stable per-run/per-attempt jitter so concurrent recoveries do not all
+/// hammer a provider at the same instant. The total delay remains bounded.
+fn autonomy_backoff_with_jitter(run_id: Uuid, attempt: u32) -> std::time::Duration {
+    let base = autonomy_backoff(attempt);
+    let jitter_ceiling = (base.as_secs() / 5).clamp(1, 30);
+    let seed = run_id.as_bytes().iter().enumerate().fold(
+        u64::from(attempt),
+        |value, (index, byte)| value.wrapping_mul(33).wrapping_add(u64::from(*byte) + index as u64),
+    );
+    let jitter = seed % (jitter_ceiling + 1);
+    std::time::Duration::from_secs(base.as_secs().saturating_add(jitter).min(330))
+}
+
 struct DriverGuard(Uuid);
 
 impl DriverGuard {
@@ -344,7 +357,7 @@ pub(crate) async fn drive_run_autonomously(
             .await;
             return;
         }
-        tokio::time::sleep(autonomy_backoff(attempt)).await;
+        tokio::time::sleep(autonomy_backoff_with_jitter(run_id, attempt)).await;
         if find_run(&state, workspace_id, run_id).await.is_ok_and(|run| run_is_terminal(&run)) {
             return;
         }
@@ -574,6 +587,18 @@ mod autonomy_tests {
         assert_eq!(autonomy_backoff(3), std::time::Duration::from_secs(40));
         assert_eq!(autonomy_backoff(6), std::time::Duration::from_secs(300));
         assert_eq!(autonomy_backoff(40), std::time::Duration::from_secs(300));
+    }
+
+    #[test]
+    fn recovery_backoff_jitter_is_stable_and_bounded() {
+        let run_id = Uuid::new_v4();
+        for attempt in 0..100 {
+            let base = autonomy_backoff(attempt);
+            let jittered = autonomy_backoff_with_jitter(run_id, attempt);
+            assert!(jittered >= base);
+            assert!(jittered <= std::time::Duration::from_secs(330));
+            assert_eq!(jittered, autonomy_backoff_with_jitter(run_id, attempt));
+        }
     }
 
     #[test]
