@@ -537,6 +537,59 @@ impl ProviderTaskNodeExecutor {
         }
     }
 
+    /// Picks among outputs that already passed independent verification.
+    /// Falls back to the first passing output whenever geometry is unavailable,
+    /// so this can reorder verified work but never accept or reject any.
+    async fn choose_consensus_output(&self, run_id: Uuid, node_id: Uuid, passed: &[Uuid]) -> Uuid {
+        let first = passed[0];
+        if passed.len() < crate::consensus::MIN_CONSENSUS_CANDIDATES {
+            return first;
+        }
+        let Some(provider) = self.state.memory_vector_provider.as_deref() else {
+            return first;
+        };
+        let texts: Vec<(Uuid, String)> = {
+            let artifacts = self.state.artifacts.read().await;
+            passed
+                .iter()
+                .filter_map(|id| {
+                    artifacts
+                        .get(id)
+                        .map(|artifact| (*id, artifact.content.chars().take(8_000).collect()))
+                })
+                .collect()
+        };
+        let mut candidates = Vec::with_capacity(texts.len());
+        for (id, text) in texts {
+            match provider.key_for_text(&text).await {
+                Ok(key) => candidates.push(crate::consensus::ConsensusCandidate { id, vector: key.values }),
+                Err(error) => {
+                    tracing::warn!(%error, %run_id, %node_id, artifact_id = %id, "consensus embedding failed; candidate skipped");
+                }
+            }
+        }
+        let threshold = std::env::var("FUTURE_CONSENSUS_OUTLIER_COSINE")
+            .ok()
+            .and_then(|value| value.parse::<f64>().ok())
+            .filter(|value| value.is_finite() && (-1.0..=1.0).contains(value))
+            .unwrap_or(0.5);
+        match crate::consensus::analyze(&candidates, threshold) {
+            Some(report) => {
+                tracing::info!(
+                    %run_id,
+                    %node_id,
+                    preferred = %report.preferred,
+                    outliers = report.outliers.len(),
+                    candidates = report.scores.len(),
+                    scores = ?report.scores.iter().map(|s| (s.id.to_string(), (s.centroid_similarity * 1000.0).round() / 1000.0)).collect::<Vec<_>>(),
+                    "geometric consensus over verified broadcast outputs"
+                );
+                report.preferred
+            }
+            None => first,
+        }
+    }
+
     async fn save_output(
         &self,
         run_id: Uuid,
@@ -751,7 +804,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
         let idempotency_key = format!("axon-task-{}-{}-{}", run_id, node.id, node.attempts);
         let mut saw_rate_limit_or_quota = false;
         let mut last_retryable_error = "provider execution failed".to_owned();
-        let mut accepted_output_id: Option<Uuid> = None;
+        let mut passed_outputs: Vec<Uuid> = Vec::new();
 
         for provider_attempt in 1..=max_provider_attempts {
             let attempt_record = node
@@ -851,9 +904,7 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                         }
                     }
                     if passed {
-                        if accepted_output_id.is_none() {
-                            accepted_output_id = Some(output_id);
-                        }
+                        passed_outputs.push(output_id);
                     } else {
                         last_retryable_error =
                             "verification_failed: independent reviewer rejected this agent output".into();
@@ -922,8 +973,10 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             }
         }
 
-        if let Some(output_id) = accepted_output_id {
-            Ok(output_id)
+        if !passed_outputs.is_empty() {
+            Ok(self
+                .choose_consensus_output(run_id, node.id, &passed_outputs)
+                .await)
         } else if saw_rate_limit_or_quota {
             Err("blocked_no_eligible_agent: provider-enforced rate limits prevented all agent attempts".into())
         } else {
