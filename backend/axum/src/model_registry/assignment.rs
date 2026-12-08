@@ -861,7 +861,7 @@ mod independent_checker_tests {
 
     #[test]
     fn candidate_model_without_curated_list_can_fill_all_roles() {
-        let (mut profile, providers, mut models) = fixture();
+        let (mut profile, providers, mut models) = fixtures();
         models.truncate(1);
         models[0].status = RegistryStatus::Candidate;
         models[0].healthy = false;
