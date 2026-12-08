@@ -2155,7 +2155,7 @@ async fn reassign_repair_targets(
             .collect::<BTreeSet<_>>();
 
         // Prefer a new provider as well as a new model. If no provider-diverse
-        // candidate is eligible, allow another approved model from an existing
+        // candidate is eligible, allow another available model from an existing
         // provider rather than silently reusing the failed specialist.
         let replacement = crate::model_registry::assign_specialist_model(
             &profile,
@@ -3235,7 +3235,7 @@ async fn execute_assigned_run(
         {
                 return Err(api_error(
                     StatusCode::SERVICE_UNAVAILABLE,
-                    "An assigned model or provider is no longer approved and healthy.",
+                    "An assigned model is disabled or its provider is no longer active.",
                 ));
             }
             let runtime = AgentRuntime::from_registry(provider, model)
