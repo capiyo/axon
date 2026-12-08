@@ -23,7 +23,7 @@ pub(super) fn deliverable_for_chat(summary: &str, artifact: &str) -> String {
 // `execute_assigned_run` makes one pass and returns an error on any provider,
 // storage or lease problem. Without a driver, one transient failure paused the
 // run until a person pressed retry, a restart raced the previous worker's still
-// valid lease, and a run created before any model was approved was never
+// valid lease, and a run created before any provider runtime was available was never
 // reconsidered. This file adds:
 //   * `drive_run_autonomously`: bounded retries with backoff, patient about
 //     lease conflicts, and at most two chat notices per streak.
