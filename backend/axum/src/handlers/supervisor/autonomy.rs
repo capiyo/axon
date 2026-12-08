@@ -353,7 +353,6 @@ pub(crate) async fn drive_run_autonomously(
 
 fn revival_allowed(run_id: Uuid) -> bool {
     let cooldown = std::time::Duration::from_secs(autonomy_env_u64("FUTURE_SUPERVISOR_COOLDOWN_SECS", 900));
-    let max_revivals = autonomy_env_u64("FUTURE_SUPERVISOR_MAX_REVIVALS", 4) as u32;
     let mut revivals = REVIVALS
         .get_or_init(Default::default)
         .lock()
@@ -361,10 +360,12 @@ fn revival_allowed(run_id: Uuid) -> bool {
     match revivals.get_mut(&run_id) {
         None => true,
         Some((last_exhausted, count)) => {
-            if last_exhausted.elapsed() < cooldown || *count >= max_revivals {
+            if last_exhausted.elapsed() < cooldown {
                 return false;
             }
-            *count += 1;
+            // The cooldown bounds retries; a lifetime retry cap would strand
+            // durable work permanently after a long provider outage.
+            *count = count.saturating_add(1);
             true
         }
     }
@@ -385,16 +386,15 @@ fn assignment_try_allowed(run_id: Uuid) -> bool {
     }
 }
 
-/// A saved run that never received an agent team (for example because no model
-/// was approved yet) is eligible while it is recent and still has its profile.
-fn awaiting_assignment(run: &SupervisorRun, window: chrono::Duration) -> bool {
+/// A saved run without an agent team remains eligible indefinitely. Provider
+/// outages must not turn persisted user work into an expired manual task.
+fn awaiting_assignment(run: &SupervisorRun) -> bool {
     run.created_by != Uuid::nil()
         && run.source_chat_id.is_some()
         && run.assignment_level.is_none()
         && run.assignment_decisions.is_empty()
         && run.assignment_profile.is_some()
         && !run_is_terminal(run)
-        && Utc::now().signed_duration_since(run.created_at) <= window
 }
 
 /// Try to assign an agent team to a run that was saved without one.
@@ -521,7 +521,6 @@ async fn assign_waiting_run(state: &AppState, workspace_id: Uuid, run_id: Uuid) 
 
 /// One watchdog pass over every persisted run.
 pub(crate) async fn watchdog_sweep(state: &AppState) {
-    let window = chrono::Duration::seconds(autonomy_env_u64("FUTURE_SUPERVISOR_ASSIGN_WINDOW_SECS", 86_400) as i64);
     let runs: Vec<SupervisorRun> = state.supervisor_runs.read().await.values().cloned().collect();
     for run in runs {
         if run.created_by == Uuid::nil() || run_is_terminal(&run) || is_driven(run.id) {
@@ -533,7 +532,7 @@ pub(crate) async fn watchdog_sweep(state: &AppState) {
                 let user = recovery_user(&run);
                 tokio::spawn(drive_run_autonomously(state, user, run.workspace_id, run.id));
             }
-        } else if awaiting_assignment(&run, window) && assignment_try_allowed(run.id) {
+        } else if awaiting_assignment(&run) && assignment_try_allowed(run.id) {
             if assign_waiting_run(state, run.workspace_id, run.id).await {
                 let state = state.clone();
                 let user = recovery_user(&run);
@@ -589,7 +588,7 @@ mod autonomy_tests {
     }
 
     #[test]
-    fn revivals_respect_cooldown_and_a_lifetime_cap() {
+    fn revivals_respect_cooldown_without_stranding_runs_after_a_lifetime_cap() {
         let run_id = Uuid::new_v4();
         assert!(revival_allowed(run_id), "a run that never exhausted retries may be driven");
         REVIVALS
@@ -602,8 +601,8 @@ mod autonomy_tests {
             .get_or_init(Default::default)
             .lock()
             .unwrap()
-            .insert(run_id, (std::time::Instant::now() - std::time::Duration::from_secs(3_600), 4));
-        assert!(!revival_allowed(run_id), "lifetime revival cap reached");
+            .insert(run_id, (std::time::Instant::now() - std::time::Duration::from_secs(3_600), 400));
+        assert!(revival_allowed(run_id), "durable runs must remain recoverable after prolonged outages");
     }
 
     #[test]
