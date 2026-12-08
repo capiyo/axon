@@ -821,14 +821,16 @@ async fn execute_discussion_stage(
         };
         let mut used_supervisor_models = std::collections::BTreeSet::new();
         for decision in &mut supervisors {
-            if (!available_supervisor_models.contains(&decision.chosen_model_id)
-                || used_supervisor_models.contains(&decision.chosen_model_id))
-                && let Some(alternate) = available_supervisor_models.iter()
+            if !available_supervisor_models.contains(&decision.chosen_model_id)
+                || used_supervisor_models.contains(&decision.chosen_model_id)
+            {
+                if let Some(alternate) = available_supervisor_models.iter()
                     .find(|model_id| !used_supervisor_models.contains(*model_id))
                     .copied()
-            {
-                decision.chosen_model_id = alternate;
-                decision.reason = "Automatically rebound to an active canary-passed workspace reviewer runtime.".into();
+                {
+                    decision.chosen_model_id = alternate;
+                    decision.reason = "Automatically rebound to an active canary-passed workspace reviewer runtime.".into();
+                }
             }
             used_supervisor_models.insert(decision.chosen_model_id);
         }
