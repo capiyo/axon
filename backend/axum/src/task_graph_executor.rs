@@ -31,20 +31,16 @@ fn verifier_accepts_output(content: &str, node: &TaskNode) -> bool {
         return false;
     }
 
-    let criteria = node
+    // Legacy nodes without an explicit deliverable still receive one
+    // objective-level criterion instead of bypassing evidence validation.
+    let criterion_count = node
         .deliverable
         .as_ref()
-        .map(|deliverable| deliverable.acceptance_criteria.as_slice())
-        .unwrap_or(&[]);
-    if criteria.is_empty() {
-        return lines.any(|line| {
-            line.trim()
-                .strip_prefix("EVIDENCE:")
-                .is_some_and(|evidence| !evidence.trim().is_empty())
-        });
-    }
+        .map(|deliverable| deliverable.acceptance_criteria.len())
+        .filter(|count| *count > 0)
+        .unwrap_or(1);
 
-    for index in 1..=criteria.len() {
+    for index in 1..=criterion_count {
         let prefix = format!("CRITERION {index}:");
         let Some(line) = lines.find(|line| line.trim().starts_with(&prefix)) else {
             return false;
