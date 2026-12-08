@@ -963,7 +963,7 @@ mod verifier_selection_tests {
             owner_role: crate::task_graph::SpecialistRole::Backend,
         });
 
-        let complete = "VERDICT: PASS\\nCRITERION 1: PASS | EVIDENCE: response includes the required fields\\nCRITERION 2: PASS | EVIDENCE: missing credentials return 401";
+        let complete = "VERDICT: PASS\nCRITERION 1: PASS | EVIDENCE: response includes the required fields\nCRITERION 2: PASS | EVIDENCE: missing credentials return 401";
         assert!(verifier_accepts_output(complete, &node));
         assert!(!verifier_accepts_output(
             "VERDICT: PASS\\nCRITERION 1: PASS | EVIDENCE: response includes the required fields",
