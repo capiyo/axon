@@ -28,17 +28,27 @@ pub(crate) async fn generate_planner_nodes(
         run.objective
     );
     let system = "You are Future's structured task planner. Produce valid JSON only. Never include credentials or provider configuration.";
-    // Fan out the full task to every currently connected provider runtime.
-    let max_attempts = state.agents.read().await.values().filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by) && agent.status == "active" && (!agent.discovered || agent.canary_passed)).count().clamp(1, u8::MAX as usize) as u8;
+    // Fan out to every live, canary-passed runtime in this workspace. Count
+    // actual runtimes rather than stale registry rows so a disconnected model
+    // cannot truncate the broadcast.
+    let runtime_ids = state.provider_runtimes.read().await.keys().copied()
+        .collect::<std::collections::HashSet<_>>();
+    let max_attempts = state.agents.read().await.values()
+        .filter(|agent| crate::provider_pool::agent_is_in_workspace_scope(agent, run.workspace_id, run.created_by)
+            && agent.status == "active"
+            && (!agent.discovered || agent.canary_passed)
+            && runtime_ids.contains(&agent.id))
+        .count().clamp(1, u8::MAX as usize) as u8;
     let mut selected_plan: Option<Vec<crate::task_graph::PlannerTaskNode>> = None;
 
     for attempt in 1..=max_attempts {
-        let agent_id = crate::provider_pool::select_provider_agent_excluding_for_workspace(
+        let agent_id = match crate::provider_pool::select_provider_agent_excluding_for_workspace(
             state, run.workspace_id, run.created_by, &planner_node, &excluded
-        ).await.map_err(|_| api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "No connected Planner runtime is currently available.",
-        ))?;
+        ).await {
+            Ok(agent_id) => agent_id,
+            Err(_) if selected_plan.is_some() => break,
+            Err(_) => continue,
+        };
         excluded.insert(agent_id);
         let planner_query = run.objective.clone();
         let (planner_context, planner_trace) = match retrieve_for_agent(
