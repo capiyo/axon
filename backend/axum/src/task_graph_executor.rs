@@ -321,7 +321,7 @@ impl ProviderTaskNodeExecutor {
         let verifier_runtime_ids = self.state.provider_runtimes.read().await.keys().copied().collect::<HashSet<_>>();
         let max_attempts = all_agents.iter()
             .filter(|agent| agent.status == "active" && (!agent.discovered || agent.canary_passed) && verifier_runtime_ids.contains(&agent.id))
-            .count().clamp(1, 4) as u8;
+            .count().clamp(1, u8::MAX as usize) as u8;
         let mut last_error = "independent verifier could not complete".to_owned();
 
         for verifier_attempt in 1..=max_attempts {
