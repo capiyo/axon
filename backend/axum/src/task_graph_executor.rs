@@ -739,9 +739,31 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                     let output_id = self
                         .save_output(run_id, fencing_token, &node, &agent, result)
                         .await?;
-                    let passed = self
+                    let passed = match self
                         .verify_output(run_id, fencing_token, &node, &run, &agent, output_id)
-                        .await?;
+                        .await
+                    {
+                        Ok(passed) => passed,
+                        Err(error) if error.starts_with("blocked_no_eligible_agent:") => {
+                            // Keep this provider's output durable but unverified.
+                            // A temporarily unavailable reviewer must not prevent
+                            // the remaining eligible producers from receiving the
+                            // broadcast task. The enclosing run stays retryable if
+                            // no independently verified output is produced.
+                            last_retryable_error = format!("verification_unavailable: {error}");
+                            next_agent = crate::provider_pool::select_provider_agent_excluding_for_workspace(
+                                &self.state,
+                                run.workspace_id,
+                                run.created_by,
+                                &node,
+                                &excluded,
+                            )
+                            .await
+                            .ok();
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    };
                     let newly_verified = self
                         .state
                         .mark_provider_attempt_verified(
