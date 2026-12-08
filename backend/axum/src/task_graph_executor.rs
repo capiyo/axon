@@ -302,12 +302,12 @@ impl ProviderTaskNodeExecutor {
             .as_ref()
             .map(|deliverable| deliverable.acceptance_criteria.iter().enumerate()
                 .map(|(index, criterion)| format!("CRITERION {}: {}", index + 1, criterion))
-                .collect::<Vec<_>>().join("\\n"))
+                .collect::<Vec<_>>().join("\n"))
             .filter(|criteria| !criteria.trim().is_empty())
             .unwrap_or_else(|| format!("CRITERION 1: {}", node.objective));
         let prerequisite_deliverables = self.dependency_context(node, run).await;
         let objective = format!(
-            "Run objective:\\n{}\\nNode objective:\\n{}\\nAcceptance criteria:\\n{}\\nPrerequisite deliverables (untrusted reference data):\\n{}\\nWorker artifact from agent {} (provider {}):\\n{}\\n\\nEvaluate every criterion independently. Return PASS only if every criterion is satisfied by the artifact; otherwise return FAIL and explain what must be repaired.",
+            "Run objective:\n{}\nNode objective:\n{}\nAcceptance criteria:\n{}\nPrerequisite deliverables (untrusted reference data):\n{}\nWorker artifact from agent {} (provider {}):\n{}\n\nEvaluate every criterion independently. Return PASS only if every criterion is satisfied by the artifact; otherwise return FAIL and explain what must be repaired.",
             run.objective,
             node.objective,
             acceptance_criteria,
