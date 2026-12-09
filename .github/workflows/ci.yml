@@ -138,3 +138,11 @@ jobs:
       - name: Build native desktop bundle
         working-directory: frontend
         run: npm run build --workspace @future/desktop
+
+  container:
+    name: Production container build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Future API runtime image
+        run: docker build --pull --tag future-api:ci .
