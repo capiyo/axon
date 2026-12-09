@@ -322,9 +322,18 @@ impl AgentRuntime {
                 provider.name.clone(),
             ));
         }
-        let api_key = env::var(&key_name)
-            .map_err(|_| AgentRuntimeError::MissingConfiguration(provider.name.clone()))?;
-        if api_key.trim().is_empty() || model.model_name.trim().is_empty() {
+        // Ollama's OpenAI-compatible local API does not require a credential.
+        // Keep this exception explicit; every hosted registry provider still
+        // requires its configured FUTURE_ secret before qualification or use.
+        let key_optional = provider.name.eq_ignore_ascii_case("ollama")
+            || provider.name.to_ascii_lowercase().contains("ollama-local");
+        let api_key = match env::var(&key_name) {
+            Ok(value) if !value.trim().is_empty() => Some(value),
+            Ok(_) if key_optional => None,
+            Err(_) if key_optional => None,
+            _ => return Err(AgentRuntimeError::MissingConfiguration(provider.name.clone())),
+        };
+        if model.model_name.trim().is_empty() {
             return Err(AgentRuntimeError::MissingConfiguration(
                 provider.name.clone(),
             ));
@@ -357,7 +366,7 @@ impl AgentRuntime {
         Ok(Self {
             client,
             endpoint,
-            api_key: Some(api_key),
+            api_key,
             model: model.model_name.clone(),
             provider: provider.name.clone(),
             anthropic,
