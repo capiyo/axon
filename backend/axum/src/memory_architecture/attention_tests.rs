@@ -40,6 +40,48 @@ mod tests {
         assert_eq!(ranked[0].memory_id, id);
     }
     #[test]
+    fn session_centroid_alignment_changes_qkv_ranking() {
+        let relevant = Uuid::new_v4();
+        let unrelated = Uuid::new_v4();
+        let query = AttentionQuery {
+            query: q(vec![1.0, 0.0]),
+            heads: 1,
+            tags: BTreeSet::new(),
+            dependency_ids: BTreeSet::new(),
+        };
+        let memories = vec![
+            memory(relevant, vec![1.0, 0.0], 0.5),
+            memory(unrelated, vec![1.0, 0.0], 0.5),
+        ];
+        let centroids = std::collections::HashMap::from([
+            (relevant, q(vec![1.0, 0.0])),
+            (unrelated, q(vec![-1.0, 0.0])),
+        ]);
+        let ranked = qkv_attention_with_session_centroids(&query, &memories, &centroids, 0.20).unwrap();
+        assert_eq!(ranked[0].memory_id, relevant);
+        assert!(ranked[0].total > ranked[1].total);
+    }
+
+    #[test]
+    fn centroid_attention_rejects_model_or_dimension_mismatch() {
+        let id = Uuid::new_v4();
+        let query = AttentionQuery {
+            query: q(vec![1.0, 0.0]),
+            heads: 1,
+            tags: BTreeSet::new(),
+            dependency_ids: BTreeSet::new(),
+        };
+        let memories = vec![memory(id, vec![1.0, 0.0], 0.5)];
+        let mut wrong_version = q(vec![1.0, 0.0]);
+        wrong_version.model_version = "another-model".into();
+        let centroids = std::collections::HashMap::from([(id, wrong_version)]);
+        assert_eq!(
+            qkv_attention_with_session_centroids(&query, &memories, &centroids, 0.20).unwrap_err(),
+            AttentionError::InvalidVector
+        );
+    }
+
+    #[test]
     fn attention_rejects_vectors_from_different_qoin_model_versions() {
         let mut historical = memory(Uuid::new_v4(), vec![1.0, 0.0, 1.0, 0.0], 0.8);
         historical.key.model_version = "edge-map-v0".into();
