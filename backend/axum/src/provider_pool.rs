@@ -151,13 +151,35 @@ pub(crate) fn task_role_name(role: TaskRole) -> &'static str {
 fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
     // Private task context must never leave the trusted execution boundary.
     // Local runtimes are trusted; cloud runtimes require explicit non-training terms.
-    match node.privacy {
-        TaskPrivacy::Private => agent.local || !agent.data_may_be_trained_on,
-        TaskPrivacy::Public => true,
+    if node.privacy == TaskPrivacy::Private && !agent.local && agent.data_may_be_trained_on {
+        return false;
     }
+
+    let role = task_role_name(node.role);
+    let role_matches = agent.roles.is_empty()
+        || agent.roles.iter().any(|candidate| {
+            candidate.eq_ignore_ascii_case(role) || candidate.eq_ignore_ascii_case("general")
+        });
+    if !role_matches {
+        return false;
+    }
+
+    // Empty capability metadata means "not yet measured", not "incapable".
+    // Once a provider declares capabilities, enforce every requested capability.
+    let mut required_skills = node.required_skills.clone();
+    required_skills.extend(node.specialist_role.required_capabilities());
+    let skills_match = agent.skills.is_empty()
+        || required_skills.iter().all(|required| {
+            agent.skills.iter().any(|available| available.eq_ignore_ascii_case(required))
+        });
+    let context_matches = node
+        .min_context_tokens
+        .is_none_or(|minimum| agent.context_length >= u64::from(minimum));
+
+    skills_match && context_matches
 }
 
-/// Select a live configured Agent; broadcast mode does not filter by privacy terms.
+/// Select a live configured Agent after workspace, privacy, capability, and health checks.
 pub async fn select_provider_agent(state: &AppState, node: &TaskNode) -> Result<Uuid, String> {
     select_provider_agent_excluding(state, node, &HashSet::new()).await
 }
@@ -1252,7 +1274,7 @@ mod routing_policy_tests {
     }
 
     #[test]
-    fn broadcast_mode_does_not_filter_by_role_or_declared_skills() {
+    fn routing_respects_declared_roles_skills_and_specialist_capabilities() {
         let mut node = TaskNode::new("code", "Implement a Rust change");
         node.role = TaskRole::Coder;
         node.required_skills = vec!["rust".into(), "testing".into()];
@@ -1277,9 +1299,18 @@ mod routing_policy_tests {
             true,
             32_000,
         );
-        assert!(agent_matches_node(&wrong_role, &node));
-        assert!(agent_matches_node(&missing_skill, &node));
+        assert!(!agent_matches_node(&wrong_role, &node));
+        assert!(agent_matches_node(&missing_skill, &node), "unknown skill metadata remains eligible");
         assert!(agent_matches_node(&eligible, &node));
+
+        let mut frontend_node = TaskNode::new("frontend", "Build the user interface");
+        frontend_node.specialist_role = crate::task_graph::SpecialistRole::Frontend;
+        let generic = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
+        let frontend = configured_agent(vec!["coder".into()], vec!["frontend".into()], true, true, 32_000);
+        let backend = configured_agent(vec!["coder".into()], vec!["backend".into()], true, true, 32_000);
+        assert!(agent_matches_node(&generic, &frontend_node));
+        assert!(agent_matches_node(&frontend, &frontend_node));
+        assert!(!agent_matches_node(&backend, &frontend_node));
     }
 
     #[test]
@@ -1352,12 +1383,12 @@ mod routing_policy_tests {
     }
 
     #[test]
-    fn broadcast_mode_attempts_models_regardless_of_context_metadata() {
+    fn routing_rejects_models_below_the_declared_context_requirement() {
         let mut node = TaskNode::new("large-context", "Review a large source corpus");
         node.min_context_tokens = Some(64_000);
         let insufficient = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
         let sufficient = configured_agent(vec!["general".into()], vec![], true, true, 128_000);
-        assert!(agent_matches_node(&insufficient, &node));
+        assert!(!agent_matches_node(&insufficient, &node));
         assert!(agent_matches_node(&sufficient, &node));
     }
 }
