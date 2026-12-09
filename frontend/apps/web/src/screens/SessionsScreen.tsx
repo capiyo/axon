@@ -271,6 +271,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [profileOpen, setProfileOpen] = useState(false);
   const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => api<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
@@ -528,6 +529,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setChats(remaining);
       setChatDetail(null);
       setActiveChat(remaining[0]?.id ?? "");
+      setSessionMenuOpen(false);
       setMobileConversationOpen(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not archive session."); }
     finally { setBusy(false); }
@@ -738,7 +740,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       </aside>
       <section className="content">
         <header className="topbar">
-          <div className="topbar-brand"><img className="brand-mark" src="/funspot-app-icon.png" alt="Future" /><div><p className="eyebrow">FUTURE WORKSPACE</p><h1>{selected?.name ?? "Your workspace"}</h1></div></div>
+          <div className="topbar-brand"><h1>Future</h1></div>
           <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" className="mobile-only-add-agents" onClick={() => {setAvailableAgentsOpen(true);setMenuOpen(false);}}>Add agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
         </header>
 
@@ -792,7 +794,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <>
             
             <SessionPanel><section className="panel chat-panel">
-              <div className="panel-heading"><div><span className="kicker">04 · CONVERSATIONS</span><h3>Chats</h3></div><span className="count">{chats.length} CHATS</span></div>
+              
               <div className={mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}>
                 <aside className="chat-sidebar">
                   <form className="stack-form" onSubmit={createChat}>
@@ -805,7 +807,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       const chatAgents = chat.involved_agents ?? [];
                       const isRunning = activeChat === chat.id && Boolean(activeSupervisorRun || chatSending);
                       const cardStatus = isRunning ? progressLabel || "Future is working" : chat.last_message ? "Ready to continue" : "New conversation";
-                      return <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); }}>
+                      return <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
                         <span className="chat-list-row-avatar"><AgentAvatar identity={chatAgents[0] ?? chat.id} size={42} /></span>
                         <span className="chat-list-row-copy">
                           <span className="chat-list-row-heading"><strong>{chat.title}</strong><time>{new Date(chat.updated_at).toLocaleDateString()}</time></span>
@@ -826,10 +828,19 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       <p>Select a conversation to continue.</p>
                     </div>
                   ) : <>
-                    <header className="chat-conversation-heading">
-                      <div><h3>{chatDetail.chat.title}</h3><p>{chatDetail.chat.involved_agents?.length ? chatDetail.chat.involved_agents.length + " agents in this conversation" : "Private conversation"}</p></div>
-                      <button type="button" className="secondary" disabled={busy} onClick={() => void archiveChat()}>Archive</button>
-                    </header>
+                    <div className="chat-session-menu">
+                      <button type="button" className="chat-session-menu-trigger" aria-label="Conversation menu" aria-haspopup="menu" aria-expanded={sessionMenuOpen} onClick={() => setSessionMenuOpen(value => !value)}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+                      </button>
+                      {sessionMenuOpen && <div className="chat-session-menu-popover" role="menu">
+                        <div className="chat-session-menu-details">
+                          <strong>{chatDetail.chat.title}</strong>
+                          <span>{chatDetail.chat.involved_agents?.length ? `${chatDetail.chat.involved_agents.length} agents in this conversation` : "Private conversation"}</span>
+                          <small>{chatDetail.chat.involved_agents?.length ? "Collaborative session" : "Personal session"}</small>
+                        </div>
+                        <button type="button" role="menuitem" disabled={busy} onClick={() => { setSessionMenuOpen(false); void archiveChat(); }}>Archive conversation</button>
+                      </div>}
+                    </div>
                     <div className="chat-messages" role="log" aria-live="polite">
                       {(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Preparing a response…"}</small></div></div> : null}
                       {chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
@@ -848,8 +859,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       {chatMessages.length === 0 && liveDeltas.length === 0 ? <div className="chat-first-message"><h4>Start a conversation</h4><p>Send a message to Future.</p></div> : null}
                     </div>
                     <form className="chat-compose" onSubmit={sendChatMessage}>
-                      <textarea value={messageDraft} onChange={event => setMessageDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} rows={2} maxLength={256000} placeholder="Message…" required />
-                      <button disabled={!messageDraft.trim() || chatSending}>{chatSending ? "Sending…" : "Send"}</button>
+                      <textarea aria-label="Message" value={messageDraft} onChange={event => setMessageDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={256000} placeholder="Message…" required />
+                      <button type="submit" aria-label="Send message" title="Send message" disabled={!messageDraft.trim() || chatSending}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13" /><path d="m22 2-7 20-4-9-9-4 20-7Z" /></svg>
+                      </button>
                     </form>
                   </>}
                 </div></div>
