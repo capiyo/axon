@@ -460,6 +460,25 @@ impl MongoEntityRepository {
         Ok(())
     }
 
+    /// Append a standalone audit event using the same workspace sequence as entity writes.
+    pub async fn append_audit_event(
+        &self,
+        mut event: AuditEvent,
+    ) -> Result<AuditEvent, MongoEntityError> {
+        let workspace_id = event.workspace_id.ok_or(
+            MongoEntityError::InvalidDocument("tool audit events require a workspace"),
+        )?;
+        event.sequence = self.next_audit_sequence(workspace_id).await?;
+        let document = AuditDocument {
+            event_id: event.event_id,
+            workspace_id: Some(workspace_id.to_string()),
+            occurred_at: event.occurred_at.to_rfc3339(),
+            event: event.clone(),
+        };
+        self.audit_events.insert_one(document, None).await?;
+        Ok(event)
+    }
+
     async fn next_audit_sequence(&self, workspace_id: Uuid) -> Result<u64, MongoEntityError> {
         let counters = self
             .backend

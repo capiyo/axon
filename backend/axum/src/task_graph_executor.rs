@@ -1,5 +1,6 @@
 //! Concrete provider-backed executor for persisted supervisor task DAG nodes.
 use crate::{
+    audit::AuditEvent,
     agent_runtime::{AgentExecutionResult, AgentRuntime, ProviderError},
     audit::AuditEvent,
     model::{Agent, Artifact, ArtifactKind},
@@ -64,6 +65,45 @@ pub struct ProviderTaskNodeExecutor {
     state: AppState,
     workspace_id: Uuid,
     user_id: Uuid,
+}
+
+#[derive(Clone)]
+struct TaskToolAuditSink {
+    state: AppState,
+    workspace_id: Uuid,
+    run_id: Uuid,
+    node_id: Uuid,
+    agent_id: Uuid,
+    provider_id: String,
+    model_id: String,
+}
+
+#[async_trait]
+impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
+    async fn record(&self, event: crate::tool_execution::ToolExecutionRecord) {
+        let audit = AuditEvent::attributed(
+            format!("agent:{}:{}", self.agent_id, self.provider_id),
+            Some(self.workspace_id),
+            "agent.tool_execution",
+            "tool_execution",
+            format!("{}:{}:{}", self.run_id, self.node_id, Uuid::new_v4()),
+            serde_json::json!({
+                "run_id": self.run_id,
+                "task_node_id": self.node_id,
+                "agent_id": self.agent_id,
+                "provider_id": self.provider_id,
+                "model_id": self.model_id,
+                "tool": event.name,
+                "risk": event.risk,
+                "outcome": event.outcome,
+                "duration_ms": event.duration_ms,
+                "error_code": event.error_code
+            }),
+        );
+        if let Err(error) = self.state.record_audit_event(audit).await {
+            tracing::error!(%error, run_id = %self.run_id, node_id = %self.node_id, tool = %event.name, "tool invocation audit event could not be persisted");
+        }
+    }
 }
 
 impl ProviderTaskNodeExecutor {
@@ -344,13 +384,23 @@ impl ProviderTaskNodeExecutor {
             let provider_slot = self
                 .acquire_provider_slot(&verifier.external_provider_id)
                 .await?;
+            let tool_audit = std::sync::Arc::new(TaskToolAuditSink {
+                state: self.state.clone(),
+                workspace_id: run.workspace_id,
+                run_id,
+                node_id: node.id,
+                agent_id: verifier.id,
+                provider_id: verifier.external_provider_id.clone(),
+                model_id: verifier.model_id.clone(),
+            });
             let execution = runtime
-                .execute_with_tools(
+                .execute_with_tools_audited(
                     system,
                     &objective,
                     &format!("axon-verify-{run_id}-{}-{}", node.id, node.attempts),
                     std::time::Duration::from_secs(120),
                     8192,
+                    Some(tool_audit),
                 )
                 .await;
             drop(provider_slot);
@@ -829,13 +879,23 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             let provider_slot = self
                 .acquire_provider_slot(&agent.external_provider_id)
                 .await?;
+            let tool_audit = std::sync::Arc::new(TaskToolAuditSink {
+                state: self.state.clone(),
+                workspace_id: run.workspace_id,
+                run_id,
+                node_id: node.id,
+                agent_id: agent.id,
+                provider_id: agent.external_provider_id.clone(),
+                model_id: agent.model_id.clone(),
+            });
             let execution = runtime
-                .execute_with_tools(
+                .execute_with_tools_audited(
                     &system_context,
                     &node.objective,
                     &idempotency_key,
                     std::time::Duration::from_secs(120),
                     8192,
+                    Some(tool_audit),
                 )
                 .await;
             drop(provider_slot);

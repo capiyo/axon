@@ -743,6 +743,20 @@ impl AgentRuntime {
         timeout: Duration,
         max_output_tokens: u32,
     ) -> Result<AgentExecutionResult, ProviderError> {
+        self.execute_with_tools_audited(
+            system_context, objective, idempotency_key, timeout, max_output_tokens, None,
+        ).await
+    }
+
+    pub async fn execute_with_tools_audited(
+        &self,
+        system_context: &str,
+        objective: &str,
+        idempotency_key: &str,
+        timeout: Duration,
+        max_output_tokens: u32,
+        audit: Option<std::sync::Arc<dyn crate::tool_execution::ToolExecutionAuditSink>>,
+    ) -> Result<AgentExecutionResult, ProviderError> {
         if !crate::tool_execution::tool_is_enabled("web_search") {
             return self.execute_detailed_with_limits(
                 system_context, objective, idempotency_key, timeout, max_output_tokens,
@@ -881,7 +895,7 @@ impl AgentRuntime {
                     let call_id = call["id"].as_str().unwrap_or_default();
                     let name = call["name"].as_str().unwrap_or_default();
                     let result = crate::tool_execution::execute_registered_tool(
-                        &self.client, &self.web_search_endpoint, name, &call["input"],
+                        &self.client, &self.web_search_endpoint, name, &call["input"], audit.as_deref(),
                     ).await.unwrap_or_else(|error| format!("Tool error: {error}"));
                     results.push(json!({"type":"tool_result","tool_use_id":call_id,"content":result}));
                 }
@@ -914,7 +928,7 @@ impl AgentRuntime {
                     let arguments = call["function"]["arguments"].as_str().unwrap_or("{}");
                     let parsed: serde_json::Value = serde_json::from_str(arguments).unwrap_or(json!({}));
                     let result = crate::tool_execution::execute_registered_tool(
-                        &self.client, &self.web_search_endpoint, name, &parsed,
+                        &self.client, &self.web_search_endpoint, name, &parsed, audit.as_deref(),
                     ).await.unwrap_or_else(|error| format!("Tool error: {error}"));
                     messages.push(json!({"role":"tool","tool_call_id":call_id,"content":result}));
                 }

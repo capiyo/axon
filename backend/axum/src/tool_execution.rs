@@ -112,20 +112,54 @@ struct SearchResponse {
 
 /// Execute one registered tool. Arguments are validated again at the execution
 /// boundary; a provider-generated tool call is a request, never authorization.
+#[derive(Debug, Clone)]
+pub struct ToolExecutionRecord {
+    pub name: String,
+    pub risk: &'static str,
+    pub outcome: &'static str,
+    pub duration_ms: u64,
+    pub error_code: Option<String>,
+}
+
+#[async_trait::async_trait]
+pub trait ToolExecutionAuditSink: Send + Sync {
+    async fn record(&self, event: ToolExecutionRecord);
+}
+
 pub async fn execute_registered_tool(
     client: &Client,
     search_endpoint: &Url,
     name: &str,
     arguments: &Value,
+    audit: Option<&dyn ToolExecutionAuditSink>,
 ) -> Result<String, String> {
+    let started = std::time::Instant::now();
     let descriptor = registered_tools()
         .into_iter()
-        .find(|tool| tool.name == name)
-        .ok_or_else(|| "unsupported or disabled tool".to_owned())?;
-    match name {
-        "web_search" => execute_web_search(client, search_endpoint, descriptor, arguments).await,
-        _ => Err("unsupported tool".to_owned()),
+        .find(|tool| tool.name == name);
+    let risk = descriptor.map(|tool| match tool.risk {
+        ToolRisk::ReadOnlyExternal => "read_only_external",
+        ToolRisk::WorkspaceWrite => "workspace_write",
+        ToolRisk::Destructive => "destructive",
+        ToolRisk::Financial => "financial",
+    }).unwrap_or("unknown");
+    let result = match descriptor {
+        Some(tool) if name == "web_search" => {
+            execute_web_search(client, search_endpoint, tool, arguments).await
+        }
+        Some(_) => Err("unsupported tool".to_owned()),
+        None => Err("unsupported or disabled tool".to_owned()),
+    };
+    if let Some(audit) = audit {
+        audit.record(ToolExecutionRecord {
+            name: name.chars().take(100).collect(),
+            risk,
+            outcome: if result.is_ok() { "succeeded" } else if descriptor.is_none() { "denied" } else { "failed" },
+            duration_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+            error_code: result.as_ref().err().map(|_| "tool_execution_failed".to_owned()),
+        }).await;
     }
+    result
 }
 
 async fn execute_web_search(

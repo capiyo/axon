@@ -658,6 +658,19 @@ impl AppState {
         }
     }
 
+    pub async fn record_audit_event(&self, event: AuditEvent) -> Result<(), StorageError> {
+        if let Some(repository) = &self.mongo_entities {
+            let persisted = repository
+                .append_audit_event(event)
+                .await
+                .map_err(StorageError::from)?;
+            self.audit.write().await.restore(vec![persisted]);
+        } else {
+            self.audit.write().await.append_event(event);
+        }
+        Ok(())
+    }
+
     pub async fn persist_entity(
         &self,
         entity: StoredEntity,
