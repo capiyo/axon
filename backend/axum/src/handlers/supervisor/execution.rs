@@ -1718,35 +1718,65 @@ async fn post_agent_message(
                 "node_id": node_id,
             }),
         )).await;
-        if let (Some(memory_store), Some(provider)) = (
+        let status = match (
             state.memory_store.as_ref(),
             state.memory_vector_provider.as_deref(),
+            state.memory_epochs.clone(),
         ) {
-            let status = match memory_store.index_chat_message(
-                run.workspace_id,
-                run.created_by,
-                chat_id,
-                message.id,
-                &message.role,
-                &message.content,
-                message.created_at.clone(),
-                provider,
-            ).await {
-                Ok(()) => "indexed",
-                Err(error) => {
-                    tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message vector indexing failed; backfill will retry");
-                    "failed"
+            (Some(memory_store), Some(provider), Some(epoch_coordinator)) => {
+                match memory_store.index_chat_message(
+                    run.workspace_id,
+                    run.created_by,
+                    chat_id,
+                    message.id,
+                    &message.role,
+                    &message.content,
+                    message.created_at.clone(),
+                    provider,
+                ).await {
+                    Ok(()) => match provider.key_for_text(&message.content).await {
+                        Ok(vector) => match epoch_coordinator.index_chat_message(
+                            crate::memory_architecture::IndexChatMessageInput {
+                                workspace_id: run.workspace_id,
+                                chat_id,
+                                message_id: message.id,
+                                vector,
+                                tags: BTreeSet::new(),
+                                dependency_ids: BTreeSet::new(),
+                                evidence_score: 0.5,
+                            },
+                            run.created_by,
+                        ).await {
+                            Ok(()) => "indexed",
+                            Err(error) => {
+                                tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent Qoin memory epoch indexing failed; durable backfill will retry");
+                                "failed"
+                            }
+                        },
+                        Err(error) => {
+                            tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message Qoin vector generation failed; durable backfill will retry");
+                            "failed"
+                        }
+                    },
+                    Err(error) => {
+                        tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message vector indexing failed; backfill will retry");
+                        "failed"
+                    }
                 }
-            };
-            if let Err(error) = chat_store.set_message_index_status(
-                run.workspace_id,
-                chat_id,
-                run.created_by,
-                message.id,
-                status,
-            ).await {
-                tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message index status could not be persisted");
             }
+            _ => {
+                tracing::warn!(run_id = %run.id, message_id = %message.id, stage, "agent message geometry services are unavailable; durable backfill must retry");
+                "failed"
+            }
+        };
+        if let Err(error) = chat_store.set_message_index_status(
+            run.workspace_id,
+            chat_id,
+            run.created_by,
+            message.id,
+            status,
+        ).await {
+            tracing::warn!(%error, run_id = %run.id, message_id = %message.id, stage, "agent message index status could not be persisted");
         }
     }
     Ok(())
