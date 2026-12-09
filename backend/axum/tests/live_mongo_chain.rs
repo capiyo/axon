@@ -10,7 +10,7 @@ use uuid::Uuid;
 use future_api::{
     chat_geometry::{cosine_similarity, ChatGeometryWorker},
     chat_memory::{ChatMemoryStore, CreateMessage},
-    memory_architecture::QoinVector,
+    memory_architecture::{MemoryEpochCoordinator, QoinVector},
     memory_indexing::run_vector_backfill_pass,
     memory_intelligence::{geometry_neighbour_boosts, GeometryNeighbourEdge, QoinScoringConfig},
     memory_store::{ChatHistoryHit, MemoryStore},
@@ -386,6 +386,11 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
     let memory_store = MemoryStore::new(backend.clone());
     let neural_provider = FixtureVectorProvider::neural();
     let lexical_provider = FixtureVectorProvider::lexical();
+    let epoch_coordinator = MemoryEpochCoordinator::new(backend.clone());
+    epoch_coordinator
+        .ensure_indexes()
+        .await
+        .map_err(|error| format!("ensure Qoin memory epoch indexes: {error}"))?;
 
     let workspace_id = Uuid::new_v4();
     let owner_id = Uuid::new_v4();
@@ -427,13 +432,13 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
 
     let total_chats = 3 + 10 + 1 + 1;
     let neural_indexed =
-        run_vector_backfill_pass(&chat_store, &memory_store, &neural_provider).await;
+        run_vector_backfill_pass(&chat_store, &memory_store, &neural_provider, Some(epoch_coordinator.clone())).await;
     ensure!(
         neural_indexed == total_chats,
         "neural backfill indexed {neural_indexed} messages, expected {total_chats}"
     );
     let lexical_indexed =
-        run_vector_backfill_pass(&chat_store, &memory_store, &lexical_provider).await;
+        run_vector_backfill_pass(&chat_store, &memory_store, &lexical_provider, Some(epoch_coordinator.clone())).await;
     ensure!(
         lexical_indexed == total_chats,
         "lexical backfill indexed {lexical_indexed} messages, expected {total_chats}"
