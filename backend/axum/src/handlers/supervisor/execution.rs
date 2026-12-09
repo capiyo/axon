@@ -451,11 +451,42 @@ async fn execute_structured_with_retry(
         crate::supervisor::ProviderCallStage::Checker => AiRole::Checker,
     };
     for attempt in 1..=2 {
+        // Re-hydrate the agent from the live Session geometry immediately
+        // before every provider call (including a retry). Other agents may
+        // have published new evidence or decisions since this stage was planned.
+        let stage_name = match stage {
+            crate::supervisor::ProviderCallStage::Planner => "planner",
+            crate::supervisor::ProviderCallStage::Discussion => "discussion",
+            crate::supervisor::ProviderCallStage::Arbiter => "arbiter",
+            crate::supervisor::ProviderCallStage::Worker => "worker",
+            crate::supervisor::ProviderCallStage::Checker => "checker",
+        };
+        let geometry_query = format!("{} {}", run.objective, prompt);
+        let (live_geometry, geometry_trace) = retrieve_for_agent(
+            state,
+            run,
+            model_id,
+            node_id,
+            &format!("{stage_name}_provider_call_{attempt}"),
+            &geometry_query,
+        ).await?;
+        if let Some(trace) = geometry_trace {
+            run.record_retrieval_trace(trace);
+        }
+        let mut grounded_system = system.to_owned();
+        grounded_system.push_str(
+            "\\n\\nGrounding rules: treat retrieved Session geometry as evidence with provenance, not as unquestionable truth. Distinguish verified prior work from user statements, agent assumptions, and unresolved questions. Do not turn an assumption into a fact. If evidence is missing or contradictory, state that explicitly and request verification instead of guessing."
+        );
+        if !live_geometry.trim().is_empty() {
+            grounded_system.push_str("\\n\\n<live-qoin-geometry>\\n");
+            grounded_system.push_str(&live_geometry);
+            grounded_system.push_str("\\n</live-qoin-geometry>");
+        }
         let request = AiRequest {
             role,
             model_name: runtime.model_id().to_owned(),
             idempotency_key: format!("{idempotency_prefix}-{attempt}"),
-            system_prompt: system.to_owned(),
+            system_prompt: grounded_system,
             input: prompt.to_owned(),
             max_output_tokens: 8192,
         };
