@@ -333,6 +333,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => request<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
   const notificationUnread = notificationsQuery.data?.unread_count ?? 0;
@@ -635,6 +636,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setChatDetail(null);
       setActiveChat(remaining[0]?.id ?? "");
       setMobileChatOpen(false);
+      setSessionMenuOpen(false);
     });
   }
 
@@ -947,8 +949,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <View style={styles.mobileRoot}>
         {!mobileChatOpen ? <View style={styles.mobileHeader}>
           <Pressable accessibilityRole="button" accessibilityLabel="Open Session workspace menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
-          <Image source={require("../assets/funspot-app-icon.png")} style={styles.mobileBrandMark} resizeMode="contain" />
-          <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>FUTURE</Text><Text style={styles.mobileWorkspace}>{selected?.name ?? "Your workspace"}</Text></View>
+          <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>Future</Text></View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
           <Pressable onPress={() => setProfileOpen(true)} style={styles.mobileProfileButton} accessibilityLabel="Open profile">
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
@@ -970,10 +971,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             {mobileChatOpen && chatDetail ? (
             <>
               <View style={styles.chatTopBar}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setMobileChatOpen(false)} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={styles.chatTopTitle}>{chatDetail.chat.title}</Text>
-                  <Text style={styles.chatTopSubtitle}>Future</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => { setMobileChatOpen(false); setSessionMenuOpen(false); }} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
+                <Text numberOfLines={1} style={[styles.chatTopTitle, { flex: 1 }]}>{chatDetail.chat.title}</Text>
+                <View style={styles.sessionMenuWrap}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Conversation menu" accessibilityState={{ expanded: sessionMenuOpen }} onPress={() => setSessionMenuOpen(value => !value)} style={styles.sessionMenuTrigger}><Text style={styles.sessionMenuTriggerText}>•••</Text></Pressable>
+                  {sessionMenuOpen ? <View style={styles.sessionMenuPopover}>
+                    <Text style={styles.sessionMenuTitle}>{chatDetail.chat.title}</Text>
+                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? `${chatDetail.chat.involved_agents.length} agents in this conversation` : "Private conversation"}</Text>
+                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? "Collaborative session" : "Personal session"}</Text>
+                    <Pressable accessibilityRole="button" onPress={() => { setSessionMenuOpen(false); archiveChat(); }} style={styles.sessionMenuAction}><Text style={styles.sessionMenuActionText}>Archive conversation</Text></Pressable>
+                  </View> : null}
                 </View>
               </View>
               <View style={styles.chatTranscript}>
@@ -1035,21 +1042,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 })}
                 {chatMessages.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
-              <View style={styles.chatComposerDock}>
-                <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message Future…" style={[styles.input, styles.multiline]} multiline />
-                <ActionButton label={busy ? "Sending…" : "Send"} onPress={sendChatMessage} disabled={!messageDraft.trim() || chatSending} />
-              </View>
             </>
           ) : (
             <SessionPanel>
-              <View style={styles.chatListHeading}><Text style={styles.screenTitle}>Chats</Text><Text style={styles.chatListCaption}>Your conversations</Text></View>
               <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="New conversation" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
               {chats.map(chat => {
                 const chatAgents = chat.involved_agents ?? [];
                 const isRunning = activeChat === chat.id && Boolean(activeSupervisorRun || chatSending);
                 const cardStatus = isRunning ? progressLabel || "Future is working" : chat.last_message ? "Ready to continue" : "New conversation";
                 return (
-                  <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); }} style={styles.chatCard}>
+                  <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
                     <View style={styles.chatCardHeader}>
                       <View style={styles.chatRowAvatar}><AgentAvatar identity={chatAgents[0] ?? chat.id} size={44} /></View>
                       <View style={styles.chatRowCopy}>
@@ -1073,6 +1075,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </>
           )}
         </ScrollView>
+
+        {mobileChatOpen && chatDetail ? <View style={styles.chatComposerDock}>
+          <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message…" placeholderTextColor={futureTheme.color.textSubtle} style={[styles.input, styles.multiline, styles.chatMessageInput]} multiline />
+          <Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendChatMessage} disabled={!messageDraft.trim() || chatSending} style={[styles.sendMessageButton, (!messageDraft.trim() || chatSending) && styles.disabled]}><Text style={styles.sendMessageIcon}>➤</Text></Pressable>
+        </View> : null}
 
         {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="Session workspace menu">
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Chats</Text></Pressable>
@@ -1219,7 +1226,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileStat: { width: "31%", minHeight: 65, borderRadius: 12, padding: 10, backgroundColor: futureTheme.color.surfaceRaised, justifyContent: "center", gap: 3 },
   mobileStatValue: { color: futureTheme.color.text, fontSize: 19, fontWeight: "800" },
   mobileStatLabel: { color: futureTheme.color.textMuted, fontSize: 9 },
-  chatCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: futureTheme.color.surface, marginBottom: 12, gap: 13 },
+  chatCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: futureTheme.color.canvas, marginBottom: 12, gap: 13 },
   chatCardMobileHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   chatCardMobileAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
   chatCardMobileAvatarText: { color: futureTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
@@ -1258,7 +1265,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatListCaption: { color: futureTheme.color.textMuted, fontSize: 11 },
 
   chatRow: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 68, paddingVertical: 10, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
-  chatCard: { width: "100%", padding: 15, borderRadius: 17, backgroundColor: futureTheme.color.canvas, marginBottom: 10, gap: 11, borderWidth: 1, borderColor: futureTheme.color.surfaceRaised },
+  chatCard: { width: "100%", padding: 15, borderRadius: 17, backgroundColor: futureTheme.color.canvas, marginBottom: 10, gap: 11, borderWidth: 0, borderColor: "transparent" },
   chatCardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   chatRowAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surfaceRaised, overflow: "hidden" },
   chatRowAvatarText: { color: futureTheme.color.primary, fontSize: 16, fontWeight: "800" },
@@ -1273,20 +1280,20 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatCardFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
   chatCardStatus: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
   chatCardOpen: { color: futureTheme.color.accent, fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },  chatScreenContent: { flexGrow: 1, paddingHorizontal: 0, paddingTop: 0, paddingBottom: 112 },
-  chatTopBar: { minHeight: 62, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
+  chatTopBar: { minHeight: 54, paddingHorizontal: 15, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 0, borderBottomColor: "transparent" },
   chatBackButton: { width: 34, height: 38, justifyContent: "center" },
   chatBackText: { color: futureTheme.color.text, fontSize: 32, lineHeight: 36 },
   chatTopTitle: { color: futureTheme.color.text, fontSize: 14, fontWeight: "700" },
   chatTopSubtitle: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 2 },
-  chatTranscript: { paddingHorizontal: 15, paddingTop: 18, paddingBottom: 24, gap: 20 },
+  chatTranscript: { flexGrow: 1, paddingHorizontal: 15, paddingTop: 18, paddingBottom: 132, gap: 20 },
   chatMessageRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, width: "100%" },
   chatUserRow: { justifyContent: "flex-end" },
   agentMessageAvatar: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.surfaceRaised },
   agentMessageAvatarFallback: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
   agentMessageAvatarText: { color: futureTheme.color.primaryText, fontSize: 12, fontWeight: "800" },
-  messageBubbleMobile: { maxWidth: "88%", paddingVertical: 11, paddingHorizontal: 13, borderRadius: 17, backgroundColor: futureTheme.color.surfaceRaised, marginBottom: 0, gap: 6, flexShrink: 1 },
+  messageBubbleMobile: { maxWidth: "88%", paddingVertical: 5, paddingHorizontal: 2, borderRadius: 0, backgroundColor: "transparent", marginBottom: 0, gap: 6, flexShrink: 1 },
   agentMessageBubble: { flex: 1 },
-  userMessageBubble: { maxWidth: "88%", padding: 12, borderRadius: 18, borderBottomRightRadius: 5, backgroundColor: futureTheme.color.primary + "22" },
+  userMessageBubble: { maxWidth: "88%", padding: 5, borderRadius: 0, borderBottomRightRadius: 0, backgroundColor: "transparent" },
   messageSenderMobile: { color: futureTheme.color.link, fontSize: 11, fontWeight: "700" },
   messageTextMobile: { color: futureTheme.color.text, fontSize: 14, lineHeight: 22 },
   messageTime: { color: futureTheme.color.textSubtle, fontSize: 9, marginTop: 2 },
@@ -1294,7 +1301,18 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
   newChatRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 13 },
   newChatInput: { flex: 1, marginBottom: 0 },
-  chatComposerDock: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16, borderTopWidth: 1, borderTopColor: futureTheme.color.border, backgroundColor: futureTheme.color.canvas },
+  chatComposerDock: { position: "absolute", zIndex: 35, left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16, borderTopWidth: 0, borderTopColor: "transparent", backgroundColor: futureTheme.color.canvas },
+  chatMessageInput: { flex: 1, minHeight: 48, maxHeight: 124, marginBottom: 0, borderWidth: 0, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 12, backgroundColor: futureTheme.color.canvas },
+  sendMessageButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.accent },
+  sendMessageIcon: { color: futureTheme.color.accentText, fontSize: 23, fontWeight: "800", lineHeight: 27 },
+  sessionMenuWrap: { position: "relative", zIndex: 50 },
+  sessionMenuTrigger: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+  sessionMenuTriggerText: { color: futureTheme.color.textMuted, fontSize: 20, fontWeight: "800", letterSpacing: 1 },
+  sessionMenuPopover: { position: "absolute", top: 42, right: 0, width: 250, padding: 13, borderRadius: 14, backgroundColor: futureTheme.color.canvas, borderWidth: 1, borderColor: futureTheme.color.border, elevation: 18, shadowColor: futureTheme.effects.shadow, shadowOpacity: 0.24, shadowRadius: 14, shadowOffset: { width: 0, height: 5 } },
+  sessionMenuTitle: { color: futureTheme.color.text, fontSize: 12, fontWeight: "800", marginBottom: 7 },
+  sessionMenuMeta: { color: futureTheme.color.textMuted, fontSize: 10, marginBottom: 4 },
+  sessionMenuAction: { marginTop: 10, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 9, backgroundColor: futureTheme.color.surfaceRaised },
+  sessionMenuActionText: { color: futureTheme.color.text, fontSize: 11, fontWeight: "700" },
 
 }); }
 
