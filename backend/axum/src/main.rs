@@ -242,6 +242,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     &chat_store,
                     &memory_store,
                     vector_provider.as_ref(),
+                    state.memory_epochs.clone(),
                 )
                 .await;
                 tracing::info!(
