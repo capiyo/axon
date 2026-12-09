@@ -1,8 +1,44 @@
 //! Recover and backfill persisted chat and supervisor-memory vectors.
 use crate::{
-    chat_memory::ChatMemoryStore, memory_store::MemoryStore,
+    chat_memory::ChatMemoryStore,
+    memory_architecture::{IndexChatMessageInput, MemoryEpochCoordinator},
+    memory_store::MemoryStore,
     memory_vector_provider::MemoryVectorProvider,
 };
+use std::collections::BTreeSet;
+
+async fn index_qoin_epoch_message(
+    coordinator: Option<&MemoryEpochCoordinator>,
+    workspace_id: uuid::Uuid,
+    owner_id: uuid::Uuid,
+    chat_id: uuid::Uuid,
+    message_id: uuid::Uuid,
+    source_kind: &str,
+    content: &str,
+    provider: &dyn MemoryVectorProvider,
+) -> Result<(), String> {
+    let coordinator = coordinator
+        .ok_or_else(|| "Qoin memory epoch coordinator is unavailable".to_owned())?;
+    let vector = provider
+        .key_for_text(content)
+        .await
+        .map_err(|error| format!("Qoin vector generation failed: {error}"))?;
+    coordinator
+        .index_chat_message(
+            IndexChatMessageInput {
+                workspace_id,
+                chat_id,
+                message_id,
+                vector,
+                tags: BTreeSet::from([source_kind.to_owned()]),
+                dependency_ids: BTreeSet::new(),
+                evidence_score: 0.5,
+            },
+            owner_id,
+        )
+        .await
+        .map_err(|error| format!("Qoin memory epoch indexing failed: {error}"))
+}
 
 /// Run one bounded-page pass over pending chat messages and supervisor memory.
 /// Returns the number of messages successfully indexed during this pass.
@@ -10,6 +46,7 @@ pub async fn run_vector_backfill_pass(
     chat_store: &ChatMemoryStore,
     memory_store: &MemoryStore,
     provider: &dyn MemoryVectorProvider,
+    epoch_coordinator: Option<MemoryEpochCoordinator>,
 ) -> usize {
     let mut offset = 0u64;
     let mut indexed_messages = 0usize;
@@ -54,10 +91,30 @@ pub async fn run_vector_backfill_pass(
                     )
                     .await
                 {
-                    Ok(()) => {
-                        indexed_messages += 1;
-                        "indexed"
-                    }
+                    Ok(()) => match index_qoin_epoch_message(
+                        epoch_coordinator.as_ref(),
+                        detail.chat.workspace_id,
+                        detail.chat.owner_id,
+                        message.chat_id,
+                        message.id,
+                        &message.role,
+                        &message.content,
+                        provider,
+                    ).await {
+                        Ok(()) => {
+                            indexed_messages += 1;
+                            "indexed"
+                        }
+                        Err(error) => {
+                            tracing::warn!(
+                                %error,
+                                chat_id = %detail.chat.id,
+                                message_id = %message.id,
+                                "chat message Qoin epoch indexing failed; scheduled retry retained"
+                            );
+                            "failed"
+                        }
+                    },
                     Err(error) => {
                         tracing::warn!(
                             %error,
@@ -152,15 +209,35 @@ pub async fn run_vector_backfill_pass(
                     item.id,
                     &item.source_kind,
                     &item.content,
-                    item.created_at,
+                    item.created_at.clone(),
                     provider,
                 )
                 .await
             {
-                Ok(()) => {
-                    indexed_messages += 1;
-                    "indexed"
-                }
+                Ok(()) => match index_qoin_epoch_message(
+                    epoch_coordinator.as_ref(),
+                    item.workspace_id,
+                    item.owner_id,
+                    item.chat_id,
+                    item.id,
+                    &item.source_kind,
+                    &item.content,
+                    provider,
+                ).await {
+                    Ok(()) => {
+                        indexed_messages += 1;
+                        "indexed"
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            %error,
+                            run_id = %item.run_id,
+                            item_id = %item.id,
+                            "supervisor evidence Qoin epoch indexing failed; retry retained"
+                        );
+                        "failed"
+                    }
+                },
                 Err(error) => {
                     tracing::warn!(
                         %error,
