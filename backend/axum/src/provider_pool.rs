@@ -211,6 +211,13 @@ async fn select_provider_agent_excluding_with_scope(
         .collect();
     let cooldowns = state.provider_cooldowns.read().await.clone();
     let provider_counts = state.provider_selection_counts.read().await.clone();
+    let approved_models = match approved_registry_model_ids(state).await {
+        Ok(models) => models,
+        Err(error) => {
+            tracing::warn!(%error, "model registry unavailable; discovered models will remain ineligible");
+            HashSet::new()
+        }
+    };
     let now = Utc::now();
     let estimated_tokens = (node.objective.chars().count() as u64 / 4)
         .saturating_add(1024)
@@ -222,7 +229,7 @@ async fn select_provider_agent_excluding_with_scope(
         if agent.status != "active"
             || !runtime_ids.contains(&agent.id)
             || excluded_agents.contains(&agent.id)
-            || !agent_is_eligible(&agent)
+            || !agent_is_eligible(&agent, &approved_models)
             || !agent_matches_node(&agent, node)
         {
             continue;
@@ -457,10 +464,14 @@ async fn approved_registry_model_ids(state: &AppState) -> Result<HashSet<Uuid>, 
     Ok(registry_eligibility_sets(&providers, &models).0)
 }
 
-fn agent_is_eligible(agent: &Agent) -> bool {
-    // The provider registry is descriptive inventory, not a human approval queue.
-    // A discovered model becomes selectable after its live runtime passes a canary.
-    !agent.discovered || agent.canary_passed
+fn agent_is_eligible(agent: &Agent, approved_models: &HashSet<Uuid>) -> bool {
+    // Discovered models need both a successful live canary and a qualified,
+    // healthy registry approval. Registry outages fail closed for discovered models.
+    !agent.discovered
+        || (agent.canary_passed
+            && agent
+                .registry_model_id
+                .is_some_and(|model_id| approved_models.contains(&model_id)))
 }
 
 pub fn apply_verified_agent_capability(
@@ -1272,15 +1283,21 @@ mod routing_policy_tests {
     }
 
     #[test]
-    fn discovered_agent_becomes_eligible_after_live_canary_without_registry_approval() {
+    fn discovered_agent_requires_canary_and_registry_approval() {
         let mut agent = configured_agent(vec![], vec![], false, false, 32_000);
         agent.discovered = true;
-        assert!(!agent_is_eligible(&agent));
+        let model_id = Uuid::new_v4();
+        agent.registry_model_id = Some(model_id);
+        let mut approved = HashSet::new();
+
+        assert!(!agent_is_eligible(&agent, &approved));
         agent.canary_passed = true;
-        assert!(agent_is_eligible(&agent));
+        assert!(!agent_is_eligible(&agent, &approved));
+        approved.insert(model_id);
+        assert!(agent_is_eligible(&agent, &approved));
 
         let configured = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
-        assert!(agent_is_eligible(&configured));
+        assert!(agent_is_eligible(&configured, &HashSet::new()));
     }
 
     #[test]
