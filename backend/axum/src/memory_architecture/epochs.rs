@@ -781,6 +781,41 @@ impl MemoryEpochCoordinator {
         Ok(document.map(|document| document.representation))
     }
 
+    /// Resolve each candidate to its private session centroid. The query is
+    /// constrained by workspace, owner, and embedding model; callers invoke it
+    /// only after the candidate visibility policy has been applied.
+    async fn session_centroids_for_candidates(
+        &self,
+        workspace_id: Uuid,
+        owner_user_id: Uuid,
+        model_version: &str,
+        candidate_chat_ids: &std::collections::HashMap<Uuid, String>,
+    ) -> Result<std::collections::HashMap<Uuid, QoinVector>, MemoryArchitectureError> {
+        let chat_ids = candidate_chat_ids.values().cloned().collect::<BTreeSet<_>>();
+        if chat_ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let mut cursor = self.backend.collection::<SessionQoinDocument>("qoin_session_maps")
+            .find(doc! {
+                "workspace_id": workspace_id.to_string(),
+                "owner_user_id": owner_user_id.to_string(),
+                "model_version": model_version,
+                "session_id": { "$in": chat_ids.into_iter().collect::<Vec<_>>() },
+            }, None).await?;
+        let mut by_chat = std::collections::HashMap::<String, QoinVector>::new();
+        while let Some(document) = cursor.try_next().await? {
+            let values = document.representation.session_vector.into_iter()
+                .map(|value| value as f32).collect::<Vec<_>>();
+            let centroid = QoinVector { values, model_version: document.model_version.clone() };
+            if centroid.validate().is_ok() {
+                by_chat.insert(document.session_id, centroid);
+            }
+        }
+        Ok(candidate_chat_ids.iter().filter_map(|(memory_id, chat_id)| {
+            by_chat.get(chat_id).cloned().map(|centroid| (*memory_id, centroid))
+        }).collect())
+    }
+
     pub async fn prepare_handover(
         &self,
         request: HandoverRequest,
@@ -803,6 +838,7 @@ impl MemoryEpochCoordinator {
         let mut candidates = Vec::new();
         let agent_id_text = request.agent_id.to_string();
         let mut payloads = std::collections::HashMap::new();
+        let mut candidate_chat_ids = std::collections::HashMap::new();
         let mut snapshot_cursor = self.backend.collection::<EpochItemDocument>("memory_epoch_items")
             .find(doc! { "epoch_id": &epoch_doc.id, "workspace_id": request.workspace_id.to_string() }, None).await?;
         while let Some(snapshot) = snapshot_cursor.try_next().await? {
@@ -824,6 +860,7 @@ impl MemoryEpochCoordinator {
             let id = Uuid::parse_str(&item.memory_id)
                 .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
             payloads.insert(id, (item.payload_json.clone(), item.source_event_sequence));
+            candidate_chat_ids.insert(id, item.chat_id.clone());
             candidates.push(AttentionMemory {
                 memory_id: id,
                 source_kind: item.source_kind.clone(),
@@ -836,7 +873,10 @@ impl MemoryEpochCoordinator {
                 dependency_ids: item.dependency_ids.clone(),
             });
         }
-        let ranked = qkv_attention(
+        let session_centroids = self.session_centroids_for_candidates(
+            request.workspace_id, requester_user_id, &request.query.model_version, &candidate_chat_ids,
+        ).await?;
+        let ranked = crate::memory_architecture::qkv_attention_with_session_centroids(
             &AttentionQuery {
                 query: request.query,
                 heads: request.heads,
@@ -844,6 +884,8 @@ impl MemoryEpochCoordinator {
                 dependency_ids: request.dependency_ids,
             },
             &candidates,
+            &session_centroids,
+            0.20,
         )?;
         let selection = pareto_select(&ranked, &request.pareto)?;
         let session_id = Uuid::new_v4();
@@ -968,6 +1010,7 @@ impl MemoryEpochCoordinator {
             .collect::<HashSet<_>>();
         let mut candidates = Vec::new();
         let mut payloads = std::collections::HashMap::new();
+        let mut candidate_chat_ids = std::collections::HashMap::new();
         let mut snapshot_cursor = self
             .backend
             .collection::<EpochItemDocument>("memory_epoch_items")
@@ -987,6 +1030,7 @@ impl MemoryEpochCoordinator {
             let id = Uuid::parse_str(&item.memory_id)
                 .map_err(|_| MemoryArchitectureError::InvalidMetadata)?;
             payloads.insert(id, (item.payload_json.clone(), item.source_event_sequence));
+            candidate_chat_ids.insert(id, item.chat_id.clone());
             candidates.push(AttentionMemory {
                 memory_id: id,
                 source_kind: item.source_kind.clone(),
@@ -999,7 +1043,10 @@ impl MemoryEpochCoordinator {
                 dependency_ids: item.dependency_ids.clone(),
             });
         }
-        let ranked = qkv_attention(
+        let session_centroids = self.session_centroids_for_candidates(
+            workspace_id, requester_user_id, &request.query.model_version, &candidate_chat_ids,
+        ).await?;
+        let ranked = crate::memory_architecture::qkv_attention_with_session_centroids(
             &AttentionQuery {
                 query: request.query,
                 heads: request.heads,
@@ -1007,6 +1054,8 @@ impl MemoryEpochCoordinator {
                 dependency_ids: request.dependency_ids,
             },
             &candidates,
+            &session_centroids,
+            0.20,
         )?;
         let limit = request.limit.clamp(1, 100);
         let remaining_candidates = ranked.len().saturating_sub(limit);
