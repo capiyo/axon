@@ -238,28 +238,10 @@ pub(super) fn is_trivial_message(content: &str) -> bool {
 /// Route conversational/explanation turns through the normal chat answer path.
 /// Only explicit requests to produce or change something start autonomous agents.
 pub(super) fn requires_agent_execution(content: &str) -> bool {
-    if is_trivial_message(content) { return false; }
-    let normalized = content.to_ascii_lowercase().chars()
-        .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
-        .collect::<String>();
-    let normalized = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
-    const ACTIONS: &[&str] = &[
-        "implement", "build", "create", "make", "develop", "code", "write", "fix",
-        "debug", "refactor", "modify", "change", "update", "integrate", "migrate",
-        "deploy", "configure", "install", "remove", "delete", "add", "generate",
-        "design", "test", "edit", "rewrite", "optimize", "connect", "hook", "wire",
-        "ship", "commit", "push", "pull request",
-    ];
-    if ACTIONS.iter().any(|action| normalized.split_whitespace().any(|word| word == *action)
-        || normalized.contains(action)) { return true; }
-    const EXPLANATION_PREFIXES: &[&str] = &[
-        "what is ", "what are ", "what does ", "why is ", "why are ", "why does ",
-        "how does ", "how do ", "how is ", "how are ", "explain ", "define ",
-        "meaning of ", "difference between ", "who is ", "when did ", "where is ",
-        "tell me about ", "can you explain ", "could you explain ",
-    ];
-    if EXPLANATION_PREFIXES.iter().any(|prefix| normalized.starts_with(prefix)) { return false; }
-    !(normalized.split_whitespace().count() <= 24 && content.trim_end().ends_with('?'))
+    // Pure social turns bypass model discovery and the supervisor entirely.
+    // Every substantive request, including a short explanation, reaches the
+    // planner, which selects one general agent or a specialist team as needed.
+    !is_trivial_message(content)
 }
 
 async fn index_chat_message_before_intake(
@@ -885,9 +867,9 @@ mod trivial_message_tests {
     }
 
     #[test]
-    fn explanations_do_not_create_autonomous_runs() {
+    fn explanations_reach_planner_for_single_agent_routing() {
         for text in ["What is QKV attention?", "How does the session centroid help memory?", "Explain vector embeddings", "Why are centroids useful?", "What is the difference between a planner and a worker?"] {
-            assert!(!super::requires_agent_execution(text), "{text:?} should stay on the chat-answer path");
+            assert!(super::requires_agent_execution(text), "{text:?} should reach the planner");
         }
     }
 
