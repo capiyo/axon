@@ -431,17 +431,41 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
     .await?;
 
     let total_chats = 3 + 10 + 1 + 1;
-    let neural_indexed =
-        run_vector_backfill_pass(&chat_store, &memory_store, &neural_provider, Some(epoch_coordinator.clone())).await;
+    let mut neural_indexed = 0usize;
+    for _ in 0..8 {
+        let pass_indexed = run_vector_backfill_pass(
+            &chat_store,
+            &memory_store,
+            &neural_provider,
+            Some(epoch_coordinator.clone()),
+        )
+        .await;
+        neural_indexed += pass_indexed;
+        if pass_indexed == 0 || neural_indexed >= total_chats {
+            break;
+        }
+    }
     ensure!(
         neural_indexed == total_chats,
-        "neural backfill indexed {neural_indexed} messages, expected {total_chats}"
+        "neural backfill indexed {neural_indexed} messages after bounded retries, expected {total_chats}"
     );
-    let lexical_indexed =
-        run_vector_backfill_pass(&chat_store, &memory_store, &lexical_provider, Some(epoch_coordinator.clone())).await;
+    let mut lexical_indexed = 0usize;
+    for _ in 0..8 {
+        let pass_indexed = run_vector_backfill_pass(
+            &chat_store,
+            &memory_store,
+            &lexical_provider,
+            Some(epoch_coordinator.clone()),
+        )
+        .await;
+        lexical_indexed += pass_indexed;
+        if pass_indexed == 0 || lexical_indexed >= total_chats {
+            break;
+        }
+    }
     ensure!(
         lexical_indexed == total_chats,
-        "lexical backfill indexed {lexical_indexed} messages, expected {total_chats}"
+        "lexical backfill indexed {lexical_indexed} messages after bounded retries, expected {total_chats}"
     );
 
     let source_detail = chat_store

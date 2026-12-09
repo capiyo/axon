@@ -2,7 +2,6 @@
 use crate::{
     audit::AuditEvent,
     agent_runtime::{AgentExecutionResult, AgentRuntime, ProviderError},
-    audit::AuditEvent,
     model::{Agent, Artifact, ArtifactKind},
     provider_pool::{cooldown_provider, note_provider_failure, note_provider_success},
     storage::StoredEntity,
