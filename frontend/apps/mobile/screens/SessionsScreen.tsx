@@ -1060,7 +1060,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       </View>
                       <Text style={styles.chatRowTime}>{new Date(chat.updated_at).toLocaleDateString()}</Text>
                     </View>
-                    <Text numberOfLines={2} style={styles.chatRowPreview}>{chat.last_message?.content ?? "No messages yet — send a prompt to get started."}</Text>
+                    <Text numberOfLines={5} style={styles.chatRowPreview}>{chat.last_message?.content ?? "No messages yet — send a prompt to get started."}</Text>
                     <View style={styles.chatCardProgress}><View style={[styles.chatCardProgressFill, isRunning && styles.chatCardProgressRunning]} /></View>
                     <View style={styles.chatCardFooter}>
                       <Text style={styles.chatCardStatus}>{cardStatus}</Text>
