@@ -1300,7 +1300,9 @@ mod routing_policy_tests {
             32_000,
         );
         assert!(!agent_matches_node(&wrong_role, &node));
-        assert!(agent_matches_node(&missing_skill, &node), "unknown skill metadata remains eligible");
+        assert!(!agent_matches_node(&missing_skill, &node), "declared but incomplete skills must not qualify");
+        let unknown_skills = configured_agent(vec!["coder".into()], vec![], true, true, 32_000);
+        assert!(agent_matches_node(&unknown_skills, &node), "unmeasured skills remain eligible as fallback");
         assert!(agent_matches_node(&eligible, &node));
 
         let mut frontend_node = TaskNode::new("frontend", "Build the user interface");
