@@ -21,3 +21,15 @@ Only models/providers that support the provider's native tool-call protocol can 
 ## Deployment
 
 Set `FUTURE_TOOL_WEB_SEARCH_API_KEY` in the Render API environment using a Tavily API key, then redeploy the API. No client-side key or frontend configuration is required.
+
+
+## Central tool execution registry
+
+Provider adapters now obtain their tool schemas from Future's server-owned tool
+registry and dispatch calls back through the same registry. The registry checks
+that a tool is enabled, validates its argument shape again at execution time,
+keeps credentials server-side, enforces bounded timeouts and result sizes, and
+rejects unknown tool names. The first registered capability remains read-only
+public web search. Workspace file writes, shell/code execution, database writes,
+external messaging and financial actions are not exposed until their sandbox,
+workspace authorization, approval and audit contracts are implemented.

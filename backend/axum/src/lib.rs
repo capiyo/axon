@@ -63,6 +63,7 @@ pub mod supervisor_roles;
 #[path = "supervisor/task_graph.rs"]
 pub mod task_graph;
 pub mod task_graph_executor;
+pub mod tool_execution;
 #[path = "supervisor/task_graph_store.rs"]
 pub mod task_graph_store;
 #[path = "vectors/decision.rs"]

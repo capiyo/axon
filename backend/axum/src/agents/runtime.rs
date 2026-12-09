@@ -743,14 +743,11 @@ impl AgentRuntime {
         timeout: Duration,
         max_output_tokens: u32,
     ) -> Result<AgentExecutionResult, ProviderError> {
-        let Some(search_key) = env::var("FUTURE_TOOL_WEB_SEARCH_API_KEY")
-            .ok()
-            .filter(|key| !key.trim().is_empty())
-        else {
+        if !crate::tool_execution::tool_is_enabled("web_search") {
             return self.execute_detailed_with_limits(
                 system_context, objective, idempotency_key, timeout, max_output_tokens,
             ).await;
-        };
+        }
 
         let started = Instant::now();
         let max_output_tokens = max_output_tokens.clamp(1, 8192);
@@ -779,16 +776,7 @@ impl AgentRuntime {
                     "max_tokens": max_output_tokens,
                     "system": tool_system_context,
                     "messages": messages,
-                    "tools": [{
-                        "name": "web_search",
-                        "description": "Search the public web for current facts, documentation and source material. Return concise source titles, URLs and excerpts.",
-                        "input_schema": {
-                            "type": "object",
-                            "properties": {"query":{"type":"string","description":"A focused search query, maximum 400 characters."}},
-                            "required": ["query"],
-                            "additionalProperties": false
-                        }
-                    }]
+                    "tools": crate::tool_execution::provider_tool_definitions(true)
                 })
             } else {
                 json!({
@@ -796,19 +784,7 @@ impl AgentRuntime {
                     "temperature": 0.2,
                     "messages": messages,
                     "max_tokens": max_output_tokens,
-                    "tools": [{
-                        "type": "function",
-                        "function": {
-                            "name": "web_search",
-                            "description": "Search the public web for current facts, documentation and source material. Return concise source titles, URLs and excerpts.",
-                            "parameters": {
-                                "type": "object",
-                                "properties": {"query":{"type":"string","description":"A focused search query, maximum 400 characters."}},
-                                "required": ["query"],
-                                "additionalProperties": false
-                            }
-                        }
-                    }],
+                    "tools": crate::tool_execution::provider_tool_definitions(false),
                     "tool_choice": "auto"
                 })
             };
@@ -904,13 +880,9 @@ impl AgentRuntime {
                     total_tool_calls += 1;
                     let call_id = call["id"].as_str().unwrap_or_default();
                     let name = call["name"].as_str().unwrap_or_default();
-                    let result = if name == "web_search" {
-                        let query = call["input"]["query"].as_str().unwrap_or_default();
-                        tracing::info!(provider = %self.provider, model = %self.model, tool = "web_search", round, "agent invoked a provider tool");
-                        execute_web_search(&self.client, &self.web_search_endpoint, &search_key, query).await
-                    } else {
-                        Ok("Tool rejected: unsupported tool name.".to_owned())
-                    }.unwrap_or_else(|error| format!("Tool error: {error}"));
+                    let result = crate::tool_execution::execute_registered_tool(
+                        &self.client, &self.web_search_endpoint, name, &call["input"],
+                    ).await.unwrap_or_else(|error| format!("Tool error: {error}"));
                     results.push(json!({"type":"tool_result","tool_use_id":call_id,"content":result}));
                 }
                 messages.push(json!({"role":"user","content":results}));
@@ -941,81 +913,14 @@ impl AgentRuntime {
                     let name = call["function"]["name"].as_str().unwrap_or_default();
                     let arguments = call["function"]["arguments"].as_str().unwrap_or("{}");
                     let parsed: serde_json::Value = serde_json::from_str(arguments).unwrap_or(json!({}));
-                    let result = if name == "web_search" {
-                        let query = parsed["query"].as_str().unwrap_or_default();
-                        tracing::info!(provider = %self.provider, model = %self.model, tool = "web_search", round, "agent invoked a provider tool");
-                        execute_web_search(&self.client, &self.web_search_endpoint, &search_key, query).await
-                    } else {
-                        Ok("Tool rejected: unsupported tool name.".to_owned())
-                    }.unwrap_or_else(|error| format!("Tool error: {error}"));
+                    let result = crate::tool_execution::execute_registered_tool(
+                        &self.client, &self.web_search_endpoint, name, &parsed,
+                    ).await.unwrap_or_else(|error| format!("Tool error: {error}"));
                     messages.push(json!({"role":"tool","tool_call_id":call_id,"content":result}));
                 }
             }
         }
         Err(ProviderError::Malformed)
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct TavilySearchResult {
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    url: String,
-    #[serde(default)]
-    content: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct TavilySearchResponse {
-    #[serde(default)]
-    results: Vec<TavilySearchResult>,
-}
-
-async fn execute_web_search(
-    client: &reqwest::Client,
-    endpoint: &Url,
-    api_key: &str,
-    query: &str,
-) -> Result<String, ProviderError> {
-    let query = query.trim();
-    if query.is_empty() || query.chars().count() > 400 {
-        return Ok("Search rejected: query must contain 1–400 characters.".to_owned());
-    }
-    let response = client
-        .post(endpoint.clone())
-        .timeout(Duration::from_secs(15))
-        .json(&json!({
-            "api_key": api_key,
-            "query": query,
-            "search_depth": "basic",
-            "max_results": 5,
-            "include_answer": false,
-            "include_raw_content": false
-        }))
-        .send()
-        .await
-        .map_err(|error| if error.is_timeout() {
-            ProviderError::Timeout
-        } else {
-            ProviderError::Other("web search request failed".into())
-        })?;
-    if !response.status().is_success() {
-        return Err(provider_error_for_status(response.status(), response.headers()));
-    }
-    let body: TavilySearchResponse = response.json().await.map_err(|_| ProviderError::Malformed)?;
-    let output = body.results.into_iter().take(5).map(|result| {
-        format!(
-            "Title: {}\nURL: {}\nExcerpt: {}",
-            result.title.chars().take(300).collect::<String>(),
-            result.url.chars().take(1_000).collect::<String>(),
-            result.content.chars().take(1_200).collect::<String>()
-        )
-    }).collect::<Vec<_>>().join("\n\n");
-    if output.is_empty() {
-        Ok("No public search results were returned.".to_owned())
-    } else {
-        Ok(output.chars().take(8_000).collect())
     }
 }
 
