@@ -207,3 +207,59 @@ impl ModelCatalogSource for ConfiguredHttpCatalog {
     }
 }
 
+
+
+#[cfg(test)]
+mod openrouter_catalog_tests {
+    use super::*;
+
+    #[test]
+    fn parses_public_text_model_metadata_and_costs() {
+        let model = serde_json::json!({
+            "id": "example/open-model",
+            "context_length": 131072,
+            "architecture": {
+                "input_modalities": ["text", "image"],
+                "output_modalities": ["text"]
+            },
+            "supported_parameters": ["tools"]
+        });
+        let parsed = ConfiguredHttpCatalog::openrouter_model(&model).unwrap();
+        assert_eq!(parsed.model_name, "example/open-model");
+        assert_eq!(parsed.context_length, 131072);
+        assert!(parsed.abilities.contains("text"));
+        assert!(parsed.abilities.contains("vision"));
+        assert!(parsed.abilities.contains("tool_calling"));
+        assert!(parsed.categories.contains("general"));
+
+        let priced = serde_json::json!({
+            "id": "example/open-model",
+            "pricing": {"prompt": "0.000001", "completion": "0.000002"}
+        });
+        let price = ConfiguredHttpCatalog::openrouter_price(&priced).unwrap();
+        assert_eq!(price.input_cost_per_million, 1_000_000);
+        assert_eq!(price.output_cost_per_million, 2_000_000);
+    }
+
+    #[test]
+    fn excludes_models_without_text_output_or_context_metadata() {
+        let image_model = serde_json::json!({
+            "id": "example/image",
+            "context_length": 4096,
+            "architecture": {
+                "input_modalities": ["text"],
+                "output_modalities": ["image"]
+            }
+        });
+        assert!(ConfiguredHttpCatalog::openrouter_model(&image_model).is_none());
+
+        let incomplete = serde_json::json!({
+            "id": "example/incomplete",
+            "architecture": {
+                "input_modalities": ["text"],
+                "output_modalities": ["text"]
+            }
+        });
+        assert!(ConfiguredHttpCatalog::openrouter_model(&incomplete).is_none());
+    }
+}
