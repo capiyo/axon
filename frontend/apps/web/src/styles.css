@@ -1144,3 +1144,100 @@ body {
 .chat-list-row-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--future-color-text-subtle); }
 .chat-list-row-status i.is-running { background: var(--future-color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--future-color-accent) 13%, transparent); }
 @keyframes future-chat-progress { from { opacity: .55; } to { opacity: 1; } }
+
+/* Session refresh: make the conversation feel like part of the app, not a stack of cards. */
+.shell:has(.chat-panel) .topbar-brand { gap: 0; }
+.shell:has(.chat-panel) .topbar-brand h1 { margin: 0; font-size: 20px; letter-spacing: -.035em; }
+.shell:has(.chat-panel) .chat-panel,
+.shell:has(.chat-panel) .chat-main,
+.shell:has(.chat-panel) .chat-messages,
+.shell:has(.chat-panel) .chat-compose,
+.shell:has(.chat-panel) .chat-sidebar { background: var(--future-color-canvas); }
+.shell:has(.chat-panel) .chat-panel > .panel-heading { display: none; }
+.shell:has(.chat-panel) .chat-sidebar { border-right-color: color-mix(in srgb, var(--future-color-text) 5%, transparent); }
+.shell:has(.chat-panel) .chat-list-row {
+  min-height: 124px; border: 0; border-radius: 14px; background: transparent; box-shadow: none;
+}
+.shell:has(.chat-panel) .chat-list-row:hover {
+  background: color-mix(in srgb, var(--future-color-text) 3%, transparent); border-color: transparent; transform: none;
+}
+.shell:has(.chat-panel) .chat-list-row.active {
+  background: color-mix(in srgb, var(--future-color-accent) 6%, transparent);
+  box-shadow: inset 2px 0 color-mix(in srgb, var(--future-color-accent) 72%, transparent);
+}
+.shell:has(.chat-panel) .chat-main { position: relative; }
+.shell:has(.chat-panel) .chat-conversation-heading { display: none !important; }
+.shell:has(.chat-panel) .chat-messages { padding-top: 58px; }
+.shell:has(.chat-panel) .future-message-bubble,
+.shell:has(.chat-panel) .future-message-bubble.bubble-left,
+.shell:has(.chat-panel) .future-message-bubble.bubble-right,
+.shell:has(.chat-panel) .future-message-row.is-supervisor .future-message-bubble {
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.shell:has(.chat-panel) .future-message-bubble { padding: 8px 2px; }
+.shell:has(.chat-panel) .future-message-row { align-items: flex-start; }
+.shell:has(.chat-panel) .chat-compose {
+  position: sticky; bottom: 0; z-index: 4; flex-wrap: nowrap; align-items: center; gap: 10px;
+  padding-top: 12px; padding-bottom: max(18px, env(safe-area-inset-bottom));
+}
+.shell:has(.chat-panel) .chat-compose textarea {
+  flex: 1 1 auto; width: 0; min-width: 0; min-height: 48px; max-height: 156px; resize: none;
+  border: 1px solid color-mix(in srgb, var(--future-color-text) 10%, transparent);
+  border-radius: 26px; background: var(--future-color-canvas);
+  padding: 13px 18px; line-height: 1.45;
+}
+.shell:has(.chat-panel) .chat-compose textarea:focus {
+  border-color: color-mix(in srgb, var(--future-color-accent) 48%, transparent); outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--future-color-accent) 9%, transparent);
+}
+.shell:has(.chat-panel) .chat-compose button {
+  display: grid; flex: 0 0 48px; width: 48px; min-height: 48px; place-items: center;
+  border: 0; border-radius: 50%; padding: 0; background: var(--future-color-accent);
+  color: var(--future-color-accent-text); cursor: pointer; transition: opacity .16s ease, transform .16s ease;
+}
+.shell:has(.chat-panel) .chat-compose button:hover:not(:disabled) { transform: translateY(-1px); }
+.shell:has(.chat-panel) .chat-compose button:disabled { opacity: .35; cursor: default; }
+.shell:has(.chat-panel) .chat-compose button svg {
+  width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.chat-session-menu { position: absolute; top: 12px; right: 22px; z-index: 8; }
+.chat-session-menu-trigger {
+  display: grid; width: 38px; height: 38px; place-items: center; border: 0; border-radius: 50%;
+  background: transparent; color: var(--future-color-text-muted); cursor: pointer;
+}
+.chat-session-menu-trigger:hover,
+.chat-session-menu-trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--future-color-text) 6%, transparent); color: var(--future-color-text);
+}
+.chat-session-menu-trigger svg { width: 20px; height: 20px; fill: currentColor; }
+.chat-session-menu-popover {
+  position: absolute; top: 44px; right: 0; display: flex; flex-direction: column; gap: 6px;
+  width: min(280px, calc(100vw - 36px)); padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--future-color-text) 9%, transparent);
+  border-radius: 15px; background: var(--future-color-canvas); box-shadow: 0 14px 36px rgba(0,0,0,.22);
+}
+.chat-session-menu-details { display: flex; flex-direction: column; gap: 5px; padding: 8px 9px 11px; }
+.chat-session-menu-details strong { color: var(--future-color-text); font-size: 12px; overflow-wrap: anywhere; }
+.chat-session-menu-details span,
+.chat-session-menu-details small { color: var(--future-color-text-muted); font-size: 10px; }
+.chat-session-menu-popover > button {
+  width: 100%; padding: 10px 9px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--future-color-text); text-align: left; font: inherit; font-size: 11px; cursor: pointer;
+}
+.chat-session-menu-popover > button:hover { background: color-mix(in srgb, var(--future-color-text) 5%, transparent); }
+.chat-session-menu-popover > button:disabled { opacity: .4; cursor: default; }
+@media (max-width: 760px) {
+  .shell:has(.chat-panel) .chat-layout .chat-main { display: none; }
+  .shell:has(.chat-panel) .chat-layout.mobile-conversation-open .chat-main {
+    display: flex; flex-direction: column; min-height: 0; height: 100%; overflow: hidden;
+  }
+  .shell:has(.chat-panel) .chat-layout.mobile-conversation-open .chat-messages {
+    flex: 1 1 auto; min-height: 0; padding: 58px 16px 14px; overflow-y: auto;
+  }
+  .shell:has(.chat-panel) .chat-layout.mobile-conversation-open .chat-compose {
+    flex: 0 0 auto; padding: 10px 14px max(14px, env(safe-area-inset-bottom));
+  }
+  .shell:has(.chat-panel) .chat-session-menu { top: 8px; right: 12px; }
+  .shell:has(.chat-panel) .chat-list-row { min-height: 112px; padding: 12px 8px; }
+}
