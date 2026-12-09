@@ -204,6 +204,45 @@ pub fn qkv_attention(
     Ok(scored)
 }
 
+/// Run ordinary multi-head QKV attention, then incorporate the query's alignment
+/// with each candidate's owning session centroid. Centroids are keyed by memory id
+/// and are loaded only after workspace/owner/visibility filtering by the epoch layer.
+pub fn qkv_attention_with_session_centroids(
+    query: &AttentionQuery,
+    memories: &[AttentionMemory],
+    session_centroids: &std::collections::HashMap<Uuid, QoinVector>,
+    centroid_weight: f64,
+) -> Result<Vec<AttentionScore>, AttentionError> {
+    if !centroid_weight.is_finite() || !(0.0..=1.0).contains(&centroid_weight) {
+        return Err(AttentionError::InvalidScoreMetadata);
+    }
+    let mut ranked = qkv_attention(query, memories)?;
+    if centroid_weight == 0.0 || session_centroids.is_empty() {
+        return Ok(ranked);
+    }
+    for score in &mut ranked {
+        let Some(centroid) = session_centroids.get(&score.memory_id) else { continue; };
+        centroid.validate()?;
+        if centroid.model_version != query.query.model_version
+            || centroid.values.len() != query.query.values.len()
+        {
+            return Err(AttentionError::InvalidVector);
+        }
+        let dot = query.query.values.iter().zip(&centroid.values)
+            .map(|(left, right)| *left as f64 * *right as f64).sum::<f64>();
+        let query_norm = query.query.values.iter().map(|value| (*value as f64).powi(2)).sum::<f64>().sqrt();
+        let centroid_norm = centroid.values.iter().map(|value| (*value as f64).powi(2)).sum::<f64>().sqrt();
+        if query_norm <= f64::EPSILON || centroid_norm <= f64::EPSILON { continue; }
+        let cosine = (dot / (query_norm * centroid_norm)).clamp(-1.0, 1.0);
+        let centroid_alignment = (cosine + 1.0) * 0.5;
+        score.total = (1.0 - centroid_weight) * score.total + centroid_weight * centroid_alignment;
+    }
+    ranked.sort_by(|left, right| right.total.total_cmp(&left.total)
+        .then_with(|| right.source_event_sequence.cmp(&left.source_event_sequence))
+        .then_with(|| left.memory_id.as_bytes().cmp(right.memory_id.as_bytes())));
+    Ok(ranked)
+}
+
 /// Select the highest-contribution initial context under a strict context
 /// budget. The target coverage is measured over non-negative ranked scores;
 /// when the budget cannot reach 80%, the achieved coverage is reported rather
