@@ -235,73 +235,76 @@ pub(super) fn is_trivial_message(content: &str) -> bool {
     normalized.is_empty() || TRIVIAL.contains(&normalized.as_str())
 }
 
-fn schedule_chat_message_index(
+async fn index_chat_message_before_intake(
     state: &AppState,
     workspace_id: Uuid,
     owner_id: Uuid,
-    message: crate::chat_memory::ChatMessage,
+    message: &crate::chat_memory::ChatMessage,
 ) {
     let (Some(chat_store), Some(memory_store), Some(vector_provider)) = (
-        state.chat_memory.clone(),
-        state.memory_store.clone(),
-        state.memory_vector_provider.clone(),
+        state.chat_memory.as_ref(),
+        state.memory_store.as_ref(),
+        state.memory_vector_provider.as_ref(),
     ) else {
+        tracing::warn!(
+            %workspace_id,
+            chat_id = %message.chat_id,
+            message_id = %message.id,
+            "chat geometry indexing is unavailable; autonomous execution will remain blocked by its geometry gate"
+        );
         return;
     };
-    let memory_epochs = state.memory_epochs.clone();
-    tokio::spawn(async move {
-        let status = match memory_store
-            .index_chat_message(
-                workspace_id,
-                owner_id,
-                message.chat_id,
-                message.id,
-                &message.role,
-                &message.content,
-                message.created_at.clone(),
-                vector_provider.as_ref(),
-            )
-            .await
+    let status = match memory_store
+        .index_chat_message(
+            workspace_id,
+            owner_id,
+            message.chat_id,
+            message.id,
+            &message.role,
+            &message.content,
+            message.created_at.clone(),
+            vector_provider.as_ref(),
+        )
+        .await
+    {
+        Ok(()) => match index_chat_message_epoch(
+            state.memory_epochs.clone(),
+            workspace_id,
+            owner_id,
+            message,
+            vector_provider.as_ref(),
+        )
+        .await
         {
-            Ok(()) => match index_chat_message_epoch(
-                memory_epochs,
-                workspace_id,
-                owner_id,
-                &message,
-                vector_provider.as_ref(),
-            )
-            .await
-            {
-                Ok(()) => "indexed",
-                Err(index_error) => {
-                    tracing::warn!(
-                        %index_error,
-                        %workspace_id,
-                        chat_id = %message.chat_id,
-                        message_id = %message.id,
-                        "asynchronous chat geometry indexed but memory epoch indexing failed"
-                    );
-                    "failed"
-                }
-            },
+            Ok(()) => "indexed",
             Err(index_error) => {
                 tracing::warn!(
                     %index_error,
                     %workspace_id,
                     chat_id = %message.chat_id,
                     message_id = %message.id,
-                    "asynchronous chat message indexing failed; retry is pending"
+                    "chat message vector indexed but Qoin memory epoch indexing failed"
                 );
                 "failed"
             }
-        };
-        if let Err(status_error) = chat_store
-            .set_message_index_status(workspace_id, message.chat_id, owner_id, message.id, status)
-            .await
-        {
-            tracing::warn!(%status_error, message_id = %message.id, "chat message index status could not be updated");
+        },
+        Err(index_error) => {
+            tracing::warn!(
+                %index_error,
+                %workspace_id,
+                chat_id = %message.chat_id,
+                message_id = %message.id,
+                "chat message geometry indexing failed; durable backfill will retry"
+            );
+            "failed"
         }
-    });
+    };
+    if let Err(status_error) = chat_store
+        .set_message_index_status(workspace_id, message.chat_id, owner_id, message.id, status)
+        .await
+    {
+        tracing::warn!(%status_error, message_id = %message.id, "chat message geometry index status could not be updated");
+    }
 }
 
 async fn index_chat_detail(state: &AppState, owner_id: Uuid, detail: &ChatDetail) {
@@ -609,7 +612,10 @@ pub async fn append_message(
             }
         }
     }
-    schedule_chat_message_index(&state, workspace_id, user.user_id, message.clone());
+    // Finish the first geometry write before autonomous intake starts. Every
+    // downstream agent must be able to retrieve this prompt from Qoin memory;
+    // the durable backfill worker remains responsible for transient failures.
+    index_chat_message_before_intake(&state, workspace_id, user.user_id, &message).await;
 
     // Every human message is an autonomous-workflow trigger. Keep the chat
     // write response fast while handing the persisted message to the existing
