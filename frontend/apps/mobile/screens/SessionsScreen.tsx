@@ -956,6 +956,20 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           </Pressable>
         </View> : null}
 
+        {mobileChatOpen && chatDetail ? <View style={styles.chatTopBar}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => { setMobileChatOpen(false); setSessionMenuOpen(false); }} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
+                <Text numberOfLines={1} style={[styles.chatTopTitle, { flex: 1 }]}>{chatDetail.chat.title}</Text>
+                <View style={styles.sessionMenuWrap}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Conversation menu" accessibilityState={{ expanded: sessionMenuOpen }} onPress={() => setSessionMenuOpen(value => !value)} style={styles.sessionMenuTrigger}><Text style={styles.sessionMenuTriggerText}>•••</Text></Pressable>
+                  {sessionMenuOpen ? <View style={styles.sessionMenuPopover}>
+                    <Text style={styles.sessionMenuTitle}>{chatDetail.chat.title}</Text>
+                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? `${chatDetail.chat.involved_agents.length} agents in this conversation` : "Private conversation"}</Text>
+                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? "Collaborative session" : "Personal session"}</Text>
+                    <Pressable accessibilityRole="button" onPress={() => { setSessionMenuOpen(false); archiveChat(); }} style={styles.sessionMenuAction}><Text style={styles.sessionMenuActionText}>Archive conversation</Text></Pressable>
+                  </View> : null}
+                </View>
+              </View> : null}
+
         <ScrollView contentContainerStyle={[styles.mobileContent, mobileChatOpen && chatDetail ? styles.chatScreenContent : null]} keyboardShouldPersistTaps="handled">
           {!selected ? (
             <View style={styles.panel}>
@@ -970,19 +984,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             
             {mobileChatOpen && chatDetail ? (
             <>
-              <View style={styles.chatTopBar}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => { setMobileChatOpen(false); setSessionMenuOpen(false); }} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
-                <Text numberOfLines={1} style={[styles.chatTopTitle, { flex: 1 }]}>{chatDetail.chat.title}</Text>
-                <View style={styles.sessionMenuWrap}>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Conversation menu" accessibilityState={{ expanded: sessionMenuOpen }} onPress={() => setSessionMenuOpen(value => !value)} style={styles.sessionMenuTrigger}><Text style={styles.sessionMenuTriggerText}>•••</Text></Pressable>
-                  {sessionMenuOpen ? <View style={styles.sessionMenuPopover}>
-                    <Text style={styles.sessionMenuTitle}>{chatDetail.chat.title}</Text>
-                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? `${chatDetail.chat.involved_agents.length} agents in this conversation` : "Private conversation"}</Text>
-                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? "Collaborative session" : "Personal session"}</Text>
-                    <Pressable accessibilityRole="button" onPress={() => { setSessionMenuOpen(false); archiveChat(); }} style={styles.sessionMenuAction}><Text style={styles.sessionMenuActionText}>Archive conversation</Text></Pressable>
-                  </View> : null}
-                </View>
-              </View>
+
               <View style={styles.chatTranscript}>
                 {(chatSending || activeSupervisorRun) ? (
                   <View accessibilityRole="progressbar" accessibilityLabel={progressLabel || "Future is working"} style={{ flexDirection: "row", alignItems: "center", gap: 10, alignSelf: "flex-start", maxWidth: "100%", paddingVertical: 11, paddingHorizontal: 13, borderRadius: 14, backgroundColor: futureTheme.color.surfaceRaised }}>
