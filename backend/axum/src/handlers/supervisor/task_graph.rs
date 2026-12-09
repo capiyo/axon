@@ -61,8 +61,12 @@ pub(crate) async fn generate_planner_nodes(
         ).await {
             Ok(context) => context,
             Err(_) => {
-                tracing::warn!(run_id = %run.id, agent_id = %agent_id, "planner-specific memory retrieval failed; continuing planner fanout");
-                (String::new(), None)
+                tracing::warn!(
+                    run_id = %run.id,
+                    agent_id = %agent_id,
+                    "planner-specific memory retrieval failed; refusing to run this planner without Qoin geometry"
+                );
+                continue;
             }
         };
         if let Some(trace) = planner_trace {
