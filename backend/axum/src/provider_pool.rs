@@ -1306,6 +1306,7 @@ mod routing_policy_tests {
         assert!(agent_matches_node(&eligible, &node));
 
         let mut frontend_node = TaskNode::new("frontend", "Build the user interface");
+        frontend_node.role = TaskRole::Coder;
         frontend_node.specialist_role = crate::task_graph::SpecialistRole::Frontend;
         let generic = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
         let frontend = configured_agent(vec!["coder".into()], vec!["frontend".into()], true, true, 32_000);
