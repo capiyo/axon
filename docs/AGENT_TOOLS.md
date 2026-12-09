@@ -25,8 +25,7 @@ Set `FUTURE_TOOL_WEB_SEARCH_API_KEY` in the Render API environment using a Tavil
 
 ## Central tool execution registry
 
-Provider adapters now obtain their tool schemas from Future's server-owned tool
-registry and dispatch calls back through the same registry. The registry checks
+Assigned task workers and independent reviewers now use the provider-native tool loop. Provider adapters obtain their tool schemas from Future's server-owned tool registry and dispatch calls back through the same registry. The registry checks
 that a tool is enabled, validates its argument shape again at execution time,
 keeps credentials server-side, enforces bounded timeouts and result sizes, and
 rejects unknown tool names. The first registered capability remains read-only

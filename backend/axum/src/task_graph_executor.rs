@@ -345,10 +345,12 @@ impl ProviderTaskNodeExecutor {
                 .acquire_provider_slot(&verifier.external_provider_id)
                 .await?;
             let execution = runtime
-                .execute_detailed(
+                .execute_with_tools(
                     system,
                     &objective,
                     &format!("axon-verify-{run_id}-{}-{}", node.id, node.attempts),
+                    std::time::Duration::from_secs(120),
+                    8192,
                 )
                 .await;
             drop(provider_slot);
@@ -828,7 +830,13 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
                 .acquire_provider_slot(&agent.external_provider_id)
                 .await?;
             let execution = runtime
-                .execute_detailed(&system_context, &node.objective, &idempotency_key)
+                .execute_with_tools(
+                    &system_context,
+                    &node.objective,
+                    &idempotency_key,
+                    std::time::Duration::from_secs(120),
+                    8192,
+                )
                 .await;
             drop(provider_slot);
             match execution {
