@@ -226,6 +226,10 @@ pub async fn run_baseline(runtime: &AgentRuntime, model_id: Uuid) -> BaselineRes
 }
 
 fn env_flag(name: &str) -> bool {
+    env_flag_with_default(name, false)
+}
+
+fn env_flag_with_default(name: &str, default: bool) -> bool {
     std::env::var(name)
         .map(|value| {
             matches!(
@@ -233,7 +237,7 @@ fn env_flag(name: &str) -> bool {
                 "1" | "true" | "yes"
             )
         })
-        .unwrap_or(false)
+        .unwrap_or(default)
 }
 
 fn env_u64(name: &str, default: u64) -> u64 {
@@ -469,7 +473,11 @@ async fn promote(
 /// One qualification pass: evaluate due candidates, then promote qualified ones
 /// when the operator enabled automatic approval.
 pub async fn qualify_candidates_once(state: &AppState) -> Result<QualificationSummary, String> {
-    let auto_approve = env_flag("FUTURE_AUTO_APPROVE_QUALIFIED_MODELS");
+    // Qualified models are promoted automatically by default. Operators can
+    // explicitly set FUTURE_AUTO_APPROVE_QUALIFIED_MODELS=false to pause
+    // promotion; provider terms, baseline scores and linked-agent canaries
+    // remain mandatory regardless of this switch.
+    let auto_approve = env_flag_with_default("FUTURE_AUTO_APPROVE_QUALIFIED_MODELS", true);
     let max_models = env_u64("FUTURE_QUALIFY_MAX_MODELS_PER_PASS", 3) as usize;
     let cooldown = ChronoDuration::seconds(env_u64("FUTURE_QUALIFY_COOLDOWN_SECS", 86_400) as i64);
     let (providers, models, mut evaluations) = load_registry(state).await?;
