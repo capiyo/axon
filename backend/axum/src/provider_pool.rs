@@ -5,7 +5,7 @@ use crate::{
     model::{Agent, ConnectionMode},
     model_registry::{ModelProvider, ModelRecord, RegistryStatus},
     storage::{EntityKind, StoredEntity},
-    task_graph::{TaskNode, TaskRole},
+    task_graph::{TaskNode, TaskPrivacy, TaskRole},
     AppState,
 };
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
@@ -148,10 +148,13 @@ pub(crate) fn task_role_name(role: TaskRole) -> &'static str {
     }
 }
 
-fn agent_matches_node(_agent: &Agent, _node: &TaskNode) -> bool {
-    // Broadcast mode deliberately sends each task to every connected, active
-    // runtime. Capability metadata remains available for ranking and evaluation.
-    true
+fn agent_matches_node(agent: &Agent, node: &TaskNode) -> bool {
+    // Private task context must never leave the trusted execution boundary.
+    // Local runtimes are trusted; cloud runtimes require explicit non-training terms.
+    match node.privacy {
+        TaskPrivacy::Private => agent.local || !agent.data_may_be_trained_on,
+        TaskPrivacy::Public => true,
+    }
 }
 
 /// Select a live configured Agent; broadcast mode does not filter by privacy terms.
@@ -1222,15 +1225,19 @@ mod routing_policy_tests {
     }
 
     #[test]
-    fn broadcast_mode_does_not_filter_by_provider_data_terms() {
-        let node = TaskNode::new("private", "Handle private workspace content");
+    fn private_tasks_exclude_cloud_providers_that_may_train_on_inputs() {
+        let private_node = TaskNode::new("private", "Handle private workspace content");
         let cloud_training = configured_agent(vec!["general".into()], vec![], false, true, 32_000);
         let cloud_no_training =
             configured_agent(vec!["general".into()], vec![], false, false, 32_000);
         let local = configured_agent(vec!["general".into()], vec![], true, true, 32_000);
-        assert!(agent_matches_node(&cloud_training, &node));
-        assert!(agent_matches_node(&cloud_no_training, &node));
-        assert!(agent_matches_node(&local, &node));
+        assert!(!agent_matches_node(&cloud_training, &private_node));
+        assert!(agent_matches_node(&cloud_no_training, &private_node));
+        assert!(agent_matches_node(&local, &private_node));
+
+        let mut public_node = TaskNode::new("public", "Handle public workspace content");
+        public_node.privacy = TaskPrivacy::Public;
+        assert!(agent_matches_node(&cloud_training, &public_node));
     }
 
     #[test]
