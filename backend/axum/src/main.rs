@@ -236,13 +236,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.memory_store.clone(),
         state.memory_vector_provider.clone(),
     ) {
+        let memory_epochs = state.memory_epochs.clone();
         tokio::spawn(async move {
             loop {
                 let indexed_messages = future_api::memory_indexing::run_vector_backfill_pass(
                     &chat_store,
                     &memory_store,
                     vector_provider.as_ref(),
-                    state.memory_epochs.clone(),
+                    memory_epochs.clone(),
                 )
                 .await;
                 tracing::info!(
