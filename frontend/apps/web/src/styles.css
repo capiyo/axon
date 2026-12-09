@@ -1241,3 +1241,9 @@ body {
   .shell:has(.chat-panel) .chat-session-menu { top: 8px; right: 12px; }
   .shell:has(.chat-panel) .chat-list-row { min-height: 112px; padding: 12px 8px; }
 }
+
+/* Keep the session menu fixed while the transcript itself scrolls. */
+.shell:has(.chat-panel) .chat-main { overflow: hidden; }
+.shell:has(.chat-panel) .chat-list-row-preview {
+  -webkit-line-clamp: 5;
+}
