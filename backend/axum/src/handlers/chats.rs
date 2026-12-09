@@ -235,6 +235,33 @@ pub(super) fn is_trivial_message(content: &str) -> bool {
     normalized.is_empty() || TRIVIAL.contains(&normalized.as_str())
 }
 
+/// Route conversational/explanation turns through the normal chat answer path.
+/// Only explicit requests to produce or change something start autonomous agents.
+pub(super) fn requires_agent_execution(content: &str) -> bool {
+    if is_trivial_message(content) { return false; }
+    let normalized = content.to_ascii_lowercase().chars()
+        .map(|ch| if ch.is_alphanumeric() { ch } else { ' ' })
+        .collect::<String>();
+    let normalized = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+    const ACTIONS: &[&str] = &[
+        "implement", "build", "create", "make", "develop", "code", "write", "fix",
+        "debug", "refactor", "modify", "change", "update", "integrate", "migrate",
+        "deploy", "configure", "install", "remove", "delete", "add", "generate",
+        "design", "test", "edit", "rewrite", "optimize", "connect", "hook", "wire",
+        "ship", "commit", "push", "pull request",
+    ];
+    if ACTIONS.iter().any(|action| normalized.split_whitespace().any(|word| word == *action)
+        || normalized.contains(action)) { return true; }
+    const EXPLANATION_PREFIXES: &[&str] = &[
+        "what is ", "what are ", "what does ", "why is ", "why are ", "why does ",
+        "how does ", "how do ", "how is ", "how are ", "explain ", "define ",
+        "meaning of ", "difference between ", "who is ", "when did ", "where is ",
+        "tell me about ", "can you explain ", "could you explain ",
+    ];
+    if EXPLANATION_PREFIXES.iter().any(|prefix| normalized.starts_with(prefix)) { return false; }
+    !(normalized.split_whitespace().count() <= 24 && content.trim_end().ends_with('?'))
+}
+
 async fn index_chat_message_before_intake(
     state: &AppState,
     workspace_id: Uuid,
@@ -621,7 +648,7 @@ pub async fn append_message(
     // write response fast while handing the persisted message to the existing
     // supervisor intake path; that path persists the run and starts execution.
     let intake_limits = crate::intake_guard::IntakeLimits::from_env();
-    let intake_decision = if message.role == "user" && !is_trivial_message(&message.content) {
+    let intake_decision = if message.role == "user" && requires_agent_execution(&message.content) {
         let runs = state.supervisor_runs.read().await;
         let decision = crate::intake_guard::evaluate_intake(
             runs.values(), user.user_id, chrono::Utc::now(), &intake_limits,
@@ -664,7 +691,7 @@ pub async fn append_message(
         }
     }
     if message.role == "user"
-        && !is_trivial_message(&message.content)
+        && requires_agent_execution(&message.content)
         && intake_decision == crate::intake_guard::IntakeDecision::Allow
     {
         let supervisor_state = state.clone();
@@ -854,6 +881,20 @@ mod trivial_message_tests {
             "",
         ] {
             assert!(is_trivial_message(text), "{text:?} should be trivial");
+        }
+    }
+
+    #[test]
+    fn explanations_do_not_create_autonomous_runs() {
+        for text in ["What is QKV attention?", "How does the session centroid help memory?", "Explain vector embeddings", "Why are centroids useful?", "What is the difference between a planner and a worker?"] {
+            assert!(!super::requires_agent_execution(text), "{text:?} should stay on the chat-answer path");
+        }
+    }
+
+    #[test]
+    fn explicit_implementation_requests_enter_autonomous_pipeline() {
+        for text in ["Build a todo app", "Please explain how QKV works, then implement it in the planner", "Fix login bug", "Can you create the backend API?", "Integrate centroid retrieval into every agent"] {
+            assert!(super::requires_agent_execution(text), "{text:?} should enter agent execution");
         }
     }
 
