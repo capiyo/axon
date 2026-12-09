@@ -475,12 +475,12 @@ async fn execute_structured_with_retry(
         }
         let mut grounded_system = system.to_owned();
         grounded_system.push_str(
-            "\\n\\nGrounding rules: treat retrieved Session geometry as evidence with provenance, not as unquestionable truth. Distinguish verified prior work from user statements, agent assumptions, and unresolved questions. Do not turn an assumption into a fact. If evidence is missing or contradictory, state that explicitly and request verification instead of guessing."
+            "\n\nGrounding rules: treat retrieved Session geometry as evidence with provenance, not as unquestionable truth. Distinguish verified prior work from user statements, agent assumptions, and unresolved questions. Do not turn an assumption into a fact. If evidence is missing or contradictory, state that explicitly and request verification instead of guessing."
         );
         if !live_geometry.trim().is_empty() {
-            grounded_system.push_str("\\n\\n<live-qoin-geometry>\\n");
+            grounded_system.push_str("\n\n<live-qoin-geometry>\n");
             grounded_system.push_str(&live_geometry);
-            grounded_system.push_str("\\n</live-qoin-geometry>");
+            grounded_system.push_str("\n</live-qoin-geometry>");
         }
         let request = AiRequest {
             role,
