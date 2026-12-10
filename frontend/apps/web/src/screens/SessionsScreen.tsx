@@ -538,6 +538,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         method: "POST", body: JSON.stringify({ title: chatTitle.trim() })
       });
       const initialPrompt = chatTitle.trim();
+      const serviceNeed = extractProfessionalNeed(initialPrompt);
+      setServiceMatches(null);
       setChatTitle("");
       setNewChatOpen(false);
       setChats(current => [chat, ...current]);
@@ -550,6 +552,12 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         method: "POST",
         body: JSON.stringify({ role: "user", content: initialPrompt })
       });
+      if (serviceNeed) {
+        try {
+          const people = await api<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
+          setServiceMatches({ query: serviceNeed, people });
+        } catch { setServiceMatches({ query: serviceNeed, people: [] }); }
+      }
       const [detail, chatItems] = await Promise.all([
         api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
         api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`)
