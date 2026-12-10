@@ -23,6 +23,7 @@ pub mod explore;
 pub mod diary;
 pub mod image_edit;
 pub mod whatsapp;
+pub mod whatsapp_intelligence;
 #[path = "auth/firebase.rs"]
 pub mod firebase_auth;
 pub mod firebase_messaging;
