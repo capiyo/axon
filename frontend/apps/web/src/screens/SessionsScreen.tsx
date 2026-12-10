@@ -586,7 +586,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       const remaining = await api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`);
       setChats(remaining);
       setChatDetail(null);
-      setActiveChat(remaining[0]?.id ?? "");
+      setActiveChat("");
       setSessionMenuOpen(false);
       setMobileConversationOpen(false);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not archive session."); }
