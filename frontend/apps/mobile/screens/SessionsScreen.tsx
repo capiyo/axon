@@ -193,6 +193,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       invalidateTimer = setTimeout(() => {
         invalidateTimer = undefined;
         void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
+        void queryClient.invalidateQueries({ queryKey: ["all-workspace-chats", user.uid] });
       }, 180);
     };
     const replayHistory = async () => {
@@ -466,6 +467,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       });
       availableWorkspaces = [personal];
       queryClient.setQueryData(queryKeys.workspaces(user.uid), availableWorkspaces);
+      void queryClient.invalidateQueries({ queryKey: ["all-workspace-chats", user.uid] });
     }
     setSelected(current => current ?? availableWorkspaces[0] ?? null);
   }
