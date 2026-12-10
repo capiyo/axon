@@ -16,9 +16,9 @@ import { useFutureTheme } from "../theme-provider";
 type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
 function extractProfessionalNeed(prompt: string): string | null {
   const normalized = prompt.toLowerCase();
-  const services = ["plumber", "doctor", "dentist", "tutor", "electrician", "mechanic", "lawyer", "designer", "developer", "carpenter", "cleaner", "photographer", "accountant", "barber", "tailor", "nurse", "therapist", "painter", "roofer", "welder"];
+  const services: Array<[string, string[]]> = [["plumber", ["plumber", "plumbers", "plummer"]], ["doctor", ["doctor", "doctors"]], ["dentist", ["dentist", "dentists"]], ["tutor", ["tutor", "tutors"]], ["electrician", ["electrician", "electricians"]], ["mechanic", ["mechanic", "mechanics"]], ["lawyer", ["lawyer", "lawyers"]], ["designer", ["designer", "designers"]], ["developer", ["developer", "developers"]], ["carpenter", ["carpenter", "carpenters"]], ["cleaner", ["cleaner", "cleaners"]], ["photographer", ["photographer", "photographers"]], ["accountant", ["accountant", "accountants"]], ["barber", ["barber", "barbers"]], ["tailor", ["tailor", "tailors"]], ["nurse", ["nurse", "nurses"]], ["therapist", ["therapist", "therapists"]], ["painter", ["painter", "painters"]], ["roofer", ["roofer", "roofers"]], ["welder", ["welder", "welders"]]];
   if (!/\b(?:need|looking for|find me|recommend|know|want|hire)\b/.test(normalized)) return null;
-  return services.find(service => new RegExp(`\\b${service}\\b`).test(normalized)) ?? null;
+  return services.find(([, aliases]) => aliases.some(alias => new RegExp(`\\b${alias}\\b`).test(normalized)))?.[0] ?? null;
 }
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 type LiveAgentDelta = { id: string; chat_id: string; run_id: string; agent_id: string; model_id: string; stage: string; node_id?: string | null; content: string; updated_at: string };
@@ -630,8 +630,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).map(message => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
         if (serviceNeed) {
-          const people = await api<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
-          setServiceMatches({ query: serviceNeed, people });
+          try {
+            const people = await api<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
+            setServiceMatches({ query: serviceNeed, people });
+          } catch { setServiceMatches({ query: serviceNeed, people: [] }); }
         }
         // Refresh the durable Session state after intake; the WebSocket keeps
         // subsequent stage and agent updates flowing while execution continues.
@@ -749,7 +751,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                           <div><strong>{person.display_name}</strong><small>{person.headline || [...person.services, ...person.skills].slice(0,3).join(" · ") || "Future member"}{person.location ? ` · ${person.location}` : ""}</small></div>
                           <button type="button" onClick={() => void api(`/api/v1/explore/people/${person.id}/follow`, { method: "POST" }).then(() => setServiceMatches(current => current ? { ...current, people: current.people.map(item => item.id === person.id ? { ...item, is_following: !item.is_following } : item) } : current))}>{person.is_following ? "Following" : "Connect"}</button>
                         </article>) : <p>No public {serviceMatches.query} profiles found yet. Try Discover or check back as more professionals join.</p>}
-                        <button type="button" className="discover-match-open" onClick={() => setActiveTab("discover")}>Open Discover</button>
+                        <button type="button" className="discover-match-open" onClick={() => { setActiveTab("discover"); setMobileConversationOpen(false); }}>Open Discover</button>
                       </section> : null}
                       {liveAgentPanes.map(pane => {
                         const identity = agents.find(agent => agent.id === pane.agent_id);
@@ -777,7 +779,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         )}
 
         <nav className={mobileConversationOpen ? "mobile-primary-nav chat-open" : "mobile-primary-nav"} aria-label="Primary navigation">
-          <button type="button" aria-label="Chats" aria-current={activeTab === "chats" ? "page" : undefined} className={activeTab === "chats" ? "active" : ""} onClick={() => setActiveTab("chats")}><span aria-hidden="true">▤</span></button>
+          <button type="button" aria-label="Chats" aria-current={activeTab === "chats" ? "page" : undefined} className={activeTab === "chats" ? "active" : ""} onClick={() => { setActiveTab("chats"); setMobileConversationOpen(false); }}><span aria-hidden="true">▤</span></button>
           <button type="button" aria-label="Discover" aria-current={activeTab === "discover" ? "page" : undefined} className={activeTab === "discover" ? "active" : ""} onClick={() => setActiveTab("discover")}><span aria-hidden="true">⌕</span></button>
         </nav> : null}
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
