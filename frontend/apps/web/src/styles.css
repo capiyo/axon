@@ -1520,3 +1520,5 @@ body {
   }
   .chat-session-title { display: none; }
 }
+
+.profile-sidebar-action:disabled { opacity: .42; cursor: not-allowed; }
