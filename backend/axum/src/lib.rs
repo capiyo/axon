@@ -20,6 +20,7 @@ pub mod chat_memory;
 #[path = "config/mod.rs"]
 pub mod config;
 pub mod explore;
+pub mod diary;
 #[path = "auth/firebase.rs"]
 pub mod firebase_auth;
 pub mod firebase_messaging;

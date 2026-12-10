@@ -92,6 +92,8 @@ pub struct AppState {
     pub memory_store: Option<crate::memory_store::MemoryStore>,
     /// Long-form document storage with MongoDB-backed authorization and lifecycle.
     pub memory_documents: Option<Arc<dyn MemoryDocumentRepository>>,
+    /// Private user-owned diary entries persisted in MongoDB.
+    pub diary: Option<Arc<crate::diary::DiaryStore>>,
     pub memory: Option<Arc<MemoryRepository>>,
     pub memory_outbox: Option<MemoryOutbox>,
     /// MongoDB-backed immutable QKV memory epochs and progressive retrieval.
@@ -400,6 +402,11 @@ impl AppState {
         repository: Option<Arc<dyn MemoryDocumentRepository>>,
     ) -> Self {
         self.memory_documents = repository;
+        self
+    }
+
+    pub fn with_diary_store(mut self, store: Option<Arc<crate::diary::DiaryStore>>) -> Self {
+        self.diary = store;
         self
     }
 
