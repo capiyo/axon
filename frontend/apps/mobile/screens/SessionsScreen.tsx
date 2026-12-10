@@ -193,7 +193,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       invalidateTimer = setTimeout(() => {
         invalidateTimer = undefined;
         void queryClient.invalidateQueries({ predicate: query => query.queryKey.includes(workspaceId) });
-        void queryClient.invalidateQueries({ queryKey: ["all-workspace-chats", user.uid] });
+
       }, 180);
     };
     const replayHistory = async () => {
@@ -341,6 +341,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: workspacesQuery.isSuccess,
   });
   const allChats = allChatsQuery.data ?? chats;
+  useEffect(() => {
+    const workspaceId = selected?.id;
+    const workspaceChats = chatsQuery.data;
+    if (!workspaceId || !workspaceChats) return;
+    queryClient.setQueryData<Chat[]>(["all-workspace-chats", user.uid], current => {
+      const items = current ?? [];
+      return [...items.filter(chat => chat.workspace_id !== workspaceId), ...workspaceChats]
+        .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime());
+    });
+  }, [selected?.id, chatsQuery.data, queryClient, user.uid]);
   const setChats = (updater: Chat[] | ((current: Chat[]) => Chat[])) => {
     const workspaceId = selected?.id;
     const update = (current: Chat[] | undefined) =>
