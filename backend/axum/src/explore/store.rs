@@ -49,6 +49,8 @@ pub struct ExplorePerson {
     pub headline: Option<String>,
     pub bio: Option<String>,
     pub avatar_url: Option<String>,
+    pub follower_count: i64,
+    pub is_following: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -724,6 +726,9 @@ impl ExploreStore {
                 headline: row.get_str("headline").ok().map(str::to_owned),
                 bio: row.get_str("bio").ok().map(str::to_owned),
                 avatar_url: row.get_str("avatar_url").ok().map(str::to_owned),
+                follower_count: self.repository.backend().collection::<Document>("explore_people_follows")
+                    .count_documents(doc! { "target_id": id.to_string() }, None).await? as i64,
+                is_following: self.relation_exists("explore_people_follows", id, viewer_id).await?,
             });
         }
         Ok(people)
@@ -745,4 +750,12 @@ impl ExploreStore {
         Ok(result.matched_count == 1)
     }
 
+    pub async fn person_is_discoverable(&self, person_id: Uuid) -> Result<bool, MongoEntityError> {
+        let users = self.repository.backend().collection::<Document>("users");
+        Ok(users.find_one(doc! { "id": person_id.to_string(), "discoverable": true }, None).await?.is_some())
+    }
+
+    pub async fn toggle_person_follow(&self, person_id: Uuid, viewer_id: Uuid) -> Result<bool, MongoEntityError> {
+        self.toggle_relation("explore_people_follows", person_id, viewer_id).await
+    }
 }
