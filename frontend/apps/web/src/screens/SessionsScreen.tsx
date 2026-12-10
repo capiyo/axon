@@ -504,6 +504,35 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     return () => { window.clearInterval(poll); };
   }, [selected?.id, activeChat]);
 
+  async function createChatFromTemplate(title: string) {
+    if (!selected || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const chat = await api<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
+        method: "POST",
+        body: JSON.stringify({ title }),
+      });
+      setChats(current => [chat, ...current]);
+      setActiveChat(chat.id);
+      setMobileConversationOpen(true);
+      await api<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ role: "user", content: title }),
+      });
+      const [detail, chatItems] = await Promise.all([
+        api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
+        api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`),
+      ]);
+      setChatDetail(detail);
+      setChats(chatItems);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not create the example conversation.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function createChat(event: FormEvent<HTMLFormElement>) {
     if (!selected) return;
     await runForm(event, async () => {
@@ -814,22 +843,26 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     <button disabled={!chatTitle.trim() || busy}>Create chat</button>
                   </form>
                   <div className="chat-list">
-                    {chats.map(chat => {
-                      const chatAgents = chat.involved_agents ?? [];
-                      const isRunning = activeChat === chat.id && Boolean(activeSupervisorRun || chatSending);
-                      const cardStatus = isRunning ? progressLabel || "Future is working" : chat.last_message ? "Ready to continue" : "New conversation";
-                      return <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
-                        <span className="chat-list-row-avatar"><AgentAvatar identity={chatAgents[0] ?? chat.id} size={42} /></span>
+                    {chats.map(chat => (
+                      <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
                         <span className="chat-list-row-copy">
-                          <span className="chat-list-row-heading"><strong>{chat.title}</strong><time>{new Date(chat.updated_at).toLocaleDateString()}</time></span>
-                          <span className="chat-list-row-agents">{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved <span>·</span> collaborative session</span>
-                          <small className="chat-list-row-preview">{chat.last_message?.content ?? "No messages yet — send a prompt to get started."}</small>
-                          <span className="chat-list-row-progress"><span className={isRunning ? "chat-list-row-progress-fill running" : "chat-list-row-progress-fill"} /></span>
-                          <span className="chat-list-row-status"><i className={isRunning ? "is-running" : ""} />{cardStatus}</span>
+                          <span className="chat-list-row-heading"><strong>{chat.title}</strong></span>
+                          <small className="chat-list-row-preview">{chat.last_message?.content ?? "Start the conversation…"}</small>
                         </span>
-                      </button>;
-                    })}
-                    {chats.length === 0 && <div className="chat-list-empty"><span className="chat-empty-mark">＋</span><strong>No chats yet</strong><p>Create a chat topic. Open it to enter its session and work with Future and its agents.</p></div>}
+                      </button>
+                    ))}
+                    {chats.length === 0 && <div className="chat-example-list">
+                      <span className="chat-example-eyebrow">EXAMPLE CHATS</span>
+                      <button type="button" className="chat-example-card" disabled={busy} onClick={() => void createChatFromTemplate("Plan and organise my week")}>
+                        <strong>Plan and organise my week</strong><span>Turn priorities, tasks and ideas into a clear plan.</span>
+                      </button>
+                      <button type="button" className="chat-example-card" disabled={busy} onClick={() => void createChatFromTemplate("Research a new business idea")}>
+                        <strong>Research a new business idea</strong><span>Explore the opportunity, risks and next steps.</span>
+                      </button>
+                      <button type="button" className="chat-example-card" disabled={busy} onClick={() => void createChatFromTemplate("Help me solve a technical problem")}>
+                        <strong>Solve a technical problem</strong><span>Share a challenge and work through possible solutions.</span>
+                      </button>
+                    </div>}
                   </div>
                 </aside>
                 <div className="chat-main">
