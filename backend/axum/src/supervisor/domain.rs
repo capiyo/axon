@@ -2229,8 +2229,10 @@ mod tests {
     }
 
     #[test]
-    fn every_met_criterion_and_deterministic_check_accepts() {
+    fn every_met_criterion_and_deterministic_check_still_requires_planner_approval() {
         let (mut run, node_id, artifact_id) = specialist_verdict_run();
+        let planner_id = Uuid::new_v4();
+        run.planner_model_id = Some(planner_id);
         run.record_deliverable_verdicts(
             specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Met),
             true,
@@ -2249,8 +2251,30 @@ mod tests {
             ))
             .unwrap()
             .unwrap();
-        assert_eq!(run.status, SupervisorRunStatus::Accepted);
         assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
+        assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+        assert!(run.record_planner_final_approval(planner_id, true, "All deliverables integrate and satisfy the original request.").is_ok());
+        assert_eq!(run.status, SupervisorRunStatus::Accepted);
+        assert!(run.planner_final_approval.as_ref().is_some_and(|approval| approval.approved));
+    }
+
+    #[test]
+    fn planner_rejection_reopens_all_nodes_for_bounded_repair() {
+        let (mut run, node_id, artifact_id) = specialist_verdict_run();
+        let planner_id = Uuid::new_v4();
+        run.planner_model_id = Some(planner_id);
+        run.record_deliverable_verdicts(
+            specialist_verdict(node_id, artifact_id, CriterionVerdictStatus::Met),
+            true,
+        ).unwrap();
+        run.submit_review(specialist_supervisor_review("supervisor-a", SupervisorVerdict::Approve)).unwrap();
+        run.submit_review(specialist_supervisor_review("supervisor-b", SupervisorVerdict::Approve)).unwrap();
+        run.record_planner_final_approval(planner_id, false, "The API and UI disagree on the response schema.").unwrap();
+        assert_eq!(run.status, SupervisorRunStatus::RepairRequired);
+        assert_eq!(run.repair_target_node_ids, vec![node_id]);
+        assert!(run.decision.as_ref().is_some_and(|decision| decision.outcome == SupervisionOutcome::RepairRequired));
+        run.start_repair().unwrap();
+        assert!(run.planner_final_approval.is_none());
     }
 }
 
