@@ -683,7 +683,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       const remaining = await request<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`);
       setChats(remaining);
       setChatDetail(null);
-      setActiveChat(remaining[0]?.id ?? "");
+      setActiveChat("");
       setMobileChatOpen(false);
       setSessionMenuOpen(false);
     });
