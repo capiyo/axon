@@ -1507,3 +1507,16 @@ body {
   .chat-session-title { font-size: 14px; }
   .shell:has(.chat-panel) .chat-layout.mobile-conversation-open .chat-messages { padding-top: 14px; }
 }
+
+@media (max-width: 900px) {
+  .shell:has(.chat-panel) .chat-session-menu {
+    position: absolute !important;
+    top: 4px !important;
+    right: 8px !important;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .chat-session-title { display: none; }
+}
