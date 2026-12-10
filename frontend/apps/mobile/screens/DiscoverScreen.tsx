@@ -98,6 +98,8 @@ export default function DiscoverScreen({ request, userId }: { request: ApiReques
             <Text style={{ color: theme.color.text, fontSize: 13, fontWeight: "800" }}>{person.display_name}</Text>
             {person.headline ? <Text style={{ color: theme.color.accent, fontSize: 11 }}>{person.headline}</Text> : null}
             {person.bio ? <Text numberOfLines={3} style={{ color: muted, fontSize: 11, lineHeight: 16 }}>{person.bio}</Text> : null}
+            {(person.services?.length || person.skills?.length) ? <Text style={{ color: muted, fontSize: 10 }}>{[...person.services, ...person.skills].slice(0, 5).join(" · ")}</Text> : null}
+            {person.location ? <Text style={{ color: theme.color.textSubtle, fontSize: 10 }}>{person.location}</Text> : null}
             <Text style={{ color: theme.color.textSubtle, fontSize: 10 }}>{person.follower_count} connections</Text>
             <Pressable onPress={() => void followPerson(person.id)} style={{ alignSelf: "flex-start", marginTop: 5, paddingHorizontal: 13, paddingVertical: 8, borderRadius: 20, backgroundColor: person.is_following ? theme.color.surfaceRaised : theme.color.selected }}><Text style={{ color: theme.color.accent, fontSize: 10, fontWeight: "800" }}>{person.is_following ? "Following" : "Connect"}</Text></Pressable>
           </View>
