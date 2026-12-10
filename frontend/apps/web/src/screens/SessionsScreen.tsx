@@ -674,9 +674,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       <button type="button" role="menuitem" disabled={busy} onClick={() => { setSessionMenuOpen(false); void archiveChat(); }}>Archive conversation</button>
                     </div>}
                   </div> : null}
-                  {!chatDetail ? (
-                    <div className="chat-welcome" aria-hidden="true" />
-                  ) : <>
+                  {!chatDetail ? null : <>
                     <div className="chat-messages" role="log" aria-live="polite">
                       {conversationMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
                       {conversationDeltas.map(item => {
