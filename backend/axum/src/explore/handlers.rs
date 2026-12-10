@@ -503,3 +503,47 @@ pub async fn mark_all_notifications_read(
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not mark notifications as read."))?;
     Ok(Json(serde_json::json!({ "updated": updated })))
 }
+
+
+#[derive(Debug, Deserialize)]
+pub struct SetPeopleVisibilityInput {
+    pub discoverable: bool,
+}
+
+pub async fn list_people(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Query(query): Query<ExploreQuery>,
+) -> ApiResult<Json<Vec<ExplorePerson>>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    let people = store.list_people(user.user_id, query.limit.unwrap_or(20), query.offset.unwrap_or(0))
+        .await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "people discovery failed");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load people.")
+        })?;
+    Ok(Json(people))
+}
+
+pub async fn get_people_visibility(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    let discoverable = store.people_discoverable(user.user_id).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load profile visibility."))?;
+    Ok(Json(serde_json::json!({ "discoverable": discoverable })))
+}
+
+pub async fn set_people_visibility(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Json(input): Json<SetPeopleVisibilityInput>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    if !store.set_people_discoverable(user.user_id, input.discoverable).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not update profile visibility."))? {
+        return Err(error(StatusCode::NOT_FOUND, "Profile not found."));
+    }
+    Ok(Json(serde_json::json!({ "discoverable": input.discoverable })))
+}
