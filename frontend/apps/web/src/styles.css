@@ -1632,3 +1632,81 @@ body {
     display: none;
   }
 }
+
+
+/* Funspot ChatCard parity: content-first Session cards with natural height. */
+.shell:has(.chat-panel) .chat-list { gap: 3px; }
+.shell:has(.chat-panel) .session-card.chat-list-item {
+  min-height: 0;
+  padding: 15px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  gap: 12px;
+}
+.shell:has(.chat-panel) .session-card.chat-list-item:hover {
+  background: color-mix(in srgb, var(--future-color-text) 3%, transparent);
+  border-color: transparent;
+  transform: none;
+}
+.shell:has(.chat-panel) .session-card.chat-list-item.active {
+  background: color-mix(in srgb, var(--future-color-accent) 6%, transparent);
+  box-shadow: inset 2px 0 color-mix(in srgb, var(--future-color-accent) 72%, transparent);
+}
+.session-card-content { gap: 9px; }
+.session-card-heading { align-items: center; }
+.session-card-title-group { display: grid; min-width: 0; gap: 2px; }
+.session-card-workspace { color: var(--future-color-text-subtle); font-size: 10px; }
+.session-card-heading > time { color: var(--future-color-text-subtle); font-size: 10px; white-space: nowrap; }
+.session-card-last-label { margin-top: 2px; font-size: 9px; letter-spacing: .06em; }
+.session-card-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--future-color-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+.session-card-preview.is-expanded { display: block; overflow: visible; }
+.session-card-expand {
+  align-self: flex-start;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--future-color-accent);
+  font: 700 10px Manrope, sans-serif;
+  cursor: pointer;
+}
+.session-card-agent-row { padding-top: 3px; }
+.session-card-agent-stack { gap: 0; }
+.session-card-agent-avatar {
+  display: inline-flex;
+  width: 27px;
+  height: 27px;
+  margin-left: -5px;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--future-color-canvas);
+  border-radius: 9px;
+  background: var(--future-color-surface-raised);
+}
+.session-card-agent-avatar:first-child { margin-left: 0; }
+.session-card-agent-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.session-card-agent-copy { gap: 2px; }
+.session-card-agent-copy strong { font-size: 10px; }
+.session-card-agent-copy small { font-size: 9px; }
+.session-card-footer {
+  margin-top: 3px;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--future-color-text) 8%, transparent);
+}
+.session-card-stats { font-size: 10px; }
+.session-card-actions { gap: 14px; }
+.session-card-like { font-size: 17px; }
+.session-card-archive { font-size: 10px; }
