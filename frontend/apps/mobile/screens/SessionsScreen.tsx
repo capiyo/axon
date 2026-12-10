@@ -367,7 +367,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     }
   };
   const [profileOpen, setProfileOpen] = useState(false);
-  const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
@@ -930,7 +929,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               <View style={styles.panel}>
                 <View style={styles.profileIdentityMobile}>
                   {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.profileAvatarMobile}/> : <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text></View>}
-                  <View style={{flex:1}}><Text style={styles.rowTitle}>{profile.displayName || profile.email || "Future user"}</Text><Text style={styles.rowMeta}>{selected?.name ?? "Personal workspace"}</Text></View>
+                  <View style={{flex:1}}><Text style={styles.rowTitle}>{profile.displayName || profile.email || "Future user"}</Text></View>
                 </View>
                 <ActionButton label={avatarBusy ? "Uploading photo…" : "Change profile photo"} onPress={changeProfilePhoto} disabled={avatarBusy || busy}/>
               </View>
@@ -942,7 +941,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <StatusBar style={resolvedMode === "dark" ? "light" : "dark"} />
       <View style={styles.mobileRoot}>
         {!mobileChatOpen ? <View style={styles.mobileHeader}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open Session workspace menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open app menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
           <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>Future</Text></View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
           <Pressable onPress={() => setNewChatOpen(value => !value)} style={styles.mobileNewChatButton} accessibilityRole="button" accessibilityLabel="New chat"><Text style={styles.mobileNewChatIcon}>＋</Text></Pressable>
@@ -1049,25 +1048,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
           </>
         ) : null}
-        <ProfileModal visible={availableAgentsOpen} onClose={() => setAvailableAgentsOpen(false)}>
-          <View style={styles.screenHeading}>
-            <Pressable onPress={() => setAvailableAgentsOpen(false)}><Text style={styles.back}>← Back</Text></Pressable>
-            <Text style={styles.screenTitle}>Available agents</Text>
-            <Text style={styles.description}>Agents already qualified and available in this workspace. Adding or assigning agents is disabled for now.</Text>
-          </View>
-          <View style={styles.panel}>
-            {agents.length ? agents.map(agent => (
-              <View key={agent.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11 }}>
-                <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{agent.display_name.slice(0, 1).toUpperCase()}</Text></View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle}>{agent.display_name}</Text>
-                  <Text style={styles.rowMeta}>{agent.provider}</Text>
-                </View>
-                <Text style={[styles.rowMeta, { opacity: 0.55 }]}>Unavailable</Text>
-              </View>
-            )) : <Text style={styles.muted}>No workspace agents are currently registered. The global eligible provider catalogue is not exposed to this screen yet.</Text>}
-          </View>
-        </ProfileModal>
         <ProfileModal visible={profileOpen} onClose={() => setProfileOpen(false)}>
           {profileContent}
         </ProfileModal>
