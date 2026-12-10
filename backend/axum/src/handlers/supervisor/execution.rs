@@ -73,6 +73,13 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
             sections.push(format!("Review findings:\n{}", decision.reasons.join("\n")));
         }
     }
+    if let Some(approval) = &run.planner_final_approval {
+        sections.push(format!(
+            "Planner final integration review: {}\n{}",
+            if approval.approved { "APPROVED" } else { "REQUESTED CHANGES" },
+            approval.evidence
+        ));
+    }
     // Include complete accepted outputs in the originating Session.
     // The MongoDB artifacts themselves remain unchanged.
     if accepted {
@@ -151,6 +158,14 @@ async fn publish_run_result(state: &AppState, run: &SupervisorRun) {
             source_id,
             "supervisor_verdict",
             serde_json::to_string(review).unwrap_or_else(|_| format!("{review:?}")),
+        ));
+    }
+    if let Some(approval) = &run.planner_final_approval {
+        let source_id = Uuid::new_v5(&run.id, b"planner-final-approval");
+        memory_items.push((
+            source_id,
+            "planner_final_approval",
+            serde_json::to_string(approval).unwrap_or_else(|_| format!("{approval:?}")),
         ));
     }
     for turn in &run.supervisor_debate {
