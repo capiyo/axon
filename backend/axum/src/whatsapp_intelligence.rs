@@ -7,7 +7,7 @@ use crate::{auth_middleware::AuthenticatedUser, mongo_backend::MongoBackend, App
 use axum::{extract::{Extension, Path, State}, http::StatusCode, routing, Json, Router};
 use chrono::Utc;
 use futures_util::TryStreamExt;
-use mongodb::{bson::{doc, Document}, options::{FindOptions, IndexOptions}, IndexModel};
+use mongodb::{bson::{doc, Document}, options::{FindOptions, IndexOptions, UpdateOptions}, IndexModel};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -127,17 +127,20 @@ impl WhatsAppIntelligenceStore {
             let conversation_id = Uuid::new_v5(&account_id, message.conversation_external_id.as_bytes());
             let message_id = Uuid::new_v5(&conversation_id, message.external_id.as_bytes());
             let sent_at = message.sent_at.unwrap_or(now);
-            let conversation = json!({
-                "id":conversation_id.to_string(),"owner_id":owner.to_string(),"account_id":account_id.to_string(),
-                "external_id":message.conversation_external_id,"title":message.conversation_title,
-                "participant_ids":message.participant_ids.unwrap_or_default(),
-                "last_message_at":sent_at,"updated_at":now,"created_at":now
-            });
-            let conversation_doc = mongodb::bson::to_document(&conversation).unwrap_or_default();
-            conversations.replace_one(
+            let conversation_update = doc!{
+                "$set":{"title":message.conversation_title.clone().unwrap_or_default(),"updated_at":now.to_rfc3339()},
+                "$setOnInsert":{
+                    "id":conversation_id.to_string(),"owner_id":owner.to_string(),
+                    "account_id":account_id.to_string(),"external_id":message.conversation_external_id.clone(),
+                    "participant_ids":message.participant_ids.clone().unwrap_or_default(),
+                    "created_at":now.to_rfc3339()
+                },
+                "$max":{"last_message_at":sent_at.to_rfc3339()}
+            };
+            conversations.update_one(
                 doc!{"owner_id":owner.to_string(),"account_id":account_id.to_string(),"external_id":message.conversation_external_id.clone()},
-                conversation_doc,
-                mongodb::options::ReplaceOptions::builder().upsert(true).build()
+                conversation_update,
+                UpdateOptions::builder().upsert(true).build()
             ).await.map_err(|_| ImportError::Storage)?;
             let record = json!({
                 "id":message_id.to_string(),"owner_id":owner.to_string(),"account_id":account_id.to_string(),
