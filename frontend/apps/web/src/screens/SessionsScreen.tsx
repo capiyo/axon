@@ -788,8 +788,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
         <nav className={mobileConversationOpen ? "mobile-primary-nav chat-open" : "mobile-primary-nav"} aria-label="Primary navigation">
           <button type="button" aria-label="Chats" aria-current={activeTab === "chats" ? "page" : undefined} className={activeTab === "chats" ? "active" : ""} onClick={() => { setActiveTab("chats"); setMobileConversationOpen(false); }}><span aria-hidden="true">▤</span></button>
-          <button type="button" aria-label="Discover" aria-current={activeTab === "discover" ? "page" : undefined} className={activeTab === "discover" ? "active" : ""} onClick={() => setActiveTab("discover")}><span aria-hidden="true">⌕</span></button>
-        </nav> : null}
+          <button type="button" aria-label="Discover" aria-current={activeTab === "discover" ? "page" : undefined} className={activeTab === "discover" ? "active" : ""} onClick={() => { setActiveTab("discover"); setMobileConversationOpen(false); }}><span aria-hidden="true">⌕</span></button>
+        </nav>
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
         {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
         {health && health.storage !== "mongodb" && (
