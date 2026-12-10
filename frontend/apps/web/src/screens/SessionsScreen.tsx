@@ -267,10 +267,34 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const tasks = tasksQuery.data ?? [];
   const chatsQuery = useQuery({ queryKey: queryKeys.chats(user.uid, selected?.id ?? "none"), queryFn: () => api<Chat[]>(`/api/v1/workspaces/${selected!.id}/chats`), enabled: Boolean(selected?.id) });
   const chats = chatsQuery.data ?? [];
+  const allChatsQuery = useQuery<Chat[]>({
+    queryKey: ["all-workspace-chats", user.uid],
+    queryFn: async () => {
+      const spaces = workspacesQuery.data ?? await api<Workspace[]>("/api/v1/workspaces");
+      const grouped = await Promise.all(spaces.map(workspace =>
+        api<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`)
+      ));
+      return grouped.flat().sort((left, right) =>
+        new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime()
+      );
+    },
+    enabled: workspacesQuery.isSuccess,
+  });
+  const allChats = allChatsQuery.data ?? chats;
   const setChats = (updater: Chat[] | ((current: Chat[]) => Chat[])) => {
-    queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, selected?.id ?? "none"), (current: Chat[] | undefined) =>
-      typeof updater === "function" ? updater(current ?? []) : updater
-    );
+    const workspaceId = selected?.id;
+    const update = (current: Chat[] | undefined) =>
+      typeof updater === "function" ? updater(current ?? []) : updater;
+    queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, workspaceId ?? "none"), update);
+    if (workspaceId) {
+      queryClient.setQueryData<Chat[]>(["all-workspace-chats", user.uid], current => {
+        const items = current ?? [];
+        const workspaceItems = items.filter(chat => chat.workspace_id === workspaceId);
+        const nextWorkspaceItems = update(workspaceItems);
+        return [...items.filter(chat => chat.workspace_id !== workspaceId), ...nextWorkspaceItems]
+          .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime());
+      });
+    }
   };
   const [profileOpen, setProfileOpen] = useState(false);
   const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
@@ -331,8 +355,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     }
   };
   const [chatTitle, setChatTitle] = useState("");
+  const [newChatOpen, setNewChatOpen] = useState(false);
   const [messageDraft, setMessageDraft] = useState("");
-  const [name, setName] = useState("");
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactContent, setArtifactContent] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
@@ -371,7 +395,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       api<Health>("/health")
     ]);
     setHealth(status);
-    setSelected(current => current ?? items[0] ?? null);
+    let availableWorkspaces = items;
+    if (availableWorkspaces.length === 0) {
+      const personal = await api<Workspace>("/api/v1/workspaces", {
+        method: "POST",
+        body: JSON.stringify({ name: "Personal" })
+      });
+      availableWorkspaces = [personal];
+      queryClient.setQueryData(queryKeys.workspaces(user.uid), availableWorkspaces);
+    }
+    setSelected(current => current ?? availableWorkspaces[0] ?? null);
     setError("");
   }
 
@@ -402,7 +435,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     ]);
     const chatItems = await queryClient.fetchQuery({ queryKey: queryKeys.chats(user.uid, workspace.id), queryFn: () => api<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`) });
     setChats(chatItems);
-    setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : chatItems[0]?.id ?? "");
+    setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : "");
     if (activeChat && !chatItems.some(chat => chat.id === activeChat)) setChatDetail(null);
     setHandoverAgentId(current => agentItems.some(agent => agent.id === current) ? current : agentItems[0]?.id ?? "");
   }
@@ -504,35 +537,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     return () => { window.clearInterval(poll); };
   }, [selected?.id, activeChat]);
 
-  async function createChatFromTemplate(title: string) {
-    if (!selected || busy) return;
-    setBusy(true);
-    setError("");
-    try {
-      const chat = await api<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
-        method: "POST",
-        body: JSON.stringify({ title }),
-      });
-      setChats(current => [chat, ...current]);
-      setActiveChat(chat.id);
-      setMobileConversationOpen(true);
-      await api<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}/messages`, {
-        method: "POST",
-        body: JSON.stringify({ role: "user", content: title }),
-      });
-      const [detail, chatItems] = await Promise.all([
-        api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
-        api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`),
-      ]);
-      queryClient.setQueryData(queryKeys.chat(user.uid, selected.id, chat.id), detail);
-      queryClient.setQueryData(queryKeys.chatMessages(user.uid, selected.id, chat.id), detail.messages);
-      setChats(chatItems);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not create the example conversation.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function createChat(event: FormEvent<HTMLFormElement>) {
     if (!selected) return;
@@ -542,6 +546,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       });
       const initialPrompt = chatTitle.trim();
       setChatTitle("");
+      setNewChatOpen(false);
       setChats(current => [chat, ...current]);
       setActiveChat(chat.id);
       setMobileConversationOpen(true);
@@ -744,17 +749,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     }
   }
 
-  async function createWorkspace(event: FormEvent<HTMLFormElement>) {
-    await runForm(event, async () => {
-      const created = await api<Workspace>("/api/v1/workspaces", {
-        method: "POST",
-        body: JSON.stringify({ name: name.trim() })
-      });
-      setName("");
-      await refreshWorkspaces();
-      setSelected(created);
-    });
-  }
 
   async function createArtifact(event: FormEvent<HTMLFormElement>) {
     if (!selected) return;
@@ -782,59 +776,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <section className="content">
         <header className={`topbar${mobileConversationOpen ? " mobile-conversation-topbar-hidden" : ""}`}>
           <div className="topbar-brand"><h1>Future</h1></div>
-          <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" className="mobile-only-add-agents" onClick={() => {setAvailableAgentsOpen(true);setMenuOpen(false);}}>Add agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
+          <div className="topbar-actions"><div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" disabled className="menu-item-disabled" title="Agent management is not available to ordinary users">Add agent</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & settings</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
         </header>
 
         {!selected ? (
-          <>
-            <section className="intro">
-              <div>
-                <span className="kicker">YOUR FUTURE WORKSPACE</span>
-                <h2>Give every agent the context it needs.</h2>
-                <p>Capture work once. Hand it off with its evidence, decisions and history intact.</p>
-              </div>
-              <div className="orbit" aria-hidden="true">
-                <span className="orbit-core">A</span>
-                <span className="orbit-node node-a">A</span>
-                <span className="orbit-node node-b">B</span>
-                <span className="orbit-node node-c">↗</span>
-              </div>
-            </section>
-            <section className="section-heading">
-              <div><span className="kicker">START HERE</span><h2>Your workspaces</h2></div>
-              <span className="count">{workspaces.length.toString().padStart(2, "0")} WORKSPACES</span>
-            </section>
-            <form className="create-card" onSubmit={createWorkspace}>
-              <div className="create-icon">＋</div>
-              <div className="create-copy">
-                <label htmlFor="workspace-name">Create a Hub</label>
-                <span>Start with a project, a problem, or a team of agents.</span>
-              </div>
-              <input id="workspace-name" value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Funspot engineering" maxLength={120} required />
-              <button disabled={!name.trim() || busy}>{busy ? "Creating…" : "Create workspace"}</button>
-            </form>
-            <div className="workspace-grid">
-              {workspaces.map(workspace => (
-                <button className="workspace-card workspace-button" key={workspace.id} onClick={() => setSelected(workspace)}>
-                  <div className="card-top"><span className="project-glyph">{workspace.name.slice(0, 1).toUpperCase()}</span><span className="arrow">↗</span></div>
-                  <h3>{workspace.name}</h3>
-                  <p>Created {new Date(workspace.created_at).toLocaleDateString()}</p>
-                  <div className="card-foot"><span>OPEN WORKSPACE</span><span className="quiet-dot" /></div>
-                </button>
-              ))}
-              {workspaces.length === 0 && !error && (
-                <div className="empty-state">
-                  <div className="empty-symbol">◎</div>
-                  <h3>Your first workspace starts here.</h3>
-                  <p>Create a space for Funspot, Qoin, or any problem where multiple agents need to work together.</p>
-                </div>
-              )}
-            </div>
-          </>
+          <div className="chat-home-loading" aria-label="Loading conversations" />
         ) : (
-          <>
-            
-            <SessionPanel><section className="panel chat-panel">
+          <SessionPanel><section className="panel chat-panel">
               
               <div className={mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}>
                 <aside className="chat-sidebar">
@@ -844,26 +792,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     <button disabled={!chatTitle.trim() || busy}>Create chat</button>
                   </form>
                   <div className="chat-list">
-                    {chats.map(chat => (
-                      <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { setActiveChat(chat.id); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
+                    {allChats.map(chat => (
+                      <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
                         <span className="chat-list-row-copy">
                           <span className="chat-list-row-heading"><strong>{chat.title}</strong></span>
                           <small className="chat-list-row-preview">{chat.last_message?.content ?? "Start the conversation…"}</small>
                         </span>
                       </button>
                     ))}
-                    {chats.length === 0 && <div className="chat-example-list">
-                      <span className="chat-example-eyebrow">EXAMPLE CHATS</span>
-                      <button type="button" className="chat-example-card" disabled={busy} onClick={() => void createChatFromTemplate("Plan and organise my week")}>
-                        <strong>Plan and organise my week</strong><span>Turn priorities, tasks and ideas into a clear plan.</span>
-                      </button>
-                      <button type="button" className="chat-example-card" disabled={busy} onClick={() => void createChatFromTemplate("Research a new business idea")}>
-                        <strong>Research a new business idea</strong><span>Explore the opportunity, risks and next steps.</span>
-                      </button>
-                      <button type="button" className="chat-example-card" disabled={busy} onClick={() => void createChatFromTemplate("Help me solve a technical problem")}>
-                        <strong>Solve a technical problem</strong><span>Share a challenge and work through possible solutions.</span>
-                      </button>
-                    </div>}
+                    {allChats.length === 0 && <p className="chat-list-empty">No conversations yet.</p>}
                   </div>
                 </aside>
                 <div className="chat-main">
@@ -872,20 +809,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     <strong>{chatDetail?.chat.title ?? chats.find(chat => chat.id === activeChat)?.title ?? "Conversation"}</strong>
                   </div>
                   {!chatDetail ? (
-                    <div className="chat-welcome">
-                      <h3>Your messages</h3>
-                      <p>Select a conversation to continue.</p>
-                    </div>
+                    <div className="chat-welcome" aria-hidden="true" />
                   ) : <>
                     <div className="chat-session-menu">
+                      <h2 className="chat-session-title">{chatDetail.chat.title}</h2>
                       <button type="button" className="chat-session-menu-trigger" aria-label="Conversation menu" aria-haspopup="menu" aria-expanded={sessionMenuOpen} onClick={() => setSessionMenuOpen(value => !value)}>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
                       </button>
                       {sessionMenuOpen && <div className="chat-session-menu-popover" role="menu">
                         <div className="chat-session-menu-details">
                           <strong>{chatDetail.chat.title}</strong>
-                          <span>{chatDetail.chat.involved_agents?.length ? `${chatDetail.chat.involved_agents.length} agents in this conversation` : "Private conversation"}</span>
-                          <small>{chatDetail.chat.involved_agents?.length ? "Collaborative session" : "Personal session"}</small>
                         </div>
                         <button type="button" role="menuitem" disabled={busy} onClick={() => { setSessionMenuOpen(false); void archiveChat(); }}>Archive conversation</button>
                       </div>}
@@ -937,81 +870,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   </>}
                 </div></div>
             </section></SessionPanel>
+        )}
 
-            <section className="panel qoin-memory-panel">
-              <div className="panel-heading">
-                <div><span className="kicker">05 · QOIN × FUTURE</span><h3>Qoin market-state bridge</h3></div>
-                <span className="count">QKV + QOIN VECTOR</span>
-              </div>
-              <p className="muted">Qoin's market vector remains a separate financial signal used when indexing market decisions. Agent handover and chat-history retrieval use embeddings generated from the actual session prompt, so market vectors never enter the memory embedding pipeline.</p>
-              <div className="qoin-bridge-controls">
-                <label>Market symbol<input value={qoinSymbol} onChange={event => { setQoinSymbol(event.target.value.toUpperCase());  setHandover(null); setProgressiveContext(null); setSessionContext(null); }} maxLength={32} placeholder="BTCUSDT" /></label>
-                <button type="button" disabled={busy || !qoinSymbol.trim()} onClick={() => void loadQoinVector()}>{busy ? "Loading…" : "Load latest Qoin vector"}</button>
-              </div>
-              {qoinNotice && <p className="qoin-notice" role="status">{qoinNotice}</p>}
-              {qoinVector && <div className="qoin-snapshot">
-                <div className="qoin-snapshot-head"><strong>{qoinVector.symbol}</strong><span>Model {qoinVector.vector.model_version}</span><span>Signal {qoinVector.action.toUpperCase()}</span></div>
-                <div className="qoin-features">{Object.entries(qoinVector.features).map(([name, value]) => <span key={name}>{name.replaceAll("_", " ")} <strong>{value.toFixed(3)}</strong></span>)}</div>
-                <p>{qoinVector.reason}</p>
-              </div>}
-              <div className="handover-controls">
-                <label>Receiving agent<select value={handoverAgentId} onChange={event => { setHandoverAgentId(event.target.value); setHandover(null); setProgressiveContext(null); }}><option value="">Choose an agent</option>{agents.map(agent => <option key={agent.id} value={agent.id}>{agent.display_name} · {agent.provider}</option>)}</select></label>
-                <label>Optional task scope<select value={handoverTaskId} onChange={event => setHandoverTaskId(event.target.value)}><option value="">Workspace-wide context</option>{tasks.filter(task => task.assignee_agent_id === handoverAgentId).map(task => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>
-                <button type="button" disabled={busy || !handoverAgentId || !chatMessages.some(message => message.role === "user" && message.content.trim())} onClick={() => void prepareAgentHandover()}>Prepare agent's first 20% context</button>
-              </div>
-              {handover && <div className="handover-result">
-                <div className="panel-heading"><div><span className="kicker">PINNED MEMORY EPOCH {handover.epoch.epoch_number}</span><h4>Initial context loaded</h4></div><span className="count">{handover.initial.length} MEMORIES</span></div>
-                <div className="qoin-coverage"><strong>{(handover.achieved_coverage * 100).toFixed(1)}%</strong><span>measured contribution coverage · {handover.deferred_count} deferred</span>{handover.budget_exhausted && <small>20% context budget reached before the 80% target.</small>}</div>
-                {handover.initial.map(item => <details className="handover-memory" key={item.memory_id}><summary><strong>{item.source_kind}</strong><span>Attention {(item.attention_score * 100).toFixed(1)}%</span></summary><code>{item.payload_json}</code></details>)}
-                <button type="button" className="secondary" disabled={busy || handover.deferred_count === 0} onClick={() => void retrieveMoreContext()}>Retrieve next 10 historical memories</button>
-                {sessionContext && <div className="progressive-result">
-                  <strong>Connected session context · {sessionContext.chat_history.length} historical chat hits · {sessionContext.documents.length} ranked memories</strong>
-                  <small>Embedding {sessionContext.qkv_model_version} · Qoin scoring {sessionContext.qoin_scoring_version}</small>
-                  {sessionContext.chat_history.map((hit, index) => <details className="handover-memory" key={hit.message_id ?? hit.chat_id + "-" + index}><summary>{hit.source_kind} · {(hit.attention * 100).toFixed(1)}% attention · {hit.role}</summary><code>{hit.content}</code></details>)}
-                  {sessionContext.documents.map((item, index) => <details className="handover-memory" key={String((item.document as Record<string, unknown>).id ?? index)}><summary>Ranked memory · QKV {(item.qkv_attention_score * 100).toFixed(1)}%</summary><code>{JSON.stringify(item.document, null, 2)}</code>{item.qoin_reasons.map((reason, reasonIndex) => <small key={reasonIndex}>{reason}</small>)}</details>)}
-                  {sessionContext.documents_truncated && <small>Memory context was bounded to {sessionContext.document_context_bytes_used} bytes.</small>}
-                </div>}{progressiveContext && <div className="progressive-result"><strong>Progressive retrieval · {progressiveContext.memories.length} added · {progressiveContext.remaining_candidates} remaining</strong>{progressiveContext.memories.map(item => <details className="handover-memory" key={item.memory_id}><summary>{item.source_kind} · {(item.attention_score * 100).toFixed(1)}% attention</summary><code>{item.payload_json}</code></details>)}</div>}
-              </div>}
-            </section>
-
-            <div className="workspace-columns">
-              <section className="panel">
-                <div className="panel-heading"><div><span className="kicker">01 · PARTICIPANTS</span><h3>Agents</h3></div><span className="count">{agents.length}</span></div>
-                <p className="muted">Future discovers, qualifies and assigns agents automatically. Manual registration and assignment are disabled.</p>
-                <div className="item-list">
-                  {agents.map(agent => <div className="agent-item" key={agent.id}><AgentAvatar identity={agent.id} size={34} /><div><strong>{agent.display_name}</strong><small>{agent.provider} · registry profile</small></div></div>)}
-                  {agents.length === 0 && <p className="muted">Future's eligible provider pool is populated automatically.</p>}
-                </div>
-              </section>
-
-              <section className="panel">
-                <div className="panel-heading"><div><span className="kicker">02 · SHARED KNOWLEDGE</span><h3>Artifacts</h3></div><span className="count">{artifacts.length}</span></div>
-                <form className="stack-form" onSubmit={createArtifact}>
-                  <label htmlFor="artifact-title">Artifact title</label>
-                  <input id="artifact-title" value={artifactTitle} onChange={event => setArtifactTitle(event.target.value)} placeholder="e.g. Bug investigation notes" maxLength={200} required />
-                  <label htmlFor="artifact-content">Captured content</label>
-                  <textarea id="artifact-content" value={artifactContent} onChange={event => setArtifactContent(event.target.value)} placeholder="Paste the relevant response, findings, or project context…" maxLength={512000} rows={4} required />
-                  <button disabled={!artifactTitle.trim() || !artifactContent.trim() || busy}>{busy ? "Saving…" : "Capture artifact"}</button>
-                </form>
-                <div className="item-list">
-                  {artifacts.map(artifact => <details className="artifact-item" key={artifact.id}><summary><strong>{artifact.title}</strong><small>{new Date(artifact.captured_at).toLocaleString()}</small></summary><p>{artifact.content}</p></details>)}
-                  {artifacts.length === 0 && <p className="muted">Captured outputs and evidence will appear here.</p>}
-                </div>
-              </section>
-            </div>
-
-            <section className="panel task-panel">
-              <div className="panel-heading"><div><span className="kicker">03 · AUTONOMOUS WORK</span><h3>Execution activity</h3></div><span className="count">{tasks.length} RECORDS</span></div>
-              <p className="muted">Describe the outcome you want in a Session. Future plans the work, selects qualified specialists after automated plan review and verifies the deliverables. Manual task assignment and handoffs are disabled.</p>
-              <div className="task-list">
-                {tasks.map(task => {
-                  const assigneeAgent = agents.find(agent => agent.id === task.assignee_agent_id);
-                  return <article className="task-card" key={task.id}>
-                    <div className="task-card-head"><div><span className="kicker">TASK · V{task.version}</span><h4>{task.title}</h4></div><span className={`task-status status-${task.status}`}>{task.status.replaceAll("_", " ")}</span></div>
-                    <p>{task.objective}</p>
-                    <div className="task-meta"><span>Agent <strong>{assigneeAgent?.display_name ?? "Managed by Future"}</strong></span><span>{task.transitions.length} events</span></div>
-                    {task.response_artifact_id && <p className="response-linked">Response artifact linked · {task.response_artifact_id.slice(0, 8)}</p>}
-                    <details className="history"><summary>View execution history</summary>{task.transitions.map((transition, index) => <div className="history-row" key={index}><strong>{transition.to.replaceAll("_", " ")}</strong><span>{transition.note}</span><small>{new Date(transition.occurred_at).toLocaleString()}</small></div>)}</details>
+itions.map((transition, index) => <div className="history-row" key={index}><strong>{transition.to.replaceAll("_", " ")}</strong><span>{transition.note}</span><small>{new Date(transition.occurred_at).toLocaleString()}</small></div>)}</details>
                   </article>;
                 })}
                 {tasks.length === 0 && <div className="empty-state compact"><h3>No execution records yet.</h3><p>Send a meaningful objective in a Session to start autonomous execution.</p></div>}
@@ -1029,7 +890,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           </div>
         </div>}
         {profileOpen && <ProfileModal user={user} selected={selected} agents={agents} chats={chats} tasks={tasks} artifacts={artifacts} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
-        <footer><span>FUTURE</span><span>Context should travel with the work.</span><span>FOUNDATION BUILD · 0.1</span></footer>
         {health && health.storage !== "mongodb" && (
           <p className="dev-warning">MongoDB persistence is unavailable. Changes may not be retained; check the API connection before continuing.</p>
         )}
