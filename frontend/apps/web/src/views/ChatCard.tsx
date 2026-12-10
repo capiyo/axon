@@ -1,5 +1,4 @@
 import type { Chat } from "../../../../packages/contracts/src";
-import AgentAvatar from "./AgentAvatar";
 
 interface ChatCardProps {
   chat: Chat;
@@ -11,25 +10,12 @@ interface ChatCardProps {
   onArchive: () => void;
 }
 
-export default function ChatCard({ chat, linkedTaskCount, progress, active, onOpen, onLike, onArchive }: ChatCardProps) {
-  const lastMessage = chat.last_message;
-  const replyLabel = lastMessage?.role === "assistant" ? "Agent replied" : lastMessage?.role === "user" ? "Your message" : "New session";
+export default function ChatCard({ chat, active, onOpen }: ChatCardProps) {
   return (
-    <button type="button" className={active ? "chat-list-item active" : "chat-list-item"} onClick={onOpen}>
-      <AgentAvatar identity={lastMessage?.answered_by || chat.id || chat.title} size={38} />
-      <span className="chat-card-content">
-        <span className="chat-card-heading"><strong>{chat.title}</strong><small>{new Date(chat.updated_at).toLocaleString()}</small></span>
-        <small className="chat-card-agent">{lastMessage?.answered_by || "Session"}</small>
-        <span className="chat-card-preview">{lastMessage?.content || "No messages yet. Open this session to begin."}</span>
-        {progress !== null && <span className="chat-card-progress"><span style={{ width: `${progress}%` }} /></span>}
-        <span className="chat-card-footer">
-          <small>{chat.message_count} messages · {linkedTaskCount} tasks · {replyLabel}</small>
-          <span className="chat-card-actions">
-            {chat.unread_count > 0 && <span className="chat-unread-count">{chat.unread_count}</span>}
-            <span role="button" tabIndex={0} className="chat-card-like" onClick={event => { event.stopPropagation(); onLike(); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onLike(); } }}>{chat.is_liked ? "♥" : "♡"}</span>
-            <span role="button" tabIndex={0} className="chat-card-archive" onClick={event => { event.stopPropagation(); onArchive(); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onArchive(); } }}>Archive</span>
-          </span>
-        </span>
+    <button type="button" className={active ? "chat-list-row active" : "chat-list-row"} onClick={onOpen}>
+      <span className="chat-list-row-copy">
+        <span className="chat-list-row-heading"><strong>{chat.title}</strong></span>
+        {chat.last_message?.content ? <small className="chat-list-row-preview">{chat.last_message.content}</small> : null}
       </span>
     </button>
   );
