@@ -40,7 +40,7 @@ import { useIdTokenAuthRequest } from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 
 import { apiErrorFromResponse, normalizeClientError, reportClientError } from "../../../packages/contracts/src/errors";
-import type { Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage, ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, QoinMemoryIndexReceipt, QoinChatMessageIndexReceipt, Notification, NotificationPage } from "../../../packages/contracts/src";
+import type { Agent, Artifact, Health, Workspace, Chat, ChatDetail, ChatMessage, ProjectMemoryEntry, QoinVectorSnapshot, HandoverContext, ProgressiveMemoryContext, QoinMemoryIndexReceipt, QoinChatMessageIndexReceipt, Notification, NotificationPage } from "../../../packages/contracts/src";
 
 
 WebBrowser.maybeCompleteAuthSession();
@@ -320,11 +320,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     };
   }, [selected?.id, user.uid, queryClient]);
   const agentsQuery = useQuery({ queryKey: queryKeys.agents(user.uid, selected?.id ?? "none"), queryFn: () => request<Agent[]>(`/api/v1/workspaces/${selected!.id}/agents`), enabled: Boolean(selected?.id) });
-  const artifactsQuery = useQuery({ queryKey: queryKeys.artifacts(user.uid, selected?.id ?? "none"), queryFn: () => request<Artifact[]>(`/api/v1/workspaces/${selected!.id}/artifacts`), enabled: Boolean(selected?.id) });
-  const tasksQuery = useQuery({ queryKey: queryKeys.tasks(user.uid, selected?.id ?? "none"), queryFn: () => request<Task[]>(`/api/v1/workspaces/${selected!.id}/tasks`), enabled: Boolean(selected?.id) });
   const agents = agentsQuery.data ?? [];
-  const artifacts = artifactsQuery.data ?? [];
-  const tasks = tasksQuery.data ?? [];
   const chatsQuery = useQuery({ queryKey: queryKeys.chats(user.uid, selected?.id ?? "none"), queryFn: () => request<Chat[]>(`/api/v1/workspaces/${selected!.id}/chats`), enabled: Boolean(selected?.id) });
   const chats = chatsQuery.data ?? [];
   const allChatsQuery = useQuery<Chat[]>({
@@ -510,11 +506,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   async function refreshWorkspace(workspace: Workspace) {
-    const [agentItems, artifactItems, taskItems] = await Promise.all([
-      queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => request<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) }),
-      queryClient.fetchQuery({ queryKey: queryKeys.artifacts(user.uid, workspace.id), queryFn: () => request<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`) }),
-      queryClient.fetchQuery({ queryKey: queryKeys.tasks(user.uid, workspace.id), queryFn: () => request<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`) })
-    ]);
+    const agentItems = await queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => request<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) });
     const chatItems = await queryClient.fetchQuery({ queryKey: queryKeys.chats(user.uid, workspace.id), queryFn: () => request<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`) });
     setChats(chatItems);
     setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : "");
