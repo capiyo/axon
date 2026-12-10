@@ -409,7 +409,7 @@ impl AgentRuntime {
         deltas: tokio::sync::mpsc::Sender<String>,
         allow_tools: bool,
     ) -> Result<AgentExecutionResult, ProviderError> {
-        if allow_tools && env::var("FUTURE_TOOL_WEB_SEARCH_API_KEY").ok().is_some_and(|key| !key.trim().is_empty()) {
+        if allow_tools && env::var("FUTURE_TOOL_TAVILY_API_KEY").ok().is_some_and(|key| !key.trim().is_empty()) {
             let result = self.execute_with_tools(
                 system_context, objective, idempotency_key, timeout, max_output_tokens,
             ).await?;
@@ -1131,7 +1131,7 @@ mod tests {
             "fixture-model",
         ).unwrap();
         runtime.web_search_endpoint = Url::parse(&format!("http://{address}/search")).unwrap();
-        env::set_var("FUTURE_TOOL_WEB_SEARCH_API_KEY", "tool-test-secret");
+        env::set_var("FUTURE_TOOL_TAVILY_API_KEY", "tool-test-secret");
         let result = runtime.execute_with_tools(
             "system instructions",
             "Research MongoDB transaction fencing",
@@ -1139,7 +1139,7 @@ mod tests {
             Duration::from_secs(5),
             1024,
         ).await;
-        env::remove_var("FUTURE_TOOL_WEB_SEARCH_API_KEY");
+        env::remove_var("FUTURE_TOOL_TAVILY_API_KEY");
         server.abort();
 
         let result = result.expect("tool-enabled provider round trip must succeed");

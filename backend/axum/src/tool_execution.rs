@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{env, time::Duration};
 
-const WEB_SEARCH_ENV: &str = "FUTURE_TOOL_WEB_SEARCH_API_KEY";
+const WEB_SEARCH_ENV: &str = "FUTURE_TOOL_TAVILY_API_KEY";
 const WEB_SEARCH_MAX_QUERY_CHARS: usize = 400;
 const WEB_SEARCH_MAX_RESULTS: usize = 5;
 const WEB_SEARCH_MAX_OUTPUT_CHARS: usize = 8_000;

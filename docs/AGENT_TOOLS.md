@@ -4,13 +4,13 @@ Future's provider adapter exposes a bounded native tool-call loop to assigned ag
 
 ## Web search
 
-When `FUTURE_TOOL_WEB_SEARCH_API_KEY` is configured on the API service, OpenAI-compatible and Anthropic-compatible provider requests advertise one tool:
+When either `FUTURE_TOOL_TAVILY_API_KEY` or `FUTURE_TOOL_BRAVE_API_KEY` is configured on the API service, OpenAI-compatible and Anthropic-compatible provider requests advertise one tool:
 
-- `web_search(query)`: searches public web sources through Tavily and returns bounded titles, URLs and excerpts.
+- `web_search(query)`: searches public web sources through each configured provider (Tavily and/or Brave Search) and returns bounded, deduplicated titles, URLs and excerpts.
 
 The tool loop is limited to three tool rounds and six calls per model invocation. Search queries are limited to 400 characters; up to five results and 8,000 characters are returned to the model. Provider calls and tool requests use bounded timeouts. The search credential is read from server-side environment only and is never included in agent prompts, artifacts, API responses or audit metadata.
 
-Without the key, the provider adapter retains its content-only behavior and does not advertise unavailable tools.
+Without either key, the provider adapter retains its content-only behavior and does not advertise unavailable tools.
 
 ## Safety boundaries
 
@@ -20,7 +20,7 @@ Only models/providers that support the provider's native tool-call protocol can 
 
 ## Deployment
 
-Set `FUTURE_TOOL_WEB_SEARCH_API_KEY` in the Render API environment using a Tavily API key, then redeploy the API. No client-side key or frontend configuration is required.
+Set `FUTURE_TOOL_TAVILY_API_KEY` to a Tavily key and/or `FUTURE_TOOL_BRAVE_API_KEY` to a Brave Search key in Render, then redeploy. Keep credentials separate.
 
 
 ## Central tool execution registry
