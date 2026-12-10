@@ -773,6 +773,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <div className="profile-identity-copy"><strong>{profile.displayName || "Future user"}</strong><small>{profile.email || "Personal account"}</small></div>
         </div>
         <button type="button" className="profile-sidebar-action" onClick={() => setProfileOpen(true)}>Profile & settings</button>
+        <button type="button" className="profile-sidebar-action" disabled title="Agent management is not available to ordinary users">Add agent</button>
         <button type="button" className="profile-sidebar-action signout" onClick={onSignOut}>Sign out</button>
       </aside>
       <section className="content">
