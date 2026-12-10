@@ -409,7 +409,7 @@ impl AgentRuntime {
         deltas: tokio::sync::mpsc::Sender<String>,
         allow_tools: bool,
     ) -> Result<AgentExecutionResult, ProviderError> {
-        if allow_tools && env::var("FUTURE_TOOL_TAVILY_API_KEY").ok().is_some_and(|key| !key.trim().is_empty()) {
+        if allow_tools && crate::tool_execution::tool_is_enabled("web_search") {
             let result = self.execute_with_tools(
                 system_context, objective, idempotency_key, timeout, max_output_tokens,
             ).await?;

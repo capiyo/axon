@@ -9,7 +9,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{env, time::Duration};
 
-const WEB_SEARCH_ENV: &str = "FUTURE_TOOL_TAVILY_API_KEY";
+const TAVILY_ENV: &str = "FUTURE_TOOL_TAVILY_API_KEY";
+const BRAVE_ENV: &str = "FUTURE_TOOL_BRAVE_API_KEY";
 const WEB_SEARCH_MAX_QUERY_CHARS: usize = 400;
 const WEB_SEARCH_MAX_RESULTS: usize = 5;
 const WEB_SEARCH_MAX_OUTPUT_CHARS: usize = 8_000;
@@ -51,9 +52,7 @@ pub fn registered_tools() -> Vec<ToolDescriptor> {
 
 pub fn tool_is_enabled(name: &str) -> bool {
     match name {
-        "web_search" => env::var(WEB_SEARCH_ENV)
-            .ok()
-            .is_some_and(|key| !key.trim().is_empty()),
+        "web_search" => [TAVILY_ENV, BRAVE_ENV].iter().any(|name| env::var(name).ok().is_some_and(|key| !key.trim().is_empty())),
         _ => false,
     }
 }
@@ -188,56 +187,53 @@ async fn execute_web_search(
             !query.is_empty() && query.chars().count() <= WEB_SEARCH_MAX_QUERY_CHARS
         })
         .ok_or_else(|| "query must contain 1–400 characters".to_owned())?;
-    let api_key = env::var(WEB_SEARCH_ENV)
-        .ok()
-        .filter(|key| !key.trim().is_empty())
-        .ok_or_else(|| "web_search is not configured".to_owned())?;
-
+    let tavily_key = env::var(TAVILY_ENV).ok().filter(|key| !key.trim().is_empty());
+    let brave_key = env::var(BRAVE_ENV).ok().filter(|key| !key.trim().is_empty());
+    if tavily_key.is_none() && brave_key.is_none() { return Err("web_search is not configured".to_owned()); }
     tracing::info!(tool = descriptor.name, risk = ?descriptor.risk, "agent requested registered tool");
-    let response = client
-        .post(endpoint.clone())
-        .timeout(descriptor.timeout)
-        .json(&json!({
-            "api_key": api_key,
-            "query": query,
-            "search_depth": "basic",
-            "max_results": WEB_SEARCH_MAX_RESULTS,
-            "include_answer": false,
-            "include_raw_content": false
-        }))
-        .send()
-        .await
-        .map_err(|error| if error.is_timeout() {
-            "tool execution timed out".to_owned()
-        } else {
-            "web search request failed".to_owned()
-        })?;
-    if !response.status().is_success() {
-        return Err(format!("web search provider returned HTTP {}", response.status().as_u16()));
+    let mut results = Vec::<SearchResult>::new();
+    let mut provider_succeeded = false;
+    if let Some(api_key) = tavily_key {
+        if let Ok(response) = client.post(endpoint.clone()).timeout(descriptor.timeout)
+            .json(&json!({"api_key":api_key,"query":query,"search_depth":"basic","max_results":WEB_SEARCH_MAX_RESULTS,"include_answer":false,"include_raw_content":false}))
+            .send().await {
+            if response.status().is_success() {
+                if let Ok(body) = response.json::<SearchResponse>().await { results.extend(body.results); provider_succeeded = true; }
+            }
+        }
     }
-    let body: SearchResponse = response
-        .json()
-        .await
-        .map_err(|_| "web search response was malformed".to_owned())?;
-    let output = body
-        .results
-        .into_iter()
+    if let Some(api_key) = brave_key {
+        let mut brave_url = Url::parse("https://api.search.brave.com/res/v1/web/search").expect("valid Brave endpoint");
+        brave_url.query_pairs_mut().append_pair("q", query).append_pair("count", &WEB_SEARCH_MAX_RESULTS.to_string());
+        if let Ok(response) = client.get(brave_url).header("X-Subscription-Token", api_key)
+            .header("Accept", "application/json").timeout(descriptor.timeout).send().await {
+            if response.status().is_success() {
+                if let Ok(body) = response.json::<Value>().await {
+                    if let Some(items) = body.pointer("/web/results").and_then(Value::as_array) {
+                        for item in items.iter().take(WEB_SEARCH_MAX_RESULTS) {
+                            results.push(SearchResult {
+                                title:item.get("title").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                                url:item.get("url").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                                content:item.get("description").and_then(Value::as_str).unwrap_or_default().to_owned()
+                            });
+                        }
+                        provider_succeeded = true;
+                    }
+                }
+            }
+        }
+    }
+    if !provider_succeeded { return Err("all configured web search providers failed".to_owned()); }
+    let mut seen = std::collections::HashSet::new();
+    let output = results.into_iter().filter(|item| !item.url.is_empty() && seen.insert(item.url.clone()))
         .take(WEB_SEARCH_MAX_RESULTS)
-        .map(|result| {
-            format!(
-                "Title: {}\nURL: {}\nExcerpt: {}",
-                result.title.chars().take(300).collect::<String>(),
-                result.url.chars().take(1_000).collect::<String>(),
-                result.content.chars().take(1_200).collect::<String>()
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    if output.is_empty() {
-        Ok("No public search results were returned.".to_owned())
-    } else {
-        Ok(output.chars().take(descriptor.max_output_chars).collect())
-    }
+        .map(|result| format!("Title: {}\\nURL: {}\\nExcerpt: {}",
+            result.title.chars().take(300).collect::<String>(),
+            result.url.chars().take(1_000).collect::<String>(),
+            result.content.chars().take(1_200).collect::<String>()))
+        .collect::<Vec<_>>().join("\\n\\n");
+    if output.is_empty() { Ok("No public search results were returned.".to_owned()) }
+    else { Ok(output.chars().take(descriptor.max_output_chars).collect()) }
 }
 
 #[cfg(test)]
