@@ -151,6 +151,10 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
   );
 }
 
+function isPlannerTranscriptStage(stage?: string | null): boolean {
+  return /^(planner|discussion(?:_round_[0-9]+)?|arbiter|checker|supervisor(?:_debate)?|checklist(?:_writer)?)(?:_|$)/i.test(stage ?? "");
+}
+
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
   const { theme: futureTheme, resolvedMode } = useFutureTheme();
   const styles = useMemo(() => createStyles(futureTheme), [futureTheme]);
@@ -368,6 +372,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     staleTime: Infinity,
   });
   const liveDeltas = liveDeltasQuery.data ?? [];
+  const plannerMessages = chatMessages.filter(message => Boolean(message.author && isPlannerTranscriptStage(message.author.stage)));
+  const conversationMessages = chatMessages.filter(message => !(message.author && isPlannerTranscriptStage(message.author.stage)));
+  const plannerDeltas = liveDeltas.filter(item => isPlannerTranscriptStage(item.stage));
+  const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
+  const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(true);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -996,7 +1005,44 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     {(chatDetail.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={26} />)}
                   </View>
                 ) : null}
-                {chatMessages.map(message => {
+                {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) ? (
+                  <View accessibilityLabel="Planner discussion" style={{ width: "100%", marginBottom: 12, padding: 12, borderRadius: 14, backgroundColor: futureTheme.color.surfaceRaised }}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: plannerPaneExpanded }} onPress={() => setPlannerPaneExpanded(value => !value)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ color: futureTheme.color.text, fontSize: 13, fontWeight: "800" }}>Planner discussion</Text>
+                        <Text style={{ color: futureTheme.color.textMuted, fontSize: 10, marginTop: 3 }}>{activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "Planning transcript"} · {plannerMessages.length + plannerDeltas.length} updates</Text>
+                      </View>
+                      <Text style={{ color: futureTheme.color.textMuted, fontSize: 18 }}>{plannerPaneExpanded ? "⌃" : "⌄"}</Text>
+                    </Pressable>
+                    {plannerPaneExpanded ? (
+                      <View style={{ marginTop: 9, maxHeight: 300 }}>
+                        <ScrollView nestedScrollEnabled>
+                          {plannerMessages.map(message => (
+                            <View key={message.id} style={{ paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: futureTheme.color.border }}>
+                              <Text style={{ color: futureTheme.color.textMuted, fontSize: 10, fontWeight: "700" }}>{message.author?.display_name ?? "Planner"} · {(message.author?.stage ?? "planning").replaceAll("_", " ")}</Text>
+                              <Text selectable style={{ color: futureTheme.color.text, fontSize: 12, lineHeight: 18, marginTop: 3 }}>{message.content}</Text>
+                            </View>
+                          ))}
+                          {plannerDeltas.map(item => {
+                            const identity = agents.find(agent => agent.id === item.agent_id);
+                            return <View key={item.id} style={{ paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: futureTheme.color.border }}>
+                              <Text style={{ color: futureTheme.color.textMuted, fontSize: 10, fontWeight: "700" }}>{identity?.display_name ?? "Planner"} · {item.stage.replaceAll("_", " ")} · live</Text>
+                              <Text selectable style={{ color: futureTheme.color.text, fontSize: 12, lineHeight: 18, marginTop: 3 }}>{item.content}</Text>
+                            </View>;
+                          })}
+                          {plannerMessages.length === 0 && plannerDeltas.length === 0 ? <Text style={{ color: futureTheme.color.textMuted, fontSize: 12, lineHeight: 18 }}>The planner is preparing the discussion. Live planning and specialist proposals will appear here.</Text> : null}
+                        </ScrollView>
+                      </View>
+                    ) : (
+                      <View style={{ marginTop: 9, minHeight: 54, maxHeight: 54, overflow: "hidden" }}>
+                        <Text numberOfLines={3} style={{ color: futureTheme.color.textMuted, fontSize: 12, lineHeight: 18 }}>
+                          {plannerDeltas[plannerDeltas.length - 1]?.content ?? plannerMessages[plannerMessages.length - 1]?.content ?? "The planner is preparing the discussion. Live planning and specialist proposals will appear here."}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                ) : null}
+                {conversationMessages.map(message => {
                   const respondingAgent = message.role === "assistant" && message.answered_by
                     ? agents.find(agent => agent.id === message.answered_by)
                     : undefined;
@@ -1024,7 +1070,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
-                {liveDeltas.map(item => {
+                {conversationDeltas.map(item => {
                   const identity = agents.find(agent => agent.id === item.agent_id);
                   const right = /planner|checker|arbiter|supervisor/.test(item.stage);
                   return (
@@ -1042,7 +1088,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
-                {chatMessages.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
+                {conversationMessages.length === 0 && conversationDeltas.length === 0 && plannerMessages.length === 0 && plannerDeltas.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
             </>
           ) : (
