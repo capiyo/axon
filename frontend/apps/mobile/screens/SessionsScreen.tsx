@@ -1001,7 +1001,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 </Pressable>
               </View> : null}
               {allChats.length > 0 ? allChats.map(chat => (
-                <Pressable key={chat.id} onPress={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
+                <Pressable key={chat.id} onPress={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setNewChatOpen(false); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
                   <Text numberOfLines={2} style={styles.chatRowTitle}>{chat.title}</Text>
                   {chat.last_message?.content ? <Text numberOfLines={2} style={styles.chatRowPreview}>{chat.last_message.content}</Text> : null}
                 </Pressable>
