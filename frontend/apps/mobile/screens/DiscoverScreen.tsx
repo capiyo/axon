@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFutureTheme } from "../theme-provider";
 
 type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
-type Person = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; follower_count: number; is_following: boolean };
+type Person = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
 type AgentListing = { id: string; agent_id: string; title: string; provider: string; description: string; category: string; like_count: number; comment_count: number; is_liked: boolean; is_following: boolean };
 
 export default function DiscoverScreen({ request, userId }: { request: ApiRequest; userId: string }) {
@@ -15,6 +15,21 @@ export default function DiscoverScreen({ request, userId }: { request: ApiReques
   const people = useQuery({ queryKey: ["discover-people", userId], queryFn: () => request<Person[]>("/api/v1/explore/people?limit=50") });
   const agents = useQuery({ queryKey: ["discover-agents", userId], queryFn: () => request<AgentListing[]>("/api/v1/explore/agents?sort=recent&limit=50") });
   const visibility = useQuery({ queryKey: ["discover-visibility", userId], queryFn: () => request<{ discoverable: boolean }>("/api/v1/explore/people/visibility") });
+  const profile = useQuery({ queryKey: ["discover-own-profile", userId], queryFn: () => request<Person>("/api/v1/explore/people/profile") });
+  const [headline, setHeadline] = useState("");
+  const [bio, setBio] = useState("");
+  const [skillsText, setSkillsText] = useState("");
+  const [servicesText, setServicesText] = useState("");
+  const [location, setLocation] = useState("");
+  const [profileSaved, setProfileSaved] = useState(false);
+  useEffect(() => {
+    if (!profile.data) return;
+    setHeadline(profile.data.headline ?? "");
+    setBio(profile.data.bio ?? "");
+    setSkillsText((profile.data.skills ?? []).join(", "));
+    setServicesText((profile.data.services ?? []).join(", "));
+    setLocation(profile.data.location ?? "");
+  }, [profile.data]);
   const filteredPeople = useMemo(() => (people.data ?? []).filter(person => [person.display_name, person.headline ?? "", person.bio ?? ""].join(" ").toLowerCase().includes(search.toLowerCase())), [people.data, search]);
   const filteredAgents = useMemo(() => (agents.data ?? []).filter(agent => [agent.title, agent.provider, agent.category, agent.description].join(" ").toLowerCase().includes(search.toLowerCase())), [agents.data, search]);
   const updateVisibility = async () => {
@@ -22,6 +37,16 @@ export default function DiscoverScreen({ request, userId }: { request: ApiReques
     await request("/api/v1/explore/people/visibility", { method: "POST", body: JSON.stringify({ discoverable }) });
     await queryClient.invalidateQueries({ queryKey: ["discover-visibility", userId] });
     await queryClient.invalidateQueries({ queryKey: ["discover-people"] });
+  };
+  const saveProfile = async () => {
+    await request("/api/v1/explore/people/profile", { method: "PUT", body: JSON.stringify({
+      headline, bio, skills: skillsText.split(",").map(value => value.trim()).filter(Boolean),
+      services: servicesText.split(",").map(value => value.trim()).filter(Boolean), location,
+      discoverable: visibility.data?.discoverable ?? false
+    }) });
+    await queryClient.invalidateQueries({ queryKey: ["discover-own-profile", userId] });
+    await queryClient.invalidateQueries({ queryKey: ["discover-people"] });
+    setProfileSaved(true);
   };
   const followPerson = async (id: string) => {
     await request(`/api/v1/explore/people/${id}/follow`, { method: "POST" });
