@@ -1614,3 +1614,21 @@ body {
   .shell:has(.chat-panel) .chat-compose { flex-wrap: nowrap !important; }
   .shell:has(.chat-panel) .chat-compose textarea { flex-basis: 0 !important; }
 }
+
+
+/* On desktop, the initial home is the chat list itself; show the Session column only after a chat is opened. */
+@media (min-width: 901px) {
+  .shell:has(.chat-panel) .chat-layout.chat-home {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell:has(.chat-panel) .chat-layout.chat-home .chat-sidebar {
+    width: 100%;
+    max-width: 760px;
+    margin-inline: auto;
+    padding-right: 0;
+    border-right: 0;
+  }
+  .shell:has(.chat-panel) .chat-layout.chat-home .chat-main {
+    display: none;
+  }
+}
