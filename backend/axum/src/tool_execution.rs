@@ -287,6 +287,9 @@ mod tests {
         assert_eq!(diary["additionalProperties"], false);
         assert_eq!(diary["required"][0], "title");
         assert_eq!(diary["required"][1], "content");
+        let whatsapp_search = tool_input_schema("whatsapp_search");
+        assert_eq!(whatsapp_search["additionalProperties"], false);
+        assert_eq!(whatsapp_search["required"][0], "query");
         let whatsapp = tool_input_schema("whatsapp_draft");
         assert_eq!(whatsapp["additionalProperties"], false);
         assert_eq!(whatsapp["required"][0], "recipient");
