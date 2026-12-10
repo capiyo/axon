@@ -86,6 +86,35 @@ fn checks(passed: bool) -> Vec<DeterministicCheck> {
     }]
 }
 
+fn verified_deliverables(run: &SupervisorRun) -> Vec<crate::supervisor::DeliverableVerdict> {
+    run.planned_nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| {
+            let deliverable = node.deliverable.as_ref().expect("planned node has a deliverable");
+            let artifact_id = run.worker_results[index].artifact_ids[0].clone();
+            crate::supervisor::DeliverableVerdict {
+                node_id: node.id,
+                deliverable_key: deliverable.key.clone(),
+                artifact_id,
+                criteria: deliverable
+                    .acceptance_criteria
+                    .iter()
+                    .map(|criterion| crate::supervisor::CriterionVerdict {
+                        criterion: criterion.clone(),
+                        status: crate::supervisor::CriterionVerdictStatus::Met,
+                        evidence: vec![EvidenceReference {
+                            check_id: "build".into(),
+                            source: "ci://run/1".into(),
+                            observation: "The deliverable passed independent verification.".into(),
+                        }],
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
 #[test]
 fn supervisor_run_advances_only_after_each_independent_stage() {
     let mut run = SupervisorRun::new(
@@ -94,6 +123,7 @@ fn supervisor_run_advances_only_after_each_independent_stage() {
         "Complete the requested implementation with evidence.".into(),
     )
     .unwrap();
+    run.planner_model_id = Some(Uuid::new_v4());
 
     run.submit_checklist(proposal("writer-a")).unwrap();
     assert_eq!(run.status, SupervisorRunStatus::CollectingChecklists);
@@ -110,6 +140,8 @@ fn supervisor_run_advances_only_after_each_independent_stage() {
     assert_eq!(run.status, SupervisorRunStatus::AwaitingChecks);
 
     run.record_checks(checks(true)).unwrap();
+    run.record_deliverable_verdicts(verified_deliverables(&run), true)
+        .unwrap();
     assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
     assert!(run
         .submit_review(review("supervisor-a", SupervisorVerdict::Approve))
@@ -121,6 +153,13 @@ fn supervisor_run_advances_only_after_each_independent_stage() {
         .unwrap();
 
     assert_eq!(decision.outcome, SupervisionOutcome::Accepted);
+    assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+    run.record_planner_final_approval(
+        run.planner_model_id.expect("the planner is assigned"),
+        true,
+        "The integrated deliverables satisfy the approved task contract.",
+    )
+    .unwrap();
     assert_eq!(run.status, SupervisorRunStatus::Accepted);
 }
 
@@ -631,10 +670,11 @@ fn submit_mock_supervisor_debate(
         }
     }
     let check_id = run.deterministic_checks.first().unwrap().id.clone();
+    let mut final_decision = None;
     for ((supervisor_id, _), verdict) in
         supervisors.into_iter().zip([first_verdict, second_verdict])
     {
-        run.submit_review(SupervisorReview {
+        final_decision = run.submit_review(SupervisorReview {
             supervisor_id: supervisor_id.into(),
             verdict,
             evidence: vec![EvidenceReference {
@@ -645,6 +685,15 @@ fn submit_mock_supervisor_debate(
                         .into(),
             }],
         })
+        .unwrap()
+        .or(final_decision);
+    }
+    if final_decision.is_some_and(|decision| decision.outcome == SupervisionOutcome::Accepted) {
+        run.record_planner_final_approval(
+            run.planner_model_id.expect("the planner is assigned"),
+            true,
+            "The planner approved the integrated deliverables after supervisor review.",
+        )
         .unwrap();
     }
 }
