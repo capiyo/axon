@@ -377,6 +377,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const plannerDeltas = liveDeltas.filter(item => isPlannerTranscriptStage(item.stage));
   const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
   const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(true);
+  useEffect(() => { setPlannerPaneExpanded(true); }, [activeChat]);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -1006,7 +1007,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   </View>
                 ) : null}
                 {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) ? (
-                  <View accessibilityLabel="Planner discussion" style={{ width: "100%", marginBottom: 12, padding: 12, borderRadius: 14, backgroundColor: futureTheme.color.surfaceRaised }}>
+                  <View accessibilityLabel="Planner discussion" style={{ width: "100%", marginBottom: 12, padding: 12, borderRadius: 14, backgroundColor: "transparent", borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: futureTheme.color.border }}>
                     <Pressable accessibilityRole="button" accessibilityState={{ expanded: plannerPaneExpanded }} onPress={() => setPlannerPaneExpanded(value => !value)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                       <View style={{ flex: 1 }}>
                         <Text style={{ color: futureTheme.color.text, fontSize: 13, fontWeight: "800" }}>Planner discussion</Text>
