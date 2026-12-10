@@ -11,6 +11,7 @@ import SessionPanel from "./ChatsScreen";
 import NotificationsModal from "../modals/NotificationsModal";
 import ProfileModal from "../modals/ProfileModal";
 import AgentAvatar from "../views/AgentAvatar";
+import SessionCard from "../views/SessionCard";
 import {
   ActivityIndicator,
   Image,
@@ -1009,12 +1010,25 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   <Text style={styles.newChatSubmitText}>➤</Text>
                 </Pressable>
               </View> : null}
-              {allChats.length > 0 ? allChats.map(chat => (
-                <Pressable key={chat.id} onPress={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setNewChatOpen(false); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
-                  <Text numberOfLines={2} style={styles.chatRowTitle}>{chat.title}</Text>
-                  {chat.last_message?.content ? <Text numberOfLines={2} style={styles.chatRowPreview}>{chat.last_message.content}</Text> : null}
-                </Pressable>
-              )) : <Text style={styles.muted}>No conversations yet.</Text>}
+              {allChats.length > 0 ? allChats.map(chat => {
+                const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id);
+                const involvedAgents = (chat.involved_agents ?? [])
+                  .map(id => agents.find(agent => agent.id === id))
+                  .filter((agent): agent is Agent => Boolean(agent));
+                return (
+                  <SessionCard
+                    key={chat.id}
+                    session={chat}
+                    styles={styles}
+                    involvedAgents={involvedAgents}
+                    workspaceName={targetWorkspace?.name ?? "Future"}
+                    active={activeChat === chat.id}
+                    onOpen={() => { if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setNewChatOpen(false); setMobileChatOpen(true); setSessionMenuOpen(false); }}
+                    onLike={() => toggleChatLike(chat.id)}
+                    onArchive={() => archiveChatById(chat.id)}
+                  />
+                );
+              }) : <Text style={styles.muted}>No conversations yet.</Text>}
             </SessionPanel>
             )}
             </>
@@ -1142,7 +1156,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileStat: { width: "31%", minHeight: 65, borderRadius: 12, padding: 10, backgroundColor: futureTheme.color.surfaceRaised, justifyContent: "center", gap: 3 },
   mobileStatValue: { color: futureTheme.color.text, fontSize: 19, fontWeight: "800" },
   mobileStatLabel: { color: futureTheme.color.textMuted, fontSize: 9 },
-  chatCardMobile: { width: "100%", padding: 16, borderRadius: 17, backgroundColor: futureTheme.color.canvas, marginBottom: 12, gap: 13 },
+  chatCardMobile: { width: "100%", paddingHorizontal: 4, paddingVertical: 16, borderRadius: 0, borderWidth: 0, backgroundColor: "transparent", marginBottom: 4, gap: 8 },
   chatCardMobileHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   chatCardMobileAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
   chatCardMobileAvatarText: { color: futureTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
