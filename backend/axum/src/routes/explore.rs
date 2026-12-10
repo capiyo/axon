@@ -5,6 +5,8 @@ use axum::{routing, Router};
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/explore/people", routing::get(explore::list_people))
+        .route("/api/v1/explore/people/match", routing::get(explore::match_people))
+        .route("/api/v1/explore/people/profile", routing::put(explore::update_public_profile))
         .route("/api/v1/explore/people/:person_id/follow", routing::post(explore::follow_person))
         .route("/api/v1/explore/people/visibility", routing::get(explore::get_people_visibility).post(explore::set_people_visibility))
         .route("/api/v1/explore/agents", routing::get(explore::list_agents))
