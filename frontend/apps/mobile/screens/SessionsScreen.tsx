@@ -1193,6 +1193,12 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   footer: { color: futureTheme.color.textSubtle, fontSize: 9, letterSpacing: 1.1, marginTop: 34, textAlign: "center" },
   warning: { color: futureTheme.color.warningText, fontSize: 10, lineHeight: 15, marginTop: 10, textAlign: "center" },
 
+  bottomNavigation: { position: "absolute", zIndex: 60, bottom: 14, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 5, padding: 5, borderRadius: 999, backgroundColor: futureTheme.color.surfaceRaised, borderWidth: 1, borderColor: futureTheme.color.border, elevation: 14, shadowColor: futureTheme.effects.shadow, shadowOpacity: 0.22, shadowRadius: 16, shadowOffset: { width: 0, height: 5 } },
+  bottomNavigationAboveComposer: { bottom: 86 },
+  bottomNavigationItem: { width: 52, height: 48, borderRadius: 999, alignItems: "center", justifyContent: "center" },
+  bottomNavigationItemActive: { backgroundColor: futureTheme.color.selected },
+  bottomNavigationIcon: { color: futureTheme.color.textMuted, fontSize: 23, fontWeight: "700" },
+  bottomNavigationIconActive: { color: futureTheme.color.accent },
   mobileRoot: { flex:  1, backgroundColor: futureTheme.color.canvas },
   mobileHeader: { minHeight: 64, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 11, backgroundColor: futureTheme.color.canvas },
   mobileMenuButton: { width: 34, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
