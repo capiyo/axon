@@ -41,7 +41,7 @@ function timeSince(value: string): string {
 }
 
 export default function SessionCard({
-  session, styles, involvedAgents, workspaceName, active, onOpen, onLike, onArchive
+  session, styles, involvedAgents, workspaceName, onOpen, onLike, onArchive
 }: SessionCardProps) {
   const [expanded, setExpanded] = useState(false);
   const last = session.last_message;
@@ -52,7 +52,7 @@ export default function SessionCard({
   const agents = involvedAgents.slice(0, 4);
 
   return (
-    <View style={[styles.chatCardMobile, active ? { backgroundColor: "rgba(56,168,248,0.07)" } : null]}>
+    <View style={styles.chatCardMobile}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open conversation: ${session.title}`}
