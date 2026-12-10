@@ -889,15 +889,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </section></SessionPanel>
         )}
 
-itions.map((transition, index) => <div className="history-row" key={index}><strong>{transition.to.replaceAll("_", " ")}</strong><span>{transition.note}</span><small>{new Date(transition.occurred_at).toLocaleString()}</small></div>)}</details>
-                  </article>;
-                })}
-                {tasks.length === 0 && <div className="empty-state compact"><h3>No execution records yet.</h3><p>Send a meaningful objective in a Session to start autonomous execution.</p></div>}
-              </div>
-            </section>
-          </>
-        )}
-
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
         {availableAgentsOpen && <div className="agent-directory-overlay" role="dialog" aria-modal="true" aria-label="Available agents">
           <div className="agent-directory-sheet">
