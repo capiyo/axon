@@ -1008,8 +1008,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                           <Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "800", flexShrink: 1 }}>{agent?.display_name ?? "Agent"}</Text>
                           <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: "#38A8F8" }} />
-                            <Text style={{ color: "#38A8F8", fontSize: 9, fontWeight: "800" }}>TYPING</Text>
+                            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: futureTheme.color.primary }} />
+                            <Text style={{ color: futureTheme.color.primary, fontSize: 9, fontWeight: "800" }}>TYPING</Text>
                           </View>
                         </View>
                         <View style={{ gap: 2 }}>
