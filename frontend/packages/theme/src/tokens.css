@@ -56,6 +56,11 @@
   --future-role-assistant: var(--future-brand-sky);
   --future-role-memory: var(--future-brand-violet);
   --future-role-context: var(--future-brand-indigo);
+  --future-role-supervisor: var(--future-brand-blue);
+  --future-role-assistant: var(--future-brand-sky);
+  --future-role-memory: var(--future-brand-violet);
+  --future-role-context: var(--future-brand-indigo);
+  --future-role-frontend-accent: var(--future-brand-cyan);
   --future-role-frontend: var(--future-brand-cyan);
   --future-role-design: var(--future-brand-sky);
   --future-role-backend: var(--future-brand-indigo);
@@ -103,6 +108,7 @@
   --future-color-primary: var(--future-brand-blue);
   --future-color-primary-text: #FFFFFF;
   --future-color-link: var(--future-brand-sky);
+  --future-color-info: var(--future-brand-sky);
   --future-color-accent: var(--future-brand-cyan);
   --future-color-accent-text: #071321;
   --future-color-selected: #172A48;
