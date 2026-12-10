@@ -1036,7 +1036,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           </Pressable>
         </View> : null}
 
-        {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="Session workspace menu">
+        {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="App menu">
           
           <Pressable disabled style={[styles.mobileMenuItem, styles.disabled]} accessibilityState={{ disabled: true }}><Text style={styles.mobileMenuItemText}>Add agent</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & settings</Text></Pressable>
