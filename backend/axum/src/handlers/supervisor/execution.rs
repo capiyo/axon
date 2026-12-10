@@ -2957,6 +2957,8 @@ async fn execute_planner_final_approval(
         format!("Independent criterion verdicts:\n{}", serde_json::to_string(&run.deliverable_verdicts).unwrap_or_default()),
         format!("Deterministic checks:\n{}", serde_json::to_string(&run.deterministic_checks).unwrap_or_default()),
         format!("Two-supervisor final reviews:\n{}", serde_json::to_string(&run.reviews).unwrap_or_default()),
+        format!("Two-supervisor debate transcript:\n{}", serde_json::to_string(&run.supervisor_debate).unwrap_or_default()),
+        format!("Prior repair findings to confirm as resolved:\n{}", run.repair_feedback.join("\n")),
     ];
     for node in &run.planned_nodes {
         let key = node.deliverable.as_ref().map(|item| item.key.as_str()).unwrap_or(node.key.as_str());
