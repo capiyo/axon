@@ -71,6 +71,18 @@ export default function DiscoverScreen({ request, userId }: { request: ApiReques
       <View style={{ flexDirection: "row", gap: 8, padding: 4, borderRadius: 14, backgroundColor: theme.color.surfaceRaised }}>
         {(["people", "agents"] as const).map(item => <Pressable key={item} onPress={() => setDirectory(item)} style={{ flex: 1, paddingVertical: 11, borderRadius: 11, alignItems: "center", backgroundColor: directory === item ? theme.color.selected : "transparent" }}><Text style={{ color: directory === item ? theme.color.accent : muted, fontSize: 12, fontWeight: "800" }}>{item === "people" ? "People" : "AI agents"}</Text></Pressable>)}
       </View>
+      {directory === "people" ? <View style={{ gap: 9, padding: 14, borderRadius: 14, backgroundColor: theme.color.surfaceRaised }}>
+        <Text style={{ color: theme.color.text, fontSize: 12, fontWeight: "800" }}>Your professional profile</Text>
+        <Text style={{ color: muted, fontSize: 10 }}>Add services and skills so Future can recommend you when someone needs your help.</Text>
+        {[
+          [headline, setHeadline, "Professional headline (e.g. Licensed plumber)"],
+          [servicesText, setServicesText, "Services (comma separated)"],
+          [skillsText, setSkillsText, "Skills (comma separated)"],
+          [location, setLocation, "Town or county"],
+          [bio, setBio, "Short professional bio"],
+        ].map(([value, setter, placeholder]) => <TextInput key={String(placeholder)} value={String(value)} onChangeText={setter as (value: string) => void} placeholder={String(placeholder)} placeholderTextColor={theme.color.textSubtle} multiline={String(placeholder).includes("bio")} style={{ color: theme.color.text, backgroundColor: theme.color.surfaceInput, borderRadius: 10, padding: 11, fontSize: 11, minHeight: String(placeholder).includes("bio") ? 62 : 40 }} />)}
+        <Pressable onPress={() => void saveProfile()} disabled={profile.isLoading} style={{ alignSelf: "flex-start", paddingHorizontal: 15, paddingVertical: 9, borderRadius: 20, backgroundColor: theme.color.selected }}><Text style={{ color: theme.color.accent, fontSize: 10, fontWeight: "800" }}>{profileSaved ? "Profile saved" : "Save professional profile"}</Text></Pressable>
+      </View> : null}
       {directory === "people" ? (
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 13, borderRadius: 14, backgroundColor: theme.color.surfaceRaised, gap: 12 }}>
           <View style={{ flex: 1, gap: 3 }}><Text style={{ color: theme.color.text, fontSize: 12, fontWeight: "800" }}>Show my profile in Discover</Text><Text style={{ color: muted, fontSize: 10, lineHeight: 15 }}>Your profile stays private until you turn this on.</Text></View>
