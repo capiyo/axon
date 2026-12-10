@@ -430,15 +430,30 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
     )
     .await?;
 
-    let total_chats = 3 + 10 + 1 + 1;
-    // Backfill indexes chat messages and durable supervisor-memory outbox
-    // records. Count both rather than assuming the outbox is empty.
+    // Backfill indexes every persisted chat message and durable supervisor-memory
+    // outbox record. Count the actual stored records instead of duplicating fixture
+    // arithmetic that can drift when chat creation gains additional messages.
+    let total_chat_messages = chat_store
+        .list_chats_for_embedding_backfill_page(0, 500)
+        .await
+        .map_err(|error| format!("count chats for vector backfill: {error}"))?
+        .into_iter()
+        .map(|chat| async {
+            chat_store.get_chat_for_user(chat.workspace_id, chat.id, chat.owner_id).await
+                .map(|detail| detail.map(|value| value.messages.len()).unwrap_or_default())
+        })
+        .collect::<Vec<_>>();
+    let mut expected_chat_messages = 0usize;
+    for future in total_chat_messages {
+        expected_chat_messages += future.await
+            .map_err(|error| format!("count messages for vector backfill: {error}"))?;
+    }
     let supervisor_item_count = chat_store
         .list_supervisor_memory_index_items_page(0, 500)
         .await
         .map_err(|error| format!("count supervisor memory backfill items: {error}"))?
         .len();
-    let expected_indexed_items = total_chats + supervisor_item_count;
+    let expected_indexed_items = expected_chat_messages + supervisor_item_count;
     let mut neural_indexed = 0usize;
     for _ in 0..8 {
         let pass_indexed = run_vector_backfill_pass(
