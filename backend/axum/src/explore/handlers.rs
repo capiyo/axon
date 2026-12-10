@@ -604,3 +604,15 @@ pub async fn match_people(
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not match public profiles."))?;
     Ok(Json(people))
 }
+
+
+pub async fn get_own_public_profile(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+) -> ApiResult<Json<ExplorePerson>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    let profile = store.get_own_public_profile(user.user_id).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load your public profile."))?
+        .ok_or_else(|| error(StatusCode::NOT_FOUND, "Profile not found."))?;
+    Ok(Json(profile))
+}
