@@ -343,6 +343,18 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const liveDeltas = liveDeltasQuery.data ?? [];
   const conversationMessages = chatMessages.filter(message => !(message.author && isPlannerTranscriptStage(message.author.stage)));
   const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
+  const liveAgentPanes = conversationDeltas.reduce<Array<{ agent_id: string; model_id: string; stage: string; node_ids: string[]; content: string }>>((panes, item) => {
+    const pane = panes.find(candidate => candidate.agent_id === item.agent_id && candidate.model_id === item.model_id);
+    const responsibility = item.stage.replaceAll("_", " ");
+    if (pane) {
+      if (!pane.stage.split(" · ").includes(responsibility)) pane.stage += ` · ${responsibility}`;
+      if (item.node_id && !pane.node_ids.includes(item.node_id)) pane.node_ids.push(item.node_id);
+      pane.content += item.content;
+    } else {
+      panes.push({ agent_id: item.agent_id, model_id: item.model_id, stage: responsibility, node_ids: item.node_id ? [item.node_id] : [], content: item.content });
+    }
+    return panes;
+  }, []);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -710,17 +722,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   {!chatDetail ? null : <>
                     <div className="chat-messages" role="log" aria-live="polite">
                       {conversationMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
-                      {conversationDeltas.map(item => {
-                        const identity = agents.find(agent => agent.id === item.agent_id);
-                        const right = /planner|checker|arbiter|supervisor/.test(item.stage);
-                        return <div key={item.id} className={`future-message-row ${right ? "is-right is-supervisor" : "is-left"} future-live-message`}>
-                          {!right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
-                          <div className={`future-message-bubble ${right ? "bubble-right" : "bubble-left"}`}>
-                            <div className="future-message-meta"><strong>{identity?.display_name ?? "Agent"}</strong><span>Live</span></div>
-                            <p>{item.content}</p>
+                      {liveAgentPanes.map(pane => {
+                        const identity = agents.find(agent => agent.id === pane.agent_id);
+                        return <section key={`${pane.agent_id}:${pane.model_id}`} className="future-agent-pane" aria-label={`${identity?.display_name ?? "Agent"} live activity`}>
+                          {identity?.avatar_url ? <img className="future-agent-pane-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={pane.agent_id} size={38} />}
+                          <div className="future-agent-pane-body">
+                            <div className="future-agent-pane-heading"><strong>{identity?.display_name ?? "Agent"}</strong><span className="future-agent-typing"><i /> Typing</span></div>
+                            <div className="future-agent-pane-detail"><span>MODEL</span><strong>{pane.model_id || "Not reported"}</strong></div>
+                            <div className="future-agent-pane-detail"><span>RESPONSIBILITY</span><strong>{pane.stage}{pane.node_ids.length ? ` · ${pane.node_ids.join(", ")}` : ""}</strong></div>
+                            <p>{pane.content}</p>
                           </div>
-                          {right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
-                        </div>;
+                        </section>;
                       })}
                       {conversationMessages.length === 0 && conversationDeltas.length === 0 ? <div className="chat-first-message"><h4>Start a conversation</h4><p>Send a message to Future.</p></div> : null}
                     </div>
