@@ -127,7 +127,7 @@ impl WhatsAppIntelligenceStore {
             });
             let conversation_doc = mongodb::bson::to_document(&conversation).unwrap_or_default();
             conversations.replace_one(
-                doc!{"owner_id":owner.to_string(),"account_id":account_id.to_string(),"external_id":message.conversation_external_id},
+                doc!{"owner_id":owner.to_string(),"account_id":account_id.to_string(),"external_id":message.conversation_external_id.clone()},
                 conversation_doc,
                 mongodb::options::ReplaceOptions::builder().upsert(true).build()
             ).await.map_err(|_| ImportError::Storage)?;
