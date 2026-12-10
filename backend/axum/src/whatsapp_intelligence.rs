@@ -83,6 +83,20 @@ impl WhatsAppIntelligenceStore {
         Ok(rows)
     }
 
+    pub async fn search_messages(&self, owner: Uuid, query: &str, limit: usize) -> Result<Vec<Value>, mongodb::error::Error> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let recent = self.list(MESSAGES, owner, doc!{}, doc!{"sent_at":-1}, 500).await?;
+        Ok(recent.into_iter().filter(|message| {
+            message.get("text").and_then(Value::as_str)
+                .is_some_and(|text| text.to_lowercase().contains(&needle))
+                || message.get("sender_name").and_then(Value::as_str)
+                    .is_some_and(|name| name.to_lowercase().contains(&needle))
+        }).take(limit.clamp(1, 20)).collect())
+    }
+
     async fn create_account(&self, owner: Uuid, input: CreateAccountRequest) -> Result<Value, mongodb::error::Error> {
         let now = Utc::now();
         let id = Uuid::new_v4();
