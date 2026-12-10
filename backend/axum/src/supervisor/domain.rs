@@ -285,6 +285,16 @@ pub struct SupervisorReview {
     pub evidence: Vec<EvidenceReference>,
 }
 
+/// Persisted final synthesis by the planner after specialist and independent
+/// supervisor reviews. The planner cannot approve without concrete evidence.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlannerFinalApproval {
+    pub planner_id: Uuid,
+    pub approved: bool,
+    pub evidence: String,
+    pub reviewed_at: DateTime<Utc>,
+}
+
 /// One persisted turn in the two-agent supervisor debate. Round one is the
 /// independent assessment; round two responds to the other supervisor's
 /// assessment before each agent submits its final evidence-backed verdict.
@@ -393,6 +403,10 @@ pub struct SupervisorRun {
     pub checker_model_id: Option<Uuid>,
     #[serde(default)]
     pub deliverable_verdicts: Vec<DeliverableVerdict>,
+    /// Mandatory planner-owned final gate after independent deliverable and
+    /// two-supervisor review. Missing means the run is not publishable.
+    #[serde(default)]
+    pub planner_final_approval: Option<PlannerFinalApproval>,
     #[serde(default)]
     pub repair_target_node_ids: Vec<Uuid>,
     #[serde(default)]
@@ -547,6 +561,7 @@ impl SupervisorRun {
             change_requests: Vec::new(),
             checker_model_id: None,
             deliverable_verdicts: Vec::new(),
+            planner_final_approval: None,
             repair_target_node_ids: Vec::new(),
             needs_human_report: None,
             provider_failures: Vec::new(),
@@ -1206,7 +1221,9 @@ impl SupervisorRun {
             )
         });
         self.status = match decision.outcome {
-            SupervisionOutcome::Accepted => SupervisorRunStatus::Accepted,
+            // Keep successful runs non-terminal until the planner has checked
+            // the complete integrated result and explicitly approved it.
+            SupervisionOutcome::Accepted => SupervisorRunStatus::AwaitingReviews,
             SupervisionOutcome::RepairRequired => SupervisorRunStatus::RepairRequired,
             SupervisionOutcome::Failed if !self.needs_human_report.is_none() => {
                 SupervisorRunStatus::NeedsHuman
@@ -1216,6 +1233,58 @@ impl SupervisorRun {
         self.decision = Some(decision.clone());
         self.touch();
         Ok(Some(decision))
+    }
+
+    /// Record the planner's mandatory final decision. This gate is deliberately
+    /// after independent deliverable verification and the supervisor debate.
+    /// Rejection reopens all specialist nodes because it may identify an
+    /// integration defect spanning multiple deliverables.
+    pub fn record_planner_final_approval(
+        &mut self,
+        planner_id: Uuid,
+        approved: bool,
+        evidence: &str,
+    ) -> Result<(), SupervisorError> {
+        if self.status != SupervisorRunStatus::AwaitingReviews
+            || self.planner_model_id != Some(planner_id)
+            || self.planner_final_approval.is_some()
+            || self.decision.as_ref().is_none_or(|decision| decision.outcome != SupervisionOutcome::Accepted)
+            || evidence.trim().is_empty()
+            || evidence.chars().count() > 8_000
+        {
+            return Err(SupervisorError::InvalidRunState);
+        }
+        self.planner_final_approval = Some(PlannerFinalApproval {
+            planner_id,
+            approved,
+            evidence: evidence.trim().to_owned(),
+            reviewed_at: Utc::now(),
+        });
+        if approved {
+            self.status = SupervisorRunStatus::Accepted;
+        } else {
+            let reason = format!("Planner final review requested changes: {}", evidence.trim());
+            if let Some(decision) = self.decision.as_mut() {
+                decision.reasons.push(reason);
+                decision.outcome = if self.repair_rounds_used < MAX_REPAIR_ROUNDS {
+                    SupervisionOutcome::RepairRequired
+                } else {
+                    SupervisionOutcome::Failed
+                };
+            }
+            self.repair_target_node_ids = self.planned_nodes.iter().map(|node| node.id).collect();
+            if self.repair_rounds_used < MAX_REPAIR_ROUNDS {
+                self.status = SupervisorRunStatus::RepairRequired;
+            } else {
+                self.status = SupervisorRunStatus::NeedsHuman;
+                self.needs_human_report = Some(format!(
+                    "Human review required after {} repair rounds. {}",
+                    self.repair_rounds_used, evidence.trim()
+                ));
+            }
+        }
+        self.touch();
+        Ok(())
     }
 
     pub fn start_repair(&mut self) -> Result<(), SupervisorError> {
@@ -1250,6 +1319,7 @@ impl SupervisorRun {
         }
         self.deterministic_checks.clear();
         self.deliverable_verdicts.clear();
+        self.planner_final_approval = None;
         self.needs_human_report = None;
         self.reviews.clear();
         self.supervisor_debate.clear();
