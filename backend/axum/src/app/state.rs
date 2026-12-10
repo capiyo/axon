@@ -294,14 +294,26 @@ impl AppState {
                     self.tasks.write().await.insert(item.id, item);
                 }
             }
+            // Entity snapshots can contain older duplicate documents from
+            // pre-index deployments. Recovery must never let an older run
+            // checkpoint overwrite a newer planner approval after restart.
+            let mut restored_supervisor_runs = HashMap::new();
             for entity in repository
                 .list_entities(EntityKind::SupervisorRun, None, None)
                 .await?
             {
                 if let StoredEntity::SupervisorRun(item) = entity {
-                    self.supervisor_runs.write().await.insert(item.id, item);
+                    let should_replace = restored_supervisor_runs
+                        .get(&item.id)
+                        .is_none_or(|current: &SupervisorRun| {
+                            (item.version, item.updated_at) > (current.version, current.updated_at)
+                        });
+                    if should_replace {
+                        restored_supervisor_runs.insert(item.id, item);
+                    }
                 }
             }
+            *self.supervisor_runs.write().await = restored_supervisor_runs;
 
             let workspace_ids: Vec<_> = self.workspaces.read().await.keys().copied().collect();
             let mut events = Vec::new();
