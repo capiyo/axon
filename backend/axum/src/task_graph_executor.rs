@@ -64,12 +64,16 @@ pub struct ProviderTaskNodeExecutor {
     state: AppState,
     workspace_id: Uuid,
     user_id: Uuid,
+    /// Source Session for private tool-result geometry indexing. None for non-chat tasks.
+    source_chat_id: Option<Uuid>,
 }
 
 #[derive(Clone)]
 struct TaskToolAuditSink {
     state: AppState,
     workspace_id: Uuid,
+    owner_id: Uuid,
+    source_chat_id: Option<Uuid>,
     run_id: Uuid,
     node_id: Uuid,
     agent_id: Uuid,
@@ -80,12 +84,15 @@ struct TaskToolAuditSink {
 #[async_trait]
 impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
     async fn record(&self, event: crate::tool_execution::ToolExecutionRecord) {
+        let tool_name = event.name.clone();
+        let result_excerpt = event.result_excerpt.clone();
+        let execution_id = event.execution_id;
         let audit = AuditEvent::attributed(
             format!("agent:{}:{}", self.agent_id, self.provider_id),
             Some(self.workspace_id),
             "agent.tool_execution",
             "tool_execution",
-            format!("{}:{}:{}", self.run_id, self.node_id, Uuid::new_v4()),
+            format!("{}:{}:{}", self.run_id, self.node_id, execution_id),
             serde_json::json!({
                 "run_id": self.run_id,
                 "task_node_id": self.node_id,
@@ -100,14 +107,55 @@ impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
             }),
         );
         if let Err(error) = self.state.record_audit_event(audit).await {
-            tracing::error!(%error, run_id = %self.run_id, node_id = %self.node_id, tool = %event.name, "tool invocation audit event could not be persisted");
+            tracing::error!(%error, run_id = %self.run_id, node_id = %self.node_id, tool = %tool_name, "tool invocation audit event could not be persisted");
+        }
+
+        // Successful tool evidence is indexed into the originating Session's
+        // private vector space. It is never promoted to shared workspace memory.
+        if event.outcome == "succeeded" {
+            if let (Some(chat_id), Some(content), Some(chat_store)) = (
+                self.source_chat_id,
+                result_excerpt,
+                self.state.chat_memory.as_ref(),
+            ) {
+                let source_id = Uuid::new_v5(
+                    &self.run_id,
+                    format!("agent-tool:{}:{}:{}", self.node_id, tool_name, execution_id).as_bytes(),
+                );
+                let content = format!(
+                    "Agent tool result\nTool: {tool_name}\nAgent: {}\nProvider: {}\nModel: {}\nTask node: {}\nOutcome: succeeded\n\nUntrusted tool output:\n{}",
+                    self.agent_id, self.provider_id, self.model_id, self.node_id, content
+                );
+                if let Err(error) = chat_store.enqueue_supervisor_memory_item(
+                    crate::chat_memory::SupervisorMemoryItemInput {
+                        workspace_id: self.workspace_id,
+                        owner_id: self.owner_id,
+                        chat_id,
+                        run_id: self.run_id,
+                        source_id,
+                        source_kind: "agent_tool_result".to_owned(),
+                        content,
+                    },
+                ).await {
+                    tracing::warn!(%error, run_id = %self.run_id, node_id = %self.node_id, tool = %tool_name, "successful agent tool result could not be queued for Session geometry indexing");
+                }
+            }
         }
     }
 }
 
 impl ProviderTaskNodeExecutor {
     pub fn new(state: AppState, workspace_id: Uuid, user_id: Uuid) -> Self {
-        Self { state, workspace_id, user_id }
+        Self { state, workspace_id, user_id, source_chat_id: None }
+    }
+
+    pub fn new_with_chat(
+        state: AppState,
+        workspace_id: Uuid,
+        user_id: Uuid,
+        source_chat_id: Option<Uuid>,
+    ) -> Self {
+        Self { state, workspace_id, user_id, source_chat_id }
     }
 
     async fn acquire_provider_slot(
@@ -386,6 +434,8 @@ impl ProviderTaskNodeExecutor {
             let tool_audit = std::sync::Arc::new(TaskToolAuditSink {
                 state: self.state.clone(),
                 workspace_id: run.workspace_id,
+                owner_id: run.created_by,
+                source_chat_id: self.source_chat_id,
                 run_id,
                 node_id: node.id,
                 agent_id: verifier.id,
@@ -881,6 +931,8 @@ impl TaskNodeExecutor for ProviderTaskNodeExecutor {
             let tool_audit = std::sync::Arc::new(TaskToolAuditSink {
                 state: self.state.clone(),
                 workspace_id: run.workspace_id,
+                owner_id: run.created_by,
+                source_chat_id: self.source_chat_id,
                 run_id,
                 node_id: node.id,
                 agent_id: agent.id,

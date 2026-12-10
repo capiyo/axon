@@ -114,11 +114,15 @@ struct SearchResponse {
 /// boundary; a provider-generated tool call is a request, never authorization.
 #[derive(Debug, Clone)]
 pub struct ToolExecutionRecord {
+    /// Unique invocation id used to make geometry indexing idempotent.
+    pub execution_id: uuid::Uuid,
     pub name: String,
     pub risk: &'static str,
     pub outcome: &'static str,
     pub duration_ms: u64,
     pub error_code: Option<String>,
+    /// Bounded successful output only. Tool arguments and secrets are never retained.
+    pub result_excerpt: Option<String>,
 }
 
 #[async_trait::async_trait]
@@ -152,11 +156,13 @@ pub async fn execute_registered_tool(
     };
     if let Some(audit) = audit {
         audit.record(ToolExecutionRecord {
+            execution_id: uuid::Uuid::new_v4(),
             name: name.chars().take(100).collect(),
             risk,
             outcome: if result.is_ok() { "succeeded" } else if descriptor.is_none() { "denied" } else { "failed" },
             duration_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
             error_code: result.as_ref().err().map(|_| "tool_execution_failed".to_owned()),
+            result_excerpt: result.as_ref().ok().map(|value| value.chars().take(6_000).collect()),
         }).await;
     }
     result

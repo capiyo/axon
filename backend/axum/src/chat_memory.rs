@@ -514,6 +514,8 @@ impl ChatMemoryStore {
             // the source Session private vector space and is not promoted to
             // accepted workspace memory by this outbox path.
             "supervisor_provisional",
+            // Successful task-scoped tool output is private Session evidence.
+            "agent_tool_result",
         ];
         if !ALLOWED_KINDS.contains(&source_kind)
             || content.trim().is_empty()
