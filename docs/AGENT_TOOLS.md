@@ -30,7 +30,7 @@ that a tool is enabled, validates its argument shape again at execution time,
 keeps credentials server-side, enforces bounded timeouts and result sizes, and
 rejects unknown tool names. The first registered capability remains read-only
 public web search. Workspace file writes, shell/code execution, database writes,
-external messaging and financial actions are not exposed until their sandbox,
+external message sending and financial actions are not exposed until their sandbox,
 workspace authorization, approval and audit contracts are implemented.
 
 ## Private diary

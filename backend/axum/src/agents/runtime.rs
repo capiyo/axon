@@ -409,7 +409,7 @@ impl AgentRuntime {
         deltas: tokio::sync::mpsc::Sender<String>,
         allow_tools: bool,
     ) -> Result<AgentExecutionResult, ProviderError> {
-        if allow_tools && crate::tool_execution::tool_is_enabled("web_search") {
+        if allow_tools && !crate::tool_execution::registered_tools().is_empty() {
             let result = self.execute_with_tools(
                 system_context, objective, idempotency_key, timeout, max_output_tokens,
             ).await?;
