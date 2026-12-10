@@ -93,6 +93,7 @@ impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
                     && value.keys().all(|key| matches!(key.as_str(), "title" | "content" | "tags"))
                     && value.get("tags").map_or(true, |tags| tags.as_array().is_some_and(|items| items.iter().all(|item| item.is_string())))
             }),
+            "whatsapp_search" => object.is_some_and(|value| value.len() == 1 && value.contains_key("query")),
             "whatsapp_draft" => object.is_some_and(|value| value.len() == 2 && value.contains_key("recipient") && value.contains_key("message")),
             _ => return None,
         };
@@ -141,6 +142,28 @@ impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
                     }
                     (Some(_), Some(_), Some(_)) => Err("diary entry failed validation".into()),
                     _ => Err("diary title, content, or private diary storage is unavailable".into())
+                }
+            }
+            "whatsapp_search" => {
+                let query = arguments.get("query").and_then(serde_json::Value::as_str).map(str::trim)
+                    .filter(|value| !value.is_empty() && value.chars().count() <= 400);
+                match (query, self.state.whatsapp_intelligence.as_ref()) {
+                    (Some(query), Some(store)) => match store.search_messages(self.owner_id, query, 10).await {
+                        Ok(messages) => {
+                            let excerpts = messages.into_iter().map(|message| {
+                                let conversation = message.get("conversation_id").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+                                let account = message.get("account_id").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+                                let sent_at = message.get("sent_at").and_then(serde_json::Value::as_str).unwrap_or("unknown");
+                                let sender = message.get("sender_name").and_then(serde_json::Value::as_str).unwrap_or("unknown sender");
+                                let content = message.get("text").and_then(serde_json::Value::as_str).unwrap_or("[media or empty message]");
+                                format!("Conversation: {conversation}\\nAccount: {account}\\nWhen: {sent_at}\\nSender: {sender}\\nMessage: {}", content.chars().take(1200).collect::<String>())
+                            }).collect::<Vec<_>>();
+                            Ok(if excerpts.is_empty() { "No matching messages in the imported WhatsApp archive.".into() } else { excerpts.join("\\n\\n") })
+                        }
+                        Err(_) => Err("private WhatsApp archive search failed".into())
+                    },
+                    (None, _) => Err("query must contain 1–400 characters".into()),
+                    (_, None) => Err("WhatsApp intelligence storage is unavailable".into())
                 }
             }
             "whatsapp_draft" => {
