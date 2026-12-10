@@ -63,18 +63,18 @@ export default function SessionCard({
             <AgentAvatar identity={last?.answered_by || agents[0]?.id || session.id || session.title} size={40} />
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text numberOfLines={2} style={styles.chatCardMobileTitle}>{session.title}</Text>
-              <Text numberOfLines={1} style={{ color: "#7F91B0", fontSize: 10 }}>{workspaceName || "Future"}</Text>
+              <Text numberOfLines={1} style={{ color: futureTheme.color.textSubtle, fontSize: 10 }}>{workspaceName || "Future"}</Text>
             </View>
           </View>
           <Text style={styles.chatCardMobileTime}>{timeSince(last?.created_at ?? session.updated_at)}</Text>
         </View>
-        <Text style={{ color: "#38A8F8", fontSize: 9, fontWeight: "800", letterSpacing: 1, marginTop: 14, marginBottom: 5 }}>LAST MESSAGE · {author}</Text>
+        <Text style={{ color: futureTheme.color.accent, fontSize: 9, fontWeight: "700", marginTop: 14, marginBottom: 5 }}>Last message · {author}</Text>
         <Text numberOfLines={expanded ? undefined : 5} style={styles.chatCardMobilePreview}>{preview}</Text>
       </Pressable>
 
       {preview.length > 360 ? (
         <Pressable accessibilityRole="button" accessibilityLabel={expanded ? "Show less message preview" : "Show more message preview"} onPress={() => setExpanded(value => !value)} hitSlop={8}>
-          <Text style={{ color: "#38A8F8", fontSize: 10, fontWeight: "700", paddingTop: 5 }}>{expanded ? "Show less" : "Show more"}</Text>
+          <Text style={{ color: futureTheme.color.accent, fontSize: 10, fontWeight: "700", paddingTop: 5 }}>{expanded ? "Show less" : "Show more"}</Text>
         </Pressable>
       ) : null}
 
@@ -89,10 +89,10 @@ export default function SessionCard({
           ))}
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text numberOfLines={1} style={{ color: "#EDF4FF", fontSize: 10, fontWeight: "700" }}>
+          <Text numberOfLines={1} style={{ color: futureTheme.color.text, fontSize: 10, fontWeight: "700" }}>
             {agents.length ? agents.map(agent => agent.display_name).join(" · ") : "Future agents"}
           </Text>
-          <Text numberOfLines={1} style={{ color: "#7F91B0", fontSize: 9 }}>
+          <Text numberOfLines={1} style={{ color: futureTheme.color.textSubtle, fontSize: 9 }}>
             {agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}
           </Text>
         </View>
