@@ -300,6 +300,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     ).unwrap();
     run.created_by = owner_id;
     run.source_chat_id = Some(chat_id);
+    run.planner_model_id = Some(Uuid::new_v4());
     run.source_message_id = Some(message_id);
     run.assignment_level = Some(future_api::model_registry::TaskLevel::Normal);
     checkpoint(&repository, &run, vec![]).await;
@@ -443,6 +444,12 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     let decision = run.submit_review(review("supervisor-beta", SupervisorVerdict::Approve))
         .unwrap().expect("final supervisor acceptance requires both independent reviews");
     assert_eq!(decision.outcome, future_api::supervisor::SupervisionOutcome::Accepted);
+    assert_eq!(run.status, SupervisorRunStatus::AwaitingReviews);
+    run.record_planner_final_approval(
+        run.planner_model_id.expect("the planner is assigned"),
+        true,
+        "The planner approved the repaired deliverable after independent verification and debate.",
+    ).unwrap();
     assert_eq!(run.status, SupervisorRunStatus::Accepted);
     checkpoint(&repository, &run, vec![]).await;
 
@@ -460,6 +467,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     assert!(restored_final.contract.is_some());
     assert_eq!(restored_final.planning_supervisor_debate.len(), 4);
     assert_eq!(restored_final.supervisor_debate.len(), 4);
+    assert!(restored_final.planner_final_approval.as_ref().is_some_and(|approval| approval.approved));
     assert_eq!(restored_final.worker_results.len(), 1);
     assert_eq!(restored_final.worker_results[0].artifact_ids, vec![repaired_artifact.id.to_string()]);
 
