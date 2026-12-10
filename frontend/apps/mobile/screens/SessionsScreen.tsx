@@ -34,6 +34,13 @@ import { auth } from "../firebase";
 import { getCurrentDevicePushToken, onFcmNotificationOpened, onFcmTokenRefresh, onForegroundFcmMessage, registerForPushNotifications } from "../push-notifications";
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
+type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
+function extractProfessionalNeed(prompt: string): string | null {
+  const normalized = prompt.toLowerCase();
+  const services = ["plumber", "doctor", "dentist", "tutor", "electrician", "mechanic", "lawyer", "designer", "developer", "carpenter", "cleaner", "photographer", "accountant", "barber", "tailor", "nurse", "therapist", "painter", "roofer", "welder"];
+  if (!/\b(?:need|looking for|find me|recommend|know|want|hire)\b/.test(normalized)) return null;
+  return services.find(service => new RegExp(`\\b${service}\\b`).test(normalized)) ?? null;
+}
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 type LiveAgentDelta = { id: string; chat_id: string; run_id: string; agent_id: string; model_id: string; stage: string; node_id?: string | null; content: string; updated_at: string };
 let handleAuthExpired: (() => void) | null = null;
@@ -368,6 +375,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chats" | "discover">("chats");
+  const [serviceMatches, setServiceMatches] = useState<{ query: string; people: DiscoverServiceMatch[] } | null>(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => request<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
@@ -694,6 +702,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   function sendChatMessage() {
     if (!selected || !activeChat || !messageDraft.trim()) return;
     const prompt = messageDraft.trim();
+    const serviceNeed = extractProfessionalNeed(prompt);
+    setServiceMatches(null);
     const optimistic: ChatMessage = {
       id: `optimistic-${Date.now()}`, chat_id: activeChat, role: "user", content: prompt,
       created_at: new Date().toISOString(), answered_by: null, index_status: "pending",
@@ -708,6 +718,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         });
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), (current: ChatMessage[] | undefined) => (current ?? []).map((message: ChatMessage) => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
+        if (serviceNeed) {
+          const people = await request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
+          setServiceMatches({ query: serviceNeed, people });
+        }
         // The realtime stream and Session refreshes keep later agent stages visible.
         const [detail, items] = await Promise.all([
           request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}`),
@@ -998,6 +1012,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
+                {serviceMatches ? <View style={{ marginVertical: 12, padding: 14, borderRadius: 16, backgroundColor: futureTheme.color.surfaceRaised, gap: 10 }}>
+                  <Text style={{ color: futureTheme.color.accent, fontSize: 13, fontWeight: "800" }}>People matching “{serviceMatches.query}”</Text>
+                  {serviceMatches.people.length ? serviceMatches.people.map(person => <View key={person.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    {person.avatar_url ? <Image source={{ uri: person.avatar_url }} style={{ width: 38, height: 38, borderRadius: 19 }} /> : <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.selected }}><Text style={{ color: futureTheme.color.accent, fontWeight: "800" }}>{person.display_name.slice(0,1).toUpperCase()}</Text></View>}
+                    <View style={{ flex: 1, gap: 3 }}><Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "800" }}>{person.display_name}</Text><Text style={{ color: futureTheme.color.textMuted, fontSize: 10 }}>{person.headline || [...person.services, ...person.skills].slice(0,3).join(" · ") || "Future member"}{person.location ? ` · ${person.location}` : ""}</Text></View>
+                    <Pressable onPress={() => void request(`/api/v1/explore/people/${person.id}/follow`, { method: "POST" }).then(() => setServiceMatches(current => current ? { ...current, people: current.people.map(item => item.id === person.id ? { ...item, is_following: !item.is_following } : item) } : current))} style={{ padding: 9, borderRadius: 18, backgroundColor: futureTheme.color.selected }}><Text style={{ color: futureTheme.color.accent, fontSize: 10, fontWeight: "800" }}>{person.is_following ? "Following" : "Connect"}</Text></Pressable>
+                  </View>) : <Text style={{ color: futureTheme.color.textMuted, fontSize: 11 }}>No public {serviceMatches.query} profiles found yet. Try Discover or check back as more professionals join.</Text>}
+                  <Pressable onPress={() => setMobileTab("discover")}><Text style={{ color: futureTheme.color.accent, fontSize: 11, fontWeight: "800" }}>Open Discover</Text></Pressable>
+                </View> : null}
                 {liveAgentPanes.map(pane => {
                   const agent = agents.find(candidate => candidate.id === pane.agent_id);
                   return (
