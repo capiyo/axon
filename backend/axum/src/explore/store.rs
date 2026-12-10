@@ -43,6 +43,15 @@ pub struct ExploreAgent {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct ExplorePerson {
+    pub id: Uuid,
+    pub display_name: String,
+    pub headline: Option<String>,
+    pub bio: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct ExploreComment {
     pub id: Uuid,
     pub listing_id: Uuid,
@@ -143,6 +152,7 @@ pub struct ReportInput {
 #[derive(Debug, Deserialize)]
 pub struct ExploreQuery {
     pub sort: Option<String>,
+    pub q: Option<String>,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
 }
@@ -692,4 +702,47 @@ impl ExploreStore {
         }).await?;
         Ok(true)
     }
+
+    /// Return only people who have explicitly opted into public discovery.
+    pub async fn list_people(&self, viewer_id: Uuid, limit: i64, offset: i64) -> Result<Vec<ExplorePerson>, MongoEntityError> {
+        let users = self.repository.backend().collection::<Document>("users");
+        let options = FindOptions::builder()
+            .sort(doc! { "display_name": 1 })
+            .limit(Some(limit.clamp(1, 50)))
+            .skip(Some(offset.max(0) as u64))
+            .build();
+        let mut cursor = users.find(doc! {
+            "discoverable": true,
+            "id": { "$ne": viewer_id.to_string() },
+        }, options).await?;
+        let mut people = Vec::new();
+        while let Some(row) = cursor.try_next().await? {
+            let Some(id) = row.get_str("id").ok().and_then(|value| Uuid::parse_str(value).ok()) else { continue };
+            people.push(ExplorePerson {
+                id,
+                display_name: row.get_str("display_name").unwrap_or("Future member").to_owned(),
+                headline: row.get_str("headline").ok().map(str::to_owned),
+                bio: row.get_str("bio").ok().map(str::to_owned),
+                avatar_url: row.get_str("avatar_url").ok().map(str::to_owned),
+            });
+        }
+        Ok(people)
+    }
+
+    pub async fn people_discoverable(&self, user_id: Uuid) -> Result<bool, MongoEntityError> {
+        let users = self.repository.backend().collection::<Document>("users");
+        let row = users.find_one(doc! { "id": user_id.to_string() }, None).await?;
+        Ok(row.and_then(|document| document.get_bool("discoverable").ok()).unwrap_or(false))
+    }
+
+    pub async fn set_people_discoverable(&self, user_id: Uuid, discoverable: bool) -> Result<bool, MongoEntityError> {
+        let users = self.repository.backend().collection::<Document>("users");
+        let result = users.update_one(
+            doc! { "id": user_id.to_string() },
+            doc! { "$set": { "discoverable": discoverable, "profile_visibility_updated_at": Utc::now().to_rfc3339() } },
+            None,
+        ).await?;
+        Ok(result.matched_count == 1)
+    }
+
 }
