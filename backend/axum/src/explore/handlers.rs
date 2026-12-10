@@ -554,6 +554,7 @@ pub async fn follow_person(
     Extension(user): Extension<Arc<AuthenticatedUser>>,
     Path(person_id): Path<Uuid>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    if person_id == user.user_id { return Err(error(StatusCode::BAD_REQUEST, "You cannot follow your own profile.")); }
     let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
     if !store.person_is_discoverable(person_id).await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load person profile."))? {
