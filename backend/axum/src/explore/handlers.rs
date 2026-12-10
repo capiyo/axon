@@ -547,3 +547,19 @@ pub async fn set_people_visibility(
     }
     Ok(Json(serde_json::json!({ "discoverable": input.discoverable })))
 }
+
+
+pub async fn follow_person(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Path(person_id): Path<Uuid>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    if !store.person_is_discoverable(person_id).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not load person profile."))? {
+        return Err(error(StatusCode::NOT_FOUND, "Public profile not found."));
+    }
+    let following = store.toggle_person_follow(person_id, user.user_id).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not update connection."))?;
+    Ok(Json(serde_json::json!({ "following": following })))
+}
