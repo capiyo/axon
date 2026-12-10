@@ -1233,7 +1233,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   agentMessageAvatarFallback: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
   agentMessageAvatarText: { color: futureTheme.color.primaryText, fontSize: 12, fontWeight: "800" },
   messageBubbleMobile: { maxWidth: "88%", paddingVertical: 5, paddingHorizontal: 2, borderRadius: 0, backgroundColor: "transparent", marginBottom: 0, gap: 6, flexShrink: 1 },
-  agentMessageBubble: { flex: 1 },
+  agentMessageBubble: { flex: 1, maxWidth: "100%" },
   userMessageBubble: { maxWidth: "88%", padding: 5, borderRadius: 0, borderBottomRightRadius: 0, backgroundColor: "transparent" },
   messageSenderMobile: { color: futureTheme.color.link, fontSize: 11, fontWeight: "700" },
   messageTextMobile: { color: futureTheme.color.text, fontSize: 14, lineHeight: 22 },
