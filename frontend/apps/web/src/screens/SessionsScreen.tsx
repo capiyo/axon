@@ -672,8 +672,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <div className="profile-identity-copy"><strong>{profile.displayName || "Future user"}</strong><small>{profile.email || "Personal account"}</small></div>
         </div>
         <nav className="desktop-primary-nav" aria-label="Primary navigation">
-          <button type="button" className={activeTab === "chats" ? "active" : ""} onClick={() => setActiveTab("chats")}><span aria-hidden="true">▤</span>Chats</button>
-          <button type="button" className={activeTab === "discover" ? "active" : ""} onClick={() => setActiveTab("discover")}><span aria-hidden="true">⌕</span>Discover</button>
+          <button type="button" className={activeTab === "chats" ? "active" : ""} onClick={() => { setActiveTab("chats"); setMobileConversationOpen(false); }}><span aria-hidden="true">▤</span>Chats</button>
+          <button type="button" className={activeTab === "discover" ? "active" : ""} onClick={() => { setActiveTab("discover"); setMobileConversationOpen(false); }}><span aria-hidden="true">⌕</span>Discover</button>
         </nav>
         <button type="button" className="profile-sidebar-action" onClick={() => setProfileOpen(true)}>Profile & settings</button>
         <button type="button" className="profile-sidebar-action signout" onClick={onSignOut}>Sign out</button>
@@ -776,7 +776,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </section></SessionPanel>
         )}
 
-        {!mobileConversationOpen ? <nav className="mobile-primary-nav" aria-label="Primary navigation">
+        <nav className={mobileConversationOpen ? "mobile-primary-nav chat-open" : "mobile-primary-nav"} aria-label="Primary navigation">
           <button type="button" aria-label="Chats" aria-current={activeTab === "chats" ? "page" : undefined} className={activeTab === "chats" ? "active" : ""} onClick={() => setActiveTab("chats")}><span aria-hidden="true">▤</span></button>
           <button type="button" aria-label="Discover" aria-current={activeTab === "discover" ? "page" : undefined} className={activeTab === "discover" ? "active" : ""} onClick={() => setActiveTab("discover")}><span aria-hidden="true">⌕</span></button>
         </nav> : null}
