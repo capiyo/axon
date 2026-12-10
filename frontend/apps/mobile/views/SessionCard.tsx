@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Agent, Chat } from "../../../packages/contracts/src";
 import AgentAvatar from "./AgentAvatar";
-import { Image, Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 
 interface SessionCardStyles {
   chatCardMobile: ViewStyle;
