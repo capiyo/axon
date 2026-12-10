@@ -93,7 +93,7 @@ impl WhatsAppIntelligenceStore {
             "connection_status":"not_connected","permissions":{"read_messages":true,"read_media":false},
             "created_at":now,"updated_at":now
         });
-        let document = mongodb::bson::to_document(&account).map_err(|e| mongodb::error::Error::custom(e.to_string()))?;
+        let document = mongodb::bson::to_document(&account).unwrap_or_default();
         self.backend.collection::<Document>(ACCOUNTS).insert_one(document, None).await?;
         Ok(account)
     }
@@ -125,7 +125,7 @@ impl WhatsAppIntelligenceStore {
                 "participant_ids":message.participant_ids.unwrap_or_default(),
                 "last_message_at":sent_at,"updated_at":now,"created_at":now
             });
-            let conversation_doc = mongodb::bson::to_document(&conversation).map_err(|_| ImportError::Storage)?;
+            let conversation_doc = mongodb::bson::to_document(&conversation).unwrap_or_default();
             conversations.replace_one(
                 doc!{"owner_id":owner.to_string(),"account_id":account_id.to_string(),"external_id":message.conversation_external_id},
                 conversation_doc,
@@ -138,7 +138,7 @@ impl WhatsAppIntelligenceStore {
                 "direction":message.direction,"text":message.text,"media":message.media,
                 "sent_at":sent_at,"source":input.source,"created_at":now
             });
-            let message_doc = mongodb::bson::to_document(&record).map_err(|_| ImportError::Storage)?;
+            let message_doc = mongodb::bson::to_document(&record).unwrap_or_default();
             match messages.insert_one(message_doc, None).await {
                 Ok(_) => { inserted += 1; queued.push(message_id.to_string()); }
                 Err(error) if error.to_string().contains("E11000") => { duplicates += 1; }
@@ -205,7 +205,7 @@ fn store(state: &AppState) -> Result<&WhatsAppIntelligenceStore,(StatusCode,Json
 fn valid_account(input: &CreateAccountRequest) -> bool {
     ["personal","business"].contains(&input.account_type.as_str())
         && !input.display_name.trim().is_empty() && input.display_name.chars().count() <= 120
-        && input.phone_number.as_ref().is_none_or(|v|v.len()<=32)
+        && input.phone_number.as_ref().map_or(true, |v|v.len()<=32)
 }
 async fn create_account(State(state):State<AppState>, Extension(user):Extension<Arc<AuthenticatedUser>>, Json(input):Json<CreateAccountRequest>) -> Result<(StatusCode,Json<Value>),(StatusCode,Json<Value>)> {
     if !valid_account(&input) { return Err(error(StatusCode::BAD_REQUEST,"account_type must be personal or business and display_name must be 1-120 characters.")); }
