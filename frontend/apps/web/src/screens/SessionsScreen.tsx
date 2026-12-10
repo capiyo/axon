@@ -654,7 +654,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setNewChatOpen(false); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
                         <span className="chat-list-row-copy">
                           <span className="chat-list-row-heading"><strong>{chat.title}</strong></span>
-                          <small className="chat-list-row-preview">{chat.last_message?.content ?? "Start the conversation…"}</small>
+                          {chat.last_message?.content ? <small className="chat-list-row-preview">{chat.last_message.content}</small> : null}
                         </span>
                       </button>
                     ))}
