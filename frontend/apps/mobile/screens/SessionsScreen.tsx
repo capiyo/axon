@@ -376,8 +376,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const conversationMessages = chatMessages.filter(message => !(message.author && isPlannerTranscriptStage(message.author.stage)));
   const plannerDeltas = liveDeltas.filter(item => isPlannerTranscriptStage(item.stage));
   const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
-  const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(true);
-  useEffect(() => { setPlannerPaneExpanded(true); }, [activeChat]);
+  const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(false);
+  useEffect(() => { setPlannerPaneExpanded(false); }, [activeChat]);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
