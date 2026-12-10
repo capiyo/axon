@@ -627,7 +627,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         ) : (
           <SessionPanel><section className="panel chat-panel">
               
-              <div className={mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}>
+              <div className={`${mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}${activeChat ? "" : " chat-home"}`}>
                 <aside className="chat-sidebar">
                   <div className="chat-list-toolbar">
                     <button type="button" className="chat-new-button" aria-label="New chat" title="New chat" onClick={() => setNewChatOpen(value => !value)}>
