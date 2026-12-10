@@ -776,7 +776,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <section className="content">
         <header className={`topbar${mobileConversationOpen ? " mobile-conversation-topbar-hidden" : ""}`}>
           <div className="topbar-brand"><h1>Future</h1></div>
-          <div className="topbar-actions"><div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" disabled className="menu-item-disabled" title="Agent management is not available to ordinary users">Add agent</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & settings</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
+          <div className="topbar-actions"><div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" disabled className="menu-item-disabled" title="Agent management is not available to ordinary users">Add agent</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & settings</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
         </header>
 
         {!selected ? (
@@ -786,11 +786,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               
               <div className={mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}>
                 <aside className="chat-sidebar">
-                  <form className="stack-form" onSubmit={createChat}>
-                    <label htmlFor="chat-title">New chat</label>
-                    <input id="chat-title" value={chatTitle} onChange={event => setChatTitle(event.target.value)} placeholder="What are we working on?" maxLength={160} required />
-                    <button disabled={!chatTitle.trim() || busy}>Create chat</button>
-                  </form>
+                  <div className="chat-list-toolbar">
+                    <button type="button" className="chat-new-button" aria-label="New chat" title="New chat" onClick={() => setNewChatOpen(value => !value)}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                    </button>
+                  </div>
+                  {newChatOpen && <form className="chat-new-form" onSubmit={createChat}>
+                    <input id="chat-title" aria-label="New conversation title" value={chatTitle} onChange={event => setChatTitle(event.target.value)} placeholder="Start a conversation…" maxLength={160} required autoFocus />
+                    <button type="submit" aria-label="Create conversation" title="Create conversation" disabled={!chatTitle.trim() || busy}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7" /></svg>
+                    </button>
+                  </form>}
                   <div className="chat-list">
                     {allChats.map(chat => (
                       <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
