@@ -1732,8 +1732,8 @@ body {
 .future-agent-pane-body { min-width: 0; flex: 1; display: grid; gap: 8px; }
 .future-agent-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .future-agent-pane-heading > strong { color: var(--future-color-text); font-size: 12px; }
-.future-agent-typing { display: inline-flex; align-items: center; gap: 6px; color: #38a8f8; font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; }
-.future-agent-typing i { width: 7px; height: 7px; border-radius: 50%; background: #38a8f8; animation: future-agent-pulse 1s ease-in-out infinite; }
+.future-agent-typing { display: inline-flex; align-items: center; gap: 6px; color: var(--future-color-primary); font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; }
+.future-agent-typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--future-color-primary); animation: future-agent-pulse 1s ease-in-out infinite; }
 .future-agent-pane-detail { display: grid; gap: 2px; min-width: 0; }
 .future-agent-pane-detail > span { color: var(--future-color-text-subtle); font-size: 8px; font-weight: 800; letter-spacing: .8px; }
 .future-agent-pane-detail > strong { color: var(--future-color-text); font-size: 10px; font-weight: 600; overflow-wrap: anywhere; }
