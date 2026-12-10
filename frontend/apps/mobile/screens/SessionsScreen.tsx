@@ -355,7 +355,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       typeof updater === "function" ? updater(current ?? []) : updater
     );
   };
-  const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -417,7 +416,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       queryClient.removeQueries({ queryKey: queryKeys.chatMessages(user.uid, selected?.id ?? "none", activeChat || "none"), exact: true });
     }
   };
-  const [chatTitle, setChatTitle] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
   const [expandedMessages, setExpandedMessages] = useState<Record<string, boolean>>({});
   const [memoryDraft, setMemoryDraft] = useState("");
@@ -631,15 +629,13 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     return () => clearInterval(poll);
   }, [selected?.id, activeChat, mobileChatOpen]);
 
-  function createChat(topic?: string) {
-    const initialPrompt = (topic ?? chatTitle).trim();
+  function createChat(topic: string) {
+    const initialPrompt = topic.trim();
     if (!selected || !initialPrompt || busy) return;
     void perform(async () => {
       const chat = await request<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
         method: "POST", body: JSON.stringify({ title: initialPrompt.slice(0, 160) })
       });
-      setChatTitle("");
-      setQuickChatOpen(false);
       setChats(current => [chat, ...current]);
       setActiveChat(chat.id);
       setMobileChatOpen(true);
