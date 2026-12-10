@@ -47,6 +47,29 @@ WebBrowser.maybeCompleteAuthSession();
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_FUTURE_API_URL ?? "http://127.0.0.1:8080";
 
+const STARTER_TOPICS = [
+  "Plan my week",
+  "Learn something new",
+  "Build an app or website",
+  "Research a business idea",
+  "Write or improve my CV",
+  "Prepare for an interview",
+  "Understand a difficult topic",
+  "Create a study plan",
+  "Analyze a dataset",
+  "Debug some code",
+  "Plan a trip",
+  "Improve my productivity",
+  "Write a professional email",
+  "Explore a career change",
+  "Create a budget",
+  "Develop a marketing plan",
+  "Summarize a document",
+  "Brainstorm creative ideas",
+  "Organize a project",
+  "Get help with a decision"
+];
+
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // Wait for native Firebase persistence to restore the signed-in user before
@@ -608,22 +631,18 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     return () => clearInterval(poll);
   }, [selected?.id, activeChat, mobileChatOpen]);
 
-  function createChat() {
-    if (!selected || !chatTitle.trim()) return;
+  function createChat(topic?: string) {
+    const initialPrompt = (topic ?? chatTitle).trim();
+    if (!selected || !initialPrompt || busy) return;
     void perform(async () => {
       const chat = await request<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
-        method: "POST", body: JSON.stringify({ title: chatTitle.trim() })
+        method: "POST", body: JSON.stringify({ title: initialPrompt.slice(0, 160) })
       });
-      const initialPrompt = chatTitle.trim();
       setChatTitle("");
       setQuickChatOpen(false);
-      
       setChats(current => [chat, ...current]);
       setActiveChat(chat.id);
       setMobileChatOpen(true);
-
-      // Starting a Chat with text immediately posts that text and starts
-      // the autonomous supervisor; no empty Session is left behind.
       await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}/messages`, {
         method: "POST",
         body: JSON.stringify({ role: "user", content: initialPrompt })
@@ -1094,31 +1113,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </>
           ) : (
             <SessionPanel>
-              <View style={styles.newChatRow}><TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="New conversation" style={[styles.input,styles.newChatInput]} maxLength={160}/><ActionButton label="＋" onPress={createChat} disabled={!chatTitle.trim() || busy}/></View>
-              {chats.map(chat => {
-                const chatAgents = chat.involved_agents ?? [];
-                const isRunning = activeChat === chat.id && Boolean(activeSupervisorRun || chatSending);
-                const cardStatus = isRunning ? progressLabel || "Future is working" : chat.last_message ? "Ready to continue" : "New conversation";
-                return (
-                  <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
-                    <View style={styles.chatCardHeader}>
-                      <View style={styles.chatRowAvatar}><AgentAvatar identity={chatAgents[0] ?? chat.id} size={44} /></View>
-                      <View style={styles.chatRowCopy}>
-                        <Text numberOfLines={2} style={styles.chatRowTitle}>{chat.title}</Text>
-                        <Text style={styles.chatCardAgentCount}>{chatAgents.length} {chatAgents.length === 1 ? "agent" : "agents"} involved · collaborative session</Text>
-                      </View>
-                      <Text style={styles.chatRowTime}>{new Date(chat.updated_at).toLocaleDateString()}</Text>
-                    </View>
-                    <Text numberOfLines={5} style={styles.chatRowPreview}>{chat.last_message?.content ?? "No messages yet — send a prompt to get started."}</Text>
-                    <View style={styles.chatCardProgress}><View style={[styles.chatCardProgressFill, isRunning && styles.chatCardProgressRunning]} /></View>
-                    <View style={styles.chatCardFooter}>
-                      <Text style={styles.chatCardStatus}>{cardStatus}</Text>
-                      <Text style={styles.chatCardOpen}>OPEN SESSION ›</Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-              {chats.length === 0 ? <View style={styles.panel}><Text style={styles.rowTitle}>No chats yet</Text><Text style={styles.muted}>Your conversations will appear here.</Text></View> : null}
+              {chats.length > 0 ? chats.map(chat => (
+                <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
+                  <Text numberOfLines={2} style={styles.chatRowTitle}>{chat.title}</Text>
+                  {chat.last_message?.content ? <Text numberOfLines={2} style={styles.chatRowPreview}>{chat.last_message.content}</Text> : null}
+                </Pressable>
+              )) : STARTER_TOPICS.map(topic => (
+                <Pressable key={topic} accessibilityRole="button" disabled={busy} onPress={() => createChat(topic)} style={styles.chatCard}>
+                  <Text numberOfLines={2} style={styles.chatRowTitle}>{topic}</Text>
+                </Pressable>
+              ))}
             </SessionPanel>
             )}
             </>
@@ -1139,17 +1143,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
         {selected && !profileOpen ? (
           <>
-            {quickChatOpen ? <View style={styles.quickChatComposer}>
-              <Text style={styles.fieldLabel}>NEW SESSION</Text>
-              <TextInput autoFocus value={chatTitle} onChangeText={setChatTitle} onSubmitEditing={createChat} returnKeyType="done" placeholder="What are we working on?" style={styles.input} maxLength={160} />
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                <View style={{ flex: 1 }}><ActionButton label="Create session" onPress={createChat} disabled={!chatTitle.trim() || busy} /></View>
-                <ActionButton label="Cancel" onPress={() => { setQuickChatOpen(false); setChatTitle(""); }} secondary />
-              </View>
-            </View> : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Create a new session" onPress={() => { setMobileChatOpen(false); setQuickChatOpen(value => !value); }} style={styles.homeFab}>
-              <Text style={styles.homeFabText}>{quickChatOpen ? "×" : "+"}</Text>
-            </Pressable>
+
           </>
         ) : null}
         <ProfileModal visible={availableAgentsOpen} onClose={() => setAvailableAgentsOpen(false)}>
@@ -1310,12 +1304,12 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   notificationTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
  
   chatRow: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 68, paddingVertical: 10, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
-  chatCard: { width: "100%", padding: 15, borderRadius: 17, backgroundColor: futureTheme.color.canvas, marginBottom: 10, gap: 11, borderWidth: 0, borderColor: "transparent" },
+  chatCard: { width: "100%", paddingHorizontal: 4, paddingVertical: 14, marginBottom: 2, gap: 5, backgroundColor: "transparent", borderWidth: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: futureTheme.color.border },
   chatCardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   chatRowAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surfaceRaised, overflow: "hidden" },
   chatRowAvatarText: { color: futureTheme.color.primary, fontSize: 16, fontWeight: "800" },
   chatRowCopy: { flex: 1, minWidth: 0, gap: 4 },
-  chatRowTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "800", lineHeight: 18 },
+  chatRowTitle: { color: futureTheme.color.text, fontSize: 14, fontWeight: "700", lineHeight: 20 },
   chatRowPreview: { color: futureTheme.color.textMuted, fontSize: 11, lineHeight: 17 },
   chatRowTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
   chatCardAgentCount: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 3 },
