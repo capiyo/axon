@@ -101,8 +101,16 @@ impl WhatsAppIntelligenceStore {
     async fn import_messages(&self, owner: Uuid, account_id: Uuid, input: ImportMessagesRequest) -> Result<ImportResult, ImportError> {
         let accounts = self.backend.collection::<Document>(ACCOUNTS);
         let account = accounts.find_one(doc!{"owner_id":owner.to_string(),"id":account_id.to_string()}, None).await.map_err(|_| ImportError::Storage)?;
-        if account.is_none() { return Err(ImportError::NotFound); }
-        if input.messages.is_empty() || input.messages.len() > MAX_BATCH { return Err(ImportError::Invalid); }
+        let Some(account) = account else { return Err(ImportError::NotFound); };
+        let account_type = account.get_str("account_type").unwrap_or_default();
+        let source_allowed = match account_type {
+            "personal" => input.source == "personal_export",
+            "business" => input.source == "business_webhook" || input.source == "business_history",
+            _ => false,
+        };
+        if !source_allowed || input.messages.is_empty() || input.messages.len() > MAX_BATCH {
+            return Err(ImportError::Invalid);
+        }
         let conversations = self.backend.collection::<Document>(CONVERSATIONS);
         let messages = self.backend.collection::<Document>(MESSAGES);
         let jobs = self.backend.collection::<Document>(PROCESSING_JOBS);
@@ -242,6 +250,12 @@ async fn list_briefs(State(state):State<AppState>, Extension(user):Extension<Arc
 async fn list_alerts(State(state):State<AppState>, Extension(user):Extension<Arc<AuthenticatedUser>>) -> Result<Json<Vec<Value>>,(StatusCode,Json<Value>)> {
     store(&state)?.list(ALERTS,user.user_id,doc!{},doc!{"created_at":-1},100).await.map(Json).map_err(|e|{tracing::error!(%e,"WhatsApp alerts query failed");error(StatusCode::INTERNAL_SERVER_ERROR,"Could not list alerts.")})
 }
+async fn list_processing_jobs(State(state):State<AppState>, Extension(user):Extension<Arc<AuthenticatedUser>>) -> Result<Json<Vec<Value>>,(StatusCode,Json<Value>)> {
+    store(&state)?.list(PROCESSING_JOBS,user.user_id,doc!{},doc!{"created_at":-1},100).await.map(Json).map_err(|e|{tracing::error!(%e,"WhatsApp processing jobs query failed");error(StatusCode::INTERNAL_SERVER_ERROR,"Could not list processing jobs.")})
+}
+async fn list_sync_jobs(State(state):State<AppState>, Extension(user):Extension<Arc<AuthenticatedUser>>, Path(account_id):Path<Uuid>) -> Result<Json<Vec<Value>>,(StatusCode,Json<Value>)> {
+    store(&state)?.list(SYNC_JOBS,user.user_id,doc!{"account_id":account_id.to_string()},doc!{"created_at":-1},100).await.map(Json).map_err(|e|{tracing::error!(%e,"WhatsApp sync jobs query failed");error(StatusCode::INTERNAL_SERVER_ERROR,"Could not list sync jobs.")})
+}
 
 pub(crate) fn router()->Router<AppState> {
     Router::new()
@@ -253,4 +267,6 @@ pub(crate) fn router()->Router<AppState> {
         .route("/api/v1/whatsapp-intelligence/insights",routing::get(list_insights))
         .route("/api/v1/whatsapp-intelligence/briefs",routing::get(list_briefs))
         .route("/api/v1/whatsapp-intelligence/alerts",routing::get(list_alerts))
+        .route("/api/v1/whatsapp-intelligence/jobs",routing::get(list_processing_jobs))
+        .route("/api/v1/whatsapp-intelligence/accounts/:account_id/sync-jobs",routing::get(list_sync_jobs))
 }
