@@ -71,7 +71,7 @@ export default function SessionCard({
           <time title={new Date(lastActivity).toLocaleString()}>{timeSince(lastActivity)}</time>
         </span>
 
-        <span className="session-card-last-label">LAST MESSAGE · {messageAuthor}</span>
+        <span className="session-card-last-label">Last message · {messageAuthor}</span>
         <span className={expanded ? "session-card-preview is-expanded" : "session-card-preview"}>{preview}</span>
         {preview.length > 360 && (
           <button
