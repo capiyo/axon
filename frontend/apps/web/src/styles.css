@@ -1373,3 +1373,10 @@ body {
 .chat-example-card strong { font-size: 12px; font-weight: 750; }
 .chat-example-card span { color: var(--future-color-text-muted); font-size: 10px; line-height: 1.5; }
 
+/* Sessions are conversation-first; keep workspace dashboard metadata out of this view. */
+.shell:has(.chat-panel) .qoin-memory-panel,
+.shell:has(.chat-panel) .workspace-columns,
+.shell:has(.chat-panel) .task-panel {
+  display: none !important;
+}
+
