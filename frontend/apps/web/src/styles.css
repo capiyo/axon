@@ -723,7 +723,6 @@ body {
 
 /* Future interaction and semantic treatment */
 :where(button,a,input,textarea,select,[tabindex]):focus-visible { outline: none; box-shadow: var(--future-focus-ring); }
-.future-theme-toggle { position: fixed; z-index: 1000; right: 16px; top: 14px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--future-color-border); border-radius: 999px; padding: 7px 11px; color: var(--future-color-text-muted); background: var(--future-color-surface); font-size: 10px; cursor: pointer; box-shadow: 0 2px 12px var(--future-shadow-soft); }
 .brand-mark, .orbit-core { background: var(--future-gradient); color: var(--future-color-primary-text); box-shadow: 0 0 22px var(--future-glow-strong); }
 .create-card button, .stack-form button, .task-form > button { background: var(--future-color-primary); color: var(--future-color-primary-text); }
 .rail-dot, .pulse.online { background: var(--future-color-success); box-shadow: 0 0 0 4px color-mix(in srgb, var(--future-color-success) 18%, transparent); }
