@@ -403,6 +403,18 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const liveDeltas = liveDeltasQuery.data ?? [];
   const conversationMessages = chatMessages.filter(message => !(message.author && isPlannerTranscriptStage(message.author.stage)));
   const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
+  const liveAgentPanes = conversationDeltas.reduce<Array<{ agent_id: string; model_id: string; stage: string; node_ids: string[]; content: string }>>((panes, item) => {
+    const pane = panes.find(candidate => candidate.agent_id === item.agent_id && candidate.model_id === item.model_id);
+    const responsibility = item.stage.replaceAll("_", " ");
+    if (pane) {
+      if (!pane.stage.split(" · ").includes(responsibility)) pane.stage += ` · ${responsibility}`;
+      if (item.node_id && !pane.node_ids.includes(item.node_id)) pane.node_ids.push(item.node_id);
+      pane.content += item.content;
+    } else {
+      panes.push({ agent_id: item.agent_id, model_id: item.model_id, stage: responsibility, node_ids: item.node_id ? [item.node_id] : [], content: item.content });
+    }
+    return panes;
+  }, []);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -985,16 +997,30 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
-                {conversationDeltas.map(item => {
-                  const agent = agents.find(candidate => candidate.id === item.agent_id);
+                {liveAgentPanes.map(pane => {
+                  const agent = agents.find(candidate => candidate.id === pane.agent_id);
                   return (
-                    <View key={item.id} style={styles.chatMessageRow}>
+                    <View key={`${pane.agent_id}:${pane.model_id}`} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 12, borderRadius: 14, backgroundColor: futureTheme.color.surfaceRaised, marginBottom: 10 }}>
                       {agent?.avatar_url
-                        ? <Image accessibilityLabel={agent.display_name} source={{ uri: agent.avatar_url }} style={styles.agentMessageAvatar} />
-                        : <AgentAvatar identity={item.agent_id} size={30} />}
-                      <View style={[styles.messageBubbleMobile, styles.agentMessageBubble]}>
-                        <Text style={styles.messageSenderMobile}>{agent?.display_name ?? "Future"}</Text>
-                        <Text selectable style={styles.messageTextMobile}>{item.content}</Text>
+                        ? <Image accessibilityLabel={agent.display_name} source={{ uri: agent.avatar_url }} style={{ width: 38, height: 38, borderRadius: 13 }} />
+                        : <AgentAvatar identity={pane.agent_id} size={38} />}
+                      <View style={{ flex: 1, minWidth: 0, gap: 7 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                          <Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "800", flexShrink: 1 }}>{agent?.display_name ?? "Agent"}</Text>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: "#38A8F8" }} />
+                            <Text style={{ color: "#38A8F8", fontSize: 9, fontWeight: "800" }}>TYPING</Text>
+                          </View>
+                        </View>
+                        <View style={{ gap: 2 }}>
+                          <Text style={{ color: futureTheme.color.textSubtle, fontSize: 8, fontWeight: "800", letterSpacing: 0.8 }}>MODEL</Text>
+                          <Text style={{ color: futureTheme.color.text, fontSize: 10 }}>{pane.model_id || "Not reported"}</Text>
+                        </View>
+                        <View style={{ gap: 2 }}>
+                          <Text style={{ color: futureTheme.color.textSubtle, fontSize: 8, fontWeight: "800", letterSpacing: 0.8 }}>RESPONSIBILITY</Text>
+                          <Text style={{ color: futureTheme.color.text, fontSize: 10 }}>{pane.stage}{pane.node_ids.length ? ` · ${pane.node_ids.join(", ")}` : ""}</Text>
+                        </View>
+                        <Text selectable style={{ color: futureTheme.color.text, fontSize: 12, lineHeight: 19 }}>{pane.content}</Text>
                       </View>
                     </View>
                   );
