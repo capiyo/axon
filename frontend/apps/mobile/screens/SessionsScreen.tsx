@@ -405,7 +405,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
     ["collecting_checklists", "discussing", "ready_for_workers", "workers_running", "awaiting_checks", "awaiting_reviews", "repair_required"].includes(run.status)
   );
-  const progressLabel = chatSending ? "Sending your message" : activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "";
+  const progressLabel = chatSending ? "Sending prompt" : activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "";
   const setChatDetail = (value: ChatDetail | null) => {
     const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
     if (value) {
@@ -969,12 +969,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             <>
 
               <View style={styles.chatTranscript}>
-                {(chatSending || activeSupervisorRun) ? (
-                  <View accessibilityRole="progressbar" accessibilityLabel="Future is thinking" style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 8 }}>
-                    <ActivityIndicator size="small" color={futureTheme.color.primary} />
-                    <Text style={{ color: futureTheme.color.textMuted, fontSize: 12 }}>Future is thinking…</Text>
-                  </View>
-                ) : null}
                 {conversationMessages.map(message => {
                   const rightAligned = message.role === "user";
                   return (
@@ -1021,7 +1015,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
         {mobileChatOpen && chatDetail ? <View style={styles.chatComposerDock}>
           <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message…" placeholderTextColor={futureTheme.color.textSubtle} style={[styles.input, styles.multiline, styles.chatMessageInput]} multiline />
-          <Pressable accessibilityRole="button" accessibilityLabel="Send message" onPress={sendChatMessage} disabled={!messageDraft.trim() || chatSending} style={[styles.sendMessageButton, (!messageDraft.trim() || chatSending) && styles.disabled]}><Text style={styles.sendMessageIcon}>➤</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={progressLabel || "Send message"} accessibilityState={{ busy: Boolean(progressLabel), disabled: !messageDraft.trim() || chatSending }} onPress={sendChatMessage} disabled={!messageDraft.trim() || chatSending} style={[styles.sendMessageButton, progressLabel ? styles.sendMessageButtonProgress : null, (!messageDraft.trim() || chatSending) && styles.disabled]}>
+            {progressLabel ? <><ActivityIndicator size="small" color={futureTheme.color.accentText} /><Text numberOfLines={1} style={styles.sendMessageProgressText}>{progressLabel}</Text></> : <Text style={styles.sendMessageIcon}>➤</Text>}
+          </Pressable>
         </View> : null}
 
         {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="Session workspace menu">
@@ -1232,6 +1228,8 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatComposerDock: { position: "absolute", zIndex: 35, left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16, borderTopWidth: 0, borderTopColor: "transparent", backgroundColor: futureTheme.color.canvas },
   chatMessageInput: { flex: 1, minHeight: 48, maxHeight: 124, marginBottom: 0, borderWidth: 0, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 12, backgroundColor: futureTheme.color.canvas },
   sendMessageButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.accent },
+  sendMessageButtonProgress: { width: "auto", minWidth: 150, maxWidth: 190, paddingHorizontal: 15, flexDirection: "row", gap: 8, borderRadius: 24 },
+  sendMessageProgressText: { color: futureTheme.color.accentText, fontSize: 11, fontWeight: "800", flexShrink: 1 },
   sendMessageIcon: { color: futureTheme.color.accentText, fontSize: 23, fontWeight: "800", lineHeight: 27 },
   sessionMenuWrap: { position: "relative", zIndex: 50 },
   sessionMenuTrigger: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
