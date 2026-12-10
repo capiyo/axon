@@ -78,6 +78,10 @@ Allowed source/account combinations:
 
 This endpoint accepts normalized JSON, not raw WhatsApp ZIP/TXT files. A later connector/import adapter must parse exports and map provider webhook events into this stable shape. Batches are limited to 100 messages; callers should chunk large imports and use the returned job IDs to track progress.
 
+## Session agent access
+
+The backend registers a read-only `whatsapp_search` agent tool when `FUTURE_TOOL_WHATSAPP_INTELLIGENCE_ENABLED=true`. It searches only the authenticated task owner's imported archive, returns bounded excerpts with account/conversation/time references, and is recorded through the existing agent tool audit path. Successful results are queued into the originating Session's private memory geometry. It cannot send or draft messages. The search currently scans a bounded recent message window; indexed semantic retrieval and generated-summary search are later improvements.
+
 ## Processing contract
 
 New messages are persisted first, then an owner-scoped `whatsapp_processing_jobs` record is queued. The current backend commit establishes the durable queue and read contracts; it does not yet run the summarization/classification worker. Future agent processing must write source-linked records into summaries, insights, briefs and alerts, and update job status with retry/checkpoint semantics.
@@ -86,7 +90,7 @@ New messages are persisted first, then an owner-scoped `whatsapp_processing_jobs
 
 1. Personal export file parser and media extraction.
 2. Meta Business onboarding, webhook signature verification, Coexistence eligibility and history sync.
-3. Background agent worker for importance ranking, summary refresh, commitment/deadline extraction and memory indexing.
+3. Background agent worker for importance ranking, summary refresh, commitment/deadline extraction and full memory indexing (the read-only archive search tool is wired now).
 4. Session retrieval adapter and scheduled daily briefing/urgent alert generation.
 5. Retention/deletion controls and audit events for agent reads.
 
