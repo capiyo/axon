@@ -62,6 +62,12 @@ impl WhatsAppStore {
     }
 
     async fn approve_and_send(&self, owner_id:Uuid, id:Uuid)->Result<Option<WhatsAppDraft>,SendError>{
+        let token=env::var("FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN").ok().filter(|v|!v.trim().is_empty()).ok_or(SendError::NotConfigured)?;
+        let phone_id=env::var("FUTURE_TOOL_WHATSAPP_PHONE_NUMBER_ID").ok().filter(|v|!v.trim().is_empty()).ok_or(SendError::NotConfigured)?;
+        let version=env::var("FUTURE_TOOL_WHATSAPP_API_VERSION").unwrap_or_else(|_|"v23.0".into());
+        let version_valid = version.strip_prefix('v').and_then(|value| value.strip_suffix(".0"))
+            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()));
+        if !version_valid { return Err(SendError::NotConfigured); }
         let claimed=self.collection.update_one(
             doc!{"owner_id":owner_id.to_string(),"id":id.to_string(),"status":"pending_approval"},
             doc!{"$set":{"status":"sending","updated_at":mongodb::bson::DateTime::now()}},None
@@ -69,15 +75,9 @@ impl WhatsAppStore {
         if claimed.modified_count!=1{return Err(SendError::NotPending);}
         let mut draft=self.collection.find_one(doc!{"owner_id":owner_id.to_string(),"id":id.to_string(),"status":"sending"},None)
             .await.map_err(|_|SendError::Storage)?.ok_or(SendError::Storage)?;
-        let token=env::var("FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN").ok().filter(|v|!v.trim().is_empty()).ok_or(SendError::NotConfigured)?;
-        let phone_id=env::var("FUTURE_TOOL_WHATSAPP_PHONE_NUMBER_ID").ok().filter(|v|!v.trim().is_empty()).ok_or(SendError::NotConfigured)?;
-        let version=env::var("FUTURE_TOOL_WHATSAPP_API_VERSION").unwrap_or_else(|_|"v23.0".into());
-        if !version.starts_with('v') || !version.ends_with(".0") || !version[1..version.len()-2].chars().all(|c|c.is_ascii_digit()) {
-            return Err(SendError::NotConfigured);
-        }
         let url=format!("https://graph.facebook.com/{version}/{phone_id}/messages");
         let response=self.client.post(url).bearer_auth(token).json(&serde_json::json!({
-            "messaging_product":"whatsapp","recipient_type":"individual","to":draft.recipient,
+            "messaging_product":"whatsapp","recipient_type":"individual","to":draft.recipient.trim_start_matches('+'),
             "type":"text","text":{"preview_url":false,"body":draft.message}
         })).send().await;
         match response {
