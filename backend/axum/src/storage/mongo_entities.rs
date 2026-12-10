@@ -60,6 +60,18 @@ struct UserDocument {
     email: String,
     display_name: Option<String>,
     avatar_url: Option<String>,
+    #[serde(default)]
+    headline: Option<String>,
+    #[serde(default)]
+    bio: Option<String>,
+    #[serde(default)]
+    skills: Vec<String>,
+    #[serde(default)]
+    services: Vec<String>,
+    #[serde(default)]
+    location: Option<String>,
+    #[serde(default)]
+    discoverable: bool,
     personal_workspace_id: Option<String>,
     created_at: String,
 }
