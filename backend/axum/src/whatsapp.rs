@@ -31,7 +31,7 @@ pub struct WhatsAppStore {
     client: Client,
 }
 impl WhatsAppStore {
-    pub async fn new(backend: MongoBackend) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+    pub async fn new(backend: MongoBackend) -> Result<Self, mongodb::error::Error> {
         let collection=backend.collection::<WhatsAppDraft>(COLLECTION);
         collection.create_index(
             IndexModel::builder().keys(doc!{"owner_id":1,"created_at":-1})
@@ -41,7 +41,7 @@ impl WhatsAppStore {
             IndexModel::builder().keys(doc!{"id":1,"owner_id":1})
                 .options(IndexOptions::builder().unique(true).name("whatsapp_draft_owner_unique".to_owned()).build()).build(),None
         ).await?;
-        let client=Client::builder().timeout(Duration::from_secs(25)).build()?;
+        let client=Client::new();
         Ok(Self{collection,client})
     }
 
@@ -67,7 +67,9 @@ impl WhatsAppStore {
         let version=env::var("FUTURE_TOOL_WHATSAPP_API_VERSION").unwrap_or_else(|_|"v23.0".into());
         let version_valid = version.strip_prefix('v').and_then(|value| value.strip_suffix(".0"))
             .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()));
-        if !version_valid { return Err(SendError::NotConfigured); }
+        if !version_valid || !phone_id.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(SendError::NotConfigured);
+        }
         let claimed=self.collection.update_one(
             doc!{"owner_id":owner_id.to_string(),"id":id.to_string(),"status":"pending_approval"},
             doc!{"$set":{"status":"sending","updated_at":mongodb::bson::DateTime::now()}},None
@@ -79,7 +81,7 @@ impl WhatsAppStore {
         let response=self.client.post(url).bearer_auth(token).json(&serde_json::json!({
             "messaging_product":"whatsapp","recipient_type":"individual","to":draft.recipient.trim_start_matches('+'),
             "type":"text","text":{"preview_url":false,"body":draft.message}
-        })).send().await;
+        })).timeout(Duration::from_secs(25)).send().await;
         match response {
             Ok(response) if response.status().is_success()=>{
                 let body=response.json::<serde_json::Value>().await.map_err(|_|SendError::Uncertain)?;
@@ -132,6 +134,18 @@ async fn approve(State(state):State<AppState>,Extension(user):Extension<Arc<Auth
         Err(SendError::Storage)=>Err(error(StatusCode::INTERNAL_SERVER_ERROR,"WhatsApp approval could not be completed.")),
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recipient_must_be_e164() {
+        assert!(valid_recipient("+254712345678"));
+        assert!(!valid_recipient("254712345678"));
+        assert!(!valid_recipient("+254abc"));
+        assert!(!valid_recipient("+1"));
+    }
+}
+
 pub(crate) fn router()->Router<AppState>{
     Router::new().route("/api/v1/whatsapp/drafts",routing::get(list).post(create))
         .route("/api/v1/whatsapp/drafts/:draft_id/approve",routing::post(approve))

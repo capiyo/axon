@@ -32,3 +32,13 @@ rejects unknown tool names. The first registered capability remains read-only
 public web search. Workspace file writes, shell/code execution, database writes,
 external messaging and financial actions are not exposed until their sandbox,
 workspace authorization, approval and audit contracts are implemented.
+
+## Private diary
+
+The authenticated `/api/v1/diary` endpoints store user-owned diary entries in MongoDB. Every read, update and delete is scoped by the verified Firebase user ID. Diary content is not shared with workspaces or agents by default.
+
+## WhatsApp Cloud API
+
+Future stores WhatsApp message drafts in MongoDB under the authenticated owner's ID. Creating a draft does not send anything. A separate authenticated `POST /api/v1/whatsapp/drafts/:draft_id/approve` action is required to send through Meta's Cloud API. The send claim is atomic; retries and duplicate approvals are rejected. An ambiguous network outcome is locked for manual reconciliation to avoid accidental duplicate messages.
+
+Configure `FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN`, `FUTURE_TOOL_WHATSAPP_PHONE_NUMBER_ID`, and optionally `FUTURE_TOOL_WHATSAPP_API_VERSION` on the API service. Never place these credentials in frontend configuration. This HTTP capability is owner-approved messaging; it is not yet advertised as a model-native agent tool.
