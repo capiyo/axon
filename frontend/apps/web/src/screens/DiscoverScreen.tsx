@@ -71,7 +71,7 @@ export default function DiscoverScreen({ request, userId }: { request: ApiReques
         <input value={skillsText} onChange={event => setSkillsText(event.target.value)} placeholder="Skills (comma separated)" aria-label="Skills" />
         <input value={location} onChange={event => setLocation(event.target.value)} placeholder="Town or county" aria-label="Location" />
         <textarea value={bio} onChange={event => setBio(event.target.value)} placeholder="Short professional bio" aria-label="Professional bio" rows={2} />
-        <button type="button" onClick={() => void saveProfile()} disabled={profile.isLoading}>{profileSaved ? "Profile saved" : "Save professional profile"}</button>
+        <button type="button" onClick={() => void saveProfile()} disabled={profile.isLoading || visibility.isLoading}>{profileSaved ? "Profile saved" : "Save professional profile"}</button>
       </section>}
       {directory === "people" && <div className="discover-visibility"><div><strong>Show my profile in Discover</strong><span>Your profile stays private until you turn this on.</span></div><button type="button" role="switch" aria-checked={visibility.data?.discoverable ?? false} className={visibility.data?.discoverable ? "visibility-toggle enabled" : "visibility-toggle"} onClick={() => void updateVisibility()} disabled={visibility.isLoading || visibility.isFetching}><i /></button></div>}
       {(directory === "people" ? people.isLoading : agents.isLoading) && <p className="discover-muted">Loading Discover…</p>}
