@@ -411,7 +411,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   }
 
   async function refreshWorkspace(workspace: Workspace) {
-    const [agentItems] = await Promise.all([
+    await Promise.all([
       queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) }),
       queryClient.fetchQuery({ queryKey: queryKeys.artifacts(user.uid, workspace.id), queryFn: () => api<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`) }),
       queryClient.fetchQuery({ queryKey: queryKeys.tasks(user.uid, workspace.id), queryFn: () => api<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`) })
