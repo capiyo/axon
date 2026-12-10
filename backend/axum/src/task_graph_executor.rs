@@ -84,6 +84,21 @@ struct TaskToolAuditSink {
 #[async_trait]
 impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
     async fn execute_scoped_tool(&self, name: &str, arguments: &serde_json::Value) -> Option<Result<String, String>> {
+        let object = arguments.as_object();
+        let shape_valid = match name {
+            "diary_search" => object.is_some_and(|value| value.len() == 1 && value.contains_key("query")),
+            "diary_create" => object.is_some_and(|value| {
+                (value.len() == 2 || value.len() == 3)
+                    && value.contains_key("title") && value.contains_key("content")
+                    && value.keys().all(|key| matches!(key.as_str(), "title" | "content" | "tags"))
+                    && value.get("tags").map_or(true, |tags| tags.as_array().is_some_and(|items| items.iter().all(|item| item.is_string())))
+            }),
+            "whatsapp_draft" => object.is_some_and(|value| value.len() == 2 && value.contains_key("recipient") && value.contains_key("message")),
+            _ => return None,
+        };
+        if !shape_valid {
+            return Some(Err("tool arguments do not match the registered schema".into()));
+        }
         let result = match name {
             "diary_search" => {
                 let query = arguments.get("query").and_then(serde_json::Value::as_str).map(str::trim)

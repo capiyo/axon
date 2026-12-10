@@ -46,6 +46,7 @@ pub fn app(state: AppState) -> Router {
         .merge(supervisor::router())
         .merge(explore::router())
         .merge(crate::diary::router())
+        .merge(crate::image_edit::router())
         .merge(crate::whatsapp::router())
         .merge(chats::router())
         .merge(crate::realtime::router())

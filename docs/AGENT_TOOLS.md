@@ -48,3 +48,7 @@ Configure `FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN`, `FUTURE_TOOL_WHATSAPP_PHONE_NUMBE
 When `FUTURE_TOOL_DIARY_ENABLED=true`, assigned agents can use `diary_search` and `diary_create`. Both operate only on the authenticated task owner's private diary. Diary writes are available only when the user asks the agent to record information. Successful tool outputs are audited and queued into the originating Session's private geometry.
 
 When WhatsApp draft tooling is enabled, agents may create a draft. Sending remains exclusively in the separate owner-authenticated approval endpoint; the model cannot approve or send its own draft.
+
+## Image editing API
+
+The authenticated `POST /api/v1/tools/image-edit` endpoint accepts a raw PNG, JPEG, or WebP image body (up to the API's 1 MB request limit) and an `x-image-prompt` header. It sends the image to the configured OpenAI Images API using `FUTURE_TOOL_IMAGE_EDIT_API_KEY` and returns the edited image as base64. The input image and prompt are not persisted by this endpoint. Keep the API key server-side.
