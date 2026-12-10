@@ -1,11 +1,11 @@
-import type { Chat } from "../../../../packages/contracts/src";
+import { useState } from "react";
+import type { Agent, Chat } from "../../../../packages/contracts/src";
 import AgentAvatar from "./AgentAvatar";
 
 interface SessionCardProps {
   session: Chat;
-  linkedTaskCount: number;
-  progress: number | null;
-  involvedAgents: string[];
+  involvedAgents: Agent[];
+  workspaceName: string;
   active: boolean;
   onOpen: () => void;
   onLike: () => void;
@@ -13,7 +13,9 @@ interface SessionCardProps {
 }
 
 function timeSince(value: string): string {
-  const elapsed = Math.max(0, Date.now() - new Date(value).getTime());
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return "";
+  const elapsed = Math.max(0, Date.now() - timestamp);
   const minutes = Math.floor(elapsed / 60_000);
   if (minutes < 1) return "Just now";
   if (minutes < 60) return `${minutes}m ago`;
@@ -26,23 +28,25 @@ function timeSince(value: string): string {
 
 export default function SessionCard({
   session,
-  linkedTaskCount,
-  progress,
   involvedAgents,
+  workspaceName,
   active,
   onOpen,
   onLike,
   onArchive
 }: SessionCardProps) {
+  const [expanded, setExpanded] = useState(false);
   const lastMessage = session.last_message;
   const lastActivity = lastMessage?.created_at ?? session.updated_at;
   const messageAuthor = lastMessage?.role === "assistant"
-    ? (lastMessage.answered_by || "Future")
+    ? (lastMessage.author?.display_name || lastMessage.answered_by || "Future")
     : lastMessage?.role === "user" ? "You" : "No messages yet";
-  const preview = lastMessage?.content || "This conversation is ready. Open it to send the first prompt and bring agents into the work.";
+  const preview = lastMessage?.content?.trim()
+    || "This conversation is ready. Open it to send the first prompt and bring Future into the work.";
+  const agents = involvedAgents.slice(0, 4);
 
   return (
-    <div
+    <article
       className={active ? "chat-list-item session-card active" : "chat-list-item session-card"}
       role="button"
       tabIndex={0}
@@ -57,49 +61,53 @@ export default function SessionCard({
       aria-label={`Open ${session.title} conversation`}
       aria-current={active ? "page" : undefined}
     >
-      <AgentAvatar identity={lastMessage?.answered_by || session.id || session.title} size={38} />
+      <AgentAvatar identity={lastMessage?.answered_by || agents[0]?.id || session.id || session.title} size={42} />
       <span className="session-card-content">
         <span className="session-card-heading">
-          <strong>{session.title}</strong>
-          <small title={new Date(lastActivity).toLocaleString()}>{timeSince(lastActivity)}</small>
+          <span className="session-card-title-group">
+            <strong>{session.title}</strong>
+            <small className="session-card-workspace">{workspaceName || "Future"}</small>
+          </span>
+          <time title={new Date(lastActivity).toLocaleString()}>{timeSince(lastActivity)}</time>
         </span>
 
         <span className="session-card-last-label">LAST MESSAGE · {messageAuthor}</span>
-        <span className="session-card-preview">{preview}</span>
+        <span className={expanded ? "session-card-preview is-expanded" : "session-card-preview"}>{preview}</span>
+        {preview.length > 360 && (
+          <button
+            type="button"
+            className="session-card-expand"
+            aria-expanded={expanded}
+            onClick={event => { event.stopPropagation(); setExpanded(value => !value); }}
+          >{expanded ? "Show less" : "Show more"}</button>
+        )}
 
         <span className="session-card-agent-row">
-          <span className="session-card-agent-stack" aria-label={`${involvedAgents.length} agents involved`}>
-            {involvedAgents.slice(0, 4).map((agent, index) => (
-              <span className="session-card-agent-avatar" key={agent} title={agent} style={{ zIndex: 5 - index }}>
-                {agent.slice(0, 1).toUpperCase()}
+          <span className="session-card-agent-stack" aria-label="Agents involved">
+            {agents.map(agent => (
+              <span className="session-card-agent-avatar" key={agent.id} title={agent.display_name}>
+                {agent.avatar_url
+                  ? <img src={agent.avatar_url} alt="" />
+                  : <AgentAvatar identity={agent.id} size={27} />}
               </span>
             ))}
-            {involvedAgents.length > 4 && <span className="session-card-agent-overflow">+{involvedAgents.length - 4}</span>}
           </span>
           <span className="session-card-agent-copy">
-            <strong>{involvedAgents.length ? `${involvedAgents.length} ${involvedAgents.length === 1 ? "agent" : "agents"} involved` : "No agents involved yet"}</strong>
-            <small>{involvedAgents.length ? involvedAgents.slice(0, 3).join(" · ") : "Agents appear here when assigned to this conversation"}</small>
+            <strong>{agents.length ? agents.map(agent => agent.display_name).join(" · ") : "Future agents"}</strong>
+            <small>{agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}</small>
           </span>
         </span>
-
-        {progress !== null && (
-          <span className="session-card-progress-wrap">
-            <span className="session-card-progress-label"><span>WORK PROGRESS</span><strong>{progress}%</strong></span>
-            <span className="session-card-progress"><span style={{ width: `${progress}%` }} /></span>
-          </span>
-        )}
 
         <span className="session-card-footer">
           <span className="session-card-stats">
             <span><strong>{session.message_count}</strong> messages</span>
-            <span><strong>{linkedTaskCount}</strong> {linkedTaskCount === 1 ? "task" : "tasks"}</span>
-            <span title={new Date(lastActivity).toLocaleString()}>Updated {timeSince(lastActivity)}</span>
+            {session.unread_count > 0 && <span className="chat-unread-count">{session.unread_count > 99 ? "99+" : session.unread_count} unread</span>}
           </span>
           <span className="session-card-actions">
-            {session.unread_count > 0 && <span className="chat-unread-count" aria-label={`${session.unread_count} unread messages`}>{session.unread_count > 99 ? "99+" : session.unread_count}</span>}
             <button
               type="button"
               aria-label={session.is_liked ? "Unlike conversation" : "Like conversation"}
+              aria-pressed={session.is_liked}
               className="session-card-like"
               onClick={event => { event.stopPropagation(); onLike(); }}
             >{session.is_liked ? "♥" : "♡"}</button>
@@ -111,6 +119,6 @@ export default function SessionCard({
           </span>
         </span>
       </span>
-    </div>
+    </article>
   );
 }
