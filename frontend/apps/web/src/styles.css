@@ -1341,38 +1341,6 @@ body {
   background: color-mix(in srgb, var(--future-color-accent) 6%, var(--future-color-canvas));
   box-shadow: inset 2px 0 color-mix(in srgb, var(--future-color-accent) 72%, transparent);
 }
-.chat-example-list {
-  display: grid;
-  gap: 5px;
-  padding: 18px 8px 8px;
-  background: var(--future-color-canvas);
-}
-.chat-example-eyebrow {
-  margin: 0 0 7px;
-  color: var(--future-color-text-subtle);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: .12em;
-}
-.chat-example-card {
-  display: grid;
-  gap: 5px;
-  width: 100%;
-  padding: 13px 10px;
-  border: 0;
-  border-radius: 0;
-  background: var(--future-color-canvas);
-  color: var(--future-color-text);
-  text-align: left;
-  cursor: pointer;
-}
-.chat-example-card:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--future-color-text) 3%, var(--future-color-canvas));
-}
-.chat-example-card:disabled { opacity: .5; cursor: wait; }
-.chat-example-card strong { font-size: 12px; font-weight: 750; }
-.chat-example-card span { color: var(--future-color-text-muted); font-size: 10px; line-height: 1.5; }
-
 /* Sessions are conversation-first; keep workspace dashboard metadata out of this view. */
 .shell:has(.chat-panel) .qoin-memory-panel,
 .shell:has(.chat-panel) .workspace-columns,
