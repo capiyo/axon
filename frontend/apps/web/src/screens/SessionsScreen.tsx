@@ -311,8 +311,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const conversationMessages = chatMessages.filter(message => !(message.author && isPlannerTranscriptStage(message.author.stage)));
   const plannerDeltas = liveDeltas.filter(item => isPlannerTranscriptStage(item.stage));
   const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
-  const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(true);
-  useEffect(() => { setPlannerPaneExpanded(true); }, [activeChat]);
+  const latestPlannerUpdate = plannerDeltas[plannerDeltas.length - 1] ?? plannerMessages[plannerMessages.length - 1] ?? null;
+  const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(false);
+  useEffect(() => { setPlannerPaneExpanded(false); }, [activeChat]);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -858,7 +859,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                           <span><strong>Planner discussion</strong><small style={{ display: "block", opacity: .68, marginTop: 3 }}>{activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "Planning transcript"} · {plannerMessages.length + plannerDeltas.length} updates</small></span>
                           <span aria-hidden="true">{plannerPaneExpanded ? "⌃" : "⌄"}</span>
                         </button>
-                        <div aria-live="polite" style={{ marginTop: 10, minHeight: plannerPaneExpanded ? undefined : "4.5em", maxHeight: plannerPaneExpanded ? 360 : "4.5em", overflowY: plannerPaneExpanded ? "auto" : "hidden", lineHeight: 1.5, fontSize: 13 }}>
+                        {plannerPaneExpanded ? <div aria-live="polite" style={{ marginTop: 10, maxHeight: 360, overflowY: "auto", lineHeight: 1.5, fontSize: 13 }}>
                           {plannerMessages.map(message => <article key={message.id} style={{ padding: "7px 0", borderTop: "1px solid rgba(127,127,127,.14)" }}>
                             <div style={{ display: "flex", gap: 8, alignItems: "baseline", opacity: .72, fontSize: 11 }}><strong>{message.author?.display_name ?? "Planner"}</strong><span>{(message.author?.stage ?? "planning").replaceAll("_", " ")}</span></div>
                             <p style={{ margin: "3px 0 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message.content}</p>
@@ -871,7 +872,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                             </article>;
                           })}
                           {plannerMessages.length === 0 && plannerDeltas.length === 0 && <p style={{ margin: 0, opacity: .72 }}>The planner is preparing the discussion. Its live reasoning and specialist proposals will appear here.</p>}
-                        </div>
+                        </div> : <div aria-live="polite" style={{ marginTop: 10, minHeight: "4.5em", maxHeight: "4.5em", overflow: "hidden", lineHeight: 1.5, fontSize: 13 }}>
+                          <p style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{latestPlannerUpdate?.content ?? "The planner is preparing the discussion. Its live reasoning and specialist proposals will appear here."}</p>
+                        </div>}
                       </section>}
                       {conversationMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
                       {conversationDeltas.map(item => {
