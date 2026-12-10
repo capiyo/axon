@@ -22,7 +22,7 @@ declare global { interface Window { google?: any } }
 
 import { apiErrorFromResponse, normalizeClientError, reportClientError } from "../../../../packages/contracts/src/errors";
 import type {
-  Agent, Artifact, Health, Task, Workspace, Chat, ChatDetail, ChatMessage,
+  Agent, Health, Workspace, Chat, ChatDetail, ChatMessage,
   Notification, NotificationPage
 } from "../../../../packages/contracts/src";
 
@@ -264,11 +264,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     };
   }, [selected?.id, user.uid, queryClient]);
   const agentsQuery = useQuery({ queryKey: queryKeys.agents(user.uid, selected?.id ?? "none"), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${selected!.id}/agents`), enabled: Boolean(selected?.id) });
-  const artifactsQuery = useQuery({ queryKey: queryKeys.artifacts(user.uid, selected?.id ?? "none"), queryFn: () => api<Artifact[]>(`/api/v1/workspaces/${selected!.id}/artifacts`), enabled: Boolean(selected?.id) });
-  const tasksQuery = useQuery({ queryKey: queryKeys.tasks(user.uid, selected?.id ?? "none"), queryFn: () => api<Task[]>(`/api/v1/workspaces/${selected!.id}/tasks`), enabled: Boolean(selected?.id) });
   const agents = agentsQuery.data ?? [];
-  const artifacts = artifactsQuery.data ?? [];
-  const tasks = tasksQuery.data ?? [];
   const chatsQuery = useQuery({ queryKey: queryKeys.chats(user.uid, selected?.id ?? "none"), queryFn: () => api<Chat[]>(`/api/v1/workspaces/${selected!.id}/chats`), enabled: Boolean(selected?.id) });
   const chats = chatsQuery.data ?? [];
   const allChatsQuery = useQuery<Chat[]>({
@@ -311,7 +307,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     }
   };
   const [profileOpen, setProfileOpen] = useState(false);
-  const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
@@ -411,9 +406,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   async function refreshWorkspace(workspace: Workspace) {
     await Promise.all([
-      queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) }),
-      queryClient.fetchQuery({ queryKey: queryKeys.artifacts(user.uid, workspace.id), queryFn: () => api<Artifact[]>(`/api/v1/workspaces/${workspace.id}/artifacts`) }),
-      queryClient.fetchQuery({ queryKey: queryKeys.tasks(user.uid, workspace.id), queryFn: () => api<Task[]>(`/api/v1/workspaces/${workspace.id}/tasks`) })
+      queryClient.fetchQuery({ queryKey: queryKeys.agents(user.uid, workspace.id), queryFn: () => api<Agent[]>(`/api/v1/workspaces/${workspace.id}/agents`) })
     ]);
     const chatItems = await queryClient.fetchQuery({ queryKey: queryKeys.chats(user.uid, workspace.id), queryFn: () => api<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`) });
     setChats(chatItems);
@@ -703,14 +696,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         )}
 
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
-        {availableAgentsOpen && <div className="agent-directory-overlay" role="dialog" aria-modal="true" aria-label="Available agents">
-          <div className="agent-directory-sheet">
-            <div className="agent-directory-heading"><div><strong>Available agents</strong><small>Qualified agents currently registered in this workspace.</small></div><button type="button" onClick={() => setAvailableAgentsOpen(false)}>Close</button></div>
-            {agents.length ? agents.map(agent => <div className="agent-directory-row" key={agent.id}><AgentAvatar identity={agent.id} size={34} /><span><strong>{agent.display_name}</strong><small>{agent.provider}</small></span><button type="button" disabled title="Adding and assignment are disabled for now">Unavailable</button></div>) : <p className="muted">No workspace agents are registered. The global eligible provider catalogue is not currently exposed to the client.</p>}
-            <p className="agent-directory-note">Adding and manual assignment are disabled for now.</p>
-          </div>
-        </div>}
-        {profileOpen && <ProfileModal user={user} selected={selected} agents={agents} chats={chats} tasks={tasks} artifacts={artifacts} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
+        {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
         {health && health.storage !== "mongodb" && (
           <p className="dev-warning">MongoDB persistence is unavailable. Changes may not be retained; check the API connection before continuing.</p>
         )}
