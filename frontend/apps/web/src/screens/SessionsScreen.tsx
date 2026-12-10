@@ -7,6 +7,7 @@ import { webQueryPersister } from "../../../../packages/cache/src/persistence/we
 import type { FormEvent } from "react";
 import WorkspaceView from "../views/WorkspaceView";
 import SessionPanel from "./ChatsScreen";
+import DiscoverScreen from "./DiscoverScreen";
 import ProfileModal from "../modals/ProfileModal";
 import AgentAvatar from "../views/AgentAvatar";
 import SessionCard from "../views/SessionCard";
@@ -311,6 +312,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [menuOpen, setMenuOpen] = useState(false);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"chats" | "discover">("chats");
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => api<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
   const notificationUnread = notificationsQuery.data?.unread_count ?? 0;
@@ -655,6 +657,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <div className="profile-avatar">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0, 1).toUpperCase()}</div>
           <div className="profile-identity-copy"><strong>{profile.displayName || "Future user"}</strong><small>{profile.email || "Personal account"}</small></div>
         </div>
+        <nav className="desktop-primary-nav" aria-label="Primary navigation">
+          <button type="button" className={activeTab === "chats" ? "active" : ""} onClick={() => setActiveTab("chats")}><span aria-hidden="true">▤</span>Chats</button>
+          <button type="button" className={activeTab === "discover" ? "active" : ""} onClick={() => setActiveTab("discover")}><span aria-hidden="true">⌕</span>Discover</button>
+        </nav>
         <button type="button" className="profile-sidebar-action" onClick={() => setProfileOpen(true)}>Profile & settings</button>
         <button type="button" className="profile-sidebar-action signout" onClick={onSignOut}>Sign out</button>
       </aside>
@@ -664,7 +670,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <div className="topbar-actions"><div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="app-menu-anchor"><button type="button" className="topbar-profile" onClick={() => setMenuOpen(value => !value)} aria-label="Open profile menu" aria-expanded={menuOpen}>{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button>{menuOpen && <div className="app-menu"><button type="button" disabled className="menu-item-disabled" title="Agent management is not available to ordinary users">Add agent</button><button type="button" onClick={() => { setThemeMode(nextThemeMode); setMenuOpen(false); }}>Appearance: {themeModeLabel}</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & settings</button><button type="button" onClick={() => {setMenuOpen(false);onSignOut();}}>Sign out</button></div>}</div></div>
         </header>
 
-        {!selected ? (
+        {activeTab === "discover" ? <DiscoverScreen request={api} userId={user.uid} /> : !selected ? (
           <div className="chat-home-loading" aria-label="Loading conversations" />
         ) : (
           <SessionPanel><section className="panel chat-panel">
@@ -747,6 +753,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </section></SessionPanel>
         )}
 
+        {!mobileConversationOpen ? <nav className="mobile-primary-nav" aria-label="Primary navigation">
+          <button type="button" aria-label="Chats" aria-current={activeTab === "chats" ? "page" : undefined} className={activeTab === "chats" ? "active" : ""} onClick={() => setActiveTab("chats")}><span aria-hidden="true">▤</span></button>
+          <button type="button" aria-label="Discover" aria-current={activeTab === "discover" ? "page" : undefined} className={activeTab === "discover" ? "active" : ""} onClick={() => setActiveTab("discover")}><span aria-hidden="true">⌕</span></button>
+        </nav> : null}
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
         {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
         {health && health.storage !== "mongodb" && (
