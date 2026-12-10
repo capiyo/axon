@@ -563,3 +563,44 @@ pub async fn follow_person(
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not update connection."))?;
     Ok(Json(serde_json::json!({ "following": following })))
 }
+
+
+#[derive(Debug, Deserialize)]
+pub struct UpdatePublicProfileInput {
+    pub headline: Option<String>,
+    pub bio: Option<String>,
+    #[serde(default)]
+    pub skills: Vec<String>,
+    #[serde(default)]
+    pub services: Vec<String>,
+    pub location: Option<String>,
+    pub discoverable: bool,
+}
+
+pub async fn update_public_profile(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Json(input): Json<UpdatePublicProfileInput>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    let clean = |value: Option<String>, max: usize| value.map(|item| item.trim().chars().take(max).collect::<String>()).filter(|item| !item.is_empty());
+    let skills = input.skills.into_iter().map(|v| v.trim().chars().take(60).collect::<String>()).filter(|v| !v.is_empty()).take(30).collect();
+    let services = input.services.into_iter().map(|v| v.trim().chars().take(60).collect::<String>()).filter(|v| !v.is_empty()).take(30).collect();
+    let updated = store.update_public_profile(user.user_id, clean(input.headline, 120), clean(input.bio, 800), skills, services, clean(input.location, 120), input.discoverable)
+        .await.map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not update your public profile."))?;
+    if !updated { return Err(error(StatusCode::NOT_FOUND, "Profile not found.")); }
+    Ok(Json(serde_json::json!({ "updated": true })))
+}
+
+pub async fn match_people(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Query(query): Query<ExploreQuery>,
+) -> ApiResult<Json<Vec<ExplorePerson>>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    let term = query.q.as_deref().unwrap_or("");
+    if term.trim().is_empty() { return Err(error(StatusCode::BAD_REQUEST, "A search query is required.")); }
+    let people = store.match_people(user.user_id, term, query.limit.unwrap_or(10)).await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "Could not match public profiles."))?;
+    Ok(Json(people))
+}
