@@ -987,9 +987,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <View style={styles.sessionMenuWrap}>
                   <Pressable accessibilityRole="button" accessibilityLabel="Conversation menu" accessibilityState={{ expanded: sessionMenuOpen }} onPress={() => setSessionMenuOpen(value => !value)} style={styles.sessionMenuTrigger}><Text style={styles.sessionMenuTriggerText}>•••</Text></Pressable>
                   {sessionMenuOpen ? <View style={styles.sessionMenuPopover}>
-                    <Text style={styles.sessionMenuTitle}>{chatDetail.chat.title}</Text>
-                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? `${chatDetail.chat.involved_agents.length} agents in this conversation` : "Private conversation"}</Text>
-                    <Text style={styles.sessionMenuMeta}>{chatDetail.chat.involved_agents?.length ? "Collaborative session" : "Personal session"}</Text>
                     <Pressable accessibilityRole="button" onPress={() => { setSessionMenuOpen(false); archiveChat(); }} style={styles.sessionMenuAction}><Text style={styles.sessionMenuActionText}>Archive conversation</Text></Pressable>
                   </View> : null}
                 </View>
@@ -1012,71 +1009,17 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
               <View style={styles.chatTranscript}>
                 {(chatSending || activeSupervisorRun) ? (
-                  <View accessibilityRole="progressbar" accessibilityLabel={progressLabel || "Future is working"} style={{ flexDirection: "row", alignItems: "center", gap: 10, alignSelf: "flex-start", maxWidth: "100%", paddingVertical: 11, paddingHorizontal: 13, borderRadius: 14, backgroundColor: futureTheme.color.surfaceRaised }}>
+                  <View accessibilityRole="progressbar" accessibilityLabel="Future is thinking" style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 8 }}>
                     <ActivityIndicator size="small" color={futureTheme.color.primary} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "700" }}>{progressLabel || "Future is working"}</Text>
-                      <Text style={{ color: futureTheme.color.textMuted, fontSize: 11, marginTop: 2 }}>{activeSupervisorRun?.title ?? "Future is processing your message and coordinating the next step."}</Text>
-                    </View>
-                    {(chatDetail.chat.involved_agents ?? []).slice(0, 3).map(identity => <AgentAvatar key={identity} identity={identity} size={26} />)}
-                  </View>
-                ) : null}
-                {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) ? (
-                  <View accessibilityLabel="Planner discussion" style={{ width: "100%", marginBottom: 12, padding: 12, borderRadius: 14, backgroundColor: "transparent", borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: futureTheme.color.border }}>
-                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: plannerPaneExpanded }} onPress={() => setPlannerPaneExpanded(value => !value)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: futureTheme.color.text, fontSize: 13, fontWeight: "800" }}>Planner discussion</Text>
-                        <Text style={{ color: futureTheme.color.textMuted, fontSize: 10, marginTop: 3 }}>{activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "Planning transcript"} · {plannerMessages.length + plannerDeltas.length} updates</Text>
-                      </View>
-                      <Text style={{ color: futureTheme.color.textMuted, fontSize: 18 }}>{plannerPaneExpanded ? "⌃" : "⌄"}</Text>
-                    </Pressable>
-                    {plannerPaneExpanded ? (
-                      <View style={{ marginTop: 9, maxHeight: 300 }}>
-                        <ScrollView nestedScrollEnabled>
-                          {plannerMessages.map(message => (
-                            <View key={message.id} style={{ paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: futureTheme.color.border }}>
-                              <Text style={{ color: futureTheme.color.textMuted, fontSize: 10, fontWeight: "700" }}>{message.author?.display_name ?? "Planner"} · {(message.author?.stage ?? "planning").replaceAll("_", " ")}</Text>
-                              <Text selectable style={{ color: futureTheme.color.text, fontSize: 12, lineHeight: 18, marginTop: 3 }}>{message.content}</Text>
-                            </View>
-                          ))}
-                          {plannerDeltas.map(item => {
-                            const identity = agents.find(agent => agent.id === item.agent_id);
-                            return <View key={item.id} style={{ paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: futureTheme.color.border }}>
-                              <Text style={{ color: futureTheme.color.textMuted, fontSize: 10, fontWeight: "700" }}>{identity?.display_name ?? "Planner"} · {item.stage.replaceAll("_", " ")} · live</Text>
-                              <Text selectable style={{ color: futureTheme.color.text, fontSize: 12, lineHeight: 18, marginTop: 3 }}>{item.content}</Text>
-                            </View>;
-                          })}
-                          {plannerMessages.length === 0 && plannerDeltas.length === 0 ? <Text style={{ color: futureTheme.color.textMuted, fontSize: 12, lineHeight: 18 }}>The planner is preparing the discussion. Live planning and specialist proposals will appear here.</Text> : null}
-                        </ScrollView>
-                      </View>
-                    ) : (
-                      <View style={{ marginTop: 9, minHeight: 54, maxHeight: 54, overflow: "hidden" }}>
-                        <Text numberOfLines={3} style={{ color: futureTheme.color.textMuted, fontSize: 12, lineHeight: 18 }}>
-                          {plannerDeltas[plannerDeltas.length - 1]?.content ?? plannerMessages[plannerMessages.length - 1]?.content ?? "The planner is preparing the discussion. Live planning and specialist proposals will appear here."}
-                        </Text>
-                      </View>
-                    )}
+                    <Text style={{ color: futureTheme.color.textMuted, fontSize: 12 }}>Future is thinking…</Text>
                   </View>
                 ) : null}
                 {conversationMessages.map(message => {
-                  const respondingAgent = message.role === "assistant" && message.answered_by
-                    ? agents.find(agent => agent.id === message.answered_by)
-                    : undefined;
-                  const assistantMessage = message.role !== "user";
-                  const author = message.author ?? null;
-                  const supervisor = /supervisor|planner|orchestrator/i.test(author?.role ?? "");
-                  const rightAligned = message.role === "user" || supervisor;
-                  const agentLabel = author?.display_name ?? respondingAgent?.display_name ?? "Future";
-                  const avatarUri = author?.avatar_url ?? respondingAgent?.avatar_url ?? null;
-                  const avatarIdentity = author?.agent_id ?? respondingAgent?.id ?? message.answered_by ?? agentLabel;
-                  const avatarSource = avatarUri ? { uri: avatarUri } : null;
+                  const rightAligned = message.role === "user";
                   return (
                     <View key={message.id} style={[styles.chatMessageRow, rightAligned && styles.chatUserRow]}>
-                      {!rightAligned ? (avatarSource
-                        ? <Image source={avatarSource} style={styles.agentMessageAvatar} resizeMode="cover" />
-                        : <AgentAvatar identity={avatarIdentity} size={34} />) : null}
                       <View style={[styles.messageBubbleMobile, rightAligned && styles.userMessageBubble, !rightAligned && styles.agentMessageBubble, false]}>
-                        <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : author ? `${agentLabel} · ${author.role}` : agentLabel}</Text>
+                        <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : "Future"}</Text>
                         <Text selectable style={[styles.messageTextMobile]} numberOfLines={expandedMessages[message.id] ? undefined : 5}>{message.content}</Text>
                         <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 14 }}>
                           {message.content.split("\n").length > 5 || message.content.length > 420 ? <Pressable onPress={() => setExpandedMessages(current => ({ ...current, [message.id]: !current[message.id] }))}><Text style={{ color: futureTheme.color.link, fontSize: 10, fontWeight: "700" }}>{expandedMessages[message.id] ? "Show less" : "Expand"}</Text></Pressable> : null}
@@ -1086,24 +1029,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
-                {conversationDeltas.map(item => {
-                  const identity = agents.find(agent => agent.id === item.agent_id);
-                  const right = /planner|checker|arbiter|supervisor/.test(item.stage);
-                  return (
-                    <View key={item.id} style={[styles.chatMessageRow, right && styles.chatUserRow]}>
-                      {!right ? (identity?.avatar_url
-                        ? <Image source={{ uri: identity.avatar_url }} style={styles.agentMessageAvatar} resizeMode="cover" />
-                        : <AgentAvatar identity={item.agent_id} size={30} />) : null}
-                      <View style={[styles.messageBubbleMobile, right ? styles.userMessageBubble : styles.agentMessageBubble]}>
-                        <Text style={styles.messageSenderMobile}>{identity?.display_name ?? "Agent"} · {item.stage.replaceAll("_", " ")} · Live</Text>
-                        <Text selectable style={[styles.messageTextMobile]}>{item.content}</Text>
-                      </View>
-                      {right ? (identity?.avatar_url
-                        ? <Image source={{ uri: identity.avatar_url }} style={styles.agentMessageAvatar} resizeMode="cover" />
-                        : <AgentAvatar identity={item.agent_id} size={30} />) : null}
+                {conversationDeltas.map(item => (
+                  <View key={item.id} style={styles.chatMessageRow}>
+                    <View style={[styles.messageBubbleMobile, styles.agentMessageBubble]}>
+                      <Text style={styles.messageSenderMobile}>Future</Text>
+                      <Text selectable style={styles.messageTextMobile}>{item.content}</Text>
                     </View>
-                  );
-                })}
+                  </View>
+                ))}
                 {conversationMessages.length === 0 && conversationDeltas.length === 0 && plannerMessages.length === 0 && plannerDeltas.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
             </>
