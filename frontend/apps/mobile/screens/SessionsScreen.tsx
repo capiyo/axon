@@ -1020,7 +1020,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="Session workspace menu">
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Chats</Text></Pressable>
           <Pressable disabled style={[styles.mobileMenuItem, styles.disabled]} accessibilityState={{ disabled: true }}><Text style={styles.mobileMenuItemText}>Add agent</Text></Pressable>
-          <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
+          <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: futureTheme.color.errorText }]}>Sign out</Text></Pressable>
         </View> : null}
 
