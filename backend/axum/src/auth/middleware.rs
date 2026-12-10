@@ -18,6 +18,15 @@ pub struct AuthenticatedUser {
     pub is_platform_admin: bool,
 }
 
+
+fn is_realtime_websocket_request(method: &axum::http::Method, path: &str) -> bool {
+    let segments = path.split('/').collect::<Vec<_>>();
+    method == axum::http::Method::GET
+        && segments.len() == 6
+        && segments.get(3) == Some(&"workspaces")
+        && segments.get(5) == Some(&"realtime")
+}
+
 #[derive(Debug, Clone)]
 pub struct AuthenticatedAgent {
     pub credential_id: Uuid,
@@ -48,7 +57,7 @@ pub async fn authenticate(
     // WebSocket handshakes cannot attach arbitrary Authorization headers in browsers.
     // Accept only a short-lived, single-use ticket minted by the authenticated HTTP endpoint.
     let path_segments = request.uri().path().split('/').collect::<Vec<_>>();
-    if request.method() == axum::http::Method::GET && path_segments.get(3) == Some(&"workspaces") && path_segments.get(5) == Some(&"realtime") {
+    if is_realtime_websocket_request(request.method(), request.uri().path()) {
         let workspace_id = path_segments.get(4).and_then(|value| Uuid::parse_str(value).ok());
         let ticket = request.uri().query().and_then(|query| query.split('&')
             .find_map(|part| part.strip_prefix("ticket=")));
@@ -316,4 +325,26 @@ fn response_with_details(
         axum::http::HeaderValue::from_static("application/json"),
     );
     response
+}
+
+#[cfg(test)]
+mod realtime_route_tests {
+    use super::*;
+
+    #[test]
+    fn realtime_websocket_ticket_match_does_not_capture_event_history() {
+        let method = axum::http::Method::GET;
+        assert!(is_realtime_websocket_request(
+            &method,
+            "/api/v1/workspaces/00000000-0000-0000-0000-000000000001/realtime"
+        ));
+        assert!(!is_realtime_websocket_request(
+            &method,
+            "/api/v1/workspaces/00000000-0000-0000-0000-000000000001/realtime/events"
+        ));
+        assert!(!is_realtime_websocket_request(
+            &axum::http::Method::POST,
+            "/api/v1/workspaces/00000000-0000-0000-0000-000000000001/realtime"
+        ));
+    }
 }
