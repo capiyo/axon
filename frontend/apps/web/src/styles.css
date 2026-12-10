@@ -1522,3 +1522,5 @@ body {
 }
 
 .profile-sidebar-action:disabled { opacity: .42; cursor: not-allowed; }
+
+.shell:has(.chat-panel) .chat-main { position: relative; }
