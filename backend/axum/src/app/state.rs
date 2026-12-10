@@ -306,7 +306,7 @@ impl AppState {
                     let should_replace = restored_supervisor_runs
                         .get(&item.id)
                         .is_none_or(|current: &SupervisorRun| {
-                            (item.version, item.updated_at) > (current.version, current.updated_at)
+                            (item.version, &item.updated_at) > (current.version, &current.updated_at)
                         });
                     if should_replace {
                         restored_supervisor_runs.insert(item.id, item);
