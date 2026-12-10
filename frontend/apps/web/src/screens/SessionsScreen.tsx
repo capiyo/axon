@@ -13,6 +13,13 @@ import AgentAvatar from "../views/AgentAvatar";
 import SessionCard from "../views/SessionCard";
 import ChatMessageBubble from "../views/ChatMessageBubble";
 import { useFutureTheme } from "../theme-provider";
+type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
+function extractProfessionalNeed(prompt: string): string | null {
+  const normalized = prompt.toLowerCase();
+  const services = ["plumber", "doctor", "dentist", "tutor", "electrician", "mechanic", "lawyer", "designer", "developer", "carpenter", "cleaner", "photographer", "accountant", "barber", "tailor", "nurse", "therapist", "painter", "roofer", "welder"];
+  if (!/\b(?:need|looking for|find me|recommend|know|want|hire)\b/.test(normalized)) return null;
+  return services.find(service => new RegExp(`\\b${service}\\b`).test(normalized)) ?? null;
+}
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 type LiveAgentDelta = { id: string; chat_id: string; run_id: string; agent_id: string; model_id: string; stage: string; node_id?: string | null; content: string; updated_at: string };
 import { auth } from "../firebase";
@@ -313,6 +320,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"chats" | "discover">("chats");
+  const [serviceMatches, setServiceMatches] = useState<{ query: string; people: DiscoverServiceMatch[] } | null>(null);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => api<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
   const notificationUnread = notificationsQuery.data?.unread_count ?? 0;
@@ -598,6 +606,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   async function sendChatMessage(event: FormEvent<HTMLFormElement>) {
     if (!selected || !activeChat || !messageDraft.trim()) return;
     const prompt = messageDraft.trim();
+    const serviceNeed = extractProfessionalNeed(prompt);
+    setServiceMatches(null);
     const optimistic: ChatMessage = {
       id: `optimistic-${Date.now()}`, chat_id: activeChat, role: "user", content: prompt,
       created_at: new Date().toISOString(), answered_by: null, index_status: "pending",
@@ -619,6 +629,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         }
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).map(message => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
+        if (serviceNeed) {
+          const people = await api<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
+          setServiceMatches({ query: serviceNeed, people });
+        }
         // Refresh the durable Session state after intake; the WebSocket keeps
         // subsequent stage and agent updates flowing while execution continues.
         const [detail, chatItems] = await Promise.all([
@@ -728,6 +742,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   {!chatDetail ? null : <>
                     <div className="chat-messages" role="log" aria-live="polite">
                       {conversationMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
+                      {serviceMatches ? <section className="discover-match-results" aria-live="polite">
+                        <h3>People matching “{serviceMatches.query}”</h3>
+                        {serviceMatches.people.length ? serviceMatches.people.map(person => <article key={person.id}>
+                          {person.avatar_url ? <img src={person.avatar_url} alt="" /> : <span className="discover-avatar-fallback">{person.display_name.slice(0,1).toUpperCase()}</span>}
+                          <div><strong>{person.display_name}</strong><small>{person.headline || [...person.services, ...person.skills].slice(0,3).join(" · ") || "Future member"}{person.location ? ` · ${person.location}` : ""}</small></div>
+                          <button type="button" onClick={() => void api(`/api/v1/explore/people/${person.id}/follow`, { method: "POST" }).then(() => setServiceMatches(current => current ? { ...current, people: current.people.map(item => item.id === person.id ? { ...item, is_following: !item.is_following } : item) } : current))}>{person.is_following ? "Following" : "Connect"}</button>
+                        </article>) : <p>No public {serviceMatches.query} profiles found yet. Try Discover or check back as more professionals join.</p>}
+                        <button type="button" className="discover-match-open" onClick={() => setActiveTab("discover")}>Open Discover</button>
+                      </section> : null}
                       {liveAgentPanes.map(pane => {
                         const identity = agents.find(agent => agent.id === pane.agent_id);
                         return <section key={`${pane.agent_id}:${pane.model_id}`} className="future-agent-pane" aria-label={`${identity?.display_name ?? "Agent"} live activity`}>
