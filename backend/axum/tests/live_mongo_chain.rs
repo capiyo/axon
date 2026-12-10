@@ -431,6 +431,14 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
     .await?;
 
     let total_chats = 3 + 10 + 1 + 1;
+    // Backfill indexes chat messages and durable supervisor-memory outbox
+    // records. Count both rather than assuming the outbox is empty.
+    let supervisor_item_count = chat_store
+        .list_supervisor_memory_index_items_page(0, 500)
+        .await
+        .map_err(|error| format!("count supervisor memory backfill items: {error}"))?
+        .len();
+    let expected_indexed_items = total_chats + supervisor_item_count;
     let mut neural_indexed = 0usize;
     for _ in 0..8 {
         let pass_indexed = run_vector_backfill_pass(
@@ -441,13 +449,13 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         )
         .await;
         neural_indexed += pass_indexed;
-        if pass_indexed == 0 || neural_indexed >= total_chats {
+        if pass_indexed == 0 || neural_indexed >= expected_indexed_items {
             break;
         }
     }
     ensure!(
-        neural_indexed == total_chats,
-        "neural backfill indexed {neural_indexed} messages after bounded retries, expected {total_chats}"
+        neural_indexed == expected_indexed_items,
+        "neural backfill indexed {neural_indexed} items after bounded retries, expected {expected_indexed_items}"
     );
     let mut lexical_indexed = 0usize;
     for _ in 0..8 {
@@ -459,13 +467,13 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         )
         .await;
         lexical_indexed += pass_indexed;
-        if pass_indexed == 0 || lexical_indexed >= total_chats {
+        if pass_indexed == 0 || lexical_indexed >= expected_indexed_items {
             break;
         }
     }
     ensure!(
-        lexical_indexed == total_chats,
-        "lexical backfill indexed {lexical_indexed} messages after bounded retries, expected {total_chats}"
+        lexical_indexed == expected_indexed_items,
+        "lexical backfill indexed {lexical_indexed} items after bounded retries, expected {expected_indexed_items}"
     );
 
     let source_detail = chat_store

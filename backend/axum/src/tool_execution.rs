@@ -274,6 +274,18 @@ mod tests {
     }
 
     #[test]
+    fn private_tool_schemas_are_closed_and_require_expected_fields() {
+        let diary = tool_input_schema("diary_create");
+        assert_eq!(diary["additionalProperties"], false);
+        assert_eq!(diary["required"][0], "title");
+        assert_eq!(diary["required"][1], "content");
+        let whatsapp = tool_input_schema("whatsapp_draft");
+        assert_eq!(whatsapp["additionalProperties"], false);
+        assert_eq!(whatsapp["required"][0], "recipient");
+        assert_eq!(whatsapp["required"][1], "message");
+    }
+
+    #[test]
     fn tool_risk_classification_keeps_external_search_read_only() {
         assert_eq!(ToolRisk::ReadOnlyExternal, ToolRisk::ReadOnlyExternal);
         assert!(!registered_tools().iter().any(|tool| {
