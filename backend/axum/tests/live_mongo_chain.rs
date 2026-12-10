@@ -433,20 +433,19 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
     // Backfill indexes every persisted chat message and durable supervisor-memory
     // outbox record. Count the actual stored records instead of duplicating fixture
     // arithmetic that can drift when chat creation gains additional messages.
-    let total_chat_messages = chat_store
+    let chats = chat_store
         .list_chats_for_embedding_backfill_page(0, 500)
         .await
-        .map_err(|error| format!("count chats for vector backfill: {error}"))?
-        .into_iter()
-        .map(|chat| async {
-            chat_store.get_chat_for_user(chat.workspace_id, chat.id, chat.owner_id).await
-                .map(|detail| detail.map(|value| value.messages.len()).unwrap_or_default())
-        })
-        .collect::<Vec<_>>();
+        .map_err(|error| format!("count chats for vector backfill: {error}"))?;
     let mut expected_chat_messages = 0usize;
-    for future in total_chat_messages {
-        expected_chat_messages += future.await
-            .map_err(|error| format!("count messages for vector backfill: {error}"))?;
+    for chat in chats {
+        if let Some(detail) = chat_store
+            .get_chat_for_user(chat.workspace_id, chat.id, chat.owner_id)
+            .await
+            .map_err(|error| format!("count messages for vector backfill: {error}"))?
+        {
+            expected_chat_messages += detail.messages.len();
+        }
     }
     let supervisor_item_count = chat_store
         .list_supervisor_memory_index_items_page(0, 500)
