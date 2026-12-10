@@ -1739,3 +1739,20 @@ body {
 .future-agent-pane-detail > strong { color: var(--future-color-text); font-size: 10px; font-weight: 600; overflow-wrap: anywhere; }
 .future-agent-pane-body > p { margin: 0; color: var(--future-color-text); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 @keyframes future-agent-pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+
+
+/* Keep conversation cards the same color when selected or hovered. */
+.chat-list-item:hover,
+.chat-list-item.active,
+.session-card.chat-list-item:hover,
+.session-card.chat-list-item.active {
+  background: var(--future-color-surface-raised) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.shell:has(.chat-panel) .chat-list-row:hover,
+.shell:has(.chat-panel) .chat-list-row.active {
+  background: var(--future-color-canvas) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
