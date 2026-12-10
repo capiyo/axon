@@ -1534,6 +1534,7 @@ body {
   display: flex;
   height: calc(100dvh - 140px);
   min-height: 540px;
+  margin: 0;
   flex-direction: column;
   overflow: hidden;
 }
