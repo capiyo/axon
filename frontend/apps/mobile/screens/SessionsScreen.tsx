@@ -345,7 +345,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     const workspaceId = selected?.id;
     const workspaceChats = chatsQuery.data;
     if (!workspaceId || !workspaceChats) return;
-    queryClient.setQueryData<Chat[]>(["all-workspace-chats", user.uid], current => {
+    queryClient.setQueryData<Chat[]>(["all-workspace-chats", user.uid], (current: Chat[] | undefined) => {
       const items = current ?? [];
       return [...items.filter(chat => chat.workspace_id !== workspaceId), ...workspaceChats]
         .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime());
@@ -357,7 +357,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       typeof updater === "function" ? updater(current ?? []) : updater;
     queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, workspaceId ?? "none"), update);
     if (workspaceId) {
-      queryClient.setQueryData<Chat[]>(["all-workspace-chats", user.uid], current => {
+      queryClient.setQueryData<Chat[]>(["all-workspace-chats", user.uid], (current: Chat[] | undefined) => {
         const items = current ?? [];
         const workspaceItems = items.filter(chat => chat.workspace_id === workspaceId);
         const nextWorkspaceItems = update(workspaceItems);
