@@ -152,7 +152,7 @@ function ActionButton({ label, onPress, disabled = false, secondary = false }: {
 }
 
 function isPlannerTranscriptStage(stage?: string | null): boolean {
-  return /^(planner|discussion(?:_round_[0-9]+)?|arbiter|checker|supervisor(?:_debate)?|checklist(?:_writer)?)(?:_|$)/i.test(stage ?? "");
+  return /^(planner|planning|discussion|arbiter|checker|verification|verdict|supervisor|final_review|checklist)(?:_|$)/i.test(stage ?? "");
 }
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
