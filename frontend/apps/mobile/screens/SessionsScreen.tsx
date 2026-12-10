@@ -1114,7 +1114,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   brandRow: { flexDirection: "row", alignItems: "center", marginBottom: 42 },
   logo: { width: 38, height: 38, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   logoText: { color: futureTheme.color.accentText, fontSize: 21, fontWeight: "800" },
-  brand: { marginLeft: 11, color: futureTheme.color.text, fontSize: 12, fontWeight: "800", letterSpacing: 2 },
+  brand: { marginLeft: 11, color: futureTheme.color.accent, fontSize: 12, fontWeight: "800", letterSpacing: 0 },
   version: { marginLeft: "auto", backgroundColor: futureTheme.color.surfaceRaised, borderRadius: 20, paddingHorizontal: 10, paddingVertical: 5 },
   versionText: { color: futureTheme.color.accent, fontSize: 10, fontWeight: "700" },
   eyebrow: { color: futureTheme.color.accent, fontSize: 10, letterSpacing: 1.5, fontWeight: "700" },
@@ -1162,7 +1162,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileMenuItemText: { color: futureTheme.color.text, fontSize: 12, fontWeight: "700" },
    mobileBrandMarkText: { color: futureTheme.color.text, fontSize: 18, fontWeight: "900" },
   mobileHeaderCopy: { flex: 1, gap: 2 },
-  mobileBrand: { color: futureTheme.color.text, fontSize: 11, fontWeight: "900", letterSpacing: 2 },
+  mobileBrand: { color: futureTheme.color.accent, fontSize: 11, fontWeight: "800", letterSpacing: 0 },
    mobileProfileButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: "transparent", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   mobileNotificationButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
   mobileNotificationIcon: { color: futureTheme.color.link, fontSize: 17 },
@@ -1175,8 +1175,8 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   profileIdentityMobile: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 18 },
   profileMetricsMobile: { gap: 8, paddingVertical: 14, marginBottom: 14, borderTopWidth: 1, borderTopColor: futureTheme.color.border, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
   profileAvatarMobile: { width: 48, height: 48, borderRadius: 24 },
-  profileAvatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
-  profileAvatarFallbackText: { color: futureTheme.color.primaryText, fontSize: 18, fontWeight: "800" },
+  profileAvatarFallback: { width: 48, height: 48, borderRadius: 24, backgroundColor: futureTheme.color.selected, alignItems: "center", justifyContent: "center" },
+  profileAvatarFallbackText: { color: futureTheme.color.accent, fontSize: 18, fontWeight: "800" },
   mobileStatsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 20 },
   mobileStat: { width: "31%", minHeight: 65, borderRadius: 12, padding: 10, backgroundColor: futureTheme.color.surfaceRaised, justifyContent: "center", gap: 3 },
   mobileStatValue: { color: futureTheme.color.text, fontSize: 19, fontWeight: "800" },
@@ -1403,6 +1403,6 @@ function AuthGate() {
   if (!auth) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Firebase configuration required</Text><Text style={styles.description}>Set the EXPO_PUBLIC_FIREBASE_* environment variables and restart Future.</Text></View></SafeAreaView>;
   if (user) return <WorkspaceApp user={user} onSignOut={signOutGoogle} onProfileUpdated={updates => setUser(current => current ? { ...current, ...updates } : current)}/>;
   if (!googleAuthConfigured) return <SafeAreaView style={styles.safe}><View style={styles.authPage}><Text style={styles.authTitle}>Google Sign-In needs setup</Text><Text style={styles.description}>Add the Google OAuth client ID for this platform to the mobile app environment, then restart Future.</Text></View></SafeAreaView>;
-  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.authPage} keyboardShouldPersistTaps="handled"><View style={styles.authBrand}><Image source={require("../assets/funspot-app-icon.png")} style={styles.logo} resizeMode="contain" /><Text style={styles.brand}>FUTURE</Text></View><Text style={styles.authEyebrow}>YOUR WORK, IN ONE PLACE</Text><Text style={styles.authTitle}>Welcome to Future</Text><Text style={styles.description}>Continue securely with your Google account. Firebase manages your sign-in session.</Text><ActionButton label={working ? "Connecting to Google…" : "Continue with Google"} onPress={()=>{setAuthError("");setWorking(true);void promptAsync().finally(()=>setWorking(false));}} disabled={working || !request}/>{authError ? <Text style={styles.errorText}>{authError}</Text> : null}<Text style={styles.authFootnote}>By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</Text></ScrollView></SafeAreaView>;
+  return <SafeAreaView style={styles.safe}><ScrollView contentContainerStyle={styles.authPage} keyboardShouldPersistTaps="handled"><View style={styles.authBrand}><Image source={require("../assets/funspot-app-icon.png")} style={styles.logo} resizeMode="contain" /><Text style={styles.brand}>Future</Text></View><Text style={styles.authEyebrow}>YOUR WORK, IN ONE PLACE</Text><Text style={styles.authTitle}>Welcome to Future</Text><Text style={styles.description}>Continue securely with your Google account. Firebase manages your sign-in session.</Text><ActionButton label={working ? "Connecting to Google…" : "Continue with Google"} onPress={()=>{setAuthError("");setWorking(true);void promptAsync().finally(()=>setWorking(false));}} disabled={working || !request}/>{authError ? <Text style={styles.errorText}>{authError}</Text> : null}<Text style={styles.authFootnote}>By continuing, you agree to the Terms &amp; Conditions and Privacy Policy.</Text></ScrollView></SafeAreaView>;
 }
 export default function App() { return <AuthGate />; }
