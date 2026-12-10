@@ -821,4 +821,24 @@ impl ExploreStore {
         Ok(people)
     }
 
+
+    pub async fn get_own_public_profile(&self, user_id: Uuid) -> Result<Option<ExplorePerson>, MongoEntityError> {
+        let users = self.repository.backend().collection::<Document>("users");
+        let Some(row) = users.find_one(doc! { "id": user_id.to_string() }, None).await? else { return Ok(None); };
+        let follower_count = self.repository.backend().collection::<Document>("explore_people_follows")
+            .count_documents(doc! { "target_id": user_id.to_string() }, None).await? as i64;
+        Ok(Some(ExplorePerson {
+            id: user_id,
+            display_name: row.get_str("display_name").unwrap_or("Future member").to_owned(),
+            headline: row.get_str("headline").ok().map(str::to_owned),
+            bio: row.get_str("bio").ok().map(str::to_owned),
+            avatar_url: row.get_str("avatar_url").ok().map(str::to_owned),
+            skills: row.get_array("skills").ok().map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            services: row.get_array("services").ok().map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            location: row.get_str("location").ok().map(str::to_owned),
+            follower_count,
+            is_following: false,
+        }))
+    }
+
 }
