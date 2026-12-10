@@ -814,23 +814,21 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <div className="chat-main">
                   <div className="mobile-chat-header">
                     <button type="button" className="mobile-chat-back" aria-label="Back to chats" onClick={() => { setMobileConversationOpen(false); setSessionMenuOpen(false); }}>‹</button>
-                    <strong>{chatDetail?.chat.title ?? chats.find(chat => chat.id === activeChat)?.title ?? "Conversation"}</strong>
+                    <strong>{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? "Conversation"}</strong>
                   </div>
+                  {activeChat ? <div className="chat-session-menu">
+                    <h2 className="chat-session-title">{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? "Conversation"}</h2>
+                    {chatDetail && <button type="button" className="chat-session-menu-trigger" aria-label="Conversation menu" aria-haspopup="menu" aria-expanded={sessionMenuOpen} onClick={() => setSessionMenuOpen(value => !value)}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+                    </button>}
+                    {chatDetail && sessionMenuOpen && <div className="chat-session-menu-popover" role="menu">
+                      <div className="chat-session-menu-details"><strong>{chatDetail.chat.title}</strong></div>
+                      <button type="button" role="menuitem" disabled={busy} onClick={() => { setSessionMenuOpen(false); void archiveChat(); }}>Archive conversation</button>
+                    </div>}
+                  </div> : null}
                   {!chatDetail ? (
                     <div className="chat-welcome" aria-hidden="true" />
                   ) : <>
-                    <div className="chat-session-menu">
-                      <h2 className="chat-session-title">{chatDetail.chat.title}</h2>
-                      <button type="button" className="chat-session-menu-trigger" aria-label="Conversation menu" aria-haspopup="menu" aria-expanded={sessionMenuOpen} onClick={() => setSessionMenuOpen(value => !value)}>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
-                      </button>
-                      {sessionMenuOpen && <div className="chat-session-menu-popover" role="menu">
-                        <div className="chat-session-menu-details">
-                          <strong>{chatDetail.chat.title}</strong>
-                        </div>
-                        <button type="button" role="menuitem" disabled={busy} onClick={() => { setSessionMenuOpen(false); void archiveChat(); }}>Archive conversation</button>
-                      </div>}
-                    </div>
                     <div className="chat-messages" role="log" aria-live="polite">
                       {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) && <section className="planner-discussion-pane" aria-label="Planner discussion" style={{ margin: "0 0 14px", padding: "12px 14px", borderRadius: 14, background: "transparent", borderTop: "1px solid rgba(127,127,127,.18)", borderBottom: "1px solid rgba(127,127,127,.18)", minWidth: 0 }}>
                         <button type="button" aria-expanded={plannerPaneExpanded} onClick={() => setPlannerPaneExpanded(value => !value)} style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 0, border: 0, background: "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}>
