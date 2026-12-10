@@ -49,6 +49,9 @@ pub struct ExplorePerson {
     pub headline: Option<String>,
     pub bio: Option<String>,
     pub avatar_url: Option<String>,
+    pub skills: Vec<String>,
+    pub services: Vec<String>,
+    pub location: Option<String>,
     pub follower_count: i64,
     pub is_following: bool,
 }
@@ -726,6 +729,9 @@ impl ExploreStore {
                 headline: row.get_str("headline").ok().map(str::to_owned),
                 bio: row.get_str("bio").ok().map(str::to_owned),
                 avatar_url: row.get_str("avatar_url").ok().map(str::to_owned),
+                skills: row.get_array("skills").ok().map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+                services: row.get_array("services").ok().map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+                location: row.get_str("location").ok().map(str::to_owned),
                 follower_count: self.repository.backend().collection::<Document>("explore_people_follows")
                     .count_documents(doc! { "target_id": id.to_string() }, None).await? as i64,
                 is_following: self.relation_exists("explore_people_follows", id, viewer_id).await?,
@@ -758,4 +764,61 @@ impl ExploreStore {
     pub async fn toggle_person_follow(&self, person_id: Uuid, viewer_id: Uuid) -> Result<bool, MongoEntityError> {
         self.toggle_relation("explore_people_follows", person_id, viewer_id).await
     }
+
+    pub async fn update_public_profile(&self, user_id: Uuid, headline: Option<String>, bio: Option<String>, skills: Vec<String>, services: Vec<String>, location: Option<String>, discoverable: bool) -> Result<bool, MongoEntityError> {
+        let users = self.repository.backend().collection::<Document>("users");
+        let result = users.update_one(
+            doc! { "id": user_id.to_string() },
+            doc! { "$set": {
+                "headline": headline,
+                "bio": bio,
+                "skills": skills,
+                "services": services,
+                "location": location,
+                "discoverable": discoverable,
+                "profile_visibility_updated_at": Utc::now().to_rfc3339()
+            }},
+            None,
+        ).await?;
+        Ok(result.matched_count == 1)
+    }
+
+    pub async fn match_people(&self, viewer_id: Uuid, query: &str, limit: i64) -> Result<Vec<ExplorePerson>, MongoEntityError> {
+        let needle = query.trim();
+        if needle.is_empty() { return self.list_people(viewer_id, limit, 0).await; }
+        let escaped = regex::escape(needle);
+        let pattern = format!("(?i){escaped}");
+        let users = self.repository.backend().collection::<Document>("users");
+        let options = FindOptions::builder().limit(Some(limit.clamp(1, 20))).build();
+        let mut cursor = users.find(doc! {
+            "discoverable": true,
+            "id": { "$ne": viewer_id.to_string() },
+            "$or": [
+                { "display_name": { "$regex": &pattern } },
+                { "headline": { "$regex": &pattern } },
+                { "bio": { "$regex": &pattern } },
+                { "skills": { "$regex": &pattern } },
+                { "services": { "$regex": &pattern } },
+                { "location": { "$regex": &pattern } }
+            ]
+        }, options).await?;
+        let mut people = Vec::new();
+        while let Some(row) = cursor.try_next().await? {
+            let Some(id) = row.get_str("id").ok().and_then(|value| Uuid::parse_str(value).ok()) else { continue };
+            people.push(ExplorePerson {
+                id,
+                display_name: row.get_str("display_name").unwrap_or("Future member").to_owned(),
+                headline: row.get_str("headline").ok().map(str::to_owned),
+                bio: row.get_str("bio").ok().map(str::to_owned),
+                avatar_url: row.get_str("avatar_url").ok().map(str::to_owned),
+                skills: row.get_array("skills").ok().map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+                services: row.get_array("services").ok().map(|values| values.iter().filter_map(|value| value.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+                location: row.get_str("location").ok().map(str::to_owned),
+                follower_count: self.repository.backend().collection::<Document>("explore_people_follows").count_documents(doc! { "target_id": id.to_string() }, None).await? as i64,
+                is_following: self.relation_exists("explore_people_follows", id, viewer_id).await?,
+            });
+        }
+        Ok(people)
+    }
+
 }
