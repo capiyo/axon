@@ -1257,6 +1257,22 @@ body {
   box-shadow: none !important;
 }
 .topbar-profile { color: var(--future-color-text-muted); }
+.topbar-actions .app-menu-anchor > .topbar-action {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  place-items: center;
+  color: var(--future-color-link);
+}
+.topbar-actions .app-menu-anchor > .topbar-action svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
 .chat-compose button.is-progress {
   display: inline-flex;
   width: auto;
