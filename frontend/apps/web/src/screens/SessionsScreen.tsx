@@ -420,7 +420,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     setChats(chatItems);
     setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : "");
     if (activeChat && !chatItems.some(chat => chat.id === activeChat)) setChatDetail(null);
-    setHandoverAgentId(current => agentItems.some(agent => agent.id === current) ? current : agentItems[0]?.id ?? "");
   }
 
 
@@ -489,10 +488,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   useEffect(() => {
     if (selected) {
-      setHandover(null);
-      setProgressiveContext(null);
-      setSessionContext(null);
-      setQoinNotice("");
       void refreshWorkspace(selected).catch(cause => setError(cause instanceof Error ? cause.message : "Could not load workspace."));
     }
   }, [selected?.id]);
