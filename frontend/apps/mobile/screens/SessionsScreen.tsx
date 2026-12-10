@@ -8,6 +8,7 @@ import { clearPrivateCache } from "../../../packages/cache/src/queryClient";
 import { nativeQueryPersister } from "../../../packages/cache/src/persistence/nativePersister";
 import WorkspaceView from "../views/WorkspaceView";
 import SessionPanel from "./ChatsScreen";
+import DiscoverScreen from "./DiscoverScreen";
 import NotificationsModal from "../modals/NotificationsModal";
 import ProfileModal from "../modals/ProfileModal";
 import AgentAvatar from "../views/AgentAvatar";
@@ -366,6 +367,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<"chats" | "discover">("chats");
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => request<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
@@ -948,7 +950,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         {!mobileChatOpen ? <View style={styles.mobileHeader}>
           <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>Future</Text></View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
-          <Pressable onPress={() => setNewChatOpen(value => !value)} style={styles.mobileNewChatButton} accessibilityRole="button" accessibilityLabel="New chat"><Text style={styles.mobileNewChatIcon}>＋</Text></Pressable>
+          {mobileTab === "chats" ? <Pressable onPress={() => setNewChatOpen(value => !value)} style={styles.mobileNewChatButton} accessibilityRole="button" accessibilityLabel="New chat"><Text style={styles.mobileNewChatIcon}>＋</Text></Pressable> : null}
           <Pressable onPress={() => setMenuOpen(value => !value)} style={styles.mobileProfileButton} accessibilityRole="button" accessibilityState={{ expanded: menuOpen }} accessibilityLabel="Open profile menu">
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
@@ -966,7 +968,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               </View> : null}
 
         <ScrollView contentContainerStyle={[styles.mobileContent, mobileChatOpen && chatDetail ? styles.chatScreenContent : null]} keyboardShouldPersistTaps="handled">
-          {!selected ? (
+          {mobileTab === "discover" ? <DiscoverScreen request={request} userId={user.uid} /> : !selected ? (
             <View style={styles.loadingHome}><ActivityIndicator color={futureTheme.color.accent} /></View>
           ) : (
             <>
@@ -1059,6 +1061,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </>
           )}
         </ScrollView>
+
+        {!mobileChatOpen && !profileOpen ? <View style={styles.bottomNavigation} accessibilityLabel="Primary navigation">
+          <Pressable accessibilityRole="button" accessibilityLabel="Chats" accessibilityState={{ selected: mobileTab === "chats" }} onPress={() => { setMobileTab("chats"); setNewChatOpen(false); }} style={[styles.bottomNavigationItem, mobileTab === "chats" && styles.bottomNavigationItemActive]}><Text style={[styles.bottomNavigationIcon, mobileTab === "chats" && styles.bottomNavigationIconActive]}>▤</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Discover" accessibilityState={{ selected: mobileTab === "discover" }} onPress={() => { setMobileTab("discover"); setNewChatOpen(false); }} style={[styles.bottomNavigationItem, mobileTab === "discover" && styles.bottomNavigationItemActive]}><Text style={[styles.bottomNavigationIcon, mobileTab === "discover" && styles.bottomNavigationIconActive]}>⌕</Text></Pressable>
+        </View> : null}
 
         {mobileChatOpen && chatDetail ? <View style={styles.chatComposerDock}>
           <TextInput value={messageDraft} onChangeText={setMessageDraft} placeholder="Message…" placeholderTextColor={futureTheme.color.textSubtle} style={[styles.input, styles.multiline, styles.chatMessageInput]} multiline />
@@ -1169,7 +1176,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileNotificationBadge: { position: "absolute", top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: futureTheme.color.primary, color: futureTheme.color.text, fontSize: 8, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
   mobileProfileImage: { width: 38, height: 38, borderRadius: 19 },
   mobileProfileInitial: { color: futureTheme.color.accent, fontSize: 14, fontWeight: "800" },
-  mobileContent: { paddingHorizontal: 13, paddingTop: 10, paddingBottom: 24 },
+  mobileContent: { paddingHorizontal: 13, paddingTop: 10, paddingBottom: 112 },
   screenHeading: { marginBottom: 15, gap: 6 },
   screenTitle: { color: futureTheme.color.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.6 },
   profileIdentityMobile: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 18 },
