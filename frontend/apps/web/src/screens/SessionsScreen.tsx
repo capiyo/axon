@@ -669,10 +669,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <div className="chat-main">
                   <div className="mobile-chat-header">
                     <button type="button" className="mobile-chat-back" aria-label="Back to chats" onClick={() => { setMobileConversationOpen(false); setSessionMenuOpen(false); }}>‹</button>
-                    <strong>{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? "Conversation"}</strong>
+                    <strong>{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? ""}</strong>
                   </div>
                   {activeChat ? <div className="chat-session-menu">
-                    <h2 className="chat-session-title">{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? "Conversation"}</h2>
+                    <h2 className="chat-session-title">{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? ""}</h2>
                     {chatDetail && <button type="button" className="chat-session-menu-trigger" aria-label="Conversation menu" aria-haspopup="menu" aria-expanded={sessionMenuOpen} onClick={() => setSessionMenuOpen(value => !value)}>
                       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
                     </button>}
