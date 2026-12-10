@@ -1251,7 +1251,8 @@ body {
 /* Native mobile session UX shared by mobile web and the Tauri webview. */
 .mobile-chat-header { display: none; }
 .notification-bell,
-.topbar-profile {
+.topbar-profile,
+.topbar-actions .app-menu-anchor > .topbar-action {
   background: transparent !important;
   box-shadow: none !important;
 }
