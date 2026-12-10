@@ -106,7 +106,7 @@ function supervisorStatusLabel(status: string): string {
 }
 
 function isPlannerTranscriptStage(stage?: string | null): boolean {
-  return /^(planner|discussion(?:_round_\\d+)?|arbiter|checker|supervisor(?:_debate)?|checklist(?:_writer)?)(?:_|$)/i.test(stage ?? "");
+  return /^(planner|discussion(?:_round_[0-9]+)?|arbiter|checker|supervisor(?:_debate)?|checklist(?:_writer)?)(?:_|$)/i.test(stage ?? "");
 }
 
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
@@ -312,6 +312,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const plannerDeltas = liveDeltas.filter(item => isPlannerTranscriptStage(item.stage));
   const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
   const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(true);
+  useEffect(() => { setPlannerPaneExpanded(true); }, [activeChat]);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -852,7 +853,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </div>
                     <div className="chat-messages" role="log" aria-live="polite">
                       {(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Preparing a response…"}</small></div></div> : null}
-                      {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) && <section className="planner-discussion-pane" aria-label="Planner discussion" style={{ margin: "0 0 14px", padding: "12px 14px", borderRadius: 14, background: "var(--surface, rgba(127,127,127,.08))", minWidth: 0 }}>
+                      {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) && <section className="planner-discussion-pane" aria-label="Planner discussion" style={{ margin: "0 0 14px", padding: "12px 14px", borderRadius: 14, background: "transparent", borderTop: "1px solid rgba(127,127,127,.18)", borderBottom: "1px solid rgba(127,127,127,.18)", minWidth: 0 }}>
                         <button type="button" aria-expanded={plannerPaneExpanded} onClick={() => setPlannerPaneExpanded(value => !value)} style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 0, border: 0, background: "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}>
                           <span><strong>Planner discussion</strong><small style={{ display: "block", opacity: .68, marginTop: 3 }}>{activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "Planning transcript"} · {plannerMessages.length + plannerDeltas.length} updates</small></span>
                           <span aria-hidden="true">{plannerPaneExpanded ? "⌃" : "⌄"}</span>
