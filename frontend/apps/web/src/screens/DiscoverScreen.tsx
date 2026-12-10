@@ -78,7 +78,7 @@ export default function DiscoverScreen({ request, userId }: { request: ApiReques
       {(directory === "people" ? people.isError : agents.isError) && <p className="discover-error">Discover could not load. Check your connection and retry.</p>}
       {directory === "people" && <div className="discover-list">{filteredPeople.map(person => <article className="discover-person" key={person.id}>
         {person.avatar_url ? <img className="discover-avatar" src={person.avatar_url} alt="" /> : <div className="discover-avatar discover-avatar-fallback">{person.display_name.slice(0,1).toUpperCase()}</div>}
-        <div className="discover-person-copy"><strong>{person.display_name}</strong>{person.headline && <span className="discover-headline">{person.headline}</span>}{person.bio && <p>{person.bio}</p>}<small>{person.follower_count} connections</small></div>
+        <div className="discover-person-copy"><strong>{person.display_name}</strong>{person.headline && <span className="discover-headline">{person.headline}</span>}{person.bio && <p>{person.bio}</p>}{(person.services?.length || person.skills?.length) && <small>{[...person.services, ...person.skills].slice(0,5).join(" · ")}</small>}{person.location && <small>{person.location}</small>}<small>{person.follower_count} connections</small></div>
         <button type="button" className={person.is_following ? "discover-follow following" : "discover-follow"} onClick={() => void followPerson(person.id)}>{person.is_following ? "Following" : "Connect"}</button>
       </article>)}</div>}
       {directory === "agents" && <div className="discover-list">{filteredAgents.map(agent => <article className="discover-agent" key={agent.id}>
