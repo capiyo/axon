@@ -45,6 +45,9 @@ pub fn registered_tools() -> Vec<ToolDescriptor> {
         tools.push(ToolDescriptor { name:"diary_search", description:"Search the authenticated user's private diary.", risk:ToolRisk::PrivateDataRead, requires_explicit_approval:false, timeout:Duration::from_secs(10), max_output_chars:6000 });
         tools.push(ToolDescriptor { name:"diary_create", description:"Create a private diary entry only when asked by the user.", risk:ToolRisk::PrivateDataWrite, requires_explicit_approval:false, timeout:Duration::from_secs(10), max_output_chars:1000 });
     }
+    if tool_is_enabled("whatsapp_search") {
+        tools.push(ToolDescriptor { name:"whatsapp_search", description:"Search the authenticated user's imported WhatsApp conversations. Returns private message excerpts with conversation references; it cannot send messages.", risk:ToolRisk::PrivateDataRead, requires_explicit_approval:false, timeout:Duration::from_secs(10), max_output_chars:6000 });
+    }
     if tool_is_enabled("whatsapp_draft") {
         tools.push(ToolDescriptor { name:"whatsapp_draft", description:"Create a WhatsApp draft. It never sends; owner approval is required.", risk:ToolRisk::WorkspaceWrite, requires_explicit_approval:false, timeout:Duration::from_secs(10), max_output_chars:1000 });
     }
@@ -56,6 +59,7 @@ pub fn tool_is_enabled(name: &str) -> bool {
     match name {
         "web_search" => [TAVILY_ENV, BRAVE_ENV].iter().any(|key| env::var(key).ok().is_some_and(|value| !value.trim().is_empty())),
         "diary_search" | "diary_create" => enabled("FUTURE_TOOL_DIARY_ENABLED"),
+        "whatsapp_search" => enabled("FUTURE_TOOL_WHATSAPP_INTELLIGENCE_ENABLED"),
         "whatsapp_draft" => enabled("FUTURE_TOOL_WHATSAPP_ENABLED")
             && env::var("FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN").ok().is_some_and(|value| !value.trim().is_empty())
             && env::var("FUTURE_TOOL_WHATSAPP_PHONE_NUMBER_ID").ok().is_some_and(|value| !value.trim().is_empty()),
@@ -75,6 +79,10 @@ fn tool_input_schema(name: &str) -> Value {
                 "content":{"type":"string","minLength":1,"maxLength":65536},
                 "tags":{"type":"array","items":{"type":"string","maxLength":64},"maxItems":32}
             },"required":["title","content"],"additionalProperties":false
+        }),
+        "whatsapp_search" => json!({
+            "type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":400}},
+            "required":["query"],"additionalProperties":false
         }),
         "whatsapp_draft" => json!({
             "type":"object","properties":{
