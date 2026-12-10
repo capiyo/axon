@@ -9,6 +9,7 @@ import WorkspaceView from "../views/WorkspaceView";
 import SessionPanel from "./ChatsScreen";
 import ProfileModal from "../modals/ProfileModal";
 import AgentAvatar from "../views/AgentAvatar";
+import SessionCard from "../views/SessionCard";
 import ChatMessageBubble from "../views/ChatMessageBubble";
 import { useFutureTheme } from "../theme-provider";
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
@@ -551,6 +552,35 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     finally { setBusy(false); }
   }
 
+  async function toggleChatLike(chat: Chat) {
+    try {
+      await api(`/api/v1/workspaces/${chat.workspace_id}/chats/${chat.id}/like`, { method: "POST" });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["all-workspace-chats", user.uid] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.chats(user.uid, chat.workspace_id) })
+      ]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update conversation like.");
+    }
+  }
+
+  async function archiveChatById(chat: Chat) {
+    try {
+      await api(`/api/v1/workspaces/${chat.workspace_id}/chats/${chat.id}/archive`, { method: "PATCH" });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["all-workspace-chats", user.uid] }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.chats(user.uid, chat.workspace_id) })
+      ]);
+      if (activeChat === chat.id) {
+        setChatDetail(null);
+        setActiveChat("");
+        setMobileConversationOpen(false);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not archive conversation.");
+    }
+  }
+
   async function sendChatMessage(event: FormEvent<HTMLFormElement>) {
     if (!selected || !activeChat || !messageDraft.trim()) return;
     const prompt = messageDraft.trim();
@@ -641,14 +671,24 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </button>
                   </form>}
                   <div className="chat-list">
-                    {allChats.map(chat => (
-                      <button type="button" className={activeChat === chat.id ? "chat-list-row active" : "chat-list-row"} key={chat.id} onClick={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setNewChatOpen(false); setMobileConversationOpen(true); setSessionMenuOpen(false); }}>
-                        <span className="chat-list-row-copy">
-                          <span className="chat-list-row-heading"><strong>{chat.title}</strong></span>
-                          {chat.last_message?.content ? <small className="chat-list-row-preview">{chat.last_message.content}</small> : null}
-                        </span>
-                      </button>
-                    ))}
+                    {allChats.map(chat => {
+                      const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id);
+                      const involvedAgents = (chat.involved_agents ?? [])
+                        .map(id => agents.find(agent => agent.id === id))
+                        .filter((agent): agent is Agent => Boolean(agent));
+                      return (
+                        <SessionCard
+                          key={chat.id}
+                          session={chat}
+                          involvedAgents={involvedAgents}
+                          workspaceName={targetWorkspace?.name ?? "Future"}
+                          active={activeChat === chat.id}
+                          onOpen={() => { if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setNewChatOpen(false); setMobileConversationOpen(true); setSessionMenuOpen(false); }}
+                          onLike={() => { void toggleChatLike(chat); }}
+                          onArchive={() => { void archiveChatById(chat); }}
+                        />
+                      );
+                    })}
                     {allChats.length === 0 && <p className="chat-list-empty">No conversations yet.</p>}
                   </div>
                 </aside>
