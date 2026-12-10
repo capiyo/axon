@@ -156,9 +156,9 @@ impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
                                 let sent_at = message.get("sent_at").and_then(serde_json::Value::as_str).unwrap_or("unknown");
                                 let sender = message.get("sender_name").and_then(serde_json::Value::as_str).unwrap_or("unknown sender");
                                 let content = message.get("text").and_then(serde_json::Value::as_str).unwrap_or("[media or empty message]");
-                                format!("Conversation: {conversation}\\nAccount: {account}\\nWhen: {sent_at}\\nSender: {sender}\\nMessage: {}", content.chars().take(1200).collect::<String>())
+                                format!("Conversation: {conversation}\nAccount: {account}\nWhen: {sent_at}\nSender: {sender}\nMessage: {}", content.chars().take(1200).collect::<String>())
                             }).collect::<Vec<_>>();
-                            Ok(if excerpts.is_empty() { "No matching messages in the imported WhatsApp archive.".into() } else { excerpts.join("\\n\\n") })
+                            Ok(if excerpts.is_empty() { "No matching messages in the imported WhatsApp archive.".into() } else { excerpts.join("\n\n") })
                         }
                         Err(_) => Err("private WhatsApp archive search failed".into())
                     },
@@ -1264,11 +1264,11 @@ mod verifier_selection_tests {
         let complete = "VERDICT: PASS\nCRITERION 1: PASS | EVIDENCE: response includes the required fields\nCRITERION 2: PASS | EVIDENCE: missing credentials return 401";
         assert!(verifier_accepts_output(complete, &node));
         assert!(!verifier_accepts_output(
-            "VERDICT: PASS\\nCRITERION 1: PASS | EVIDENCE: response includes the required fields",
+            "VERDICT: PASS\nCRITERION 1: PASS | EVIDENCE: response includes the required fields",
             &node
         ));
         assert!(!verifier_accepts_output(
-            "VERDICT: PASS\\nCRITERION 1: PASS | EVIDENCE: response includes the required fields\\nCRITERION 2: FAIL | EVIDENCE: unauthenticated access succeeds",
+            "VERDICT: PASS\nCRITERION 1: PASS | EVIDENCE: response includes the required fields\nCRITERION 2: FAIL | EVIDENCE: unauthenticated access succeeds",
             &node
         ));
     }
