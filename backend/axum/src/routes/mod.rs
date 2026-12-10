@@ -5,6 +5,7 @@ mod capabilities;
 mod chats;
 mod explore;
 mod diary;
+mod whatsapp;
 mod memory;
 mod projects;
 mod push_devices;
@@ -47,6 +48,7 @@ pub fn app(state: AppState) -> Router {
         .merge(supervisor::router())
         .merge(explore::router())
         .merge(diary::router())
+        .merge(whatsapp::router())
         .merge(chats::router())
         .merge(crate::realtime::router())
         .merge(memory::router())

@@ -94,6 +94,8 @@ pub struct AppState {
     pub memory_documents: Option<Arc<dyn MemoryDocumentRepository>>,
     /// Private user-owned diary entries persisted in MongoDB.
     pub diary: Option<Arc<crate::diary::DiaryStore>>,
+    /// MongoDB-backed, owner-scoped WhatsApp drafts and approval state.
+    pub whatsapp: Option<Arc<crate::whatsapp::WhatsAppStore>>,
     pub memory: Option<Arc<MemoryRepository>>,
     pub memory_outbox: Option<MemoryOutbox>,
     /// MongoDB-backed immutable QKV memory epochs and progressive retrieval.
@@ -402,6 +404,11 @@ impl AppState {
         repository: Option<Arc<dyn MemoryDocumentRepository>>,
     ) -> Self {
         self.memory_documents = repository;
+        self
+    }
+
+    pub fn with_whatsapp_store(mut self, store: Option<Arc<crate::whatsapp::WhatsAppStore>>) -> Self {
+        self.whatsapp = store;
         self
     }
 

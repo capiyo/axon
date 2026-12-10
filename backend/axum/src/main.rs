@@ -8,6 +8,7 @@ use future_api::{
     memory_architecture::MemoryEpochCoordinator,
     memory_documents::{MemoryDocumentRepository, MongoMemoryDocumentRepository},
     diary::DiaryStore,
+    whatsapp::WhatsAppStore,
     memory_outbox::MemoryOutbox,
     memory_store::MemoryStore,
     memory_vector_provider::{
@@ -76,6 +77,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     .await?;
 
     let diary_store = Arc::new(DiaryStore::new(backend.clone()).await?);
+    let whatsapp_store = Arc::new(WhatsAppStore::new(backend.clone()).await?);
     let realtime_event_store = Arc::new(MongoRealtimeEventStore::new(backend.clone()));
     realtime_event_store.ensure_indexes().await?;
 
@@ -169,6 +171,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_agent_memory_store(Some(agent_memory))
         .with_memory_document_repository(Some(memory_documents.clone()))
         .with_diary_store(Some(diary_store))
+        .with_whatsapp_store(Some(whatsapp_store))
         .with_memory_outbox(Some(MemoryOutbox::new(
             backend.clone(),
             memory_documents.clone(),

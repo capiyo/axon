@@ -21,6 +21,7 @@ pub mod chat_memory;
 pub mod config;
 pub mod explore;
 pub mod diary;
+pub mod whatsapp;
 #[path = "auth/firebase.rs"]
 pub mod firebase_auth;
 pub mod firebase_messaging;
