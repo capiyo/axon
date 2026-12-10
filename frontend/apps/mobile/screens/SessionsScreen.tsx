@@ -1168,7 +1168,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileNotificationIcon: { color: futureTheme.color.link, fontSize: 17 },
   mobileNotificationBadge: { position: "absolute", top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: futureTheme.color.primary, color: futureTheme.color.text, fontSize: 8, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
   mobileProfileImage: { width: 38, height: 38, borderRadius: 19 },
-  mobileProfileInitial: { color: futureTheme.color.text, fontSize: 14, fontWeight: "800" },
+  mobileProfileInitial: { color: futureTheme.color.accent, fontSize: 14, fontWeight: "800" },
   mobileContent: { paddingHorizontal: 13, paddingTop: 10, paddingBottom: 24 },
   screenHeading: { marginBottom: 15, gap: 6 },
   screenTitle: { color: futureTheme.color.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.6 },
