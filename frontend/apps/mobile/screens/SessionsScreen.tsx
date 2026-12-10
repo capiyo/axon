@@ -47,30 +47,6 @@ WebBrowser.maybeCompleteAuthSession();
 
 const API_BASE_URL = process.env.EXPO_PUBLIC_FUTURE_API_URL ?? "http://127.0.0.1:8080";
 
-const STARTER_TOPICS = [
-  "Plan my week",
-  "Learn something new",
-  "Build an app or website",
-  "Research a business idea",
-  "Write or improve my CV",
-  "Prepare for an interview",
-  "Understand a difficult topic",
-  "Create a study plan",
-  "Analyze a dataset",
-  "Debug some code",
-  "Plan a trip",
-  "Improve my productivity",
-  "Write a professional email",
-  "Explore a career change",
-  "Create a budget",
-  "Develop a marketing plan",
-  "Summarize a document",
-  "Brainstorm creative ideas",
-  "Organize a project",
-  "Get help with a decision"
-];
-
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // Wait for native Firebase persistence to restore the signed-in user before
   // issuing any protected request. An absent token must never become an
@@ -350,10 +326,34 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const tasks = tasksQuery.data ?? [];
   const chatsQuery = useQuery({ queryKey: queryKeys.chats(user.uid, selected?.id ?? "none"), queryFn: () => request<Chat[]>(`/api/v1/workspaces/${selected!.id}/chats`), enabled: Boolean(selected?.id) });
   const chats = chatsQuery.data ?? [];
+  const allChatsQuery = useQuery<Chat[]>({
+    queryKey: ["all-workspace-chats", user.uid],
+    queryFn: async () => {
+      const spaces = workspacesQuery.data ?? await request<Workspace[]>("/api/v1/workspaces");
+      const grouped = await Promise.all(spaces.map(workspace =>
+        request<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`)
+      ));
+      return grouped.flat().sort((left, right) =>
+        new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime()
+      );
+    },
+    enabled: workspacesQuery.isSuccess,
+  });
+  const allChats = allChatsQuery.data ?? chats;
   const setChats = (updater: Chat[] | ((current: Chat[]) => Chat[])) => {
-    queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, selected?.id ?? "none"), (current: Chat[] | undefined) =>
-      typeof updater === "function" ? updater(current ?? []) : updater
-    );
+    const workspaceId = selected?.id;
+    const update = (current: Chat[] | undefined) =>
+      typeof updater === "function" ? updater(current ?? []) : updater;
+    queryClient.setQueryData<Chat[]>(queryKeys.chats(user.uid, workspaceId ?? "none"), update);
+    if (workspaceId) {
+      queryClient.setQueryData<Chat[]>(["all-workspace-chats", user.uid], current => {
+        const items = current ?? [];
+        const workspaceItems = items.filter(chat => chat.workspace_id === workspaceId);
+        const nextWorkspaceItems = update(workspaceItems);
+        return [...items.filter(chat => chat.workspace_id !== workspaceId), ...nextWorkspaceItems]
+          .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime());
+      });
+    }
   };
   const [profileOpen, setProfileOpen] = useState(false);
   const [availableAgentsOpen, setAvailableAgentsOpen] = useState(false);
@@ -422,7 +422,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [memoryType, setMemoryType] = useState<ProjectMemoryEntry["type"]>("note");
   const [editingMemoryId, setEditingMemoryId] = useState("");
   const [editMemoryDraft, setEditMemoryDraft] = useState("");
-  const [workspaceName, setWorkspaceName] = useState("");
+  const [chatTitle, setChatTitle] = useState("");
+  const [newChatOpen, setNewChatOpen] = useState(false);
   const [artifactTitle, setArtifactTitle] = useState("");
   const [artifactContent, setArtifactContent] = useState("");
   const [error, setError] = useState("");
@@ -457,7 +458,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       queryClient.fetchQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") })
     ]);
     setHealth(status);
-    setSelected(current => current ?? items[0] ?? null);
+    let availableWorkspaces = items;
+    if (availableWorkspaces.length === 0) {
+      const personal = await request<Workspace>("/api/v1/workspaces", {
+        method: "POST",
+        body: JSON.stringify({ name: "Personal" })
+      });
+      availableWorkspaces = [personal];
+      queryClient.setQueryData(queryKeys.workspaces(user.uid), availableWorkspaces);
+    }
+    setSelected(current => current ?? availableWorkspaces[0] ?? null);
   }
 
   async function changeProfilePhoto() {
@@ -500,7 +510,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     ]);
     const chatItems = await queryClient.fetchQuery({ queryKey: queryKeys.chats(user.uid, workspace.id), queryFn: () => request<Chat[]>(`/api/v1/workspaces/${workspace.id}/chats`) });
     setChats(chatItems);
-    setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : chatItems[0]?.id ?? "");
+    setActiveChat(current => current && chatItems.some(chat => chat.id === current) ? current : "");
     if (activeChat && !chatItems.some(chat => chat.id === activeChat)) setChatDetail(null);
     if (!agentItems.some(agent => agent.id === handoverAgentId)) setHandoverAgentId(agentItems[0]?.id ?? "");
   }
@@ -629,13 +639,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     return () => clearInterval(poll);
   }, [selected?.id, activeChat, mobileChatOpen]);
 
-  function createChat(topic: string) {
-    const initialPrompt = topic.trim();
+  function createChat() {
+    const initialPrompt = chatTitle.trim();
     if (!selected || !initialPrompt || busy) return;
     void perform(async () => {
       const chat = await request<Chat>(`/api/v1/workspaces/${selected.id}/chats`, {
         method: "POST", body: JSON.stringify({ title: initialPrompt.slice(0, 160) })
       });
+      setChatTitle("");
+      setNewChatOpen(false);
       setChats(current => [chat, ...current]);
       setActiveChat(chat.id);
       setMobileChatOpen(true);
@@ -890,18 +902,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     }
   }
 
-  function createWorkspace() {
-    if (!workspaceName.trim()) return;
-    void perform(async () => {
-      const created = await request<Workspace>("/api/v1/workspaces", {
-        method: "POST",
-        body: JSON.stringify({ name: workspaceName.trim() })
-      });
-      setWorkspaceName("");
-      await refreshHome();
-      setSelected(created);
-    });
-  }
 
   function captureArtifact() {
     if (!selected || !artifactTitle.trim() || !artifactContent.trim()) return;
@@ -918,7 +918,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   const profileContent = (
 <>
-              <View style={styles.screenHeading}><Pressable onPress={() => setProfileOpen(false)}><Text style={styles.back}>← Back</Text></Pressable><Text style={styles.screenTitle}>Profile & workspace</Text><Text style={styles.description}>{profile.email}</Text></View>
+              <View style={styles.screenHeading}><Pressable onPress={() => setProfileOpen(false)}><Text style={styles.back}>← Back</Text></Pressable><Text style={styles.screenTitle}>Profile & settings</Text><Text style={styles.description}>{profile.email}</Text></View>
               <View style={styles.panel}>
                 <View style={styles.profileIdentityMobile}>
                   {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.profileAvatarMobile}/> : <View style={styles.profileAvatarFallback}><Text style={styles.profileAvatarFallbackText}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text></View>}
@@ -937,6 +937,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <Pressable accessibilityRole="button" accessibilityLabel="Open Session workspace menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
           <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>Future</Text></View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
+          <Pressable onPress={() => setNewChatOpen(value => !value)} style={styles.mobileNewChatButton} accessibilityRole="button" accessibilityLabel="New chat"><Text style={styles.mobileNewChatIcon}>＋</Text></Pressable>
           <Pressable onPress={() => setProfileOpen(true)} style={styles.mobileProfileButton} accessibilityLabel="Open profile">
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
@@ -955,13 +956,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
         <ScrollView contentContainerStyle={[styles.mobileContent, mobileChatOpen && chatDetail ? styles.chatScreenContent : null]} keyboardShouldPersistTaps="handled">
           {!selected ? (
-            <View style={styles.panel}>
-              <Text style={styles.panelTitle}>Create your workspace</Text>
-              <Text style={styles.muted}>Start a private workspace for your agents and sessions.</Text>
-              <TextInput value={workspaceName} onChangeText={setWorkspaceName} placeholder="Workspace name" style={styles.input}/>
-              <ActionButton label="Create workspace" onPress={createWorkspace} disabled={!workspaceName.trim() || busy}/>
-              {workspaces.map(workspace => <Pressable key={workspace.id} onPress={() => setSelected(workspace)} style={styles.workspaceRow}><Text style={styles.rowTitle}>{workspace.name}</Text></Pressable>)}
-            </View>
+            <View style={styles.loadingHome}><ActivityIndicator color={futureTheme.color.accent} /></View>
           ) : (
             <>
             
@@ -997,16 +992,18 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             </>
           ) : (
             <SessionPanel>
-              {chats.length > 0 ? chats.map(chat => (
-                <Pressable key={chat.id} onPress={() => { setActiveChat(chat.id); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
+              {newChatOpen ? <View style={styles.newChatRow}>
+                <TextInput value={chatTitle} onChangeText={setChatTitle} placeholder="Start a conversation…" placeholderTextColor={futureTheme.color.textSubtle} style={[styles.input, styles.newChatInput]} maxLength={160} autoFocus />
+                <Pressable accessibilityRole="button" accessibilityLabel="Create conversation" onPress={createChat} disabled={!chatTitle.trim() || busy} style={[styles.newChatSubmit, (!chatTitle.trim() || busy) && styles.disabled]}>
+                  <Text style={styles.newChatSubmitText}>➤</Text>
+                </Pressable>
+              </View> : null}
+              {allChats.length > 0 ? allChats.map(chat => (
+                <Pressable key={chat.id} onPress={() => { const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id); if (targetWorkspace) setSelected(targetWorkspace); setActiveChat(chat.id); setMobileChatOpen(true); setSessionMenuOpen(false); }} style={styles.chatCard}>
                   <Text numberOfLines={2} style={styles.chatRowTitle}>{chat.title}</Text>
                   {chat.last_message?.content ? <Text numberOfLines={2} style={styles.chatRowPreview}>{chat.last_message.content}</Text> : null}
                 </Pressable>
-              )) : STARTER_TOPICS.map(topic => (
-                <Pressable key={topic} accessibilityRole="button" disabled={busy} onPress={() => createChat(topic)} style={styles.chatCard}>
-                  <Text numberOfLines={2} style={styles.chatRowTitle}>{topic}</Text>
-                </Pressable>
-              ))}
+              )) : <Text style={styles.muted}>No conversations yet.</Text>}
             </SessionPanel>
             )}
             </>
@@ -1022,7 +1019,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
         {menuOpen ? <View style={styles.mobileMenu} accessibilityLabel="Session workspace menu">
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMobileChatOpen(false); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Chats</Text></Pressable>
-          <Pressable style={styles.mobileMenuItem} onPress={() => { setAvailableAgentsOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Add agents</Text></Pressable>
+          <Pressable disabled style={[styles.mobileMenuItem, styles.disabled]} accessibilityState={{ disabled: true }}><Text style={styles.mobileMenuItemText}>Add agent</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setProfileOpen(true); setMenuOpen(false); }}><Text style={styles.mobileMenuItemText}>Profile & workspace settings</Text></Pressable>
           <Pressable style={styles.mobileMenuItem} onPress={() => { setMenuOpen(false); onSignOut(); }}><Text style={[styles.mobileMenuItemText, { color: futureTheme.color.errorText }]}>Sign out</Text></Pressable>
         </View> : null}
@@ -1190,7 +1187,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   notificationTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
  
   chatRow: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 68, paddingVertical: 10, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
-  chatCard: { width: "100%", paddingHorizontal: 4, paddingVertical: 14, marginBottom: 2, gap: 5, backgroundColor: "transparent", borderWidth: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: futureTheme.color.border },
+  chatCard: { width: "100%", paddingHorizontal: 4, paddingVertical: 14, marginBottom: 2, gap: 5, backgroundColor: futureTheme.color.canvas, borderWidth: 0 },
   chatCardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   chatRowAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surfaceRaised, overflow: "hidden" },
   chatRowAvatarText: { color: futureTheme.color.primary, fontSize: 16, fontWeight: "800" },
@@ -1225,6 +1222,11 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   memoryTypeChip: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised },
   newChatRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 13 },
   newChatInput: { flex: 1, marginBottom: 0 },
+  newChatSubmit: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.accent },
+  newChatSubmitText: { color: futureTheme.color.accentText, fontSize: 20, fontWeight: "800" },
+  loadingHome: { flex: 1, alignItems: "center", justifyContent: "center", padding: 36 },
+  mobileNewChatButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
+  mobileNewChatIcon: { color: futureTheme.color.link, fontSize: 27, fontWeight: "400" },
   chatComposerDock: { position: "absolute", zIndex: 35, left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16, borderTopWidth: 0, borderTopColor: "transparent", backgroundColor: futureTheme.color.canvas },
   chatMessageInput: { flex: 1, minHeight: 48, maxHeight: 124, marginBottom: 0, borderWidth: 0, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 12, backgroundColor: futureTheme.color.canvas },
   sendMessageButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.accent },
