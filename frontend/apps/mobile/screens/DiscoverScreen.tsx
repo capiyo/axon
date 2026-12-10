@@ -81,7 +81,7 @@ export default function DiscoverScreen({ request, userId }: { request: ApiReques
           [location, setLocation, "Town or county"],
           [bio, setBio, "Short professional bio"],
         ].map(([value, setter, placeholder]) => <TextInput key={String(placeholder)} value={String(value)} onChangeText={setter as (value: string) => void} placeholder={String(placeholder)} placeholderTextColor={theme.color.textSubtle} multiline={String(placeholder).includes("bio")} style={{ color: theme.color.text, backgroundColor: theme.color.surfaceInput, borderRadius: 10, padding: 11, fontSize: 11, minHeight: String(placeholder).includes("bio") ? 62 : 40 }} />)}
-        <Pressable onPress={() => void saveProfile()} disabled={profile.isLoading} style={{ alignSelf: "flex-start", paddingHorizontal: 15, paddingVertical: 9, borderRadius: 20, backgroundColor: theme.color.selected }}><Text style={{ color: theme.color.accent, fontSize: 10, fontWeight: "800" }}>{profileSaved ? "Profile saved" : "Save professional profile"}</Text></Pressable>
+        <Pressable onPress={() => void saveProfile()} disabled={profile.isLoading || visibility.isLoading} style={{ alignSelf: "flex-start", paddingHorizontal: 15, paddingVertical: 9, borderRadius: 20, backgroundColor: theme.color.selected }}><Text style={{ color: theme.color.accent, fontSize: 10, fontWeight: "800" }}>{profileSaved ? "Profile saved" : "Save professional profile"}</Text></Pressable>
       </View> : null}
       {directory === "people" ? (
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 13, borderRadius: 14, backgroundColor: theme.color.surfaceRaised, gap: 12 }}>
