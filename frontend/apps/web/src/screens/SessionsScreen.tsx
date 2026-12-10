@@ -319,7 +319,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
     ["collecting_checklists", "discussing", "ready_for_workers", "workers_running", "awaiting_checks", "awaiting_reviews", "repair_required"].includes(run.status)
   );
-  const progressLabel = chatSending ? "Sending your message" : activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "";
+  const progressLabel = chatSending ? "Sending prompt" : activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "";
   const setChatDetail = (value: ChatDetail | null) => {
     const key = queryKeys.chat(user.uid, selected?.id ?? "none", activeChat || "none");
     if (value) {
@@ -750,7 +750,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         <button type="button" className="profile-sidebar-action signout" onClick={onSignOut}>Sign out</button>
       </aside>
       <section className="content">
-        <header className="topbar">
+        <header className={`topbar${mobileConversationOpen ? " mobile-conversation-topbar-hidden" : ""}`}>
           <div className="topbar-brand"><h1>Future</h1></div>
           <div className="topbar-actions">{selected && <button type="button" className="topbar-action hub-switch" onClick={() => {setSelected(null);}}>All workspaces</button>}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="status"><span className={health?.status === "ok" ? "pulse online" : "pulse"} />{health?.status === "ok" ? "Connected" : "API unavailable"}</div><div className="app-menu-anchor"><button type="button" className="topbar-action" onClick={() => setMenuOpen(value => !value)} aria-expanded={menuOpen}>Menu</button>{menuOpen && <div className="app-menu"><button type="button" onClick={() => {setMobileConversationOpen(false);setMenuOpen(false);}}>Chats</button><button type="button" className="mobile-only-add-agents" onClick={() => {setAvailableAgentsOpen(true);setMenuOpen(false);}}>Add agents</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & workspace</button></div>}</div><button type="button" className="topbar-profile" onClick={() => setProfileOpen(true)} aria-label="Open profile">{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button></div>
         </header>
@@ -833,6 +833,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   </div>
                 </aside>
                 <div className="chat-main">
+                  <div className="mobile-chat-header">
+                    <button type="button" className="mobile-chat-back" aria-label="Back to chats" onClick={() => { setMobileConversationOpen(false); setSessionMenuOpen(false); }}>‹</button>
+                    <strong>{chatDetail?.chat.title ?? chats.find(chat => chat.id === activeChat)?.title ?? "Conversation"}</strong>
+                  </div>
                   {!chatDetail ? (
                     <div className="chat-welcome">
                       <h3>Your messages</h3>
@@ -853,7 +857,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                       </div>}
                     </div>
                     <div className="chat-messages" role="log" aria-live="polite">
-                      {(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Preparing a response…"}</small></div></div> : null}
                       {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) && <section className="planner-discussion-pane" aria-label="Planner discussion" style={{ margin: "0 0 14px", padding: "12px 14px", borderRadius: 14, background: "transparent", borderTop: "1px solid rgba(127,127,127,.18)", borderBottom: "1px solid rgba(127,127,127,.18)", minWidth: 0 }}>
                         <button type="button" aria-expanded={plannerPaneExpanded} onClick={() => setPlannerPaneExpanded(value => !value)} style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 0, border: 0, background: "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}>
                           <span><strong>Planner discussion</strong><small style={{ display: "block", opacity: .68, marginTop: 3 }}>{activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "Planning transcript"} · {plannerMessages.length + plannerDeltas.length} updates</small></span>
@@ -893,8 +896,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </div>
                     <form className="chat-compose" onSubmit={sendChatMessage}>
                       <textarea aria-label="Message" value={messageDraft} onChange={event => setMessageDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={256000} placeholder="Message…" required />
-                      <button type="submit" aria-label="Send message" title="Send message" disabled={!messageDraft.trim() || chatSending}>
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13" /><path d="m22 2-7 20-4-9-9-4 20-7Z" /></svg>
+                      <button type="submit" className={progressLabel ? "is-progress" : ""} aria-label={progressLabel || "Send message"} title={progressLabel || "Send message"} aria-busy={Boolean(progressLabel)} disabled={!messageDraft.trim() || chatSending}>
+                        {progressLabel ? <><span className="chat-send-spinner" aria-hidden="true" /><span className="chat-send-progress-label">{progressLabel}</span></> : <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13" /><path d="m22 2-7 20-4-9-9-4 20-7Z" /></svg>}
                       </button>
                     </form>
                   </>}
