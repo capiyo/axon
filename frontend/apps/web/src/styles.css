@@ -1409,8 +1409,11 @@ body {
   background: color-mix(in srgb, var(--future-color-text) 3%, var(--future-color-canvas)) !important;
 }
 .shell:has(.chat-panel) .chat-list-row.active {
-  background: color-mix(in srgb, var(--future-color-accent) 6%, var(--future-color-canvas)) !important;
-  box-shadow: inset 2px 0 color-mix(in srgb, var(--future-color-accent) 72%, transparent) !important;
+  background: var(--future-color-canvas) !important;
+  box-shadow: none !important;
+}
+.shell:has(.chat-panel) .chat-list-row.active .chat-list-row-copy strong {
+  color: var(--future-color-accent);
 }
 .shell:has(.chat-panel) .chat-list-row-preview {
   -webkit-line-clamp: 2 !important;
@@ -1488,7 +1491,7 @@ body {
   justify-content: space-between;
   gap: 12px;
   padding: 10px 22px;
-  border-bottom: 1px solid color-mix(in srgb, var(--future-color-text) 7%, transparent);
+  border-bottom: 0;
   background: var(--future-color-canvas);
 }
 .chat-session-title {
