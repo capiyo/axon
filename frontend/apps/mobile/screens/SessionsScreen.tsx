@@ -946,11 +946,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <StatusBar style={resolvedMode === "dark" ? "light" : "dark"} />
       <View style={styles.mobileRoot}>
         {!mobileChatOpen ? <View style={styles.mobileHeader}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open app menu" accessibilityState={{ expanded: menuOpen }} onPress={() => setMenuOpen(value => !value)} style={styles.mobileMenuButton}><Text style={styles.mobileMenuIcon}>☰</Text></Pressable>
           <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>Future</Text></View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
           <Pressable onPress={() => setNewChatOpen(value => !value)} style={styles.mobileNewChatButton} accessibilityRole="button" accessibilityLabel="New chat"><Text style={styles.mobileNewChatIcon}>＋</Text></Pressable>
-          <Pressable onPress={() => setProfileOpen(true)} style={styles.mobileProfileButton} accessibilityLabel="Open profile">
+          <Pressable onPress={() => setMenuOpen(value => !value)} style={styles.mobileProfileButton} accessibilityRole="button" accessibilityState={{ expanded: menuOpen }} accessibilityLabel="Open profile menu">
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
         </View> : null}
