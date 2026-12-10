@@ -790,7 +790,8 @@ impl ExploreStore {
         let pattern = format!("(?i){escaped}");
         let users = self.repository.backend().collection::<Document>("users");
         let options = FindOptions::builder().limit(Some(limit.clamp(1, 20))).build();
-        let mut cursor = users.find(doc! {
+        let viewer = users.find_one(doc! { "id": viewer_id.to_string() }, None).await?;
+        let mut filter = doc! {
             "discoverable": true,
             "id": { "$ne": viewer_id.to_string() },
             "$or": [
@@ -798,10 +799,13 @@ impl ExploreStore {
                 { "headline": { "$regex": &pattern } },
                 { "bio": { "$regex": &pattern } },
                 { "skills": { "$regex": &pattern } },
-                { "services": { "$regex": &pattern } },
-                { "location": { "$regex": &pattern } }
+                { "services": { "$regex": &pattern } }
             ]
-        }, options).await?;
+        };
+        if let Some(location) = viewer.and_then(|document| document.get_str("location").ok().map(str::to_owned)).filter(|value| !value.trim().is_empty()) {
+            filter.insert("location", doc! { "$regex": format!("(?i){}", regex::escape(&location)) });
+        }
+        let mut cursor = users.find(filter, options).await?;
         let mut people = Vec::new();
         while let Some(row) = cursor.try_next().await? {
             let Some(id) = row.get_str("id").ok().and_then(|value| Uuid::parse_str(value).ok()) else { continue };
