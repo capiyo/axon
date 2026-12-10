@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { ThemeProvider, ThemeToggle } from "./theme-provider";
+import { ThemeProvider } from "./theme-provider";
 import { FutureQueryProvider } from "../../../packages/cache/src/QueryProvider";
 import { webQueryPersister } from "../../../packages/cache/src/persistence/webPersister";
 import "../../../packages/theme/src/tokens.css";
@@ -17,7 +17,7 @@ window.addEventListener("unhandledrejection", event => {
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <FutureQueryProvider persister={webQueryPersister}>
-      <ThemeProvider><App /><ThemeToggle /></ThemeProvider>
+      <ThemeProvider><App /></ThemeProvider>
     </FutureQueryProvider>
   </React.StrictMode>
 );
