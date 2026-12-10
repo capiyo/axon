@@ -974,10 +974,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               <View style={styles.chatTranscript}>
                 {conversationMessages.map(message => {
                   const rightAligned = message.role === "user";
+                  const agentIdentity = message.author?.agent_id ?? message.answered_by ?? "future";
                   return (
                     <View key={message.id} style={[styles.chatMessageRow, rightAligned && styles.chatUserRow]}>
-                      <View style={[styles.messageBubbleMobile, rightAligned && styles.userMessageBubble, !rightAligned && styles.agentMessageBubble, false]}>
-                        <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : "Future"}</Text>
+                      {!rightAligned ? (
+                        message.author?.avatar_url
+                          ? <Image accessibilityLabel={message.author.display_name} source={{ uri: message.author.avatar_url }} style={styles.agentMessageAvatar} />
+                          : <AgentAvatar identity={agentIdentity} size={30} />
+                      ) : null}
+                      <View style={[styles.messageBubbleMobile, rightAligned && styles.userMessageBubble, !rightAligned && styles.agentMessageBubble]}>
+                        <Text style={styles.messageSenderMobile}>{message.role === "user" ? "You" : message.author?.display_name ?? message.answered_by ?? "Future"}</Text>
                         <Text selectable style={[styles.messageTextMobile]} numberOfLines={expandedMessages[message.id] ? undefined : 5}>{message.content}</Text>
                         <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", gap: 14 }}>
                           {message.content.split("\n").length > 5 || message.content.length > 420 ? <Pressable onPress={() => setExpandedMessages(current => ({ ...current, [message.id]: !current[message.id] }))}><Text style={{ color: futureTheme.color.link, fontSize: 10, fontWeight: "700" }}>{expandedMessages[message.id] ? "Show less" : "Expand"}</Text></Pressable> : null}
@@ -987,14 +993,20 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
-                {conversationDeltas.map(item => (
-                  <View key={item.id} style={styles.chatMessageRow}>
-                    <View style={[styles.messageBubbleMobile, styles.agentMessageBubble]}>
-                      <Text style={styles.messageSenderMobile}>Future</Text>
-                      <Text selectable style={styles.messageTextMobile}>{item.content}</Text>
+                {conversationDeltas.map(item => {
+                  const agent = agents.find(candidate => candidate.id === item.agent_id);
+                  return (
+                    <View key={item.id} style={styles.chatMessageRow}>
+                      {agent?.avatar_url
+                        ? <Image accessibilityLabel={agent.display_name} source={{ uri: agent.avatar_url }} style={styles.agentMessageAvatar} />
+                        : <AgentAvatar identity={item.agent_id} size={30} />}
+                      <View style={[styles.messageBubbleMobile, styles.agentMessageBubble]}>
+                        <Text style={styles.messageSenderMobile}>{agent?.display_name ?? "Future"}</Text>
+                        <Text selectable style={styles.messageTextMobile}>{item.content}</Text>
+                      </View>
                     </View>
-                  </View>
-                ))}
+                  );
+                })}
                 {conversationMessages.length === 0 && conversationDeltas.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
             </>
@@ -1217,7 +1229,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
    chatTranscript: { flexGrow: 1, paddingHorizontal: 15, paddingTop: 18, paddingBottom: 132, gap: 20 },
   chatMessageRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, width: "100%" },
   chatUserRow: { justifyContent: "flex-end" },
-  agentMessageAvatar: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.surfaceRaised },
+  agentMessageAvatar: { width: 30, height: 30, borderRadius: 10, marginTop: 2, backgroundColor: futureTheme.color.surfaceRaised },
   agentMessageAvatarFallback: { width: 30, height: 30, borderRadius: 15, marginTop: 2, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
   agentMessageAvatarText: { color: futureTheme.color.primaryText, fontSize: 12, fontWeight: "800" },
   messageBubbleMobile: { maxWidth: "88%", paddingVertical: 5, paddingHorizontal: 2, borderRadius: 0, backgroundColor: "transparent", marginBottom: 0, gap: 6, flexShrink: 1 },
