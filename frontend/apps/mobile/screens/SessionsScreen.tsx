@@ -37,9 +37,9 @@ import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut a
 type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
 function extractProfessionalNeed(prompt: string): string | null {
   const normalized = prompt.toLowerCase();
-  const services = ["plumber", "doctor", "dentist", "tutor", "electrician", "mechanic", "lawyer", "designer", "developer", "carpenter", "cleaner", "photographer", "accountant", "barber", "tailor", "nurse", "therapist", "painter", "roofer", "welder"];
+  const services: Array<[string, string[]]> = [["plumber", ["plumber", "plumbers", "plummer"]], ["doctor", ["doctor", "doctors"]], ["dentist", ["dentist", "dentists"]], ["tutor", ["tutor", "tutors"]], ["electrician", ["electrician", "electricians"]], ["mechanic", ["mechanic", "mechanics"]], ["lawyer", ["lawyer", "lawyers"]], ["designer", ["designer", "designers"]], ["developer", ["developer", "developers"]], ["carpenter", ["carpenter", "carpenters"]], ["cleaner", ["cleaner", "cleaners"]], ["photographer", ["photographer", "photographers"]], ["accountant", ["accountant", "accountants"]], ["barber", ["barber", "barbers"]], ["tailor", ["tailor", "tailors"]], ["nurse", ["nurse", "nurses"]], ["therapist", ["therapist", "therapists"]], ["painter", ["painter", "painters"]], ["roofer", ["roofer", "roofers"]], ["welder", ["welder", "welders"]]];
   if (!/\b(?:need|looking for|find me|recommend|know|want|hire)\b/.test(normalized)) return null;
-  return services.find(service => new RegExp(`\\b${service}\\b`).test(normalized)) ?? null;
+  return services.find(([, aliases]) => aliases.some(alias => new RegExp(`\\b${alias}\\b`).test(normalized)))?.[0] ?? null;
 }
 type GoogleUser = { uid: string; displayName: string | null; email: string | null; photoURL: string | null };
 type LiveAgentDelta = { id: string; chat_id: string; run_id: string; agent_id: string; model_id: string; stage: string; node_id?: string | null; content: string; updated_at: string };
@@ -719,8 +719,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), (current: ChatMessage[] | undefined) => (current ?? []).map((message: ChatMessage) => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
         if (serviceNeed) {
-          const people = await request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
-          setServiceMatches({ query: serviceNeed, people });
+          try {
+            const people = await request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
+            setServiceMatches({ query: serviceNeed, people });
+          } catch { setServiceMatches({ query: serviceNeed, people: [] }); }
         }
         // The realtime stream and Session refreshes keep later agent stages visible.
         const [detail, items] = await Promise.all([
