@@ -1741,18 +1741,20 @@ body {
 @keyframes future-agent-pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
 
 
-/* Keep conversation cards the same color when selected or hovered. */
-.chat-list-item:hover,
+/* Selected conversation cards must remain visually identical to unselected cards. */
 .chat-list-item.active,
-.session-card.chat-list-item:hover,
 .session-card.chat-list-item.active {
   background: var(--future-color-surface-raised) !important;
-  border-color: transparent !important;
+  border-color: var(--future-color-border) !important;
   box-shadow: none !important;
+  outline: none !important;
 }
-.shell:has(.chat-panel) .chat-list-row:hover,
 .shell:has(.chat-panel) .chat-list-row.active {
   background: var(--future-color-canvas) !important;
-  border-color: transparent !important;
+  border: 0 !important;
   box-shadow: none !important;
+  outline: none !important;
+}
+.shell:has(.chat-panel) .chat-list-row.active .chat-list-row-copy strong {
+  color: inherit !important;
 }
