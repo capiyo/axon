@@ -105,6 +105,10 @@ function supervisorStatusLabel(status: string): string {
   return labels[status] ?? status.replaceAll("_", " ");
 }
 
+function isPlannerTranscriptStage(stage?: string | null): boolean {
+  return /^(planner|discussion(?:_round_\\d+)?|arbiter|checker|supervisor(?:_debate)?|checklist(?:_writer)?)(?:_|$)/i.test(stage ?? "");
+}
+
 function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser; onSignOut: () => void; onProfileUpdated: (updates: Partial<GoogleUser>) => void }) {
   const queryClient = useQueryClient();
   const profileQuery = useQuery<GoogleUser>({
@@ -303,6 +307,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     staleTime: Infinity,
   });
   const liveDeltas = liveDeltasQuery.data ?? [];
+  const plannerMessages = chatMessages.filter(message => Boolean(message.author && isPlannerTranscriptStage(message.author.stage)));
+  const conversationMessages = chatMessages.filter(message => !(message.author && isPlannerTranscriptStage(message.author.stage)));
+  const plannerDeltas = liveDeltas.filter(item => isPlannerTranscriptStage(item.stage));
+  const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
+  const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(true);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -843,8 +852,28 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </div>
                     <div className="chat-messages" role="log" aria-live="polite">
                       {(chatSending || activeSupervisorRun) ? <div className="chat-progress" role="status"><span className="chat-progress-dots" aria-hidden="true"><i /><i /><i /></span><div className="chat-progress-copy"><strong>{progressLabel || "Future is working"}</strong><small>{activeSupervisorRun?.title ?? "Preparing a response…"}</small></div></div> : null}
-                      {chatMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
-                      {liveDeltas.map(item => {
+                      {(activeSupervisorRun || plannerMessages.length > 0 || plannerDeltas.length > 0) && <section className="planner-discussion-pane" aria-label="Planner discussion" style={{ margin: "0 0 14px", padding: "12px 14px", borderRadius: 14, background: "var(--surface, rgba(127,127,127,.08))", minWidth: 0 }}>
+                        <button type="button" aria-expanded={plannerPaneExpanded} onClick={() => setPlannerPaneExpanded(value => !value)} style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 0, border: 0, background: "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}>
+                          <span><strong>Planner discussion</strong><small style={{ display: "block", opacity: .68, marginTop: 3 }}>{activeSupervisorRun ? supervisorStatusLabel(activeSupervisorRun.status) : "Planning transcript"} · {plannerMessages.length + plannerDeltas.length} updates</small></span>
+                          <span aria-hidden="true">{plannerPaneExpanded ? "⌃" : "⌄"}</span>
+                        </button>
+                        <div aria-live="polite" style={{ marginTop: 10, minHeight: plannerPaneExpanded ? undefined : "4.5em", maxHeight: plannerPaneExpanded ? 360 : "4.5em", overflowY: plannerPaneExpanded ? "auto" : "hidden", lineHeight: 1.5, fontSize: 13 }}>
+                          {plannerMessages.map(message => <article key={message.id} style={{ padding: "7px 0", borderTop: "1px solid rgba(127,127,127,.14)" }}>
+                            <div style={{ display: "flex", gap: 8, alignItems: "baseline", opacity: .72, fontSize: 11 }}><strong>{message.author?.display_name ?? "Planner"}</strong><span>{(message.author?.stage ?? "planning").replaceAll("_", " ")}</span></div>
+                            <p style={{ margin: "3px 0 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{message.content}</p>
+                          </article>)}
+                          {plannerDeltas.map(item => {
+                            const identity = agents.find(agent => agent.id === item.agent_id);
+                            return <article key={item.id} style={{ padding: "7px 0", borderTop: "1px solid rgba(127,127,127,.14)" }}>
+                              <div style={{ display: "flex", gap: 8, alignItems: "baseline", opacity: .72, fontSize: 11 }}><strong>{identity?.display_name ?? "Planner"}</strong><span>{item.stage.replaceAll("_", " ")} · live</span></div>
+                              <p style={{ margin: "3px 0 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.content}</p>
+                            </article>;
+                          })}
+                          {plannerMessages.length === 0 && plannerDeltas.length === 0 && <p style={{ margin: 0, opacity: .72 }}>The planner is preparing the discussion. Its live reasoning and specialist proposals will appear here.</p>}
+                        </div>
+                      </section>}
+                      {conversationMessages.map(message => <ChatMessageBubble key={message.id} message={message} />)}
+                      {conversationDeltas.map(item => {
                         const identity = agents.find(agent => agent.id === item.agent_id);
                         const right = /planner|checker|arbiter|supervisor/.test(item.stage);
                         return <div key={item.id} className={`future-message-row ${right ? "is-right is-supervisor" : "is-left"} future-live-message`}>
@@ -856,7 +885,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                           {right ? (identity?.avatar_url ? <img className="future-message-agent-avatar" src={identity.avatar_url} alt="" /> : <AgentAvatar identity={item.agent_id} size={30} />) : null}
                         </div>;
                       })}
-                      {chatMessages.length === 0 && liveDeltas.length === 0 ? <div className="chat-first-message"><h4>Start a conversation</h4><p>Send a message to Future.</p></div> : null}
+                      {conversationMessages.length === 0 && conversationDeltas.length === 0 && plannerMessages.length === 0 && plannerDeltas.length === 0 ? <div className="chat-first-message"><h4>Start a conversation</h4><p>Send a message to Future.</p></div> : null}
                     </div>
                     <form className="chat-compose" onSubmit={sendChatMessage}>
                       <textarea aria-label="Message" value={messageDraft} onChange={event => setMessageDraft(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} rows={1} maxLength={256000} placeholder="Message…" required />
