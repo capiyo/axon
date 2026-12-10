@@ -11,7 +11,7 @@ use std::{env, sync::Arc, time::Duration};
 use uuid::Uuid;
 
 const COLLECTION: &str = "whatsapp_message_drafts";
-const MAX_MESSAGE_CHARS: usize = 4096;
+pub(crate) const MAX_MESSAGE_CHARS: usize = 4096;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WhatsAppDraft {
@@ -45,7 +45,7 @@ impl WhatsAppStore {
         Ok(Self{collection,client})
     }
 
-    async fn create(&self, owner_id:Uuid, recipient:String, message:String)->Result<WhatsAppDraft,mongodb::error::Error>{
+    pub(crate) async fn create(&self, owner_id:Uuid, recipient:String, message:String)->Result<WhatsAppDraft,mongodb::error::Error>{
         let now=Utc::now();
         let draft=WhatsAppDraft{id:Uuid::new_v4(),owner_id,recipient,message,status:"pending_approval".into(),provider_message_id:None,created_at:now,updated_at:now};
         self.collection.insert_one(draft.clone(),None).await?;
@@ -107,7 +107,7 @@ enum SendError{Storage,NotPending,NotConfigured,ProviderRejected,Uncertain}
 #[derive(Debug,Deserialize)]
 pub struct CreateDraftRequest{pub recipient:String,pub message:String}
 fn error(status:StatusCode,message:&str)->(StatusCode,Json<serde_json::Value>){(status,Json(serde_json::json!({"error":message})))}
-fn valid_recipient(value:&str)->bool{
+pub(crate) fn valid_recipient(value:&str)->bool{
     value.len()>=8&&value.len()<=16&&value.starts_with('+')&&value[1..].chars().all(|c|c.is_ascii_digit())
 }
 async fn create(State(state):State<AppState>,Extension(user):Extension<Arc<AuthenticatedUser>>,Json(input):Json<CreateDraftRequest>)->Result<(StatusCode,Json<WhatsAppDraft>),(StatusCode,Json<serde_json::Value>)>{

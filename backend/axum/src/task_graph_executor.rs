@@ -83,6 +83,74 @@ struct TaskToolAuditSink {
 
 #[async_trait]
 impl crate::tool_execution::ToolExecutionAuditSink for TaskToolAuditSink {
+    async fn execute_scoped_tool(&self, name: &str, arguments: &serde_json::Value) -> Option<Result<String, String>> {
+        let result = match name {
+            "diary_search" => {
+                let query = arguments.get("query").and_then(serde_json::Value::as_str).map(str::trim)
+                    .filter(|value| !value.is_empty() && value.chars().count() <= 400);
+                match (query, self.state.diary.as_ref()) {
+                    (Some(query), Some(store)) => match store.list(self.owner_id, 100).await {
+                        Ok(entries) => {
+                            let needle = query.to_lowercase();
+                            let matches = entries.into_iter().filter(|entry|
+                                entry.title.to_lowercase().contains(&needle)
+                                || entry.content.to_lowercase().contains(&needle)
+                                || entry.tags.iter().any(|tag| tag.to_lowercase().contains(&needle))
+                            ).take(10).map(|entry| format!(
+                                "Entry {} — {}\n{}\nTags: {}", entry.id, entry.title,
+                                entry.content.chars().take(1_500).collect::<String>(), entry.tags.join(", ")
+                            )).collect::<Vec<_>>();
+                            Ok(if matches.is_empty() { "No matching private diary entries.".into() } else { matches.join("\n\n") })
+                        }
+                        Err(_) => Err("private diary search failed".into())
+                    },
+                    (None, _) => Err("query must contain 1–400 characters".into()),
+                    (_, None) => Err("private diary storage is unavailable".into())
+                }
+            }
+            "diary_create" => {
+                let title = arguments.get("title").and_then(serde_json::Value::as_str).map(str::trim);
+                let content = arguments.get("content").and_then(serde_json::Value::as_str);
+                let tags = arguments.get("tags").and_then(serde_json::Value::as_array)
+                    .map(|items| items.iter().filter_map(serde_json::Value::as_str).map(str::to_owned).collect::<Vec<_>>())
+                    .unwrap_or_default();
+                match (title, content, self.state.diary.as_ref()) {
+                    (Some(title), Some(content), Some(store)) if crate::diary::validate(title, content, &tags) => {
+                        let now = Utc::now();
+                        let entry = crate::diary::DiaryEntry { id:Uuid::new_v4(), owner_id:self.owner_id,
+                            title:title.to_owned(), content:content.to_owned(), tags, created_at:now, updated_at:now };
+                        match store.create(entry.clone()).await {
+                            Ok(()) => Ok(format!("Saved private diary entry {}: {}", entry.id, entry.title)),
+                            Err(_) => Err("private diary entry could not be saved".into())
+                        }
+                    }
+                    (Some(_), Some(_), Some(_)) => Err("diary entry failed validation".into()),
+                    _ => Err("diary title, content, or private diary storage is unavailable".into())
+                }
+            }
+            "whatsapp_draft" => {
+                let recipient = arguments.get("recipient").and_then(serde_json::Value::as_str).map(str::trim);
+                let message = arguments.get("message").and_then(serde_json::Value::as_str);
+                match (recipient, message, self.state.whatsapp.as_ref()) {
+                    (Some(recipient), Some(message), Some(store))
+                        if crate::whatsapp::valid_recipient(recipient)
+                            && !message.trim().is_empty()
+                            && message.chars().count() <= crate::whatsapp::MAX_MESSAGE_CHARS =>
+                    {
+                        match store.create(self.owner_id, recipient.to_owned(), message.to_owned()).await {
+                            Ok(draft) => Ok(format!("WhatsApp draft {} saved. It has NOT been sent; explicit owner approval is required.", draft.id)),
+                            Err(_) => Err("WhatsApp draft could not be saved".into())
+                        }
+                    }
+                    (Some(_), Some(_), Some(_)) => Err("recipient must be E.164 and message must contain 1–4096 characters".into()),
+                    _ => Err("WhatsApp draft arguments or storage are unavailable".into())
+                }
+            }
+            _ => return None,
+        };
+        Some(result)
+    }
+
     async fn record(&self, event: crate::tool_execution::ToolExecutionRecord) {
         let tool_name = event.name.clone();
         let result_excerpt = event.result_excerpt.clone();

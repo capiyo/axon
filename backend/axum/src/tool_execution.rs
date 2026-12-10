@@ -21,6 +21,8 @@ pub enum ToolRisk {
     WorkspaceWrite,
     Destructive,
     Financial,
+    PrivateDataRead,
+    PrivateDataWrite,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -33,64 +35,66 @@ pub struct ToolDescriptor {
     pub max_output_chars: usize,
 }
 
-/// Current registry catalogue. A tool is advertised only when its required
-/// server-side credential is configured; clients and models never supply keys.
+/// Current registry catalogue. Private tools are owner-scoped by the task executor.
 pub fn registered_tools() -> Vec<ToolDescriptor> {
+    let mut tools = Vec::new();
     if tool_is_enabled("web_search") {
-        vec![ToolDescriptor {
-            name: "web_search",
-            description: "Search public web sources for current facts and documentation.",
-            risk: ToolRisk::ReadOnlyExternal,
-            requires_explicit_approval: false,
-            timeout: Duration::from_secs(15),
-            max_output_chars: WEB_SEARCH_MAX_OUTPUT_CHARS,
-        }]
-    } else {
-        Vec::new()
+        tools.push(ToolDescriptor { name:"web_search", description:"Search public web sources.", risk:ToolRisk::ReadOnlyExternal, requires_explicit_approval:false, timeout:Duration::from_secs(15), max_output_chars:WEB_SEARCH_MAX_OUTPUT_CHARS });
     }
+    if tool_is_enabled("diary_search") {
+        tools.push(ToolDescriptor { name:"diary_search", description:"Search the authenticated user's private diary.", risk:ToolRisk::PrivateDataRead, requires_explicit_approval:false, timeout:Duration::from_secs(10), max_output_chars:6000 });
+        tools.push(ToolDescriptor { name:"diary_create", description:"Create a private diary entry only when asked by the user.", risk:ToolRisk::PrivateDataWrite, requires_explicit_approval:false, timeout:Duration::from_secs(10), max_output_chars:1000 });
+    }
+    if tool_is_enabled("whatsapp_draft") {
+        tools.push(ToolDescriptor { name:"whatsapp_draft", description:"Create a WhatsApp draft. It never sends; owner approval is required.", risk:ToolRisk::WorkspaceWrite, requires_explicit_approval:false, timeout:Duration::from_secs(10), max_output_chars:1000 });
+    }
+    tools
 }
 
 pub fn tool_is_enabled(name: &str) -> bool {
+    let enabled = |key: &str| env::var(key).ok().is_some_and(|value| value.eq_ignore_ascii_case("true") || value == "1");
     match name {
-        "web_search" => [TAVILY_ENV, BRAVE_ENV].iter().any(|name| env::var(name).ok().is_some_and(|key| !key.trim().is_empty())),
+        "web_search" => [TAVILY_ENV, BRAVE_ENV].iter().any(|key| env::var(key).ok().is_some_and(|value| !value.trim().is_empty())),
+        "diary_search" | "diary_create" => enabled("FUTURE_TOOL_DIARY_ENABLED"),
+        "whatsapp_draft" => enabled("FUTURE_TOOL_WHATSAPP_ENABLED")
+            && env::var("FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN").ok().is_some_and(|value| !value.trim().is_empty())
+            && env::var("FUTURE_TOOL_WHATSAPP_PHONE_NUMBER_ID").ok().is_some_and(|value| !value.trim().is_empty()),
         _ => false,
     }
 }
 
-/// Return schemas in the wire format required by the selected provider protocol.
+fn tool_input_schema(name: &str) -> Value {
+    match name {
+        "web_search" | "diary_search" => json!({
+            "type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":400}},
+            "required":["query"],"additionalProperties":false
+        }),
+        "diary_create" => json!({
+            "type":"object","properties":{
+                "title":{"type":"string","minLength":1,"maxLength":240},
+                "content":{"type":"string","minLength":1,"maxLength":65536},
+                "tags":{"type":"array","items":{"type":"string","maxLength":64},"maxItems":32}
+            },"required":["title","content"],"additionalProperties":false
+        }),
+        "whatsapp_draft" => json!({
+            "type":"object","properties":{
+                "recipient":{"type":"string","description":"E.164 phone number, including leading +."},
+                "message":{"type":"string","minLength":1,"maxLength":4096}
+            },"required":["recipient","message"],"additionalProperties":false
+        }),
+        _ => json!({"type":"object","properties":{},"additionalProperties":false})
+    }
+}
+
 pub fn provider_tool_definitions(anthropic: bool) -> Vec<Value> {
-    registered_tools()
-        .into_iter()
-        .map(|tool| {
-            let input_schema = json!({
-                "type": "object",
-                "properties": {
-                    "query": {
-                        "type": "string",
-                        "description": "A focused search query, maximum 400 characters."
-                    }
-                },
-                "required": ["query"],
-                "additionalProperties": false
-            });
-            if anthropic {
-                json!({
-                    "name": tool.name,
-                    "description": tool.description,
-                    "input_schema": input_schema
-                })
-            } else {
-                json!({
-                    "type": "function",
-                    "function": {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "parameters": input_schema
-                    }
-                })
-            }
-        })
-        .collect()
+    registered_tools().into_iter().map(|tool| {
+        let schema = tool_input_schema(tool.name);
+        if anthropic {
+            json!({"name":tool.name,"description":tool.description,"input_schema":schema})
+        } else {
+            json!({"type":"function","function":{"name":tool.name,"description":tool.description,"parameters":schema}})
+        }
+    }).collect()
 }
 
 #[derive(Debug, Deserialize)]
@@ -126,6 +130,7 @@ pub struct ToolExecutionRecord {
 
 #[async_trait::async_trait]
 pub trait ToolExecutionAuditSink: Send + Sync {
+    async fn execute_scoped_tool(&self, _name: &str, _arguments: &Value) -> Option<Result<String, String>> { None }
     async fn record(&self, event: ToolExecutionRecord);
 }
 
@@ -145,13 +150,15 @@ pub async fn execute_registered_tool(
         ToolRisk::WorkspaceWrite => "workspace_write",
         ToolRisk::Destructive => "destructive",
         ToolRisk::Financial => "financial",
+        ToolRisk::PrivateDataRead => "private_data_read",
+        ToolRisk::PrivateDataWrite => "private_data_write",
     }).unwrap_or("unknown");
-    let result = match descriptor {
-        Some(tool) if name == "web_search" => {
-            execute_web_search(client, search_endpoint, tool, arguments).await
-        }
-        Some(_) => Err("unsupported tool".to_owned()),
-        None => Err("unsupported or disabled tool".to_owned()),
+    let scoped = if let Some(audit) = audit { audit.execute_scoped_tool(name, arguments).await } else { None };
+    let result = match (descriptor, scoped) {
+        (Some(_), Some(result)) => result,
+        (Some(tool), None) if name == "web_search" => execute_web_search(client, search_endpoint, tool, arguments).await,
+        (Some(_), None) => Err("tool requires an authenticated execution context".to_owned()),
+        (None, _) => Err("unsupported or disabled tool".to_owned()),
     };
     if let Some(audit) = audit {
         audit.record(ToolExecutionRecord {

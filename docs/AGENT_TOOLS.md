@@ -41,4 +41,10 @@ The authenticated `/api/v1/diary` endpoints store user-owned diary entries in Mo
 
 Future stores WhatsApp message drafts in MongoDB under the authenticated owner's ID. Creating a draft does not send anything. A separate authenticated `POST /api/v1/whatsapp/drafts/:draft_id/approve` action is required to send through Meta's Cloud API. The send claim is atomic; retries and duplicate approvals are rejected. An ambiguous network outcome is locked for manual reconciliation to avoid accidental duplicate messages.
 
-Configure `FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN`, `FUTURE_TOOL_WHATSAPP_PHONE_NUMBER_ID`, and optionally `FUTURE_TOOL_WHATSAPP_API_VERSION` on the API service. Never place these credentials in frontend configuration. This HTTP capability is owner-approved messaging; it is not yet advertised as a model-native agent tool.
+Configure `FUTURE_TOOL_WHATSAPP_ACCESS_TOKEN`, `FUTURE_TOOL_WHATSAPP_PHONE_NUMBER_ID`, and optionally `FUTURE_TOOL_WHATSAPP_API_VERSION` on the API service. Never place these credentials in frontend configuration. Assigned agents can create drafts with `whatsapp_draft` when `FUTURE_TOOL_WHATSAPP_ENABLED=true` and the Cloud API credentials are configured. The tool cannot send messages.
+
+## Agent-native private tools
+
+When `FUTURE_TOOL_DIARY_ENABLED=true`, assigned agents can use `diary_search` and `diary_create`. Both operate only on the authenticated task owner's private diary. Diary writes are available only when the user asks the agent to record information. Successful tool outputs are audited and queued into the originating Session's private geometry.
+
+When WhatsApp draft tooling is enabled, agents may create a draft. Sending remains exclusively in the separate owner-authenticated approval endpoint; the model cannot approve or send its own draft.

@@ -50,7 +50,7 @@ impl DiaryStore {
         Ok(Self { collection })
     }
 
-    async fn list(&self, owner_id: Uuid, limit: i64) -> Result<Vec<DiaryEntry>, mongodb::error::Error> {
+    pub(crate) async fn list(&self, owner_id: Uuid, limit: i64) -> Result<Vec<DiaryEntry>, mongodb::error::Error> {
         let options = FindOptions::builder().sort(doc! { "updated_at": -1 }).limit(Some(limit.clamp(1, 100))).build();
         let mut cursor = self.collection.find(doc! { "owner_id": owner_id.to_string() }, options).await?;
         let mut entries = Vec::new();
@@ -58,7 +58,7 @@ impl DiaryStore {
         Ok(entries)
     }
 
-    async fn create(&self, entry: DiaryEntry) -> Result<(), mongodb::error::Error> {
+    pub(crate) async fn create(&self, entry: DiaryEntry) -> Result<(), mongodb::error::Error> {
         self.collection.insert_one(entry, None).await?;
         Ok(())
     }
@@ -100,7 +100,7 @@ pub struct UpdateDiaryEntry {
 #[derive(Debug, Deserialize)]
 pub struct DiaryListQuery { pub limit: Option<i64> }
 
-fn validate(title: &str, content: &str, tags: &[String]) -> bool {
+pub(crate) fn validate(title: &str, content: &str, tags: &[String]) -> bool {
     !title.trim().is_empty() && title.chars().count() <= MAX_TITLE
         && !content.trim().is_empty() && content.len() <= MAX_CONTENT
         && tags.len() <= 32 && tags.iter().all(|tag| !tag.trim().is_empty() && tag.len() <= 64)
