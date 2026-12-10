@@ -405,12 +405,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     staleTime: Infinity,
   });
   const liveDeltas = liveDeltasQuery.data ?? [];
-  const plannerMessages = chatMessages.filter(message => Boolean(message.author && isPlannerTranscriptStage(message.author.stage)));
   const conversationMessages = chatMessages.filter(message => !(message.author && isPlannerTranscriptStage(message.author.stage)));
-  const plannerDeltas = liveDeltas.filter(item => isPlannerTranscriptStage(item.stage));
   const conversationDeltas = liveDeltas.filter(item => !isPlannerTranscriptStage(item.stage));
-  const [plannerPaneExpanded, setPlannerPaneExpanded] = useState(false);
-  useEffect(() => { setPlannerPaneExpanded(false); }, [activeChat]);
   const [sendingChats, setSendingChats] = useState<Record<string, boolean>>({});
   const chatSending = Boolean(sendingChats[activeChat]);
   const activeSupervisorRun = [...(chatDetail?.supervisor_runs ?? [])].reverse().find(run =>
@@ -999,7 +995,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   </View>
                 ))}
-                {conversationMessages.length === 0 && conversationDeltas.length === 0 && plannerMessages.length === 0 && plannerDeltas.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
+                {conversationMessages.length === 0 && conversationDeltas.length === 0 ? <Text style={styles.muted}>Start a conversation with Future.</Text> : null}
               </View>
             </>
           ) : (
