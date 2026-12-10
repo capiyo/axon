@@ -524,7 +524,8 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         api<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
         api<Chat[]>(`/api/v1/workspaces/${selected.id}/chats`),
       ]);
-      setChatDetail(detail);
+      queryClient.setQueryData(queryKeys.chat(user.uid, selected.id, chat.id), detail);
+      queryClient.setQueryData(queryKeys.chatMessages(user.uid, selected.id, chat.id), detail.messages);
       setChats(chatItems);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create the example conversation.");
