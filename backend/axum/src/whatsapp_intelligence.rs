@@ -108,7 +108,16 @@ impl WhatsAppIntelligenceStore {
             "business" => input.source == "business_webhook" || input.source == "business_history",
             _ => false,
         };
-        if !source_allowed || input.messages.is_empty() || input.messages.len() > MAX_BATCH {
+        if !source_allowed || input.messages.is_empty() || input.messages.len() > MAX_BATCH
+            || input.messages.iter().any(|message| {
+                message.external_id.trim().is_empty()
+                    || message.conversation_external_id.trim().is_empty()
+                    || message.external_id.len() > 256
+                    || message.conversation_external_id.len() > 256
+                    || message.text.as_ref().is_some_and(|value| value.chars().count() > MAX_TEXT_CHARS)
+                    || !["inbound", "outbound", "system"].contains(&message.direction.as_str())
+            })
+        {
             return Err(ImportError::Invalid);
         }
         let conversations = self.backend.collection::<Document>(CONVERSATIONS);
@@ -119,11 +128,6 @@ impl WhatsAppIntelligenceStore {
         let mut duplicates = 0usize;
         let mut queued = Vec::new();
         for message in input.messages {
-            if message.external_id.trim().is_empty() || message.conversation_external_id.trim().is_empty()
-                || message.text.as_ref().is_some_and(|v| v.chars().count() > MAX_TEXT_CHARS)
-                || message.external_id.len() > 256 || message.conversation_external_id.len() > 256 {
-                return Err(ImportError::Invalid);
-            }
             let conversation_id = Uuid::new_v5(&account_id, message.conversation_external_id.as_bytes());
             let message_id = Uuid::new_v5(&conversation_id, message.external_id.as_bytes());
             let sent_at = message.sent_at.unwrap_or(now);
@@ -152,7 +156,7 @@ impl WhatsAppIntelligenceStore {
             let message_doc = mongodb::bson::to_document(&record).unwrap_or_default();
             match messages.insert_one(message_doc, None).await {
                 Ok(_) => { inserted += 1; queued.push(message_id.to_string()); }
-                Err(error) if error.to_string().contains("E11000") => { duplicates += 1; }
+                Err(error) if error.to_string().contains("E11000") => { duplicates += 1; queued.push(message_id.to_string()); }
                 Err(_) => return Err(ImportError::Storage),
             }
         }
