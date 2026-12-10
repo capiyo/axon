@@ -161,13 +161,13 @@ impl WhatsAppIntelligenceStore {
             "id":job_id.to_string(),"owner_id":owner.to_string(),"account_id":account_id.to_string(),
             "job_type":"whatsapp_message_analysis","status":if queued.is_empty() {"completed"} else {"queued"},
             "message_ids":queued.clone(),"total":queued.len() as i64,"processed":0_i64,
-            "attempts":0_i64,"created_at":now,"updated_at":now
+            "attempts":0_i64,"created_at":now.to_rfc3339(),"updated_at":now.to_rfc3339()
         };
         jobs.insert_one(job, None).await.map_err(|_| ImportError::Storage)?;
         let sync_job = doc!{
             "id":Uuid::new_v4().to_string(),"owner_id":owner.to_string(),"account_id":account_id.to_string(),
             "source":input.source,"status":"completed","received":(inserted+duplicates) as i64,
-            "inserted":inserted as i64,"duplicates":duplicates as i64,"created_at":now,"completed_at":now
+            "inserted":inserted as i64,"duplicates":duplicates as i64,"created_at":now.to_rfc3339(),"completed_at":now.to_rfc3339()
         };
         self.backend.collection::<Document>(SYNC_JOBS).insert_one(sync_job,None).await.map_err(|_|ImportError::Storage)?;
         Ok(ImportResult{account_id, inserted, duplicates, queued_for_analysis:queued.len(), processing_job_id:job_id})
