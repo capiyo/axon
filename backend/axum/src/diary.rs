@@ -70,7 +70,7 @@ impl DiaryStore {
     async fn update(&self, owner_id: Uuid, id: Uuid, title: String, content: String, tags: Vec<String>) -> Result<Option<DiaryEntry>, mongodb::error::Error> {
         let result = self.collection.update_one(
             doc! { "owner_id": owner_id.to_string(), "id": id.to_string() },
-            doc! { "$set": { "title": title, "content": content, "tags": tags, "updated_at": Utc::now().to_rfc3339() } },
+            doc! { "$set": { "title": title, "content": content, "tags": tags, "updated_at": mongodb::bson::DateTime::now() } },
             None,
         ).await?;
         if result.matched_count == 0 { return Ok(None); }
@@ -136,6 +136,21 @@ async fn update_entry(State(state): State<AppState>, Extension(user): Extension<
 async fn delete_entry(State(state): State<AppState>, Extension(user): Extension<Arc<AuthenticatedUser>>, Path(id): Path<Uuid>) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
     let store=state.diary.as_ref().ok_or_else(unavailable)?;
     if store.delete(user.user_id,id).await.map_err(|error| { tracing::error!(%error,"diary delete failed"); internal() })? { Ok(StatusCode::NO_CONTENT) } else { Err((StatusCode::NOT_FOUND,Json(serde_json::json!({"error":"Diary entry not found."})))) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diary_validation_enforces_nonempty_and_bounded_private_content() {
+        assert!(validate("A title", "A private note", &[]));
+        assert!(!validate(" ", "A private note", &[]));
+        assert!(!validate("A title", " ", &[]));
+        assert!(!validate("A".repeat(MAX_TITLE + 1).as_str(), "note", &[]));
+        assert!(!validate("A title", &"x".repeat(MAX_CONTENT + 1), &[]));
+        assert!(!validate("A title", "note", &[" ".into()]));
+    }
 }
 
 pub(crate) fn router() -> Router<AppState> {
