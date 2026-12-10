@@ -770,11 +770,11 @@ impl ExploreStore {
         let result = users.update_one(
             doc! { "id": user_id.to_string() },
             doc! { "$set": {
-                "headline": headline,
-                "bio": bio,
+                "headline": headline.map(mongodb::bson::Bson::String).unwrap_or(mongodb::bson::Bson::Null),
+                "bio": bio.map(mongodb::bson::Bson::String).unwrap_or(mongodb::bson::Bson::Null),
                 "skills": skills,
                 "services": services,
-                "location": location,
+                "location": location.map(mongodb::bson::Bson::String).unwrap_or(mongodb::bson::Bson::Null),
                 "discoverable": discoverable,
                 "profile_visibility_updated_at": Utc::now().to_rfc3339()
             }},
