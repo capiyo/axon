@@ -35,6 +35,7 @@ import { getCurrentDevicePushToken, onFcmNotificationOpened, onFcmTokenRefresh, 
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
 type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
+type DiscoverAgentMatch = { id: string; agent_id: string; title: string; provider: string; description: string; category: string; is_following: boolean };
 function extractProfessionalNeed(prompt: string): string | null {
   const normalized = prompt.toLowerCase();
   if (!/\b(?:need|looking for|find me|recommend|know|want|hire|book)\b/.test(normalized)) return null;
@@ -379,7 +380,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chats" | "discover">("chats");
-  const [serviceMatches, setServiceMatches] = useState<{ query: string; people: DiscoverServiceMatch[] } | null>(null);
+  const [serviceMatches, setServiceMatches] = useState<{ query: string; people: DiscoverServiceMatch[]; agents: DiscoverAgentMatch[] } | null>(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => request<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
@@ -684,10 +685,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         body: JSON.stringify({ role: "user", content: initialPrompt })
       });
       if (serviceNeed) {
-        try {
-          const people = await request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
-          setServiceMatches({ query: serviceNeed, people });
-        } catch { setServiceMatches({ query: serviceNeed, people: [] }); }
+        const [peopleResult, agentsResult] = await Promise.allSettled([
+          request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`),
+          request<DiscoverAgentMatch[]>(`/api/v1/explore/agents/match?q=${encodeURIComponent(serviceNeed)}&limit=8`)
+        ]);
+        setServiceMatches({
+          query: serviceNeed,
+          people: peopleResult.status === "fulfilled" ? peopleResult.value : [],
+          agents: agentsResult.status === "fulfilled" ? agentsResult.value : []
+        });
       }
       const [detail, items] = await Promise.all([
         request<ChatDetail>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}`),
@@ -1026,13 +1032,20 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </View>
                   );
                 })}
-                {serviceMatches ? <View style={{ marginVertical: 12, padding: 14, borderRadius: 16, backgroundColor: futureTheme.color.surfaceRaised, gap: 10 }}>
-                  <Text style={{ color: futureTheme.color.accent, fontSize: 13, fontWeight: "800" }}>People matching “{serviceMatches.query}”</Text>
+                {serviceMatches ? <View style={{ marginVertical: 12, padding: 14, borderRadius: 16, backgroundColor: futureTheme.color.surfaceRaised, gap: 12 }}>
+                  <Text style={{ color: futureTheme.color.accent, fontSize: 13, fontWeight: "800" }}>Matches for “{serviceMatches.query}”</Text>
+                  <Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "800" }}>People</Text>
                   {serviceMatches.people.length ? serviceMatches.people.map(person => <View key={person.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                     {person.avatar_url ? <Image source={{ uri: person.avatar_url }} style={{ width: 38, height: 38, borderRadius: 19 }} /> : <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.selected }}><Text style={{ color: futureTheme.color.accent, fontWeight: "800" }}>{person.display_name.slice(0,1).toUpperCase()}</Text></View>}
                     <View style={{ flex: 1, gap: 3 }}><Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "800" }}>{person.display_name}</Text><Text style={{ color: futureTheme.color.textMuted, fontSize: 10 }}>{person.headline || [...person.services, ...person.skills].slice(0,3).join(" · ") || "Future member"}{person.location ? ` · ${person.location}` : ""}</Text></View>
                     <Pressable onPress={() => void request(`/api/v1/explore/people/${person.id}/follow`, { method: "POST" }).then(() => setServiceMatches(current => current ? { ...current, people: current.people.map(item => item.id === person.id ? { ...item, is_following: !item.is_following } : item) } : current))} style={{ padding: 9, borderRadius: 18, backgroundColor: futureTheme.color.selected }}><Text style={{ color: futureTheme.color.accent, fontSize: 10, fontWeight: "800" }}>{person.is_following ? "Following" : "Connect"}</Text></Pressable>
-                  </View>) : <Text style={{ color: futureTheme.color.textMuted, fontSize: 11 }}>No public {serviceMatches.query} profiles found yet. Try Discover or check back as more professionals join.</Text>}
+                  </View>) : <Text style={{ color: futureTheme.color.textMuted, fontSize: 11 }}>No opted-in public profiles matched.</Text>}
+                  <Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "800", marginTop: 4 }}>AI agents</Text>
+                  {serviceMatches.agents.length ? serviceMatches.agents.map(agent => <View key={agent.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                    <View style={{ width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.selected }}><Text style={{ color: futureTheme.color.accent, fontWeight: "900" }}>AI</Text></View>
+                    <View style={{ flex: 1, gap: 3 }}><Text style={{ color: futureTheme.color.text, fontSize: 12, fontWeight: "800" }}>{agent.title}</Text><Text numberOfLines={2} style={{ color: futureTheme.color.textMuted, fontSize: 10 }}>{agent.category} · {agent.provider} · {agent.description}</Text></View>
+                    <Pressable onPress={() => void request(`/api/v1/explore/agents/${agent.id}/follow`, { method: "POST" }).then(() => setServiceMatches(current => current ? { ...current, agents: current.agents.map(item => item.id === agent.id ? { ...item, is_following: !item.is_following } : item) } : current))} style={{ padding: 9, borderRadius: 18, backgroundColor: futureTheme.color.selected }}><Text style={{ color: futureTheme.color.accent, fontSize: 10, fontWeight: "800" }}>{agent.is_following ? "Following" : "Follow"}</Text></Pressable>
+                  </View>) : <Text style={{ color: futureTheme.color.textMuted, fontSize: 11 }}>No published AI agents matched.</Text>}
                   <Pressable onPress={() => { setMobileTab("discover"); setMobileChatOpen(false); }}><Text style={{ color: futureTheme.color.accent, fontSize: 11, fontWeight: "800" }}>Open Discover</Text></Pressable>
                 </View> : null}
                 {liveAgentPanes.map(pane => {
