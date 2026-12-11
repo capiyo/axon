@@ -1793,6 +1793,10 @@ body {
 .visibility-toggle.enabled i { transform: translateX(18px); }
 .discover-list { display: flex; flex-direction: column; }
 .discover-person { display: flex; align-items: flex-start; gap: 14px; padding: 17px 4px; border-bottom: 1px solid var(--future-color-border); }
+.discover-chat-card { cursor: default; }
+.discover-chat-card:hover { background: var(--future-color-surface); border-color: var(--future-color-border); transform: none; }
+.discover-chat-card .discover-avatar { width: 42px; height: 42px; border-radius: 50%; }
+.discover-card-skills { color: var(--future-color-text-subtle); font-size: 10px; line-height: 1.5; }
 .discover-avatar, .discover-agent-avatar { width: 48px; height: 48px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; }
 .discover-avatar-fallback, .discover-agent-avatar { display: grid; place-items: center; color: var(--future-color-accent); background: var(--future-color-selected); font: 800 17px Manrope; }
 .discover-person-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }
