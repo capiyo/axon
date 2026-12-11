@@ -467,9 +467,13 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
             break;
         }
     }
+    // A successful vector write can be retried when the subsequent epoch-index
+    // write or status checkpoint fails. The pass counter records successful
+    // attempts, not unique source IDs; exact collection cardinalities are checked
+    // below by assert_stats, so retries may legitimately make this counter larger.
     ensure!(
-        neural_indexed == expected_indexed_items,
-        "neural backfill indexed {neural_indexed} items after bounded retries, expected {expected_indexed_items}"
+        neural_indexed >= expected_indexed_items,
+        "neural backfill indexed {neural_indexed} items after bounded retries, expected at least {expected_indexed_items}"
     );
     let mut lexical_indexed = 0usize;
     for _ in 0..8 {
@@ -486,8 +490,8 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
         }
     }
     ensure!(
-        lexical_indexed == expected_indexed_items,
-        "lexical backfill indexed {lexical_indexed} items after bounded retries, expected {expected_indexed_items}"
+        lexical_indexed >= expected_indexed_items,
+        "lexical backfill indexed {lexical_indexed} items after bounded retries, expected at least {expected_indexed_items}"
     );
 
     let source_detail = chat_store
