@@ -6,7 +6,7 @@
 
 [build.environment]
   NODE_VERSION = "22"
-  VITE_FUTURE_API_URL = "https://axon-nyhf.onrender.com"
+  VITE_FUTURE_API_URL = "https://future-api.onrender.com"
   VITE_FIREBASE_API_KEY = "AIzaSyCWMGz6AIRXgu7GVZiJWlkvO6tVZADf5tY"
   VITE_FIREBASE_AUTH_DOMAIN = "funzy-d56d7.firebaseapp.com"
   VITE_FIREBASE_PROJECT_ID = "funzy-d56d7"
