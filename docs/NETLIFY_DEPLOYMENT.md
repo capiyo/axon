@@ -19,7 +19,7 @@ From the repository root:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\deploy-local.ps1 -Mode Preview
+.\scripts\deploy-local.ps1 -Mode Preview
 ```
 
 This installs the web dependencies, runs the TypeScript/Vite production build,
@@ -29,8 +29,8 @@ site at `http://127.0.0.1:4173`.
 Other local modes:
 
 ```powershell
-.\deploy-local.ps1 -Mode BuildOnly
-.\deploy-local.ps1 -Mode Dev
+.\scripts\deploy-local.ps1 -Mode BuildOnly
+.\scripts\deploy-local.ps1 -Mode Dev
 ```
 
 - `BuildOnly`: build and verify without starting a server.
@@ -48,14 +48,14 @@ build to the selected Netlify site with `--prod --no-build`.
 Run:
 
 ```powershell
-.\deploy-netlify.ps1 -SiteId "YOUR_NETLIFY_SITE_ID"
+.\scripts\deploy-netlify.ps1 -SiteId "YOUR_NETLIFY_SITE_ID"
 ```
 
 Alternatively, set `NETLIFY_SITE_ID` in the environment and run:
 
 ```powershell
 $env:NETLIFY_SITE_ID = "YOUR_NETLIFY_SITE_ID"
-.\deploy-netlify.ps1
+.\scripts\deploy-netlify.ps1
 ```
 
 The script checks the Netlify CLI login and starts the browser login flow if
