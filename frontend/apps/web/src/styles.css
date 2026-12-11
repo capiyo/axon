@@ -1840,3 +1840,16 @@ body {
 .discover-match-results article button { padding: 8px 11px; border: 0; border-radius: 18px; color: var(--future-color-accent); background: var(--future-color-selected); font-size: 10px; font-weight: 800; cursor: pointer; }
 .discover-match-results p { color: var(--future-color-text-muted); font-size: 11px; line-height: 1.5; }
 .discover-match-open { margin-top: 4px; }
+
+
+/* Discover is a single mixed, borderless stream rather than separate cards. */
+.discover-list .discover-chat-card,
+.discover-list .discover-chat-card:hover {
+  border: 0 !important;
+  border-bottom: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transform: none !important;
+}
