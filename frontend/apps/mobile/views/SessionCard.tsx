@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Agent, Chat } from "../../../packages/contracts/src";
 import AgentAvatar from "./AgentAvatar";
+import { useFutureTheme } from "../theme-provider";
 import { Image, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 
 interface SessionCardStyles {
@@ -44,6 +45,7 @@ export default function SessionCard({
   session, styles, involvedAgents, workspaceName, onOpen, onLike, onArchive
 }: SessionCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const { theme } = useFutureTheme();
   const last = session.last_message;
   const preview = last?.content?.trim() || "This conversation is ready. Open it to send the first prompt and bring Future into the work.";
   const author = last?.role === "assistant"
@@ -63,18 +65,18 @@ export default function SessionCard({
             <AgentAvatar identity={last?.answered_by || agents[0]?.id || session.id || session.title} size={40} />
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text numberOfLines={2} style={styles.chatCardMobileTitle}>{session.title}</Text>
-              <Text numberOfLines={1} style={{ color: futureTheme.color.textSubtle, fontSize: 10 }}>{workspaceName || "Future"}</Text>
+              <Text numberOfLines={1} style={{ color: theme.color.textSubtle, fontSize: 10 }}>{workspaceName || "Future"}</Text>
             </View>
           </View>
           <Text style={styles.chatCardMobileTime}>{timeSince(last?.created_at ?? session.updated_at)}</Text>
         </View>
-        <Text style={{ color: futureTheme.color.accent, fontSize: 9, fontWeight: "700", marginTop: 14, marginBottom: 5 }}>Last message · {author}</Text>
+        <Text style={{ color: theme.color.accent, fontSize: 9, fontWeight: "700", marginTop: 14, marginBottom: 5 }}>Last message · {author}</Text>
         <Text numberOfLines={expanded ? undefined : 5} style={styles.chatCardMobilePreview}>{preview}</Text>
       </Pressable>
 
       {preview.length > 360 ? (
         <Pressable accessibilityRole="button" accessibilityLabel={expanded ? "Show less message preview" : "Show more message preview"} onPress={() => setExpanded(value => !value)} hitSlop={8}>
-          <Text style={{ color: futureTheme.color.accent, fontSize: 10, fontWeight: "700", paddingTop: 5 }}>{expanded ? "Show less" : "Show more"}</Text>
+          <Text style={{ color: theme.color.accent, fontSize: 10, fontWeight: "700", paddingTop: 5 }}>{expanded ? "Show less" : "Show more"}</Text>
         </Pressable>
       ) : null}
 
@@ -89,10 +91,10 @@ export default function SessionCard({
           ))}
         </View>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-          <Text numberOfLines={1} style={{ color: futureTheme.color.text, fontSize: 10, fontWeight: "700" }}>
+          <Text numberOfLines={1} style={{ color: theme.color.text, fontSize: 10, fontWeight: "700" }}>
             {agents.length ? agents.map(agent => agent.display_name).join(" · ") : "Future agents"}
           </Text>
-          <Text numberOfLines={1} style={{ color: futureTheme.color.textSubtle, fontSize: 9 }}>
+          <Text numberOfLines={1} style={{ color: theme.color.textSubtle, fontSize: 9 }}>
             {agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}
           </Text>
         </View>
