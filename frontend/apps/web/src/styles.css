@@ -347,7 +347,7 @@ body {
 .chat-home-heading { margin: 4px 0 15px; }
 .chat-home-heading span { color: var(--future-color-accent); font-size: 10px; font-weight: 900; letter-spacing: .2em; }
 .chat-home-heading h2 { margin: 5px 0 0; color: var(--future-color-text); font-size: 22px; font-weight: 800; letter-spacing: -.04em; }
-@media (max-width: 760px) { .topbar-search-entry { width: auto; flex: 1; min-width: 0; margin: 0 4px; } .topbar-search-entry { font-size: 0; } .topbar-search-entry span { font-size: 21px; } .chat-home-heading h2 { font-size: 19px; } }
+@media (max-width: 760px) { .topbar-search-entry { width: auto; flex: 1; min-width: 0; margin: 0 4px; font-size: 10px; padding: 0 10px; } .topbar-search-entry span { font-size: 19px; } .chat-home-heading h2 { font-size: 19px; } }
 .topbar-action, .topbar-profile { border: 0; cursor: pointer; }
 .topbar-action { border-radius: 999px; padding: 10px 16px; background: var(--future-color-selected); color: var(--future-color-accent); font-size: 11px; font-weight: 800; }
 .topbar-profile { width: 38px; height: 38px; background: var(--future-color-selected); color: var(--future-color-accent); }
