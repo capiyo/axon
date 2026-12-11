@@ -505,6 +505,34 @@ impl ExploreStore {
         Ok(items.into_iter().skip(start).take(count).collect())
     }
 
+    pub async fn match_agents(&self, user_id: Uuid, query: &str, limit: i64) -> Result<Vec<ExploreAgent>, MongoEntityError> {
+        let terms = people_search_terms(query);
+        if terms.is_empty() { return Ok(Vec::new()); }
+        // Only published Explore listings are eligible: private workspace agents
+        // never enter this discovery/matching response.
+        let candidates = self.list_agents(user_id, "recent", 50, 0).await?;
+        let mut ranked = candidates.into_iter().filter_map(|agent| {
+            let title = agent.title.to_lowercase();
+            let description = agent.description.to_lowercase();
+            let category = agent.category.to_lowercase();
+            let provider = agent.provider.to_lowercase();
+            let score = terms.iter().map(|term| {
+                let term = term.to_lowercase();
+                let mut weight = 0usize;
+                if title.contains(&term) { weight += 5; }
+                if category.contains(&term) { weight += 4; }
+                if description.contains(&term) { weight += 3; }
+                if provider.contains(&term) { weight += 1; }
+                weight
+            }).sum::<usize>();
+            (score > 0).then_some((score, agent))
+        }).collect::<Vec<_>>();
+        ranked.sort_by(|left, right| right.0.cmp(&left.0)
+            .then_with(|| right.1.updated_at.cmp(&left.1.updated_at))
+            .then_with(|| left.1.id.cmp(&right.1.id)));
+        Ok(ranked.into_iter().take(limit.clamp(1, 20) as usize).map(|(_, agent)| agent).collect())
+    }
+
     pub async fn get_agent(&self, listing_id: Uuid, user_id: Uuid) -> Result<Option<ExploreAgent>, MongoEntityError> {
         match self.listings().find_one(doc! { "id": listing_id.to_string() }, None).await? {
             Some(row) => Ok(Some(self.parse_agent(row, user_id).await?)),
