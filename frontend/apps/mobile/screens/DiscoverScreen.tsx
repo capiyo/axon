@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Image, Text, View } from "react-native";
 import { DISCOVER_MOCK_AGENTS, DISCOVER_MOCK_PEOPLE } from "../../../packages/contracts/src/discoverMocks";
 import { getAgentAvatarUrl } from "../../../packages/agent-avatars/src";
