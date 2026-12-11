@@ -1006,7 +1006,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                 <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => { setMobileChatOpen(false); setSessionMenuOpen(false); }} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
                 <Text numberOfLines={1} style={[styles.chatTopTitle, { flex: 1 }]}>{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? ""}</Text>
                 <View style={styles.sessionMenuWrap}>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Conversation menu" accessibilityState={{ expanded: sessionMenuOpen }} onPress={() => setSessionMenuOpen(value => !value)} style={styles.sessionMenuTrigger}><Text style={styles.sessionMenuTriggerText}>•••</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Conversation menu" accessibilityState={{ expanded: sessionMenuOpen }} onPress={() => setSessionMenuOpen(value => !value)} style={styles.sessionMenuTrigger}><Text style={styles.sessionMenuTriggerText}>⋮</Text></Pressable>
                   {sessionMenuOpen ? <View style={styles.sessionMenuPopover}>
                     <Pressable accessibilityRole="button" onPress={() => { setSessionMenuOpen(false); archiveChat(); }} style={styles.sessionMenuAction}><Text style={styles.sessionMenuActionText}>Archive conversation</Text></Pressable>
                   </View> : null}
