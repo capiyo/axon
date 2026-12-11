@@ -19,7 +19,7 @@ From the repository root:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\deploy-local.ps1 -Mode Preview
+.\deploy-local.ps1 -Mode Preview
 ```
 
 This installs the web dependencies, runs the TypeScript/Vite production build,
@@ -29,8 +29,8 @@ site at `http://127.0.0.1:4173`.
 Other local modes:
 
 ```powershell
-.\scripts\deploy-local.ps1 -Mode BuildOnly
-.\scripts\deploy-local.ps1 -Mode Dev
+.\deploy-local.ps1 -Mode BuildOnly
+.\deploy-local.ps1 -Mode Dev
 ```
 
 - `BuildOnly`: build and verify without starting a server.
@@ -48,14 +48,14 @@ build to the selected Netlify site with `--prod --no-build`.
 Run:
 
 ```powershell
-.\scripts\deploy-netlify.ps1 -SiteId "YOUR_NETLIFY_SITE_ID"
+.\deploy-netlify.ps1 -SiteId "YOUR_NETLIFY_SITE_ID"
 ```
 
 Alternatively, set `NETLIFY_SITE_ID` in the environment and run:
 
 ```powershell
 $env:NETLIFY_SITE_ID = "YOUR_NETLIFY_SITE_ID"
-.\scripts\deploy-netlify.ps1
+.\deploy-netlify.ps1
 ```
 
 The script checks the Netlify CLI login and starts the browser login flow if
@@ -64,16 +64,17 @@ the environment; never commit it.
 
 ## Production connections
 
-- Canonical Render API base: `https://future-api.onrender.com`
-- Browser health endpoint: `https://future-api.onrender.com/health`
-- Render readiness endpoint: `https://future-api.onrender.com/ready`
+- Canonical Render API base: `https://axon-nyhf.onrender.com`
+- Browser health endpoint: `https://axon-nyhf.onrender.com/health`
+- Render readiness endpoint: `https://axon-nyhf.onrender.com/ready`
 - Netlify build configuration: root `netlify.toml`
 - Vite production environment: `frontend/apps/web/.env.production`
 - Netlify publishes: `frontend/apps/web/dist`
 
-Keep the API hostname in `netlify.toml` and `frontend/apps/web/.env.production`
-identical. The Vite value is embedded into the static build, so changing it
-requires a new frontend build and deployment.
+Keep the API hostname in `netlify.toml` and
+`frontend/apps/web/.env.production` identical. The Vite value is embedded
+into the static build, so changing it requires a new frontend build and
+deployment.
 
 After the first Netlify deployment, add the exact Netlify site hostname to
 Render's `FUTURE_ALLOWED_ORIGINS` value (comma-separated with any existing
