@@ -21,14 +21,12 @@ export default function DiscoverScreen(_props: { request: ApiRequest; userId: st
     return entries;
   }, []);
   const filteredEntries = useMemo(() => mixedDirectory.filter(entry => {
-    const searchable = entry.kind === "person"
-      ? [entry.person.name, entry.person.role, entry.person.location, entry.person.summary, ...entry.person.skills]
-      : [entry.agent.name, entry.agent.category, entry.agent.summary, entry.agent.provider];
-    return searchable.join(" ").toLowerCase().includes(search.trim().toLowerCase());
+    const name = entry.kind === "person" ? entry.person.name : entry.agent.name;
+    return name.toLowerCase().includes(search.trim().toLowerCase());
   }), [mixedDirectory, search]);
   return (
     <section className="discover-page">
-      <input className="discover-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search people, skills or agents..." aria-label="Search people and agents" />
+      <input className="discover-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search..." aria-label="Search" />
       <div className="discover-list">{filteredEntries.map(entry => {
         const person = entry.kind === "person" ? entry.person : null;
         const agent = entry.kind === "agent" ? entry.agent : null;
