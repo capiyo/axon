@@ -17,18 +17,45 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
+fn search_term_variants(term: &str) -> &'static [&'static str] {
+    match term {
+        "plumber" | "plumbers" | "plummer" => &["plumber", "plumbers", "plumbing", "plummer"],
+        "doctor" | "doctors" | "physician" => &["doctor", "doctors", "physician", "medical"],
+        "dentist" | "dentists" => &["dentist", "dentists", "dental"],
+        "tutor" | "tutors" | "teacher" => &["tutor", "tutors", "teacher", "teaching"],
+        "electrician" | "electricians" => &["electrician", "electricians", "electrical"],
+        "mechanic" | "mechanics" => &["mechanic", "mechanics", "mechanical", "automotive"],
+        "lawyer" | "lawyers" | "advocate" => &["lawyer", "lawyers", "advocate", "legal"],
+        "designer" | "designers" => &["designer", "designers", "design"],
+        "developer" | "developers" | "programmer" => &["developer", "developers", "programmer", "programming", "software"],
+        "carpenter" | "carpenters" => &["carpenter", "carpenters", "carpentry"],
+        "cleaner" | "cleaners" => &["cleaner", "cleaners", "cleaning"],
+        "photographer" | "photographers" => &["photographer", "photographers", "photography"],
+        "accountant" | "accountants" => &["accountant", "accountants", "accounting"],
+        "barber" | "barbers" => &["barber", "barbers", "barbering"],
+        "tailor" | "tailors" => &["tailor", "tailors", "tailoring"],
+        "nurse" | "nurses" => &["nurse", "nurses", "nursing"],
+        "therapist" | "therapists" => &["therapist", "therapists", "therapy"],
+        "painter" | "painters" => &["painter", "painters", "painting"],
+        "roofer" | "roofers" => &["roofer", "roofers", "roofing"],
+        "welder" | "welders" => &["welder", "welders", "welding"],
+        _ => &[],
+    }
+}
+
 fn agent_match_score(title: &str, category: &str, description: &str, provider: &str, terms: &[String]) -> usize {
     let title = title.to_lowercase();
     let category = category.to_lowercase();
     let description = description.to_lowercase();
     let provider = provider.to_lowercase();
     terms.iter().map(|term| {
-        let term = term.to_lowercase();
+        let variants = search_term_variants(term);
+        let candidates: Vec<&str> = if variants.is_empty() { vec![term.as_str()] } else { variants.to_vec() };
         let mut weight = 0usize;
-        if title.contains(&term) { weight += 5; }
-        if category.contains(&term) { weight += 4; }
-        if description.contains(&term) { weight += 3; }
-        if provider.contains(&term) { weight += 1; }
+        if candidates.iter().any(|value| title.contains(value)) { weight += 5; }
+        if candidates.iter().any(|value| category.contains(value)) { weight += 4; }
+        if candidates.iter().any(|value| description.contains(value)) { weight += 3; }
+        if candidates.iter().any(|value| provider.contains(value)) { weight += 1; }
         weight
     }).sum()
 }
@@ -69,6 +96,7 @@ mod people_search_tests {
         let title_match = agent_match_score("Plumbing specialist", "Home services", "Repairs", "Provider X", &terms);
         let description_match = agent_match_score("General assistant", "General", "Helps with plumber bookings", "Provider X", &terms);
         assert!(title_match > description_match);
+        assert!(agent_match_score("General home assistant", "Home services", "Pipe repair and plumbing", "Provider X", &terms) > 0);
         assert_eq!(agent_match_score("General assistant", "General", "General help", "Provider X", &terms), 0);
     }
 }
@@ -871,7 +899,10 @@ impl ExploreStore {
         }
         let users = self.repository.backend().collection::<Document>("users");
         let viewer = users.find_one(doc! { "id": viewer_id.to_string() }, None).await?;
-        let patterns = terms.iter().map(|term| format!("(?i){}", regex::escape(term))).collect::<Vec<_>>();
+        let patterns = terms.iter().flat_map(|term| {
+            let variants = search_term_variants(term);
+            if variants.is_empty() { vec![term.as_str()] } else { variants.to_vec() }
+        }).map(|term| format!("(?i){}", regex::escape(term))).collect::<Vec<_>>();
         let mut alternatives = Vec::with_capacity(patterns.len() * 5);
         for pattern in &patterns {
             alternatives.extend([
@@ -902,12 +933,16 @@ impl ExploreStore {
             let skills = row.get_array("skills").ok().map(|values| values.iter().filter_map(|value| value.as_str()).collect::<Vec<_>>().join(" ").to_lowercase()).unwrap_or_default();
             let services = row.get_array("services").ok().map(|values| values.iter().filter_map(|value| value.as_str()).collect::<Vec<_>>().join(" ").to_lowercase()).unwrap_or_default();
             let score = terms.iter().map(|term| {
-                let term = term.to_lowercase();
+                let variants = search_term_variants(term);
+                let candidates: Vec<&str> = if variants.is_empty() { vec![term.as_str()] } else { variants.to_vec() };
                 let mut weight = 0;
-                if services.contains(&term) { weight += 5; }
-                if skills.contains(&term) { weight += 4; }
-                if row.get_str("headline").ok().is_some_and(|value| value.to_lowercase().contains(&term)) { weight += 3; }
-                if searchable.contains(&term) { weight += 1; }
+                if candidates.iter().any(|value| services.contains(value)) { weight += 5; }
+                if candidates.iter().any(|value| skills.contains(value)) { weight += 4; }
+                if row.get_str("headline").ok().is_some_and(|value| {
+                    let headline = value.to_lowercase();
+                    candidates.iter().any(|candidate| headline.contains(candidate))
+                }) { weight += 3; }
+                if candidates.iter().any(|value| searchable.contains(value)) { weight += 1; }
                 weight
             }).sum::<usize>();
             let id = row.get_str("id").unwrap_or("").to_owned();
