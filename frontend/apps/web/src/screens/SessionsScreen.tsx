@@ -809,6 +809,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   </>}
                 </div></div>
             </section></SessionPanel>
+          </>
         )}
 
         <nav className={mobileConversationOpen ? "mobile-primary-nav chat-open" : "mobile-primary-nav"} aria-label="Primary navigation">
