@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { DISCOVER_MOCK_AGENTS, DISCOVER_MOCK_PEOPLE } from "../../../../packages/contracts/src/discoverMocks";
 import { getAgentAvatarUrl } from "../../../../packages/agent-avatars/src";
 
@@ -8,7 +8,6 @@ type DirectoryEntry =
   | { kind: "agent"; id: string; agent: (typeof DISCOVER_MOCK_AGENTS)[number] };
 
 export default function DiscoverScreen(_props: { request: ApiRequest; userId: string }) {
-  const [search, setSearch] = useState("");
   const mixedDirectory = useMemo(() => {
     const entries: DirectoryEntry[] = [
       ...DISCOVER_MOCK_PEOPLE.map(person => ({ kind: "person" as const, id: person.id, person })),
@@ -20,13 +19,9 @@ export default function DiscoverScreen(_props: { request: ApiRequest; userId: st
     }
     return entries;
   }, []);
-  const filteredEntries = useMemo(() => mixedDirectory.filter(entry => {
-    const name = entry.kind === "person" ? entry.person.name : entry.agent.name;
-    return name.toLowerCase().includes(search.trim().toLowerCase());
-  }), [mixedDirectory, search]);
+  const filteredEntries = mixedDirectory;
   return (
     <section className="discover-page">
-      <input className="discover-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search people, skills or agents..." aria-label="Search people and agents" />
       <div className="discover-list">{filteredEntries.map(entry => {
         const person = entry.kind === "person" ? entry.person : null;
         const agent = entry.kind === "agent" ? entry.agent : null;
