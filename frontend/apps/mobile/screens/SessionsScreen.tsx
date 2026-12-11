@@ -987,13 +987,20 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <StatusBar style={resolvedMode === "dark" ? "light" : "dark"} />
       <View style={styles.mobileRoot}>
         {!mobileChatOpen ? <View style={styles.mobileHeader}>
-          <View style={styles.mobileHeaderCopy}><Text style={styles.mobileBrand}>Future</Text></View>
+          <View style={styles.mobileHeaderCopy}>
+            <Text style={styles.mobileBrand}>Future</Text>
+            <Text style={styles.mobileHeaderEyebrow}>INTELLIGENCE SPACE</Text>
+          </View>
           <Pressable onPress={() => {setNotificationsOpen(true);void refreshNotifications();}} style={styles.mobileNotificationButton} accessibilityLabel="Notifications"><Text style={styles.mobileNotificationIcon}>🔔</Text>{notificationUnread > 0 ? <Text style={styles.mobileNotificationBadge}>{notificationUnread}</Text> : null}</Pressable>
           {mobileTab === "chats" ? <Pressable onPress={() => setNewChatOpen(value => !value)} style={styles.mobileNewChatButton} accessibilityRole="button" accessibilityLabel="New chat"><Text style={styles.mobileNewChatIcon}>＋</Text></Pressable> : null}
           <Pressable onPress={() => setMenuOpen(value => !value)} style={styles.mobileProfileButton} accessibilityRole="button" accessibilityState={{ expanded: menuOpen }} accessibilityLabel="Open profile menu">
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
         </View> : null}
+        {!mobileChatOpen ? <Pressable onPress={() => setMobileTab("discover")} style={styles.mobileSearchEntry} accessibilityRole="button" accessibilityLabel="Search people, agents, and chats">
+          <Text style={styles.mobileSearchIcon}>⌕</Text>
+          <Text style={styles.mobileSearchPlaceholder}>Search people, agents, chats...</Text>
+        </Pressable> : null}
 
         {mobileChatOpen ? <View style={styles.chatTopBar}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => { setMobileChatOpen(false); setSessionMenuOpen(false); }} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
@@ -1007,6 +1014,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               </View> : null}
 
         <ScrollView contentContainerStyle={[styles.mobileContent, mobileChatOpen && chatDetail ? styles.chatScreenContent : null]} keyboardShouldPersistTaps="handled">
+          {!mobileChatOpen ? <View style={styles.mobileHomeHeading}>
+            <Text style={styles.mobileHomeEyebrow}>{mobileTab === "chats" ? "CHATS" : "DISCOVER"}</Text>
+            <Text style={styles.mobileHomeTitle}>{mobileTab === "chats" ? "Your intelligence work" : "People and agents to work with"}</Text>
+          </View> : null}
           {mobileTab === "discover" ? <DiscoverScreen request={request} userId={user.uid} /> : !selected ? (
             <View style={styles.loadingHome}><ActivityIndicator color={futureTheme.color.accent} /></View>
           ) : (
@@ -1230,6 +1241,13 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileMenuItemText: { color: futureTheme.color.text, fontSize: 12, fontWeight: "700" },
    mobileBrandMarkText: { color: futureTheme.color.text, fontSize: 18, fontWeight: "900" },
   mobileHeaderCopy: { flex: 1, gap: 2 },
+  mobileHeaderEyebrow: { color: futureTheme.color.textMuted, fontSize: 8, fontWeight: "800", letterSpacing: 2.1 },
+  mobileSearchEntry: { minHeight: 43, marginHorizontal: 14, marginTop: 5, paddingHorizontal: 14, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: futureTheme.color.surfaceRaised },
+  mobileSearchIcon: { color: futureTheme.color.textMuted, fontSize: 22, lineHeight: 25 },
+  mobileSearchPlaceholder: { color: futureTheme.color.textMuted, fontSize: 12 },
+  mobileHomeHeading: { paddingHorizontal: 3, paddingTop: 18, paddingBottom: 13, gap: 5 },
+  mobileHomeEyebrow: { color: futureTheme.color.accent, fontSize: 10, fontWeight: "900", letterSpacing: 2 },
+  mobileHomeTitle: { color: futureTheme.color.text, fontSize: 21, fontWeight: "800", letterSpacing: -0.5 },
   mobileBrand: { color: futureTheme.color.accent, fontSize: 11, fontWeight: "800", letterSpacing: 0 },
    mobileProfileButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: "transparent", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   mobileNotificationButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
