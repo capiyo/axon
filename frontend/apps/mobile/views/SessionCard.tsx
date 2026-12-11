@@ -84,9 +84,7 @@ export default function SessionCard({
         <View style={{ flexDirection: "row", alignItems: "center" }}>
           {agents.map((agent, index) => (
             <View key={agent.id} style={{ width: 27, height: 27, marginLeft: index ? -6 : 0, borderRadius: 9, overflow: "hidden", borderWidth: 1, borderColor: "#0A1020", zIndex: 5 - index }}>
-              {agent.avatar_url
-                ? <Image source={{ uri: agent.avatar_url }} style={{ width: 27, height: 27 }} />
-                : <AgentAvatar identity={agent.id} size={27} />}
+              <AgentAvatar identity={agent.id} size={27} />
             </View>
           ))}
         </View>
