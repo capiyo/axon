@@ -16,7 +16,7 @@ import { useFutureTheme } from "../theme-provider";
 type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
 function extractProfessionalNeed(prompt: string): string | null {
   const normalized = prompt.toLowerCase();
-  if (!/\\b(?:need|looking for|find me|recommend|know|want|hire|book)\\b/.test(normalized)) return null;
+  if (!/\b(?:need|looking for|find me|recommend|know|want|hire|book)\b/.test(normalized)) return null;
   const services: Array<[string, string[]]> = [["plumber", ["plumber", "plumbers", "plummer"]], ["doctor", ["doctor", "doctors", "physician"]], ["dentist", ["dentist", "dentists"]], ["tutor", ["tutor", "tutors", "teacher"]], ["electrician", ["electrician", "electricians"]], ["mechanic", ["mechanic", "mechanics"]], ["lawyer", ["lawyer", "lawyers", "advocate"]], ["designer", ["designer", "designers"]], ["developer", ["developer", "developers", "programmer"]], ["carpenter", ["carpenter", "carpenters"]], ["cleaner", ["cleaner", "cleaners"]], ["photographer", ["photographer", "photographers"]], ["accountant", ["accountant", "accountants"]], ["barber", ["barber", "barbers"]], ["tailor", ["tailor", "tailors"]], ["nurse", ["nurse", "nurses"]], ["therapist", ["therapist", "therapists"]], ["painter", ["painter", "painters"]], ["roofer", ["roofer", "roofers"]], ["welder", ["welder", "welders"]]];
   const known = services.find(([, aliases]) => aliases.some(alias => new RegExp(`\\\\b${alias}\\\\b`).test(normalized)))?.[0];
   if (known) return known;
