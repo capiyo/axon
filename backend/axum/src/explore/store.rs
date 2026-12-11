@@ -17,6 +17,22 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
+fn agent_match_score(title: &str, category: &str, description: &str, provider: &str, terms: &[String]) -> usize {
+    let title = title.to_lowercase();
+    let category = category.to_lowercase();
+    let description = description.to_lowercase();
+    let provider = provider.to_lowercase();
+    terms.iter().map(|term| {
+        let term = term.to_lowercase();
+        let mut weight = 0usize;
+        if title.contains(&term) { weight += 5; }
+        if category.contains(&term) { weight += 4; }
+        if description.contains(&term) { weight += 3; }
+        if provider.contains(&term) { weight += 1; }
+        weight
+    }).sum()
+}
+
 fn people_search_terms(query: &str) -> Vec<String> {
     const IGNORED: &[&str] = &[
         "hey", "future", "need", "looking", "find", "recommend", "know", "want", "hire", "book",
@@ -38,13 +54,22 @@ fn people_search_terms(query: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod people_search_tests {
-    use super::people_search_terms;
+    use super::{agent_match_score, people_search_terms};
 
     #[test]
     fn extracts_open_ended_professional_terms_without_prompt_fillers() {
         assert_eq!(people_search_terms("Hey Future, I need a midwife near me"), vec!["midwife"]);
         assert_eq!(people_search_terms("Find me an experienced solar installer in Nakuru"), vec!["solar", "installer", "nakuru"]);
         assert!(people_search_terms("please help me").is_empty());
+    }
+
+    #[test]
+    fn ranks_agent_title_above_category_description_and_provider_matches() {
+        let terms = people_search_terms("I need a plumber");
+        let title_match = agent_match_score("Plumbing specialist", "Home services", "Repairs", "Provider X", &terms);
+        let description_match = agent_match_score("General assistant", "General", "Helps with plumber bookings", "Provider X", &terms);
+        assert!(title_match > description_match);
+        assert_eq!(agent_match_score("General assistant", "General", "General help", "Provider X", &terms), 0);
     }
 }
 
@@ -508,25 +533,22 @@ impl ExploreStore {
     pub async fn match_agents(&self, user_id: Uuid, query: &str, limit: i64) -> Result<Vec<ExploreAgent>, MongoEntityError> {
         let terms = people_search_terms(query);
         if terms.is_empty() { return Ok(Vec::new()); }
-        // Only published Explore listings are eligible: private workspace agents
-        // never enter this discovery/matching response.
-        let candidates = self.list_agents(user_id, "recent", 50, 0).await?;
-        let mut ranked = candidates.into_iter().filter_map(|agent| {
-            let title = agent.title.to_lowercase();
-            let description = agent.description.to_lowercase();
-            let category = agent.category.to_lowercase();
-            let provider = agent.provider.to_lowercase();
-            let score = terms.iter().map(|term| {
-                let term = term.to_lowercase();
-                let mut weight = 0usize;
-                if title.contains(&term) { weight += 5; }
-                if category.contains(&term) { weight += 4; }
-                if description.contains(&term) { weight += 3; }
-                if provider.contains(&term) { weight += 1; }
-                weight
-            }).sum::<usize>();
-            (score > 0).then_some((score, agent))
-        }).collect::<Vec<_>>();
+
+        // Only published Explore listings are eligible. Bound the candidate scan
+        // so chat matching does not read and parse the entire catalogue.
+        let options = FindOptions::builder()
+            .sort(doc! { "updated_at": -1, "created_at": -1 })
+            .limit(Some(250))
+            .build();
+        let mut cursor = self.listings().find(None, options).await?;
+        let mut ranked = Vec::new();
+        while let Some(row) = cursor.try_next().await? {
+            let agent = self.parse_agent(row, user_id).await?;
+            let score = agent_match_score(
+                &agent.title, &agent.category, &agent.description, &agent.provider, &terms,
+            );
+            if score > 0 { ranked.push((score, agent)); }
+        }
         ranked.sort_by(|left, right| right.0.cmp(&left.0)
             .then_with(|| right.1.updated_at.cmp(&left.1.updated_at))
             .then_with(|| left.1.id.cmp(&right.1.id)));
