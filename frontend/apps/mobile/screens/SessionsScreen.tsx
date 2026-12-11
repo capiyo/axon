@@ -1117,7 +1117,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           )}
         </ScrollView>
 
-        {!profileOpen ? <View style={[styles.bottomNavigation, mobileChatOpen && styles.bottomNavigationAboveComposer]} accessibilityLabel="Primary navigation">
+        {!profileOpen && !mobileChatOpen ? <View style={styles.bottomNavigation} accessibilityLabel="Primary navigation">
           <Pressable accessibilityRole="button" accessibilityLabel="Chats" accessibilityState={{ selected: mobileTab === "chats" }} onPress={() => { setMobileTab("chats"); setMobileChatOpen(false); setNewChatOpen(false); }} style={[styles.bottomNavigationItem, mobileTab === "chats" && styles.bottomNavigationItemActive]}><Text style={[styles.bottomNavigationIcon, mobileTab === "chats" && styles.bottomNavigationIconActive]}>▤</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Discover" accessibilityState={{ selected: mobileTab === "discover" }} onPress={() => { setMobileTab("discover"); setMobileChatOpen(false); setNewChatOpen(false); }} style={[styles.bottomNavigationItem, mobileTab === "discover" && styles.bottomNavigationItemActive]}><Text style={[styles.bottomNavigationIcon, mobileTab === "discover" && styles.bottomNavigationIconActive]}>⌕</Text></Pressable>
         </View> : null}
