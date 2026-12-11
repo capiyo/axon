@@ -17,6 +17,37 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
+fn people_search_terms(query: &str) -> Vec<String> {
+    const IGNORED: &[&str] = &[
+        "need", "looking", "find", "recommend", "know", "want", "hire", "book",
+        "for", "me", "the", "and", "with", "someone", "somebody", "person",
+        "people", "who", "can", "help", "please", "good", "best", "reliable",
+        "experienced", "professional", "near", "around", "within", "in", "at",
+        "a", "an", "to", "my", "our", "is", "are",
+    ];
+    let mut terms = Vec::new();
+    for token in query.to_lowercase().split(|character: char| !character.is_ascii_alphanumeric()) {
+        if token.len() < 3 || IGNORED.contains(&token) || terms.iter().any(|term| term == token) {
+            continue;
+        }
+        terms.push(token.to_owned());
+        if terms.len() == 5 { break; }
+    }
+    terms
+}
+
+#[cfg(test)]
+mod people_search_tests {
+    use super::people_search_terms;
+
+    #[test]
+    fn extracts_open_ended_professional_terms_without_prompt_fillers() {
+        assert_eq!(people_search_terms("Hey Future, I need a midwife near me"), vec!["hey", "future", "midwife"]);
+        assert_eq!(people_search_terms("Find me an experienced solar installer in Nakuru"), vec!["solar", "installer", "nakuru"]);
+        assert!(people_search_terms("please help me").is_empty());
+    }
+}
+
 #[derive(Clone)]
 pub struct ExploreStore {
     repository: Arc<MongoEntityRepository>,
@@ -784,30 +815,57 @@ impl ExploreStore {
     }
 
     pub async fn match_people(&self, viewer_id: Uuid, query: &str, limit: i64) -> Result<Vec<ExplorePerson>, MongoEntityError> {
-        let needle = query.trim();
-        if needle.is_empty() { return self.list_people(viewer_id, limit, 0).await; }
-        let escaped = regex::escape(needle);
-        let pattern = format!("(?i){escaped}");
+        let terms = people_search_terms(query);
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
         let users = self.repository.backend().collection::<Document>("users");
-        let options = FindOptions::builder().limit(Some(limit.clamp(1, 20))).build();
         let viewer = users.find_one(doc! { "id": viewer_id.to_string() }, None).await?;
+        let patterns = terms.iter().map(|term| format!("(?i){}", regex::escape(term))).collect::<Vec<_>>();
+        let mut alternatives = Vec::with_capacity(patterns.len() * 5);
+        for pattern in &patterns {
+            alternatives.extend([
+                doc! { "display_name": { "$regex": pattern } },
+                doc! { "headline": { "$regex": pattern } },
+                doc! { "bio": { "$regex": pattern } },
+                doc! { "skills": { "$regex": pattern } },
+                doc! { "services": { "$regex": pattern } },
+            ]);
+        }
         let mut filter = doc! {
             "discoverable": true,
             "id": { "$ne": viewer_id.to_string() },
-            "$or": [
-                { "display_name": { "$regex": &pattern } },
-                { "headline": { "$regex": &pattern } },
-                { "bio": { "$regex": &pattern } },
-                { "skills": { "$regex": &pattern } },
-                { "services": { "$regex": &pattern } }
-            ]
+            "$or": alternatives,
         };
         if let Some(location) = viewer.and_then(|document| document.get_str("location").ok().map(str::to_owned)).filter(|value| !value.trim().is_empty()) {
             filter.insert("location", doc! { "$regex": format!("(?i){}", regex::escape(&location)) });
         }
+        let options = FindOptions::builder().limit(Some(100)).build();
         let mut cursor = users.find(filter, options).await?;
-        let mut people = Vec::new();
+        let mut ranked = Vec::<(usize, String, Document)>::new();
         while let Some(row) = cursor.try_next().await? {
+            let searchable = [
+                row.get_str("display_name").unwrap_or(""),
+                row.get_str("headline").unwrap_or(""),
+                row.get_str("bio").unwrap_or(""),
+            ].join(" ").to_lowercase();
+            let skills = row.get_array("skills").ok().map(|values| values.iter().filter_map(|value| value.as_str()).collect::<Vec<_>>().join(" ").to_lowercase()).unwrap_or_default();
+            let services = row.get_array("services").ok().map(|values| values.iter().filter_map(|value| value.as_str()).collect::<Vec<_>>().join(" ").to_lowercase()).unwrap_or_default();
+            let score = terms.iter().map(|term| {
+                let term = term.to_lowercase();
+                let mut weight = 0;
+                if services.contains(&term) { weight += 5; }
+                if skills.contains(&term) { weight += 4; }
+                if row.get_str("headline").ok().is_some_and(|value| value.to_lowercase().contains(&term)) { weight += 3; }
+                if searchable.contains(&term) { weight += 1; }
+                weight
+            }).sum::<usize>();
+            let id = row.get_str("id").unwrap_or("").to_owned();
+            ranked.push((score, id, row));
+        }
+        ranked.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1)));
+        let mut people = Vec::new();
+        for (_, _, row) in ranked.into_iter().take(limit.clamp(1, 20) as usize) {
             let Some(id) = row.get_str("id").ok().and_then(|value| Uuid::parse_str(value).ok()) else { continue };
             people.push(ExplorePerson {
                 id,
@@ -824,7 +882,6 @@ impl ExploreStore {
         }
         Ok(people)
     }
-
 
     pub async fn get_own_public_profile(&self, user_id: Uuid) -> Result<Option<ExplorePerson>, MongoEntityError> {
         let users = self.repository.backend().collection::<Document>("users");
