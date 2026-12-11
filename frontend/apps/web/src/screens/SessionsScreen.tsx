@@ -705,13 +705,16 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       </aside>
       <section className="content">
         <header className={`topbar${mobileConversationOpen ? " mobile-conversation-topbar-hidden" : ""}`}>
-          <div className="topbar-brand"><h1>Future</h1></div>
+          <div className="topbar-brand"><div><h1>Future</h1><p className="topbar-eyebrow">INTELLIGENCE SPACE</p></div></div>
+          <button type="button" className="topbar-search-entry" onClick={() => { setActiveTab("discover"); setMobileConversationOpen(false); }} aria-label="Search people, agents, and chats"><span aria-hidden="true">⌕</span>Search people, agents, chats...</button>
           <div className="topbar-actions"><div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="app-menu-anchor"><button type="button" className="topbar-profile" onClick={() => setMenuOpen(value => !value)} aria-label="Open profile menu" aria-expanded={menuOpen}>{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button>{menuOpen && <div className="app-menu"><button type="button" disabled className="menu-item-disabled" title="Agent management is not available to ordinary users">Add agent</button><button type="button" onClick={() => { setThemeMode(nextThemeMode); setMenuOpen(false); }}>Appearance: {themeModeLabel}</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & settings</button><button type="button" onClick={() => {setMenuOpen(false);onSignOut();}}>Sign out</button></div>}</div></div>
         </header>
 
         {activeTab === "discover" ? <DiscoverScreen request={api} userId={user.uid} /> : !selected ? (
           <div className="chat-home-loading" aria-label="Loading conversations" />
         ) : (
+          <>
+          {!mobileConversationOpen ? <div className="chat-home-heading"><span>CHATS</span><h2>Your intelligence work</h2></div> : null}
           <SessionPanel><section className="panel chat-panel">
               
               <div className={`${mobileConversationOpen ? "chat-layout mobile-conversation-open" : "chat-layout"}${activeChat ? "" : " chat-home"}`}>
