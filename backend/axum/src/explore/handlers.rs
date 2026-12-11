@@ -607,6 +607,22 @@ pub async fn match_people(
 }
 
 
+pub async fn match_agents(
+    State(state): State<AppState>,
+    Extension(user): Extension<Arc<AuthenticatedUser>>,
+    Query(query): Query<ExploreQuery>,
+) -> ApiResult<Json<Vec<ExploreAgent>>> {
+    let store = state.explore.as_ref().ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Explore storage is unavailable."))?;
+    let term = query.q.as_deref().unwrap_or("");
+    if term.trim().is_empty() { return Err(error(StatusCode::BAD_REQUEST, "A search query is required.")); }
+    let agents = store.match_agents(user.user_id, term, query.limit.unwrap_or(8)).await
+        .map_err(|cause| {
+            tracing::error!(error = %cause, module = module_path!(), "AI agent matching failed");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "Could not match published AI agents.")
+        })?;
+    Ok(Json(agents))
+}
+
 pub async fn get_own_public_profile(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
