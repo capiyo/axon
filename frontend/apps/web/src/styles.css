@@ -1899,3 +1899,6 @@ body {
   .discover-list .discover-chat-card .session-card-title-group strong { font-size: 13px; }
   .discover-list .discover-chat-card .session-card-preview { font-size: 12px; line-height: 1.65; }
 }
+
+/* The create-chat action belongs in the application header, not above the list. */
+.topbar-new-chat { flex: 0 0 40px; margin: 0; }
