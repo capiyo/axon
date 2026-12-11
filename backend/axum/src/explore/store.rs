@@ -42,7 +42,7 @@ mod people_search_tests {
 
     #[test]
     fn extracts_open_ended_professional_terms_without_prompt_fillers() {
-        assert_eq!(people_search_terms("Hey Future, I need a midwife near me"), vec!["hey", "future", "midwife"]);
+        assert_eq!(people_search_terms("Hey Future, I need a midwife near me"), vec!["midwife"]);
         assert_eq!(people_search_terms("Find me an experienced solar installer in Nakuru"), vec!["solar", "installer", "nakuru"]);
         assert!(people_search_terms("please help me").is_empty());
     }
