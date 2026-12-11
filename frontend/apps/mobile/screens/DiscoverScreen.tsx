@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Image, Text, TextInput, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import { DISCOVER_MOCK_AGENTS, DISCOVER_MOCK_PEOPLE } from "../../../packages/contracts/src/discoverMocks";
 import { getAgentAvatarUrl } from "../../../packages/agent-avatars/src";
 import { useFutureTheme } from "../theme-provider";
@@ -11,7 +11,6 @@ type DirectoryEntry =
 
 export default function DiscoverScreen(_props: { request: ApiRequest; userId: string }) {
   const { theme } = useFutureTheme();
-  const [search, setSearch] = useState("");
   const mixedDirectory = useMemo(() => {
     const entries: DirectoryEntry[] = [
       ...DISCOVER_MOCK_PEOPLE.map(person => ({ kind: "person" as const, id: person.id, person })),
@@ -23,27 +22,20 @@ export default function DiscoverScreen(_props: { request: ApiRequest; userId: st
     }
     return entries;
   }, []);
-  const filteredEntries = useMemo(() => mixedDirectory.filter(entry => {
-    const searchable = entry.kind === "person"
-      ? [entry.person.name, entry.person.role, entry.person.location, entry.person.summary, ...entry.person.skills]
-      : [entry.agent.name, entry.agent.category, entry.agent.summary, entry.agent.provider];
-    return searchable.join(" ").toLowerCase().includes(search.trim().toLowerCase());
-  }), [mixedDirectory, search]);
-  const muted = theme.color.textMuted;
+  const filteredEntries = mixedDirectory;
   const headingStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 };
   const copyStyle = { flex: 1, minWidth: 0, gap: 3 } as const;
   const titleStyle = { color: theme.color.text, fontSize: 13, fontWeight: "800" as const };
   const detailStyle = { color: muted, fontSize: 10, lineHeight: 15 };
   return (
-    <View style={{ gap: 14, paddingBottom: 112 }}>
-      <TextInput value={search} onChangeText={setSearch} placeholder="Search people, skills or agents..." placeholderTextColor={theme.color.textSubtle} style={{ backgroundColor: theme.color.surfaceInput, borderRadius: 22, paddingHorizontal: 15, paddingVertical: 13, color: theme.color.text, fontSize: 12, marginBottom: 8 }} />
+    <View style={{ gap: 0, paddingBottom: 112 }}>
       {filteredEntries.map(entry => {
         const person = entry.kind === "person" ? entry.person : null;
         const agent = entry.kind === "agent" ? entry.agent : null;
         return (
-          <View key={entry.id} style={{ paddingVertical: 16, paddingHorizontal: 4, gap: 9 }}>
+          <View key={entry.id} style={{ paddingVertical: 18, paddingHorizontal: 12, gap: 10 }}>
             <View style={headingStyle}>
-              <Image source={{ uri: person ? person.photo : getAgentAvatarUrl(agent!.id) }} style={{ width: 42, height: 42, borderRadius: 21 }} />
+              <Image source={{ uri: person ? person.photo : getAgentAvatarUrl(agent!.id) }} style={{ width: 43, height: 43, borderRadius: 14 }} />
               <View style={copyStyle}>
                 <Text numberOfLines={1} style={titleStyle}>{person?.name ?? agent?.name}</Text>
                 <Text numberOfLines={1} style={{ color: theme.color.textSubtle, fontSize: 10 }}>{person?.role ?? agent?.category}</Text>
