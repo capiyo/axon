@@ -1842,41 +1842,60 @@ body {
 .discover-match-open { margin-top: 4px; }
 
 
-/* Discover is a single mixed, borderless stream rather than separate cards. */
+/* Discover reuses the conversation-card hierarchy and spacing in a borderless directory stream. */
+.discover-list { display: flex; flex-direction: column; gap: 0; }
 .discover-list .discover-chat-card,
 .discover-list .discover-chat-card:hover {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  min-height: 0;
+  padding: 18px 12px;
   border: 0 !important;
   border-bottom: 0 !important;
   border-radius: 0 !important;
   background: transparent !important;
+  color: var(--future-color-text);
   box-shadow: none !important;
   outline: none !important;
   transform: none !important;
-}
-
-
-/* Discover is intentionally a plain name-and-avatar list. */
-.discover-list .discover-chat-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 0;
-  padding: 11px 4px;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  transform: none !important;
-}
-.discover-list .discover-chat-card strong {
-  min-width: 0;
-  color: var(--future-color-text);
-  font-size: 13px;
-  font-weight: 700;
+  cursor: default;
 }
 .discover-list .discover-chat-card .discover-avatar {
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
-  border-radius: 50%;
+  width: 43px;
+  height: 43px;
+  flex: 0 0 43px;
+  border-radius: 14px;
+}
+.discover-list .discover-chat-card .session-card-content { gap: 9px; }
+.discover-list .discover-chat-card .session-card-heading { align-items: center; }
+.discover-list .discover-chat-card .session-card-title-group { display: grid; min-width: 0; gap: 2px; }
+.discover-list .discover-chat-card .session-card-title-group strong {
+  min-width: 0;
+  color: var(--future-color-text);
+  font: 800 14px Manrope, sans-serif;
+  line-height: 1.35;
+}
+.discover-list .discover-chat-card .session-card-workspace { color: var(--future-color-text-subtle); font-size: 10px; }
+.discover-list .discover-chat-card .session-card-last-label {
+  margin-top: 2px;
+  color: var(--future-color-accent);
+  font: 600 9px "DM Sans", sans-serif;
+}
+.discover-list .discover-chat-card .session-card-preview {
+  display: block;
+  color: var(--future-color-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.discover-list .discover-chat-card .discover-card-skills {
+  color: var(--future-color-text-subtle);
+  font-size: 10px;
+  line-height: 1.5;
+}
+@media (max-width: 560px) {
+  .discover-list .discover-chat-card { padding: 17px 8px; gap: 12px; }
+  .discover-list .discover-chat-card .session-card-title-group strong { font-size: 13px; }
+  .discover-list .discover-chat-card .session-card-preview { font-size: 12px; line-height: 1.65; }
 }
