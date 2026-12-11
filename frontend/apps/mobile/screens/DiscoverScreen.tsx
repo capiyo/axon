@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { Image, Pressable, Text, TextInput, View } from "react-native";
 import { DISCOVER_MOCK_AGENTS, DISCOVER_MOCK_PEOPLE } from "../../../packages/contracts/src/discoverMocks";
 import { getAgentAvatarUrl } from "../../../packages/agent-avatars/src";
+import { useFutureTheme } from "../theme-provider";
 
 type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 
 export default function DiscoverScreen(_props: { request: ApiRequest; userId: string }) {
-  const { theme } = require("../theme-provider") as typeof import("../theme-provider");
   const { theme: futureTheme } = useFutureTheme();
   const [directory, setDirectory] = useState<"people" | "agents">("people");
   const [search, setSearch] = useState("");
