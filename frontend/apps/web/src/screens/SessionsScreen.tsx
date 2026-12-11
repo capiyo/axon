@@ -760,7 +760,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   {activeChat ? <div className="chat-session-menu">
                     <h2 className="chat-session-title">{chatDetail?.chat.title ?? allChats.find(chat => chat.id === activeChat)?.title ?? ""}</h2>
                     {chatDetail && <button type="button" className="chat-session-menu-trigger" aria-label="Conversation menu" aria-haspopup="menu" aria-expanded={sessionMenuOpen} onClick={() => setSessionMenuOpen(value => !value)}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></svg>
                     </button>}
                     {chatDetail && sessionMenuOpen && <div className="chat-session-menu-popover" role="menu">
                       <div className="chat-session-menu-details"><strong>{chatDetail.chat.title}</strong></div>
