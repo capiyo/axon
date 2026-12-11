@@ -86,9 +86,7 @@ export default function SessionCard({
           <span className="session-card-agent-stack" aria-label="Agents involved">
             {agents.map(agent => (
               <span className="session-card-agent-avatar" key={agent.id} title={agent.display_name}>
-                {agent.avatar_url
-                  ? <img src={agent.avatar_url} alt="" />
-                  : <AgentAvatar identity={agent.id} size={27} />}
+                <AgentAvatar identity={agent.id} size={27} />
               </span>
             ))}
           </span>
