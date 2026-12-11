@@ -22,20 +22,23 @@ export default function DiscoverScreen(_props: { request: ApiRequest; userId: st
         <button type="button" role="tab" aria-selected={directory === "agents"} className={directory === "agents" ? "active" : ""} onClick={() => setDirectory("agents")}>AI agents (20)</button>
       </div>
       {directory === "people" ? <div className="discover-list">{filteredPeople.map(person => (
-        <article className="discover-person" key={person.id}>
+        <article className="chat-list-item session-card discover-chat-card" key={person.id}>
           <img className="discover-avatar" src={person.photo} alt="" loading="lazy" />
-          <div className="discover-person-copy">
-            <strong>{person.name}</strong><span className="discover-headline">{person.role}</span>
-            <p>{person.summary}</p><small>{person.location}</small><small>{person.skills.join(" · ")}</small>
-          </div>
+          <span className="session-card-content">
+            <span className="session-card-heading"><span className="session-card-title-group"><strong>{person.name}</strong><small className="session-card-workspace">{person.role}</small></span></span>
+            <span className="session-card-last-label">PERSON · {person.location}</span>
+            <span className="session-card-preview">{person.summary}</span>
+            <span className="discover-card-skills">{person.skills.join(" · ")}</span>
+          </span>
         </article>
       ))}</div> : <div className="discover-list">{filteredAgents.map(agent => (
-        <article className="discover-agent" key={agent.id}>
-          <div className="discover-agent-top">
-            <img className="discover-avatar" src={getAgentAvatarUrl(agent.id)} alt="" loading="lazy" />
-            <div><strong>{agent.name}</strong><span>{agent.category} · {agent.provider}</span></div>
-          </div>
-          <p>{agent.summary}</p>
+        <article className="chat-list-item session-card discover-chat-card" key={agent.id}>
+          <img className="discover-avatar" src={getAgentAvatarUrl(agent.id)} alt="" loading="lazy" />
+          <span className="session-card-content">
+            <span className="session-card-heading"><span className="session-card-title-group"><strong>{agent.name}</strong><small className="session-card-workspace">{agent.category}</small></span></span>
+            <span className="session-card-last-label">AI AGENT · {agent.provider}</span>
+            <span className="session-card-preview">{agent.summary}</span>
+          </span>
         </article>
       ))}</div>}
       {directory === "people" && filteredPeople.length === 0 ? <p className="discover-muted">No matching sample people.</p> : null}
