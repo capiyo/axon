@@ -30,18 +30,9 @@ export default function DiscoverScreen(_props: { request: ApiRequest; userId: st
     return searchable.join(" ").toLowerCase().includes(search.trim().toLowerCase());
   }), [mixedDirectory, search]);
   const muted = theme.color.textMuted;
-  const headingStyle = { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 };
-  const copyStyle = { flex: 1, minWidth: 0, gap: 3 } as const;
-  const titleStyle = { color: theme.color.text, fontSize: 13, fontWeight: "800" as const };
-  const detailStyle = { color: muted, fontSize: 10, lineHeight: 15 };
   return (
-    <View style={{ gap: 14, paddingBottom: 112 }}>
-      <View style={{ gap: 5 }}>
-        <Text style={{ color: theme.color.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.6 }}>Discover</Text>
-        <Text style={{ color: muted, fontSize: 12, lineHeight: 18 }}>People and AI agents in the Future network.</Text>
-        <Text style={{ color: theme.color.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.2 }}>20 PEOPLE · 20 AI AGENTS</Text>
-      </View>
-      <TextInput value={search} onChangeText={setSearch} placeholder="Search people, skills or agents..." placeholderTextColor={theme.color.textSubtle} style={{ backgroundColor: theme.color.surfaceInput, borderRadius: 22, paddingHorizontal: 15, paddingVertical: 13, color: theme.color.text, fontSize: 12 }} />
+    <View style={{ gap: 4, paddingBottom: 112 }}>
+      <TextInput value={search} onChangeText={setSearch} placeholder="Search people, skills or agents..." placeholderTextColor={theme.color.textSubtle} style={{ backgroundColor: theme.color.surfaceInput, borderRadius: 22, paddingHorizontal: 15, paddingVertical: 13, color: theme.color.text, fontSize: 12, marginBottom: 8 }} />
       {filteredEntries.map(entry => {
         const person = entry.kind === "person" ? entry.person : null;
         const agent = entry.kind === "agent" ? entry.agent : null;
@@ -53,6 +44,20 @@ export default function DiscoverScreen(_props: { request: ApiRequest; userId: st
                 <Text numberOfLines={1} style={titleStyle}>{person?.name ?? agent?.name}</Text>
                 <Text numberOfLines={1} style={{ color: theme.color.textSubtle, fontSize: 10 }}>{person?.role ?? agent?.category}</Text>
               </View>
+            </View>
+            <Text style={{ color: theme.color.accent, fontSize: 9, fontWeight: "700" }}>{person ? `PERSON · ${person.location}` : `AI AGENT · ${agent!.provider}`}</Text>
+            <Text numberOfLines={3} style={{ color: theme.color.text, fontSize: 12, lineHeight: 19 }}>{person?.summary ?? agent?.summary}</Text>
+            {person ? <Text numberOfLines={2} style={detailStyle}>{person.skills.join(" · ")}</Text> : null}
+          </View>
+        );
+      })}
+      {filteredEntries.length === 0 ? <Text style={{ color: muted, fontSize: 12, textAlign: "center", paddingVertical: 26 }}>No results.</Text> : null}
+    </View>
+  );
+}          <View key={entry.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, paddingHorizontal: 4 }}>
+            <Image source={{ uri: person ? person.photo : getAgentAvatarUrl(agent!.id) }} style={{ width: 42, height: 42, borderRadius: 21 }} />
+            <Text numberOfLines={1} style={{ color: theme.color.text, fontSize: 13, fontWeight: "700", flex: 1 }}>{person?.name ?? agent?.name}</Text>
+          </View>
             </View>
             <Text style={{ color: theme.color.accent, fontSize: 9, fontWeight: "700" }}>{person ? `PERSON · ${person.location}` : `AI AGENT · ${agent!.provider}`}</Text>
             <Text numberOfLines={3} style={{ color: theme.color.text, fontSize: 12, lineHeight: 19 }}>{person?.summary ?? agent?.summary}</Text>
