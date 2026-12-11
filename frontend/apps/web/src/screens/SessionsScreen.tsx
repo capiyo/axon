@@ -648,10 +648,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), current => (current ?? []).map(message => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
         if (serviceNeed) {
-          try {
-            const people = await api<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
-            setServiceMatches({ query: serviceNeed, people });
-          } catch { setServiceMatches({ query: serviceNeed, people: [] }); }
+          const [peopleResult, agentsResult] = await Promise.allSettled([
+            api<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`),
+            api<DiscoverAgentMatch[]>(`/api/v1/explore/agents/match?q=${encodeURIComponent(serviceNeed)}&limit=8`)
+          ]);
+          setServiceMatches({
+            query: serviceNeed,
+            people: peopleResult.status === "fulfilled" ? peopleResult.value : [],
+            agents: agentsResult.status === "fulfilled" ? agentsResult.value : []
+          });
         }
         // Refresh the durable Session state after intake; the WebSocket keeps
         // subsequent stage and agent updates flowing while execution continues.
