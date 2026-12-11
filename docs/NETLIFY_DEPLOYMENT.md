@@ -64,10 +64,16 @@ the environment; never commit it.
 
 ## Production connections
 
-- Browser API base: `https://axon-nyhf.onrender.com`
+- Canonical Render API base: `https://future-api.onrender.com`
+- Browser health endpoint: `https://future-api.onrender.com/health`
+- Render readiness endpoint: `https://future-api.onrender.com/ready`
 - Netlify build configuration: root `netlify.toml`
 - Vite production environment: `frontend/apps/web/.env.production`
 - Netlify publishes: `frontend/apps/web/dist`
+
+Keep the API hostname in `netlify.toml` and `frontend/apps/web/.env.production`
+identical. The Vite value is embedded into the static build, so changing it
+requires a new frontend build and deployment.
 
 After the first Netlify deployment, add the exact Netlify site hostname to
 Render's `FUTURE_ALLOWED_ORIGINS` value (comma-separated with any existing
