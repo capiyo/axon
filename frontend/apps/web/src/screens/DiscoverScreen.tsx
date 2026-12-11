@@ -26,18 +26,23 @@ export default function DiscoverScreen(_props: { request: ApiRequest; userId: st
   }), [mixedDirectory, search]);
   return (
     <section className="discover-page">
-      <input className="discover-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search..." aria-label="Search" />
+      <input className="discover-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search people, skills or agents..." aria-label="Search people and agents" />
       <div className="discover-list">{filteredEntries.map(entry => {
         const person = entry.kind === "person" ? entry.person : null;
         const agent = entry.kind === "agent" ? entry.agent : null;
         return (
-          <article className="discover-chat-card" key={entry.id}>
+          <article className="chat-list-item session-card discover-chat-card" key={entry.id}>
             <img className="discover-avatar" src={person ? person.photo : getAgentAvatarUrl(agent!.id)} alt="" loading="lazy" />
-            <strong>{person?.name ?? agent?.name}</strong>
+            <span className="session-card-content">
+              <span className="session-card-heading"><span className="session-card-title-group"><strong>{person?.name ?? agent?.name}</strong><small className="session-card-workspace">{person?.role ?? agent?.category}</small></span></span>
+              <span className="session-card-last-label">{person ? `PERSON · ${person.location}` : `AI AGENT · ${agent!.provider}`}</span>
+              <span className="session-card-preview">{person?.summary ?? agent?.summary}</span>
+              {person ? <span className="discover-card-skills">{person.skills.join(" · ")}</span> : null}
+            </span>
           </article>
         );
       })}</div>
-      {filteredEntries.length === 0 ? <p className="discover-muted">No results.</p> : null}
+      {filteredEntries.length === 0 ? <p className="discover-muted">No matching people or agents.</p> : null}
     </section>
   );
 }
