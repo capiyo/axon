@@ -1853,3 +1853,30 @@ body {
   outline: none !important;
   transform: none !important;
 }
+
+
+/* Discover is intentionally a plain name-and-avatar list. */
+.discover-list .discover-chat-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+  padding: 11px 4px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.discover-list .discover-chat-card strong {
+  min-width: 0;
+  color: var(--future-color-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.discover-list .discover-chat-card .discover-avatar {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 50%;
+}
