@@ -737,10 +737,15 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), (current: ChatMessage[] | undefined) => (current ?? []).map((message: ChatMessage) => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
         if (serviceNeed) {
-          try {
-            const people = await request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`);
-            setServiceMatches({ query: serviceNeed, people });
-          } catch { setServiceMatches({ query: serviceNeed, people: [] }); }
+          const [peopleResult, agentsResult] = await Promise.allSettled([
+            request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`),
+            request<DiscoverAgentMatch[]>(`/api/v1/explore/agents/match?q=${encodeURIComponent(serviceNeed)}&limit=8`)
+          ]);
+          setServiceMatches({
+            query: serviceNeed,
+            people: peopleResult.status === "fulfilled" ? peopleResult.value : [],
+            agents: agentsResult.status === "fulfilled" ? agentsResult.value : []
+          });
         }
         // The realtime stream and Session refreshes keep later agent stages visible.
         const [detail, items] = await Promise.all([
