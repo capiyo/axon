@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 fn people_search_terms(query: &str) -> Vec<String> {
     const IGNORED: &[&str] = &[
-        "need", "looking", "find", "recommend", "know", "want", "hire", "book",
+        "hey", "future", "need", "looking", "find", "recommend", "know", "want", "hire", "book",
         "for", "me", "the", "and", "with", "someone", "somebody", "person",
         "people", "who", "can", "help", "please", "good", "best", "reliable",
         "experienced", "professional", "near", "around", "within", "in", "at",
