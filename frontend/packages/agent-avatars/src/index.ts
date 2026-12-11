@@ -5,6 +5,51 @@
  */
 export type AgentAvatarDesign = { index: number; mark: string; background: string; foreground: string };
 
+// Forty stable, remotely hosted mock portrait URLs for chat-card identities.
+// Random User documents these direct portrait URLs for generated test profiles.
+export const AGENT_AVATAR_PHOTOS: readonly string[] = [
+  "https://randomuser.me/api/portraits/men/0.jpg",
+  "https://randomuser.me/api/portraits/men/1.jpg",
+  "https://randomuser.me/api/portraits/men/2.jpg",
+  "https://randomuser.me/api/portraits/men/3.jpg",
+  "https://randomuser.me/api/portraits/men/4.jpg",
+  "https://randomuser.me/api/portraits/men/5.jpg",
+  "https://randomuser.me/api/portraits/men/6.jpg",
+  "https://randomuser.me/api/portraits/men/7.jpg",
+  "https://randomuser.me/api/portraits/men/8.jpg",
+  "https://randomuser.me/api/portraits/men/9.jpg",
+  "https://randomuser.me/api/portraits/men/10.jpg",
+  "https://randomuser.me/api/portraits/men/11.jpg",
+  "https://randomuser.me/api/portraits/men/12.jpg",
+  "https://randomuser.me/api/portraits/men/13.jpg",
+  "https://randomuser.me/api/portraits/men/14.jpg",
+  "https://randomuser.me/api/portraits/men/15.jpg",
+  "https://randomuser.me/api/portraits/men/16.jpg",
+  "https://randomuser.me/api/portraits/men/17.jpg",
+  "https://randomuser.me/api/portraits/men/18.jpg",
+  "https://randomuser.me/api/portraits/men/19.jpg",
+  "https://randomuser.me/api/portraits/women/0.jpg",
+  "https://randomuser.me/api/portraits/women/1.jpg",
+  "https://randomuser.me/api/portraits/women/2.jpg",
+  "https://randomuser.me/api/portraits/women/3.jpg",
+  "https://randomuser.me/api/portraits/women/4.jpg",
+  "https://randomuser.me/api/portraits/women/5.jpg",
+  "https://randomuser.me/api/portraits/women/6.jpg",
+  "https://randomuser.me/api/portraits/women/7.jpg",
+  "https://randomuser.me/api/portraits/women/8.jpg",
+  "https://randomuser.me/api/portraits/women/9.jpg",
+  "https://randomuser.me/api/portraits/women/10.jpg",
+  "https://randomuser.me/api/portraits/women/11.jpg",
+  "https://randomuser.me/api/portraits/women/12.jpg",
+  "https://randomuser.me/api/portraits/women/13.jpg",
+  "https://randomuser.me/api/portraits/women/14.jpg",
+  "https://randomuser.me/api/portraits/women/15.jpg",
+  "https://randomuser.me/api/portraits/women/16.jpg",
+  "https://randomuser.me/api/portraits/women/17.jpg",
+  "https://randomuser.me/api/portraits/women/18.jpg",
+  "https://randomuser.me/api/portraits/women/19.jpg",
+] as const;
+
 export const AGENT_AVATAR_DESIGNS: readonly AgentAvatarDesign[] = [
   { index: 0, mark: "✦", background: "#22D3EE", foreground: "#155E75" },
   { index: 1, mark: "◈", background: "#38A8F8", foreground: "#1E40AF" },
@@ -57,6 +102,10 @@ export function agentAvatarIndex(identity: string): number {
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0) % AGENT_AVATAR_DESIGNS.length;
+}
+
+export function getAgentAvatarUrl(identity: string): string {
+  return AGENT_AVATAR_PHOTOS[agentAvatarIndex(identity)];
 }
 
 export function getAgentAvatarDesign(identity: string): AgentAvatarDesign {
