@@ -1973,3 +1973,19 @@ body {
   .discover-actions { gap: 8px; }
   .discover-sheet { width: 100%; max-height: 60dvh; min-height: 50dvh; }
 }
+
+
+/* Compact application-header controls. */
+.topbar-actions { gap: 9px; }
+.topbar-actions .notification-bell { font-size: 14px; }
+.topbar-actions .chat-new-button svg { width: 16px; height: 16px; }
+.topbar-search-entry > span { font-size: 16px; }
+.topbar-profile { width: 32px; height: 32px; }
+.topbar-profile img { width: 32px; height: 32px; }
+
+/* Search is a single, category-free destination. */
+.future-search-page { width: min(100%, 860px); margin: 0 auto; padding: 20px 0 100px; }
+.future-search-label { display: block; margin: 0 0 12px; color: var(--future-color-text); font: 700 14px Manrope, sans-serif; }
+.future-search-input { width: 100%; min-height: 44px; padding: 0 15px; border: 0; border-radius: 14px; outline: none; color: var(--future-color-text); background: var(--future-color-surface-raised); font: 400 13px "DM Sans", sans-serif; }
+.future-search-input:focus { box-shadow: 0 0 0 2px var(--future-color-accent); }
+@media (max-width: 720px) { .future-search-page { padding: 12px 0 100px; } }
