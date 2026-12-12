@@ -304,18 +304,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         let recovery_state = state.clone();
         tokio::spawn(async move {
             match task_graph_store.recover_interrupted().await {
-                Ok(recovered_nodes) => {
-                    tracing::info!(
-                        recovered_nodes,
-                        "interrupted supervisor DAG nodes recovered from MongoDB"
-                    );
-                    future_api::resume_pending_supervisor_runs(recovery_state.clone()).await;
-                    future_api::run_supervisor_watchdog(recovery_state).await;
-                }
-                Err(error) => {
-                    tracing::error!(%error, "interrupted supervisor recovery failed; watchdog was not started");
-                }
+                Ok(recovered_nodes) => tracing::info!(
+                    recovered_nodes,
+                    "interrupted supervisor DAG nodes recovered from MongoDB"
+                ),
+                Err(error) => tracing::error!(
+                    %error,
+                    "interrupted supervisor recovery failed; continuing with durable run reconciliation"
+                ),
             }
+            future_api::resume_pending_supervisor_runs(recovery_state.clone()).await;
+            future_api::run_supervisor_watchdog(recovery_state).await;
         });
     } else {
         tracing::warn!(
