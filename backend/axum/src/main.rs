@@ -297,16 +297,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // between accepting a chat message and creating its supervisor run.
     tokio::spawn(future_api::run_chat_intake_recovery(state.clone()));
 
-    // Resume assigned supervisor runs from their last MongoDB checkpoint.
-    // This is independent of whether the originating browser Session remains open.
-    if let Some(task_graph_store) = task_graph_store.as_ref() {
-        let recovered_nodes = task_graph_store.recover_interrupted().await?;
-        tracing::info!(
-            recovered_nodes,
-            "interrupted supervisor DAG nodes recovered from MongoDB"
-        );
-        future_api::resume_pending_supervisor_runs(state.clone()).await;
-        tokio::spawn(future_api::run_supervisor_watchdog(state.clone()));
+    // Supervisor recovery is durable and idempotent. Run it after the API
+    // becomes available so a large backlog cannot hold Render's readiness
+    // endpoint closed or prevent the frontend from connecting after a deploy.
+    if let Some(task_graph_store) = task_graph_store.clone() {
+        let recovery_state = state.clone();
+        tokio::spawn(async move {
+            match task_graph_store.recover_interrupted().await {
+                Ok(recovered_nodes) => {
+                    tracing::info!(
+                        recovered_nodes,
+                        "interrupted supervisor DAG nodes recovered from MongoDB"
+                    );
+                    future_api::resume_pending_supervisor_runs(recovery_state.clone()).await;
+                    future_api::run_supervisor_watchdog(recovery_state).await;
+                }
+                Err(error) => {
+                    tracing::error!(%error, "interrupted supervisor recovery failed; watchdog was not started");
+                }
+            }
+        });
     } else {
         tracing::warn!(
             reason = "mongodb_not_replica_set",
