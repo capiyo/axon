@@ -22,8 +22,16 @@ use future_api::{
     task_graph_store::MongoTaskGraphStore,
     AppState,
 };
+use axum::{
+    body::Body,
+    extract::State,
+    http::{header, Request, Response, StatusCode},
+    routing::any,
+    Router,
+};
 use std::{env, net::SocketAddr, sync::Arc};
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, sync::RwLock};
+use tower::ServiceExt;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -44,6 +52,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
+
+    // Open the platform-assigned socket immediately. During database and
+    // recovery bootstrap the listener serves liveness and a truthful 503
+    // readiness response; once initialization completes it delegates every
+    // request to the fully configured API router.
+    let platform_port = env::var("PORT")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let host = resolve_listen_host(platform_port.as_deref(), env::var("FUTURE_HOST").ok());
+    let port = resolve_listen_port(platform_port, env::var("FUTURE_PORT").ok())?;
+    let address: SocketAddr = format!("{host}:{port}").parse()?;
+    let listener = TcpListener::bind(address).await?;
+    let active_router: Arc<RwLock<Option<Router>>> = Arc::new(RwLock::new(None));
+    let bootstrap_router = Router::new()
+        .fallback(any(dispatch_bootstrap_request))
+        .with_state(active_router.clone());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, bootstrap_router).await
+    });
+    tracing::info!(%address, "Future API listener bound; completing service initialization");
 
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
@@ -293,19 +321,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.clone(),
     ));
 
-    let platform_port = env::var("PORT")
-        .ok()
-        .filter(|value| !value.trim().is_empty());
-    // Render routes traffic to the container's external interface. Never let
-    // a stale FUTURE_HOST value bind a hosted service to loopback.
-    let host = resolve_listen_host(platform_port.as_deref(), env::var("FUTURE_HOST").ok());
-    // The hosting platform's assigned PORT is authoritative. A stale
-    // FUTURE_PORT value must never redirect Render away from its service port.
-    let port = resolve_listen_port(platform_port, env::var("FUTURE_PORT").ok())?;
-    let address: SocketAddr = format!("{host}:{port}").parse()?;
-
     backend.ping().await?;
-    let listener = TcpListener::bind(address).await?;
+    *active_router.write().await = Some(app(state));
     tracing::info!(
         %address,
         database = %settings.database,
@@ -314,13 +331,51 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         agent_memory = "mongodb",
         simulator_enabled,
         firebase_messaging_enabled = firebase_messaging.is_some(),
-        "Future API listening with MongoDB as the authoritative persistence backend"
+        "Future API ready with MongoDB as the authoritative persistence backend"
     );
 
-    axum::serve(listener, app(state)).await?;
+    server.await??;
     Ok(())
 }
 
+
+async fn dispatch_bootstrap_request(
+    State(active_router): State<Arc<RwLock<Option<Router>>>>,
+    request: Request<Body>,
+) -> Response<Body> {
+    let router = active_router.read().await.clone();
+    if let Some(router) = router {
+        return router.oneshot(request).await.unwrap_or_else(|never| match never {});
+    }
+
+    let path = request.uri().path();
+    let (status, body) = if path == "/health" {
+        (
+            StatusCode::OK,
+            serde_json::json!({
+                "status": "starting",
+                "service": "future-api"
+            }),
+        )
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            serde_json::json!({
+                "ready": false,
+                "status": "starting",
+                "message": "Future is initializing its database and service components."
+            }),
+        )
+    };
+
+    let mut response = Response::new(Body::from(body.to_string()));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        axum::http::HeaderValue::from_static("application/json"),
+    );
+    response
+}
 
 fn resolve_listen_host(platform_port: Option<&str>, future_host: Option<String>) -> String {
     if platform_port.is_some() {
@@ -391,5 +446,55 @@ mod listen_port_tests {
     #[test]
     fn invalid_port_is_rejected() {
         assert!(resolve_listen_port(Some("not-a-port".to_owned()), None).is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod bootstrap_dispatch_tests {
+    use super::*;
+    use axum::{body::to_bytes, routing::get};
+
+    #[tokio::test]
+    async fn liveness_is_available_while_readiness_fails_closed() {
+        let active_router: Arc<RwLock<Option<Router>>> = Arc::new(RwLock::new(None));
+        let bootstrap = Router::new()
+            .fallback(any(dispatch_bootstrap_request))
+            .with_state(active_router);
+
+        let health = bootstrap
+            .clone()
+            .oneshot(Request::builder().uri("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+
+        let ready = bootstrap
+            .oneshot(Request::builder().uri("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(ready.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = to_bytes(ready.into_body(), usize::MAX).await.unwrap();
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["ready"], false);
+    }
+
+    #[tokio::test]
+    async fn bootstrap_dispatch_switches_to_the_fully_configured_router() {
+        let active_router: Arc<RwLock<Option<Router>>> = Arc::new(RwLock::new(None));
+        let bootstrap = Router::new()
+            .fallback(any(dispatch_bootstrap_request))
+            .with_state(active_router.clone());
+        *active_router.write().await = Some(
+            Router::new().route("/ready", get(|| async { "ready" })),
+        );
+
+        let response = bootstrap
+            .oneshot(Request::builder().uri("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&body[..], b"ready");
     }
 }
