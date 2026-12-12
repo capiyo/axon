@@ -63,7 +63,7 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
         .collect::<Vec<_>>();
 
     let base = CorsLayer::new()
-        .allow_methods(ALLOWED_METHODS)
+        .allow_methods(ALLOWED_METHODS.iter().cloned())
         .allow_headers(Any)
         .expose_headers(exposed_headers);
 
@@ -90,7 +90,9 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
         if !configured.is_empty() {
             tracing::error!("FUTURE_ALLOWED_ORIGINS contains no valid origins; browser access is disabled");
         }
-        return CorsLayer::new().expose_headers(exposed_headers);
+        // Keep the safe method/header policy, but do not emit any allowed
+        // origin. Browsers therefore reject cross-origin calls by default.
+        return base;
     }
 
     base.allow_origin(AllowOrigin::list(origins))
