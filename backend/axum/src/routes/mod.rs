@@ -24,23 +24,37 @@ use tower_http::{
 };
 
 const EXPOSED_HEADERS: &[&str] = &["x-request-id"];
-const ALLOWED_METHODS: [Method; 7] = [
+const ALLOWED_METHODS: [Method; 6] = [
     Method::GET,
     Method::HEAD,
     Method::POST,
     Method::PUT,
     Method::PATCH,
     Method::DELETE,
-    Method::OPTIONS,
 ];
+
+fn parse_allowed_origin(origin: &str) -> Option<HeaderValue> {
+    let parsed = reqwest::Url::parse(origin).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.origin().ascii_serialization() == "null"
+        || parsed.path() != "/"
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return None;
+    }
+    HeaderValue::from_str(&parsed.origin().ascii_serialization()).ok()
+}
 
 /// Build a CORS policy from a comma-separated list of exact browser origins.
 ///
 /// A literal "*" opts into public, non-credentialed cross-origin access.
-/// Otherwise every entry must be a valid HTTP origin and is matched exactly.
-/// An absent/empty/invalid configuration fails closed instead of reflecting
-/// arbitrary browser origins. Authentication remains enforced by the route
-/// authentication middleware for every non-health endpoint.
+/// Otherwise every entry must be a valid HTTP(S) origin and is matched
+/// exactly. An absent/empty/invalid configuration fails closed instead of
+/// reflecting arbitrary browser origins. Authentication remains enforced by
+/// the route authentication middleware for every non-health endpoint.
 fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
     let configured = configured_origins.unwrap_or_default().trim();
     let exposed_headers = EXPOSED_HEADERS
@@ -63,10 +77,10 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
         .split(',')
         .map(str::trim)
         .filter(|origin| !origin.is_empty() && *origin != "*")
-        .filter_map(|origin| match HeaderValue::from_str(origin) {
-            Ok(value) => Some(value),
-            Err(error) => {
-                tracing::warn!(origin, %error, "Ignoring invalid FUTURE_ALLOWED_ORIGINS entry");
+        .filter_map(|origin| match parse_allowed_origin(origin) {
+            Some(value) => Some(value),
+            None => {
+                tracing::warn!(origin, "Ignoring invalid FUTURE_ALLOWED_ORIGINS entry");
                 None
             }
         })
@@ -76,12 +90,7 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
         if !configured.is_empty() {
             tracing::error!("FUTURE_ALLOWED_ORIGINS contains no valid origins; browser access is disabled");
         }
-        return CorsLayer::new().expose_headers(
-            EXPOSED_HEADERS
-                .iter()
-                .filter_map(|name| header::HeaderName::from_bytes(name.as_bytes()).ok())
-                .collect::<Vec<_>>(),
-        );
+        return CorsLayer::new().expose_headers(exposed_headers);
     }
 
     base.allow_origin(AllowOrigin::list(origins))
@@ -211,7 +220,7 @@ mod cors_tests {
 
     #[tokio::test]
     async fn missing_or_invalid_origin_configuration_fails_closed() {
-        for configured in [None, Some(""), Some("not a valid origin")] {
+        for configured in [None, Some(""), Some("https://bad domain")] {
             let response = test_router(configured)
                 .oneshot(
                     Request::builder()
