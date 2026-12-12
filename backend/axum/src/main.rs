@@ -293,14 +293,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.clone(),
     ));
 
-    let platform_port = env::var("PORT").ok();
-    let host = env::var("FUTURE_HOST").ok().unwrap_or_else(|| {
-        if platform_port.is_some() {
-            "0.0.0.0".to_owned()
-        } else {
-            "127.0.0.1".to_owned()
-        }
-    });
+    let platform_port = env::var("PORT")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    // Render routes traffic to the container's external interface. Never let
+    // a stale FUTURE_HOST value bind a hosted service to loopback.
+    let host = resolve_listen_host(platform_port.as_deref(), env::var("FUTURE_HOST").ok());
     // The hosting platform's assigned PORT is authoritative. A stale
     // FUTURE_PORT value must never redirect Render away from its service port.
     let port = resolve_listen_port(platform_port, env::var("FUTURE_PORT").ok())?;
@@ -323,6 +321,16 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+
+fn resolve_listen_host(platform_port: Option<&str>, future_host: Option<String>) -> String {
+    if platform_port.is_some() {
+        "0.0.0.0".to_owned()
+    } else {
+        future_host
+            .filter(|host| !host.trim().is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_owned())
+    }
+}
 
 fn resolve_listen_port(
     platform_port: Option<String>,
@@ -357,6 +365,27 @@ mod listen_port_tests {
     #[test]
     fn default_port_is_used_when_no_port_is_configured() {
         assert_eq!(resolve_listen_port(None, None), Ok(8080));
+    }
+
+    #[test]
+    fn hosted_service_always_binds_to_external_interface() {
+        assert_eq!(
+            super::resolve_listen_host(Some("10000"), Some("127.0.0.1".to_owned())),
+            "0.0.0.0"
+        );
+    }
+
+    #[test]
+    fn local_service_can_use_configured_host() {
+        assert_eq!(
+            super::resolve_listen_host(None, Some("127.0.0.1".to_owned())),
+            "127.0.0.1"
+        );
+    }
+
+    #[test]
+    fn local_service_defaults_to_loopback() {
+        assert_eq!(super::resolve_listen_host(None, None), "127.0.0.1");
     }
 
     #[test]
