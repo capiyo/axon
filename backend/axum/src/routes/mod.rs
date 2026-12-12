@@ -65,7 +65,7 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
         .collect::<Vec<_>>();
 
     let base = CorsLayer::new()
-        .allow_methods(ALLOWED_METHODS.iter().cloned())
+        .allow_methods(ALLOWED_METHODS)
         .allow_headers(Any)
         .expose_headers(exposed_headers);
 
