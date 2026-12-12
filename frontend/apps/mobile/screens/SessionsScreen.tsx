@@ -997,9 +997,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
         </View> : null}
-        {!mobileChatOpen ? <Pressable onPress={() => setMobileTab("discover")} style={styles.mobileSearchEntry} accessibilityRole="button" accessibilityLabel="Search people, agents, and chats">
+        {!mobileChatOpen ? <Pressable onPress={() => setMobileTab("discover")} style={styles.mobileSearchEntry} accessibilityRole="button" accessibilityLabel="Search">
           <Text style={styles.mobileSearchIcon}>⌕</Text>
-          <Text style={styles.mobileSearchPlaceholder}>Search people, agents, chats...</Text>
+          <Text style={styles.mobileSearchPlaceholder}>Search</Text>
         </Pressable> : null}
 
         {mobileChatOpen ? <View style={styles.chatTopBar}>
@@ -1239,17 +1239,17 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileHeaderCopy: { flex: 1, gap: 2 },
   mobileHeaderEyebrow: { color: futureTheme.color.textMuted, fontSize: 8, fontWeight: "800", letterSpacing: 2.1 },
   mobileSearchEntry: { minHeight: 43, marginHorizontal: 14, marginTop: 5, paddingHorizontal: 14, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: futureTheme.color.surfaceRaised },
-  mobileSearchIcon: { color: futureTheme.color.textMuted, fontSize: 22, lineHeight: 25 },
+  mobileSearchIcon: { color: futureTheme.color.textMuted, fontSize: 17, lineHeight: 20 },
   mobileSearchPlaceholder: { color: futureTheme.color.textMuted, fontSize: 12 },
   mobileHomeHeading: { paddingHorizontal: 3, paddingTop: 18, paddingBottom: 13, gap: 5 },
   mobileHomeEyebrow: { color: futureTheme.color.accent, fontSize: 10, fontWeight: "900", letterSpacing: 2 },
   mobileHomeTitle: { color: futureTheme.color.text, fontSize: 21, fontWeight: "800", letterSpacing: -0.5 },
   mobileBrand: { color: futureTheme.color.accent, fontSize: 11, fontWeight: "800", letterSpacing: 0 },
-   mobileProfileButton: { width: 38, height: 38, borderRadius: 19, backgroundColor: "transparent", alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  mobileNotificationButton: { width: 36, height: 36, borderRadius: 18, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
-  mobileNotificationIcon: { color: futureTheme.color.link, fontSize: 17 },
+   mobileProfileButton: { width: 34, height: 34, borderRadius: 19, backgroundColor: "transparent", alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  mobileNotificationButton: { width: 32, height: 32, borderRadius: 18, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
+  mobileNotificationIcon: { color: futureTheme.color.link, fontSize: 14 },
   mobileNotificationBadge: { position: "absolute", top: -4, right: -4, minWidth: 17, height: 17, borderRadius: 9, paddingHorizontal: 4, backgroundColor: futureTheme.color.primary, color: futureTheme.color.text, fontSize: 8, fontWeight: "900", textAlign: "center", textAlignVertical: "center" },
-  mobileProfileImage: { width: 38, height: 38, borderRadius: 19 },
+  mobileProfileImage: { width: 34, height: 34, borderRadius: 19 },
   mobileProfileInitial: { color: futureTheme.color.accent, fontSize: 14, fontWeight: "800" },
   mobileContent: { paddingHorizontal: 13, paddingTop: 10, paddingBottom: 112 },
   screenHeading: { marginBottom: 15, gap: 6 },
@@ -1339,7 +1339,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   newChatSubmitText: { color: futureTheme.color.accentText, fontSize: 20, fontWeight: "800" },
   loadingHome: { flex: 1, alignItems: "center", justifyContent: "center", padding: 36 },
   mobileNewChatButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
-  mobileNewChatIcon: { color: futureTheme.color.link, fontSize: 27, fontWeight: "400" },
+  mobileNewChatIcon: { color: futureTheme.color.link, fontSize: 21, fontWeight: "400" },
   chatComposerDock: { position: "absolute", zIndex: 35, left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16, borderTopWidth: 0, borderTopColor: "transparent", backgroundColor: futureTheme.color.canvas },
   chatMessageInput: { flex: 1, minHeight: 48, maxHeight: 124, marginBottom: 0, borderWidth: 0, borderRadius: 26, paddingHorizontal: 18, paddingVertical: 12, backgroundColor: futureTheme.color.canvas },
   sendMessageButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.accent },
