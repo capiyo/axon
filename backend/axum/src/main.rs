@@ -301,11 +301,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             "127.0.0.1".to_owned()
         }
     });
-    let port = env::var("FUTURE_PORT")
-        .ok()
-        .or(platform_port)
-        .unwrap_or_else(|| "8080".to_owned())
-        .parse::<u16>()?;
+    // The hosting platform's assigned PORT is authoritative. A stale
+    // FUTURE_PORT value must never redirect Render away from its service port.
+    let port = resolve_listen_port(platform_port, env::var("FUTURE_PORT").ok())?;
     let address: SocketAddr = format!("{host}:{port}").parse()?;
 
     backend.ping().await?;
@@ -323,4 +321,46 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     axum::serve(listener, app(state)).await?;
     Ok(())
+}
+
+
+fn resolve_listen_port(
+    platform_port: Option<String>,
+    future_port: Option<String>,
+) -> Result<u16, std::num::ParseIntError> {
+    platform_port
+        .or(future_port)
+        .unwrap_or_else(|| "8080".to_owned())
+        .parse::<u16>()
+}
+
+#[cfg(test)]
+mod listen_port_tests {
+    use super::resolve_listen_port;
+
+    #[test]
+    fn hosting_platform_port_takes_precedence_over_future_override() {
+        assert_eq!(
+            resolve_listen_port(Some("10000".to_owned()), Some("8080".to_owned())),
+            Ok(10000)
+        );
+    }
+
+    #[test]
+    fn future_port_is_used_outside_hosted_platforms() {
+        assert_eq!(
+            resolve_listen_port(None, Some("9090".to_owned())),
+            Ok(9090)
+        );
+    }
+
+    #[test]
+    fn default_port_is_used_when_no_port_is_configured() {
+        assert_eq!(resolve_listen_port(None, None), Ok(8080));
+    }
+
+    #[test]
+    fn invalid_port_is_rejected() {
+        assert!(resolve_listen_port(Some("not-a-port".to_owned()), None).is_err());
+    }
 }
