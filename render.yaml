@@ -56,4 +56,4 @@ services:
       - key: FIREBASE_TOKEN_URI
         value: https://oauth2.googleapis.com/token
       - key: FUTURE_ALLOWED_ORIGINS
-        sync: false
+        value: https://futureap.netlify.app,https://future.co.ke,https://www.future.co.ke
