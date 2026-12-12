@@ -18,26 +18,81 @@ use axum::{
     middleware, Router,
 };
 use tower_http::{
-    cors::{AllowOrigin, CorsLayer},
+    cors::{AllowOrigin, Any, CorsLayer},
     limit::RequestBodyLimitLayer,
     trace::TraceLayer,
 };
 
-pub fn app(state: AppState) -> Router {
-    let allowed_origins = std::env::var("FUTURE_ALLOWED_ORIGINS")
-        .unwrap_or_default()
-        .split(',')
-        .filter_map(|origin| HeaderValue::from_str(origin.trim()).ok())
+const EXPOSED_HEADERS: &[&str] = &["x-request-id"];
+const ALLOWED_METHODS: [Method; 7] = [
+    Method::GET,
+    Method::HEAD,
+    Method::POST,
+    Method::PUT,
+    Method::PATCH,
+    Method::DELETE,
+    Method::OPTIONS,
+];
+
+/// Build a CORS policy from a comma-separated list of exact browser origins.
+///
+/// A literal "*" opts into public, non-credentialed cross-origin access.
+/// Otherwise every entry must be a valid HTTP origin and is matched exactly.
+/// An absent/empty/invalid configuration fails closed instead of reflecting
+/// arbitrary browser origins. Authentication remains enforced by the route
+/// authentication middleware for every non-health endpoint.
+fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
+    let configured = configured_origins.unwrap_or_default().trim();
+    let exposed_headers = EXPOSED_HEADERS
+        .iter()
+        .filter_map(|name| header::HeaderName::from_bytes(name.as_bytes()).ok())
         .collect::<Vec<_>>();
-    let cors = if allowed_origins.is_empty() {
-        CorsLayer::new().expose_headers([header::HeaderName::from_static("x-request-id")])
-    } else {
-        CorsLayer::new()
-            .allow_origin(AllowOrigin::list(allowed_origins))
-            .allow_methods([Method::GET, Method::POST, Method::PATCH, Method::DELETE])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::HeaderName::from_static("x-image-prompt")])
-            .expose_headers([header::HeaderName::from_static("x-request-id")])
-    };
+
+    let base = CorsLayer::new()
+        .allow_methods(ALLOWED_METHODS)
+        .allow_headers(Any)
+        .expose_headers(exposed_headers);
+
+    if configured == "*" {
+        // No allow_credentials(true): wildcard CORS must never authorize
+        // browser credential cookies or ambient credentials.
+        return base.allow_origin(AllowOrigin::any());
+    }
+
+    let origins = configured
+        .split(',')
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty() && *origin != "*")
+        .filter_map(|origin| match HeaderValue::from_str(origin) {
+            Ok(value) => Some(value),
+            Err(error) => {
+                tracing::warn!(origin, %error, "Ignoring invalid FUTURE_ALLOWED_ORIGINS entry");
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+
+    if origins.is_empty() {
+        if !configured.is_empty() {
+            tracing::error!("FUTURE_ALLOWED_ORIGINS contains no valid origins; browser access is disabled");
+        }
+        return CorsLayer::new().expose_headers(
+            EXPOSED_HEADERS
+                .iter()
+                .filter_map(|name| header::HeaderName::from_bytes(name.as_bytes()).ok())
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    base.allow_origin(AllowOrigin::list(origins))
+}
+
+pub fn app(state: AppState) -> Router {
+    let cors = cors_layer_from_config(
+        std::env::var("FUTURE_ALLOWED_ORIGINS")
+            .ok()
+            .as_deref(),
+    );
 
     Router::new()
         .merge(system::router())
@@ -62,8 +117,113 @@ pub fn app(state: AppState) -> Router {
             auth_middleware::authenticate,
         ))
         .with_state(state)
+        // CORS is outside authentication so browser OPTIONS preflight requests
+        // are answered before the Firebase bearer-token middleware runs.
         .layer(cors)
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn(request_context::attach_request_id))
+}
+
+#[cfg(test)]
+mod cors_tests {
+    use super::*;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+        routing::get,
+        Router,
+    };
+    use tower::ServiceExt;
+
+    fn test_router(config: Option<&str>) -> Router {
+        Router::new()
+            .route("/health", get(|| async { "ok" }))
+            .layer(cors_layer_from_config(config))
+    }
+
+    #[tokio::test]
+    async fn exact_origin_allows_authorization_preflight_and_put() {
+        let response = test_router(Some("https://futureap.netlify.app"))
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/health")
+                    .header(header::ORIGIN, "https://futureap.netlify.app")
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "PUT")
+                    .header(
+                        header::ACCESS_CONTROL_REQUEST_HEADERS,
+                        "authorization,content-type,x-image-prompt",
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+            "https://futureap.netlify.app"
+        );
+        assert!(response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_METHODS));
+        assert!(response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_HEADERS));
+    }
+
+    #[tokio::test]
+    async fn wildcard_origin_is_supported_without_credentials() {
+        let response = test_router(Some("*"))
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/health")
+                    .header(header::ORIGIN, "https://unlisted.example")
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+            "*"
+        );
+        assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
+    }
+
+    #[tokio::test]
+    async fn unlisted_origin_is_not_reflected() {
+        let response = test_router(Some("https://futureap.netlify.app"))
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/health")
+                    .header(header::ORIGIN, "https://attacker.example")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+    }
+
+    #[tokio::test]
+    async fn missing_or_invalid_origin_configuration_fails_closed() {
+        for configured in [None, Some(""), Some("not a valid origin")] {
+            let response = test_router(configured)
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/health")
+                        .header(header::ORIGIN, "https://futureap.netlify.app")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        }
+    }
 }
