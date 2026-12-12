@@ -24,6 +24,8 @@ use tower_http::{
 };
 
 const EXPOSED_HEADERS: &[&str] = &["x-request-id"];
+const DEFAULT_ALLOWED_ORIGINS: &str =
+    "https://futureap.netlify.app,https://future.co.ke,https://www.future.co.ke";
 const ALLOWED_METHODS: [Method; 6] = [
     Method::GET,
     Method::HEAD,
@@ -99,10 +101,9 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
 }
 
 pub fn app(state: AppState) -> Router {
+    let configured_origins = std::env::var("FUTURE_ALLOWED_ORIGINS").ok();
     let cors = cors_layer_from_config(
-        std::env::var("FUTURE_ALLOWED_ORIGINS")
-            .ok()
-            .as_deref(),
+        configured_origins.as_deref().or(Some(DEFAULT_ALLOWED_ORIGINS)),
     );
 
     Router::new()
