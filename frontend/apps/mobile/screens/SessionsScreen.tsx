@@ -380,6 +380,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chats" | "discover">("chats");
+  const [globalSearchQuery, setGlobalSearchQuery] = useState("");
   const [serviceMatches, setServiceMatches] = useState<{ query: string; people: DiscoverServiceMatch[]; agents: DiscoverAgentMatch[] } | null>(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => request<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
@@ -997,10 +998,21 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
         </View> : null}
-        {!mobileChatOpen ? <Pressable onPress={() => setMobileTab("discover")} style={styles.mobileSearchEntry} accessibilityRole="button" accessibilityLabel="Search">
+        {!mobileChatOpen ? <View style={styles.mobileSearchEntry}>
           <Text style={styles.mobileSearchIcon}>⌕</Text>
-          <Text style={styles.mobileSearchPlaceholder}>Search</Text>
-        </Pressable> : null}
+          <TextInput
+            accessibilityLabel="Search Future"
+            value={globalSearchQuery}
+            onFocus={() => setMobileTab("discover")}
+            onChangeText={value => { setGlobalSearchQuery(value); setMobileTab("discover"); }}
+            placeholder="Search"
+            placeholderTextColor={futureTheme.color.textMuted}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.mobileSearchInput}
+          />
+        </View> : null}
 
         {mobileChatOpen ? <View style={styles.chatTopBar}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => { setMobileChatOpen(false); setSessionMenuOpen(false); }} style={styles.chatBackButton}><Text style={styles.chatBackText}>‹</Text></Pressable>
@@ -1238,7 +1250,8 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
    mobileBrandMarkText: { color: futureTheme.color.text, fontSize: 18, fontWeight: "900" },
   mobileHeaderCopy: { flex: 1, gap: 2 },
   mobileHeaderEyebrow: { color: futureTheme.color.textMuted, fontSize: 8, fontWeight: "800", letterSpacing: 2.1 },
-  mobileSearchEntry: { minHeight: 43, marginHorizontal: 14, marginTop: 5, paddingHorizontal: 14, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: futureTheme.color.surfaceRaised },
+  mobileSearchEntry: { minHeight: 43, marginHorizontal: 14, marginTop: 5, marginBottom: 8, paddingHorizontal: 14, borderRadius: 22, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: futureTheme.color.surfaceRaised },
+  mobileSearchInput: { flex: 1, minWidth: 0, minHeight: 42, padding: 0, color: futureTheme.color.text, fontSize: 12 },
   mobileSearchIcon: { color: futureTheme.color.textMuted, fontSize: 17, lineHeight: 20 },
   mobileSearchPlaceholder: { color: futureTheme.color.textMuted, fontSize: 12 },
   mobileHomeHeading: { paddingHorizontal: 3, paddingTop: 18, paddingBottom: 13, gap: 5 },
