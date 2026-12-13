@@ -1989,3 +1989,38 @@ body {
 .future-search-input { width: 100%; min-height: 44px; padding: 0 15px; border: 0; border-radius: 14px; outline: none; color: var(--future-color-text); background: var(--future-color-surface-raised); font: 400 13px "DM Sans", sans-serif; }
 .future-search-input:focus { box-shadow: 0 0 0 2px var(--future-color-accent); }
 @media (max-width: 720px) { .future-search-page { padding: 12px 0 100px; } }
+
+
+/* WhatsApp-style app header: Future identity first, persistent search directly below. */
+.content > .topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 16px;
+  row-gap: 12px;
+  min-height: 0;
+  margin-bottom: 20px;
+}
+.content > .topbar .topbar-brand { grid-column: 1; grid-row: 1; }
+.content > .topbar .topbar-actions { grid-column: 2; grid-row: 1; }
+.topbar-search-input {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 22px;
+  outline: none;
+  color: var(--future-color-text);
+  background: var(--future-color-surface-raised);
+  font: 400 12px "DM Sans", sans-serif;
+}
+.topbar-search-input::placeholder { color: var(--future-color-text-muted); opacity: 1; }
+.topbar-search-input:focus { box-shadow: 0 0 0 1px var(--future-color-border-strong); }
+@media (max-width: 760px) {
+  .content > .topbar { row-gap: 10px; column-gap: 8px; margin-bottom: 16px; }
+  .topbar-search-input { min-height: 41px; }
+}
