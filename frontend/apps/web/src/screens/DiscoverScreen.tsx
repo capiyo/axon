@@ -12,8 +12,8 @@ type DiscoverAgent = {
 };
 type DiscoverProps = { request: ApiRequest; userId: string; initialQuery?: string };
 
-export default function DiscoverScreen({ request }: DiscoverProps) {
-  const [query, setQuery] = useState("");
+export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverProps) {
+  const [query, setQuery] = useState(initialQuery);
   const [people, setPeople] = useState<DiscoverPerson[]>([]);
   const [agents, setAgents] = useState<DiscoverAgent[]>([]);
   const [loading, setLoading] = useState(true);
