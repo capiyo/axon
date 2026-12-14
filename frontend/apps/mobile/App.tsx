@@ -16,6 +16,7 @@ type NativeErrorUtils = {
 
 const DM_SANS_FONTS = {
   DMSans_400Regular: require("./assets/fonts/DMSans_400Regular.ttf"),
+  DMSans_500Medium: require("./assets/fonts/DMSans_500Medium.ttf"),
   DMSans_700Bold: require("./assets/fonts/DMSans_700Bold.ttf")
 };
 
