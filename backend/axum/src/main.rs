@@ -29,7 +29,7 @@ use axum::{
     routing::any,
     Router,
 };
-use std::{env, net::SocketAddr, sync::Arc};
+use std::{env, error::Error, future::Future, net::SocketAddr, sync::Arc, time::Instant};
 use tokio::{net::TcpListener, sync::RwLock};
 use tower::ServiceExt;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -64,14 +64,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let port = resolve_listen_port(platform_port, env::var("FUTURE_PORT").ok())?;
     let address: SocketAddr = format!("{host}:{port}").parse()?;
     let listener = TcpListener::bind(address).await?;
-    let active_router: Arc<RwLock<Option<Router>>> = Arc::new(RwLock::new(None));
+    let bootstrap_state = Arc::new(RwLock::new(BootstrapState {
+        stage: "listener_bound".to_owned(),
+        router: None,
+    }));
     let bootstrap_router = Router::new()
         .fallback(any(dispatch_bootstrap_request))
-        .with_state(active_router.clone());
+        .with_state(bootstrap_state.clone());
     let server = tokio::spawn(async move {
         axum::serve(listener, bootstrap_router).await
     });
-    tracing::info!(%address, "Future API listener bound; completing service initialization");
+    tracing::info!(event = "http.listener.bound", component = "http", operation = "bind", status = "completed", %address, "Future HTTP listener bound");
 
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
@@ -96,41 +99,42 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .mongo
         .as_ref()
         .ok_or("FUTURE_MONGODB_URI is required; MongoDB is the only persistence backend")?;
-    let backend = MongoBackend::connect(
+    tracing::info!(event = "startup.configuration.validated", component = "startup", operation = "configuration", status = "completed", "Future configuration validated");
+    let backend = startup_stage(&bootstrap_state, "mongodb_connect_and_schema_indexes", MongoBackend::connect(
         &settings.uri,
         &settings.database,
         settings.connect_timeout,
         settings.server_selection_timeout,
         settings.max_pool_size,
-    )
-    .await?;
+    )).await?;
 
-    let diary_store = Arc::new(DiaryStore::new(backend.clone()).await?);
-    let whatsapp_store = Arc::new(WhatsAppStore::new(backend.clone()).await?);
-    let whatsapp_intelligence_store = Arc::new(WhatsAppIntelligenceStore::new(backend.clone()).await?);
+    let diary_store = Arc::new(startup_stage(&bootstrap_state, "diary_store_initialization", DiaryStore::new(backend.clone())).await?);
+    let whatsapp_store = Arc::new(startup_stage(&bootstrap_state, "whatsapp_store_initialization", WhatsAppStore::new(backend.clone())).await?);
+    let whatsapp_intelligence_store = Arc::new(startup_stage(&bootstrap_state, "whatsapp_intelligence_store_initialization", WhatsAppIntelligenceStore::new(backend.clone())).await?);
     let realtime_event_store = Arc::new(MongoRealtimeEventStore::new(backend.clone()));
-    realtime_event_store.ensure_indexes().await?;
+    startup_stage(&bootstrap_state, "realtime_indexes", realtime_event_store.ensure_indexes()).await?;
 
-    let cache = Arc::new(CacheLayer::new(&backend).await?);
+    let cache = Arc::new(startup_stage(&bootstrap_state, "cache_initialization", CacheLayer::new(&backend)).await?);
     let memory_epochs = MemoryEpochCoordinator::new(backend.clone())
         .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
-    memory_epochs.ensure_indexes().await?;
+    startup_stage(&bootstrap_state, "memory_epoch_indexes", memory_epochs.ensure_indexes()).await?;
     tokio::spawn(memory_epochs.clone().run_hourly());
     let chat_geometry = ChatGeometryWorker::from_environment(backend.clone());
-    chat_geometry.ensure_indexes().await?;
+    startup_stage(&bootstrap_state, "chat_geometry_indexes", chat_geometry.ensure_indexes()).await?;
     tokio::spawn(chat_geometry.clone().run());
     let task_graph_store = if backend.transactions_supported() {
-        Some(Arc::new(MongoTaskGraphStore::new(backend.clone()).await?))
+        Some(Arc::new(startup_stage(&bootstrap_state, "task_graph_store_initialization", MongoTaskGraphStore::new(backend.clone())).await?))
     } else {
         None
     };
     let entity_repository = Arc::new(MongoEntityRepository::new(backend.clone()));
-    entity_repository.ensure_provider_usage_indexes().await?;
+    startup_stage(&bootstrap_state, "entity_repository_indexes", entity_repository.ensure_provider_usage_indexes()).await?;
     let memory_documents: Arc<dyn MemoryDocumentRepository> = Arc::new(
-        MongoMemoryDocumentRepository::from_backend(backend.clone(), &settings.collection).await?,
+        startup_stage(&bootstrap_state, "memory_document_repository", MongoMemoryDocumentRepository::from_backend(backend.clone(), &settings.collection)).await?,
     );
-    let capability_memory =
-        Arc::new(MemoryRepository::connect(&settings.uri, &settings.database).await?);
+    let capability_memory = Arc::new(
+        startup_stage(&bootstrap_state, "capability_memory_repository", MemoryRepository::from_database(backend.database().clone())).await?,
+    );
     let agent_memory = MemoryStore::new(backend.clone());
     let semantic_embeddings = OpenAiCompatibleMemoryVectorProvider::from_environment()?;
     if let Some(provider) = semantic_embeddings.as_ref() {
@@ -184,7 +188,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(false);
 
     let chat_store = ChatMemoryStore::new(backend.clone());
-    chat_store.ensure_supervisor_memory_indexes().await?;
+    startup_stage(&bootstrap_state, "chat_supervisor_memory_indexes", chat_store.ensure_supervisor_memory_indexes()).await?;
 
     let state = AppState::default();
     let state = if let Some(store) = task_graph_store.as_ref() {
@@ -330,8 +334,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.clone(),
     ));
 
-    backend.ping().await?;
-    *active_router.write().await = Some(app(state));
+    startup_stage(&bootstrap_state, "final_mongodb_ping", backend.ping()).await?;
+    {
+        let mut bootstrap = bootstrap_state.write().await;
+        bootstrap.stage = "ready".to_owned();
+        bootstrap.router = Some(app(state));
+    }
     tracing::info!(
         %address,
         database = %settings.database,
@@ -340,6 +348,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         agent_memory = "mongodb",
         simulator_enabled,
         firebase_messaging_enabled = firebase_messaging.is_some(),
+        event = "startup.ready",
+        component = "startup",
+        operation = "activate_api_router",
+        status = "completed",
         "Future API ready with MongoDB as the authoritative persistence backend"
     );
 
@@ -348,11 +360,43 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 
+struct BootstrapState {
+    stage: String,
+    router: Option<Router>,
+}
+
+async fn startup_stage<T, E, F>(
+    state: &Arc<RwLock<BootstrapState>>,
+    stage: &'static str,
+    operation: F,
+) -> Result<T, Box<dyn Error>>
+where
+    F: Future<Output = Result<T, E>>,
+    E: std::fmt::Display,
+{
+    state.write().await.stage = stage.to_owned();
+    let started = Instant::now();
+    tracing::info!(event = "startup.stage", component = "startup", operation = stage, status = "started", "Startup stage started");
+    match operation.await {
+        Ok(value) => {
+            tracing::info!(event = "startup.stage", component = "startup", operation = stage, status = "completed", elapsed_ms = started.elapsed().as_millis() as u64, "Startup stage completed");
+            Ok(value)
+        }
+        Err(error) => {
+            tracing::error!(event = "startup.stage", component = "startup", operation = stage, status = "failed", elapsed_ms = started.elapsed().as_millis() as u64, error = %error, "Startup stage failed");
+            Err(format!("startup stage {stage} failed: {error}").into())
+        }
+    }
+}
+
 async fn dispatch_bootstrap_request(
-    State(active_router): State<Arc<RwLock<Option<Router>>>>,
+    State(bootstrap_state): State<Arc<RwLock<BootstrapState>>>,
     request: Request<Body>,
 ) -> Response<Body> {
-    let router = active_router.read().await.clone();
+    let (router, stage) = {
+        let bootstrap = bootstrap_state.read().await;
+        (bootstrap.router.clone(), bootstrap.stage.clone())
+    };
     if let Some(router) = router {
         return router.oneshot(request).await.unwrap_or_else(|never| match never {});
     }
@@ -363,7 +407,8 @@ async fn dispatch_bootstrap_request(
             StatusCode::OK,
             serde_json::json!({
                 "status": "starting",
-                "service": "future-api"
+                "service": "future-api",
+                "stage": stage
             }),
         )
     } else {
@@ -372,6 +417,7 @@ async fn dispatch_bootstrap_request(
             serde_json::json!({
                 "ready": false,
                 "status": "starting",
+                "stage": stage,
                 "message": "Future is initializing its database and service components."
             }),
         )
