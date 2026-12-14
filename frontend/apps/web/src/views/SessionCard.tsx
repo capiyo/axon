@@ -47,7 +47,7 @@ export default function SessionCard({
 
   return (
     <article
-      className={active ? "chat-list-item session-card active" : "chat-list-item session-card"}
+      className={active ? "chat-list-item session-card future-funspot-card active" : "chat-list-item session-card future-funspot-card"}
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -61,60 +61,60 @@ export default function SessionCard({
       aria-label={`Open ${session.title} conversation`}
       aria-current={active ? "page" : undefined}
     >
-      <AgentAvatar identity={lastMessage?.answered_by || agents[0]?.id || session.id || session.title} size={42} />
-      <span className="session-card-content">
-        <span className="session-card-heading">
+      <span className="session-card-heading">
+        <span className="session-card-identity">
+          <AgentAvatar identity={lastMessage?.answered_by || agents[0]?.id || session.id || session.title} size={34} />
           <span className="session-card-title-group">
             <strong>{session.title}</strong>
             <small className="session-card-workspace">{workspaceName || "Future"}</small>
           </span>
-          <time title={new Date(lastActivity).toLocaleString()}>{timeSince(lastActivity)}</time>
         </span>
+        <time title={new Date(lastActivity).toLocaleString()}>{timeSince(lastActivity)}</time>
+      </span>
 
-        <span className="session-card-last-label">Last message · {messageAuthor}</span>
-        <span className={expanded ? "session-card-preview is-expanded" : "session-card-preview"}>{preview}</span>
-        {preview.length > 360 && (
+      <span className="session-card-last-label">Last message · {messageAuthor}</span>
+      <span className={expanded ? "session-card-preview is-expanded" : "session-card-preview"}>{preview}</span>
+      {preview.length > 360 && (
+        <button
+          type="button"
+          className="session-card-expand"
+          aria-expanded={expanded}
+          onClick={event => { event.stopPropagation(); setExpanded(value => !value); }}
+        >{expanded ? "Show less" : "Show more"}</button>
+      )}
+
+      <span className="session-card-agent-row">
+        <span className="session-card-agent-stack" aria-label="Agents involved">
+          {agents.map(agent => (
+            <span className="session-card-agent-avatar" key={agent.id} title={agent.display_name}>
+              <AgentAvatar identity={agent.id} size={22} />
+            </span>
+          ))}
+        </span>
+        <span className="session-card-agent-copy">
+          <strong>{agents.length ? agents.map(agent => agent.display_name).join(" · ") : "Future agents"}</strong>
+          <small>{agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}</small>
+        </span>
+      </span>
+
+      <span className="session-card-footer">
+        <span className="session-card-stats">
+          <span><strong>{session.message_count}</strong> messages</span>
+          {session.unread_count > 0 && <span className="chat-unread-count">{session.unread_count > 99 ? "99+" : session.unread_count} unread</span>}
+        </span>
+        <span className="session-card-actions">
           <button
             type="button"
-            className="session-card-expand"
-            aria-expanded={expanded}
-            onClick={event => { event.stopPropagation(); setExpanded(value => !value); }}
-          >{expanded ? "Show less" : "Show more"}</button>
-        )}
-
-        <span className="session-card-agent-row">
-          <span className="session-card-agent-stack" aria-label="Agents involved">
-            {agents.map(agent => (
-              <span className="session-card-agent-avatar" key={agent.id} title={agent.display_name}>
-                <AgentAvatar identity={agent.id} size={27} />
-              </span>
-            ))}
-          </span>
-          <span className="session-card-agent-copy">
-            <strong>{agents.length ? agents.map(agent => agent.display_name).join(" · ") : "Future agents"}</strong>
-            <small>{agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}</small>
-          </span>
-        </span>
-
-        <span className="session-card-footer">
-          <span className="session-card-stats">
-            <span><strong>{session.message_count}</strong> messages</span>
-            {session.unread_count > 0 && <span className="chat-unread-count">{session.unread_count > 99 ? "99+" : session.unread_count} unread</span>}
-          </span>
-          <span className="session-card-actions">
-            <button
-              type="button"
-              aria-label={session.is_liked ? "Unlike conversation" : "Like conversation"}
-              aria-pressed={session.is_liked}
-              className="session-card-like"
-              onClick={event => { event.stopPropagation(); onLike(); }}
-            >{session.is_liked ? "♥" : "♡"}</button>
-            <button
-              type="button"
-              className="session-card-archive"
-              onClick={event => { event.stopPropagation(); onArchive(); }}
-            >Archive</button>
-          </span>
+            aria-label={session.is_liked ? "Unlike conversation" : "Like conversation"}
+            aria-pressed={session.is_liked}
+            className="session-card-like"
+            onClick={event => { event.stopPropagation(); onLike(); }}
+          >{session.is_liked ? "♥" : "♡"}</button>
+          <button
+            type="button"
+            className="session-card-archive"
+            onClick={event => { event.stopPropagation(); onArchive(); }}
+          >Archive</button>
         </span>
       </span>
     </article>
