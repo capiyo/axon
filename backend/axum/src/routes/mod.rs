@@ -222,6 +222,64 @@ mod cors_tests {
     }
 
     #[tokio::test]
+    async fn production_origins_are_allowed_but_lookalike_origins_are_not() {
+        let production_origins = Some(
+            "https://futureap.netlify.app,https://future.co.ke,https://www.future.co.ke",
+        );
+
+        for origin in [
+            "https://futureap.netlify.app",
+            "https://future.co.ke",
+            "https://www.future.co.ke",
+        ] {
+            let response = test_router(production_origins)
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/health")
+                        .header(header::ORIGIN, origin)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(
+                response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+                origin
+            );
+            assert!(
+                !response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS),
+                "Future bearer-token CORS must not enable ambient browser credentials"
+            );
+        }
+
+        for origin in [
+            "http://future.co.ke",
+            "https://future.co.ke.attacker.example",
+            "https://future.co.ke:444",
+            "https://attacker.example",
+        ] {
+            let response = test_router(production_origins)
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/health")
+                        .header(header::ORIGIN, origin)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+
+            assert!(
+                !response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+                "unlisted origin must not be reflected: {origin}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn missing_or_invalid_origin_configuration_fails_closed() {
         for configured in [None, Some(""), Some("https://bad domain")] {
             let response = test_router(configured)
