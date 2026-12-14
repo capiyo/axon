@@ -12,9 +12,9 @@ type DiscoverAgent = {
   id: string; agent_id: string; title: string; provider: string;
   description: string; category: string; is_following: boolean;
 };
-export default function DiscoverScreen({ request }: { request: ApiRequest; userId: string }) {
+export default function DiscoverScreen({ request, initialQuery = "" }: { request: ApiRequest; userId: string; initialQuery?: string }) {
   const { theme } = useFutureTheme();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [people, setPeople] = useState<DiscoverPerson[]>([]);
   const [agents, setAgents] = useState<DiscoverAgent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,8 +35,7 @@ export default function DiscoverScreen({ request }: { request: ApiRequest; userI
   }, [request]);
   useEffect(() => { void loadDiscover(); }, [loadDiscover]);
 
-  const runSearch = useCallback(async () => {
-    const term = query.trim();
+  const searchFor = useCallback(async (term: string) => {
     if (!term) { setHasSearched(false); await loadDiscover(); return; }
     setSearching(true); setError(""); setHasSearched(true);
     const encoded = encodeURIComponent(term);
@@ -48,7 +47,15 @@ export default function DiscoverScreen({ request }: { request: ApiRequest; userI
     if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
     if (peopleResult.status === "rejected" && agentsResult.status === "rejected") setError("Search failed. Please try again.");
     setSearching(false);
-  }, [loadDiscover, query, request]);
+  }, [loadDiscover, request]);
+  const runSearch = useCallback(() => { void searchFor(query.trim()); }, [query, searchFor]);
+  useEffect(() => {
+    const term = initialQuery.trim();
+    if (!term) return;
+    setQuery(initialQuery);
+    const timeout = setTimeout(() => { void searchFor(term); }, 280);
+    return () => clearTimeout(timeout);
+  }, [initialQuery, searchFor]);
 
   const togglePerson = useCallback(async (person: DiscoverPerson) => {
     const previous = person.is_following;
