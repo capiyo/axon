@@ -3,6 +3,7 @@ use axum::{
     http::{header, HeaderName, HeaderValue, Request, Response, StatusCode},
     middleware::Next,
 };
+use std::time::Instant;
 use tracing::Instrument;
 use uuid::Uuid;
 
@@ -11,6 +12,7 @@ use uuid::Uuid;
 pub struct RequestId(pub Uuid);
 
 pub async fn attach_request_id(mut request: Request<Body>, next: Next) -> Response<Body> {
+    let started = Instant::now();
     let request_id = Uuid::new_v4();
     request.extensions_mut().insert(RequestId(request_id));
     let method = request.method().clone();
@@ -29,10 +31,22 @@ pub async fn attach_request_id(mut request: Request<Body>, next: Next) -> Respon
         response.headers_mut().insert(HeaderName::from_static("x-request-id"), value);
     }
 
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    tracing::info!(
+        event = "http.request.completed",
+        component = "http",
+        operation = "request",
+        status_code = %status,
+        elapsed_ms,
+        %request_id,
+        %method,
+        path = %path,
+        "HTTP request completed"
+    );
     if status.is_server_error() {
-        tracing::error!(%request_id, %status, "HTTP request failed");
+        tracing::error!(event = "http.request.failed", component = "http", operation = "request", %request_id, %status, elapsed_ms, "HTTP request failed");
     } else if status.is_client_error() {
-        tracing::warn!(%request_id, %status, "HTTP request was rejected");
+        tracing::warn!(event = "http.request.rejected", component = "http", operation = "request", %request_id, %status, elapsed_ms, "HTTP request was rejected");
     }
     response
 }
