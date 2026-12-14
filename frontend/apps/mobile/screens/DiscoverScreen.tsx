@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFutureTheme } from "../theme-provider";
 
 type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
@@ -92,8 +92,8 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     searchButton: { color: theme.color.accent, fontSize: 10, fontWeight: "700", padding: 8 },
     section: { marginBottom: 22 },
     sectionHeading: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 8 },
-    card: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(132,142,156,0.16)" },
-    avatar: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 1, borderColor: theme.color.border },
+    card: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },
+    avatar: { width: 34, height: 34, borderRadius: 17, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },\n    avatarImage: { width: 34, height: 34, borderRadius: 17 },
     avatarText: { color: theme.color.accent, fontSize: 11, fontWeight: "700" },
     copy: { flex: 1, minWidth: 0, gap: 2 },
     title: { color: theme.color.text, fontSize: 14, fontWeight: "700", fontFamily: "DMSans_700Bold" },
@@ -131,7 +131,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
       {!loading && !searching && people.length > 0 ? <View style={styles.section}>
         <Text style={styles.sectionHeading}>People · {people.length}</Text>
         {people.map(person => <View key={person.id} style={styles.card}>
-          <View style={styles.avatar}><Text style={styles.avatarText}>{person.display_name.slice(0,1).toUpperCase()}</Text></View>
+          <View style={styles.avatar}>{person.avatar_url ? <Image source={{ uri: person.avatar_url }} style={styles.avatarImage} /> : <Text style={styles.avatarText}>{person.display_name.slice(0,1).toUpperCase()}</Text>}</View>
           <View style={styles.copy}>
             <Text numberOfLines={1} style={styles.title}>{person.display_name}</Text>
             <Text numberOfLines={2} style={styles.description}>{person.headline || [...person.services, ...person.skills].slice(0,4).join(" · ") || person.bio || "Future member"}{person.location ? ` · ${person.location}` : ""}</Text>
