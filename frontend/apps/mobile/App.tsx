@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ActivityIndicator, AppState, View } from "react-native";
+import { AppState } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import * as Font from "expo-font";
