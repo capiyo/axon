@@ -11,7 +11,7 @@ use mongodb::{
     Client, Collection, Database, IndexModel,
 };
 use serde::{de::DeserializeOwned, Serialize};
-use std::time::Duration;
+use std::{future::Future, time::{Duration, Instant}};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -46,6 +46,24 @@ fn duplicate_key_pipeline(keys: &Document) -> Vec<Document> {
     ]
 }
 
+async fn log_index_group<F>(group: &'static str, operation: F) -> Result<(), MongoBackendError>
+where
+    F: Future<Output = Result<(), MongoBackendError>>,
+{
+    let started = Instant::now();
+    tracing::info!(event = "mongodb.index_group", component = "mongodb", operation = group, status = "started");
+    match operation.await {
+        Ok(()) => {
+            tracing::info!(event = "mongodb.index_group", component = "mongodb", operation = group, status = "completed", elapsed_ms = started.elapsed().as_millis() as u64);
+            Ok(())
+        }
+        Err(error) => {
+            tracing::error!(event = "mongodb.index_group", component = "mongodb", operation = group, status = "failed", elapsed_ms = started.elapsed().as_millis() as u64, error = %error);
+            Err(error)
+        }
+    }
+}
+
 impl MongoBackend {
     /// Connect and verify MongoDB before the HTTP server starts accepting traffic.
     pub async fn connect(
@@ -64,13 +82,23 @@ impl MongoBackend {
             return Err(MongoBackendError::InvalidConfiguration);
         }
 
+        let parse_started = Instant::now();
+        tracing::info!(event = "mongodb.uri.parse", component = "mongodb", operation = "parse_options", status = "started");
         let mut options = ClientOptions::parse(uri).await?;
+        tracing::info!(event = "mongodb.uri.parse", component = "mongodb", operation = "parse_options", status = "completed", elapsed_ms = parse_started.elapsed().as_millis() as u64);
         options.connect_timeout = Some(connect_timeout);
         options.server_selection_timeout = Some(server_selection_timeout);
         options.max_pool_size = Some(max_pool_size);
+        let client_started = Instant::now();
+        tracing::info!(event = "mongodb.client.create", component = "mongodb", operation = "with_options", status = "started", max_pool_size);
         let client = Client::with_options(options)?;
+        tracing::info!(event = "mongodb.client.create", component = "mongodb", operation = "with_options", status = "completed", elapsed_ms = client_started.elapsed().as_millis() as u64);
         let database = client.database(database_name);
+        let ping_started = Instant::now();
+        tracing::info!(event = "mongodb.ping", component = "mongodb", operation = "initial_ping", status = "started", database = database_name);
         database.run_command(doc! { "ping": 1 }, None).await?;
+        tracing::info!(event = "mongodb.ping", component = "mongodb", operation = "initial_ping", status = "completed", elapsed_ms = ping_started.elapsed().as_millis() as u64, database = database_name);
+        let topology_started = Instant::now();
         let transactions_supported = match database.run_command(doc! { "hello": 1 }, None).await {
             Ok(topology) => topology.contains_key("setName"),
             Err(error) => {
@@ -78,6 +106,7 @@ impl MongoBackend {
                 false
             }
         };
+        tracing::info!(event = "mongodb.topology.detect", component = "mongodb", operation = "hello", status = "completed", elapsed_ms = topology_started.elapsed().as_millis() as u64, transactions_supported);
         if !transactions_supported {
             tracing::error!(
                 reason = "mongodb_not_replica_set",
@@ -94,9 +123,10 @@ impl MongoBackend {
         // operations. Keep that future on the heap as well as the top-level
         // startup future; otherwise Windows' main-thread stack can overflow
         // while constructing/polling the bootstrap state machine.
-        tracing::info!("MongoDB connected; starting schema index bootstrap");
+        tracing::info!(event = "mongodb.index_bootstrap", component = "mongodb", operation = "schema_indexes", status = "started");
+        let index_started = Instant::now();
         Box::pin(backend.ensure_indexes()).await?;
-        tracing::info!("MongoDB schema index bootstrap completed");
+        tracing::info!(event = "mongodb.index_bootstrap", component = "mongodb", operation = "schema_indexes", status = "completed", elapsed_ms = index_started.elapsed().as_millis() as u64);
         Ok(backend)
     }
 
@@ -225,12 +255,12 @@ impl MongoBackend {
         // Keep each domain's bootstrap future small. A single future containing
         // every index operation can exhaust the Windows thread stack before
         // MongoDB receives the first createIndex request.
-        self.ensure_core_indexes().await?;
-        self.ensure_chat_event_indexes().await?;
-        self.ensure_agent_memory_indexes().await?;
-        self.ensure_explore_social_indexes().await?;
-        self.ensure_explore_collection_indexes().await?;
-        self.ensure_model_registry_indexes().await?;
+        log_index_group("core", self.ensure_core_indexes()).await?;
+        log_index_group("chat_events", self.ensure_chat_event_indexes()).await?;
+        log_index_group("agent_memory", self.ensure_agent_memory_indexes()).await?;
+        log_index_group("explore_social", self.ensure_explore_social_indexes()).await?;
+        log_index_group("explore_collections", self.ensure_explore_collection_indexes()).await?;
+        log_index_group("model_registry", self.ensure_model_registry_indexes()).await?;
         Ok(())
     }
 
