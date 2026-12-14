@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
 type ApiRequest = <T,>(path: string, init?: RequestInit) => Promise<T>;
 type DiscoverPerson = {
@@ -38,7 +38,7 @@ export default function DiscoverScreen({ request }: DiscoverProps) {
 
   useEffect(() => { void loadDiscover(); }, [loadDiscover]);
 
-  const runSearch = useCallback(async (event?: React.FormEvent) => {
+  const runSearch = useCallback(async (event?: FormEvent) => {
     event?.preventDefault();
     const term = query.trim();
     if (!term) { setHasSearched(false); await loadDiscover(); return; }
@@ -112,7 +112,6 @@ export default function DiscoverScreen({ request }: DiscoverProps) {
         </section>
       ) : null}
       {empty ? <div className="future-discover-empty"><strong>{hasSearched ? "No matches found" : "Nothing to discover yet"}</strong><p>{hasSearched ? "Try another name, skill or topic." : "Published agents and discoverable member profiles will appear here."}</p></div> : null}
-      {!loading && !searching && hasSearched && people.length === 0 && agents.length === 0 && !error ? <div className="future-discover-empty"><strong>No matches found</strong><p>Try another name, skill or topic.</p></div> : null}
     </main>
   );
 }
