@@ -2321,7 +2321,7 @@ body {
 .future-discover-avatar,
 .future-discover-agent-icon { border: 1px solid #2B3139; color: #F0B90B; background: transparent; font: 700 10px "DM Sans", sans-serif; }
 .future-discover-card-copy { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
-.future-search-page .future-discover-card-title { overflow: hidden; color: #EAECEF; font: 700 13px/1.25 "DM Sans", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.future-search-page .future-discover-card-title { overflow: hidden; color: #EAECEF; font: 700 14px/1.25 "DM Sans", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
 .future-search-page .future-discover-card-description { display: -webkit-box; overflow: hidden; margin: 0; color: #B7BDC6; font: 400 10px/1.4 "DM Sans", sans-serif; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .future-search-page .future-discover-card-meta { color: #848E9C; font: 400 8px/1.3 "DM Sans", sans-serif; }
 .future-discover-follow { flex: 0 0 auto; padding: 6px 0 6px 8px; border: 0; background: transparent; color: #F0B90B; font: 700 9px "DM Sans", sans-serif; cursor: pointer; }
