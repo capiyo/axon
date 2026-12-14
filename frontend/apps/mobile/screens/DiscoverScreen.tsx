@@ -103,7 +103,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.color.border, marginBottom: 20 },
     searchIcon: { color: theme.color.textMuted, fontSize: 20, fontFamily: "DMSans_400Regular" },
     input: { flex: 1, minWidth: 0, color: theme.color.text, fontSize: 12, fontFamily: "DMSans_400Regular", paddingVertical: 9 },
-    searchButton: { color: theme.color.accent, fontSize: 10, fontWeight: "700", padding: 8 },
+    searchButton: { color: theme.color.accent, fontSize: 10, fontWeight: "700", fontFamily: "DMSans_700Bold", padding: 8 },
     section: { marginBottom: 22 },
     sectionHeading: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 8 },
     card: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },
@@ -117,7 +117,8 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     action: { color: theme.color.accent, fontSize: 9, fontWeight: "700", fontFamily: "DMSans_700Bold", paddingVertical: 7, paddingLeft: 4 },
     state: { color: theme.color.textMuted, fontSize: 11, paddingVertical: 14, fontFamily: "DMSans_400Regular" },
     emptyTitle: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold" },
-    error: { color: theme.color.danger, fontSize: 10, paddingVertical: 8, fontFamily: "DMSans_400Regular" }
+    error: { color: theme.color.danger, fontSize: 10, paddingVertical: 8, fontFamily: "DMSans_400Regular", flexShrink: 1 },
+    errorRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }
   });
 
   return (
@@ -141,7 +142,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
           <Text style={[styles.searchButton, (!query.trim() || searching) && { opacity: 0.4 }]}>{searching ? "…" : "Search"}</Text>
         </Pressable>
       </View>
-      {error ? <Text accessibilityRole="alert" style={styles.error}>{error} <Text onPress={() => void (hasSearched ? runSearch() : loadDiscover())}>Retry</Text></Text> : null}
+      {error ? <View style={styles.errorRow}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry Discover" onPress={() => void (hasSearched ? runSearch() : loadDiscover())}><Text style={styles.action}>Retry</Text></Pressable></View> : null}
       {loading || searching ? <View style={{ paddingVertical: 18, alignItems: "center" }}><ActivityIndicator color={theme.color.accent} /><Text style={styles.state}>{searching ? "Searching Future…" : "Loading Discover…"}</Text></View> : null}
       {!loading && !searching && people.length > 0 ? <View style={styles.section}>
         <Text style={styles.sectionHeading}>People · {people.length}</Text>
