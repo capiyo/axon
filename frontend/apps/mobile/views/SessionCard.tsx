@@ -67,25 +67,25 @@ export default function SessionCard({ session, styles, involvedAgents, workspace
         </View>
         <Text style={nativeCard.lastLabel}>Last message · {author}</Text>
         <Text numberOfLines={expanded ? undefined : 2} style={nativeCard.preview}>{preview}</Text>
+        <View style={nativeCard.agentRow}>
+          <View style={nativeCard.agentStack}>
+            {agents.map((agent, index) => (
+              <View key={agent.id} style={[nativeCard.agentAvatar, { marginLeft: index ? -6 : 0, zIndex: 5 - index }]}>
+                <AgentAvatar identity={agent.id} size={22} />
+              </View>
+            ))}
+          </View>
+          <View style={nativeCard.agentCopy}>
+            <Text numberOfLines={1} style={nativeCard.agentName}>{agents.length ? agents.map(agent => agent.display_name).join(" · ") : "Future agents"}</Text>
+            <Text numberOfLines={1} style={nativeCard.agentCaption}>{agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}</Text>
+          </View>
+        </View>
       </Pressable>
       {preview.length > 360 ? (
         <Pressable accessibilityRole="button" accessibilityLabel={expanded ? "Show less message preview" : "Show more message preview"} onPress={() => setExpanded(value => !value)} hitSlop={8}>
           <Text style={nativeCard.expand}>{expanded ? "Show less" : "Show more"}</Text>
         </Pressable>
       ) : null}
-      <View style={nativeCard.agentRow}>
-        <View style={nativeCard.agentStack}>
-          {agents.map((agent, index) => (
-            <View key={agent.id} style={[nativeCard.agentAvatar, { marginLeft: index ? -6 : 0, zIndex: 5 - index }]}>
-              <AgentAvatar identity={agent.id} size={22} />
-            </View>
-          ))}
-        </View>
-        <View style={nativeCard.agentCopy}>
-          <Text numberOfLines={1} style={nativeCard.agentName}>{agents.length ? agents.map(agent => agent.display_name).join(" · ") : "Future agents"}</Text>
-          <Text numberOfLines={1} style={nativeCard.agentCaption}>{agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}</Text>
-        </View>
-      </View>
       <View style={nativeCard.footer}>
         <View style={nativeCard.stats}>
           <Text style={nativeCard.meta}><Text style={nativeCard.metaStrong}>{session.message_count}</Text> messages</Text>
