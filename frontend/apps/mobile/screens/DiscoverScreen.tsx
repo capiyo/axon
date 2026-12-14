@@ -97,27 +97,27 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
 
   const styles = StyleSheet.create({
     page: { flex: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, backgroundColor: "transparent" },
-    heading: { color: theme.color.text, fontSize: 20, fontWeight: "700", fontFamily: "DMSans", lineHeight: 25 },
-    eyebrow: { color: theme.color.textMuted, fontSize: 9, letterSpacing: 1.2, fontWeight: "700", fontFamily: "DMSans", marginBottom: 5 },
-    subheading: { color: theme.color.textMuted, fontSize: 11, fontFamily: "DMSans", marginTop: 4, marginBottom: 14 },
+    heading: { color: theme.color.text, fontSize: 20, fontWeight: "700", fontFamily: "DMSans_700Bold", lineHeight: 25 },
+    eyebrow: { color: theme.color.textMuted, fontSize: 9, letterSpacing: 1.2, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 5 },
+    subheading: { color: theme.color.textMuted, fontSize: 11, fontFamily: "DMSans_400Regular", marginTop: 4, marginBottom: 14 },
     search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.color.border, marginBottom: 20 },
-    searchIcon: { color: theme.color.textMuted, fontSize: 20, fontFamily: "DMSans" },
-    input: { flex: 1, minWidth: 0, color: theme.color.text, fontSize: 12, fontFamily: "DMSans", paddingVertical: 9 },
+    searchIcon: { color: theme.color.textMuted, fontSize: 20, fontFamily: "DMSans_400Regular" },
+    input: { flex: 1, minWidth: 0, color: theme.color.text, fontSize: 12, fontFamily: "DMSans_400Regular", paddingVertical: 9 },
     searchButton: { color: theme.color.accent, fontSize: 10, fontWeight: "700", padding: 8 },
     section: { marginBottom: 22 },
-    sectionHeading: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans", marginBottom: 8 },
+    sectionHeading: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 8 },
     card: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },
     avatar: { width: 34, height: 34, borderRadius: 17, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
     avatarImage: { width: 34, height: 34, borderRadius: 17 },
-    avatarText: { color: theme.color.accent, fontSize: 11, fontWeight: "700", fontFamily: "DMSans" },
+    avatarText: { color: theme.color.accent, fontSize: 11, fontWeight: "700", fontFamily: "DMSans_700Bold" },
     copy: { flex: 1, minWidth: 0, gap: 2 },
-    title: { color: theme.color.text, fontSize: 14, fontWeight: "700", fontFamily: "DMSans" },
-    description: { color: theme.color.textMuted, fontSize: 10, lineHeight: 14, fontFamily: "DMSans" },
-    meta: { color: theme.color.textSubtle, fontSize: 8, fontFamily: "DMSans" },
-    action: { color: theme.color.accent, fontSize: 9, fontWeight: "700", fontFamily: "DMSans", paddingVertical: 7, paddingLeft: 4 },
-    state: { color: theme.color.textMuted, fontSize: 11, paddingVertical: 14, fontFamily: "DMSans" },
-    emptyTitle: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans" },
-    error: { color: theme.color.danger, fontSize: 10, paddingVertical: 8, fontFamily: "DMSans" }
+    title: { color: theme.color.text, fontSize: 14, fontWeight: "700", fontFamily: "DMSans_700Bold" },
+    description: { color: theme.color.textMuted, fontSize: 10, lineHeight: 14, fontFamily: "DMSans_400Regular" },
+    meta: { color: theme.color.textSubtle, fontSize: 8, fontFamily: "DMSans_400Regular" },
+    action: { color: theme.color.accent, fontSize: 9, fontWeight: "700", fontFamily: "DMSans_700Bold", paddingVertical: 7, paddingLeft: 4 },
+    state: { color: theme.color.textMuted, fontSize: 11, paddingVertical: 14, fontFamily: "DMSans_400Regular" },
+    emptyTitle: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold" },
+    error: { color: theme.color.danger, fontSize: 10, paddingVertical: 8, fontFamily: "DMSans_400Regular" }
   });
 
   return (
