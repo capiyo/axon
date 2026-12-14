@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ActivityIndicator, AppState, View } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { focusManager, onlineManager } from "@tanstack/react-query";
@@ -20,13 +20,10 @@ const DM_SANS_FONTS = {
 };
 
 export default function App() {
-  const [fontsReady, setFontsReady] = useState(false);
   useEffect(() => {
-    let mounted = true;
     void Font.loadAsync(DM_SANS_FONTS).catch(error => {
       reportClientError("Load DM Sans fonts", error instanceof Error ? error : new Error(String(error)));
-    }).finally(() => { if (mounted) setFontsReady(true); });
-    return () => { mounted = false; };
+    });
   }, []);
 
   useEffect(() => {
@@ -51,7 +48,6 @@ export default function App() {
     return () => { unsubscribeNetwork(); subscription.remove(); };
   }, []);
 
-  if (!fontsReady) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#0B0E11" }}><ActivityIndicator color="#F0B90B" /></View>;
   return (
     <FutureQueryProvider persister={nativeQueryPersister}>
       <ThemeProvider><SessionsScreen /></ThemeProvider>
