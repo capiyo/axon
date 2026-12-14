@@ -24,8 +24,11 @@ use tower_http::{
 };
 
 const EXPOSED_HEADERS: &[&str] = &["x-request-id"];
-const DEFAULT_ALLOWED_ORIGINS: &str =
-    "https://futureap.netlify.app,https://future.co.ke,https://www.future.co.ke";
+// Match Funspot public API CORS: browser origins are unrestricted by default.
+// This does not bypass Firebase bearer-token authentication, and credentials
+// remain disabled. Set FUTURE_ALLOWED_ORIGINS to an exact comma-separated
+// allowlist only when a deployment explicitly requires origin restriction.
+const DEFAULT_ALLOWED_ORIGINS: &str = "*";
 const ALLOWED_METHODS: [Method; 6] = [
     Method::GET,
     Method::HEAD,
@@ -50,13 +53,13 @@ fn parse_allowed_origin(origin: &str) -> Option<HeaderValue> {
     HeaderValue::from_str(&parsed.origin().ascii_serialization()).ok()
 }
 
-/// Build a CORS policy from a comma-separated list of exact browser origins.
+/// Build a CORS policy from a comma-separated list of browser origins.
 ///
-/// A literal "*" opts into public, non-credentialed cross-origin access.
-/// Otherwise every entry must be a valid HTTP(S) origin and is matched
-/// exactly. An absent/empty/invalid configuration fails closed instead of
-/// reflecting arbitrary browser origins. Authentication remains enforced by
-/// the route authentication middleware for every non-health endpoint.
+/// A literal "*" enables public, non-credentialed cross-origin access and is
+/// the default to match Funspot. Otherwise every entry must be a valid HTTP(S)
+/// origin and is matched exactly. An explicitly empty/invalid configuration
+/// fails closed. CORS does not replace authentication: the route middleware
+/// continues to enforce Firebase bearer tokens for protected endpoints.
 fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
     let configured = configured_origins.unwrap_or_default().trim();
     let exposed_headers = EXPOSED_HEADERS
@@ -180,6 +183,28 @@ mod cors_tests {
         );
         assert!(response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_METHODS));
         assert!(response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_HEADERS));
+    }
+
+    #[tokio::test]
+    async fn default_policy_matches_funspot_public_non_credentialed_cors() {
+        let response = test_router(Some(DEFAULT_ALLOWED_ORIGINS))
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/health")
+                    .header(header::ORIGIN, "https://any-browser-origin.example")
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+            "*"
+        );
+        assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
     }
 
     #[tokio::test]
