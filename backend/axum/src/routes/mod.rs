@@ -52,13 +52,13 @@ fn parse_allowed_origin(origin: &str) -> Option<HeaderValue> {
     HeaderValue::from_str(&parsed.origin().ascii_serialization()).ok()
 }
 
-/// Build a CORS policy from a comma-separated list of browser origins.
+/// Build a CORS policy from a comma-separated list of exact browser origins.
 ///
-/// A literal "*" enables public, non-credentialed cross-origin access and is
-/// the default to match Funspot. Otherwise every entry must be a valid HTTP(S)
-/// origin and is matched exactly. An explicitly empty/invalid configuration
-/// fails closed. CORS does not replace authentication: the route middleware
-/// continues to enforce Firebase bearer tokens for protected endpoints.
+/// A literal "*" is an explicit opt-in for public, non-credentialed cross-origin
+/// access only. Otherwise every entry must be a valid HTTP(S) origin and is
+/// matched exactly. An absent/empty/invalid configuration fails closed.
+/// CORS does not replace authentication: Firebase bearer-token authentication
+/// remains enforced for every protected endpoint.
 fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
     let configured = configured_origins.unwrap_or_default().trim();
     let exposed_headers = EXPOSED_HEADERS
