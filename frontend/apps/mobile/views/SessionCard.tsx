@@ -46,7 +46,6 @@ const palette = {
 };
 export default function SessionCard({ session, styles, involvedAgents, workspaceName, active, onOpen, onLike, onArchive }: SessionCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const { theme } = useFutureTheme();
   const last = session.last_message;
   const preview = last?.content?.trim() || "This conversation is ready. Open it to send the first prompt and bring Future into the work.";
   const author = last?.role === "assistant"
