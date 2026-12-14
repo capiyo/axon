@@ -46,21 +46,8 @@ export default function SessionCard({
   const agents = involvedAgents.slice(0, 4);
 
   return (
-    <article
-      className={active ? "chat-list-item session-card future-funspot-card active" : "chat-list-item session-card future-funspot-card"}
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={event => {
-        if (event.target !== event.currentTarget) return;
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onOpen();
-        }
-      }}
-      aria-label={`Open ${session.title} conversation`}
-      aria-current={active ? "page" : undefined}
-    >
+    <article className={active ? "chat-list-item session-card future-funspot-card active" : "chat-list-item session-card future-funspot-card"}>
+      <button type="button" className="session-card-open" onClick={onOpen} aria-label={`Open ${session.title} conversation`} aria-current={active ? "page" : undefined}>
       <span className="session-card-heading">
         <span className="session-card-identity">
           <AgentAvatar identity={lastMessage?.answered_by || agents[0]?.id || session.id || session.title} size={34} />
@@ -74,15 +61,6 @@ export default function SessionCard({
 
       <span className="session-card-last-label">Last message · {messageAuthor}</span>
       <span className={expanded ? "session-card-preview is-expanded" : "session-card-preview"}>{preview}</span>
-      {preview.length > 360 && (
-        <button
-          type="button"
-          className="session-card-expand"
-          aria-expanded={expanded}
-          onClick={event => { event.stopPropagation(); setExpanded(value => !value); }}
-        >{expanded ? "Show less" : "Show more"}</button>
-      )}
-
       <span className="session-card-agent-row">
         <span className="session-card-agent-stack" aria-label="Agents involved">
           {agents.map(agent => (
@@ -96,6 +74,15 @@ export default function SessionCard({
           <small>{agents.length ? "Working in this conversation" : "Agents join as the conversation develops"}</small>
         </span>
       </span>
+      </button>
+      {preview.length > 360 && (
+        <button
+          type="button"
+          className="session-card-expand"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(value => !value)}
+        >{expanded ? "Show less" : "Show more"}</button>
+      )}
 
       <span className="session-card-footer">
         <span className="session-card-stats">
