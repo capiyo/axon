@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { focusManager, onlineManager } from "@tanstack/react-query";
@@ -19,9 +19,13 @@ const DM_SANS_FONTS = {
 };
 
 export default function App() {
+  const [, setFontsReady] = useState(false);
   useEffect(() => {
-    void Font.loadAsync(DM_SANS_FONTS).catch(error => {
+    void Font.loadAsync(DM_SANS_FONTS).then(() => {
+      setFontsReady(true);
+    }).catch(error => {
       reportClientError("Load DM Sans fonts", error instanceof Error ? error : new Error(String(error)));
+      setFontsReady(false);
     });
   }, []);
 
