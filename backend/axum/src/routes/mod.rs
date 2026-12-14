@@ -24,11 +24,10 @@ use tower_http::{
 };
 
 const EXPOSED_HEADERS: &[&str] = &["x-request-id"];
-// Match Funspot public API CORS: browser origins are unrestricted by default.
-// This does not bypass Firebase bearer-token authentication, and credentials
-// remain disabled. Set FUTURE_ALLOWED_ORIGINS to an exact comma-separated
-// allowlist only when a deployment explicitly requires origin restriction.
-const DEFAULT_ALLOWED_ORIGINS: &str = "*";
+// Production browser origins. Keep this exact-origin allowlist aligned with
+// render.yaml; never default authenticated application routes to wildcard CORS.
+const DEFAULT_ALLOWED_ORIGINS: &str =
+    "https://futureap.netlify.app,https://future.co.ke,https://www.future.co.ke";
 const ALLOWED_METHODS: [Method; 6] = [
     Method::GET,
     Method::HEAD,
@@ -186,25 +185,41 @@ mod cors_tests {
     }
 
     #[tokio::test]
-    async fn default_policy_matches_funspot_public_non_credentialed_cors() {
+    async fn default_policy_allows_only_the_three_production_origins() {
+        for origin in [
+            "https://futureap.netlify.app",
+            "https://future.co.ke",
+            "https://www.future.co.ke",
+        ] {
+            let response = test_router(Some(DEFAULT_ALLOWED_ORIGINS))
+                .oneshot(
+                    Request::builder()
+                        .method(Method::GET)
+                        .uri("/health")
+                        .header(header::ORIGIN, origin)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+                origin
+            );
+        }
+
         let response = test_router(Some(DEFAULT_ALLOWED_ORIGINS))
             .oneshot(
                 Request::builder()
-                    .method(Method::OPTIONS)
+                    .method(Method::GET)
                     .uri("/health")
-                    .header(header::ORIGIN, "https://any-browser-origin.example")
-                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                    .header(header::ORIGIN, "https://unlisted.example")
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap();
-
-        assert_eq!(
-            response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
-            "*"
-        );
-        assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 
     #[tokio::test]
