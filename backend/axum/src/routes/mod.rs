@@ -61,9 +61,9 @@ fn parse_allowed_origin(origin: &str) -> Option<HeaderValue> {
 
 /// Build a CORS policy from a comma-separated list of exact browser origins.
 ///
-/// A literal "*" is an explicit opt-in for public, non-credentialed cross-origin
-/// access only. Otherwise every entry must be a valid HTTP(S) origin and is
-/// matched exactly. An absent/empty/invalid configuration fails closed.
+/// Every configured entry must be a valid HTTP(S) origin and is matched
+/// exactly. Wildcards, absent/empty configuration, and invalid-only lists fail
+/// closed; browser origins are never reflected dynamically.
 /// CORS does not replace authentication: Firebase bearer-token authentication
 /// remains enforced for every protected endpoint.
 fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
@@ -81,12 +81,6 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
         .allow_methods(ALLOWED_METHODS)
         .allow_headers(allowed_headers)
         .expose_headers(exposed_headers);
-
-    if configured == "*" {
-        // No allow_credentials(true): wildcard CORS must never authorize
-        // browser credential cookies or ambient credentials.
-        return base.allow_origin(AllowOrigin::any());
-    }
 
     let origins = configured
         .split(',')
@@ -234,7 +228,7 @@ mod cors_tests {
     }
 
     #[tokio::test]
-    async fn wildcard_origin_is_supported_without_credentials() {
+    async fn wildcard_configuration_fails_closed() {
         let response = test_router(Some("*"))
             .oneshot(
                 Request::builder()
@@ -248,10 +242,7 @@ mod cors_tests {
             .await
             .unwrap();
 
-        assert_eq!(
-            response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
-            "*"
-        );
+        assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
         assert!(!response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
     }
 
