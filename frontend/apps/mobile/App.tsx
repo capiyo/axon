@@ -15,8 +15,7 @@ type NativeErrorUtils = {
 };
 
 const DM_SANS_FONTS = {
-  DMSans_400Regular: { uri: "https://cdn.jsdelivr.net/fontsource/fonts/dm-sans@5.2.5/latin-400-normal.ttf" },
-  DMSans_700Bold: { uri: "https://cdn.jsdelivr.net/fontsource/fonts/dm-sans@5.2.5/latin-700-normal.ttf" }
+  DMSans: require("./assets/fonts/DMSans-VF.ttf")
 };
 
 export default function App() {
