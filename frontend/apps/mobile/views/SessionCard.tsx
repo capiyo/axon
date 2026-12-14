@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { Agent, Chat } from "../../../packages/contracts/src";
 import AgentAvatar from "./AgentAvatar";
-import { useFutureTheme } from "../theme-provider";
 import { Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 
 interface SessionCardStyles {
@@ -44,7 +43,6 @@ const palette = {
   secondary: "#B7BDC6",
   muted: "#848E9C",
   accent: "#F0B90B",
-  outline: "#2B3139"
 };
 export default function SessionCard({ session, styles, involvedAgents, workspaceName, active, onOpen, onLike, onArchive }: SessionCardProps) {
   const [expanded, setExpanded] = useState(false);
