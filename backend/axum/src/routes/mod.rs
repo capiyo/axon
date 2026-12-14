@@ -256,6 +256,37 @@ mod cors_tests {
     }
 
     #[tokio::test]
+    async fn preflight_exposes_only_the_declared_request_headers() {
+        let response = test_router(Some(DEFAULT_ALLOWED_ORIGINS))
+            .oneshot(
+                Request::builder()
+                    .method(Method::OPTIONS)
+                    .uri("/health")
+                    .header(header::ORIGIN, "https://future.co.ke")
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                    .header(
+                        header::ACCESS_CONTROL_REQUEST_HEADERS,
+                        "authorization,content-type,x-image-prompt,x-unapproved-header",
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        let allowed = response
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        assert!(allowed.contains("authorization"));
+        assert!(allowed.contains("content-type"));
+        assert!(allowed.contains("x-image-prompt"));
+        assert!(!allowed.contains("x-unapproved-header"));
+    }
+
+    #[tokio::test]
     async fn unlisted_origin_is_not_reflected() {
         let response = test_router(Some("https://futureap.netlify.app"))
             .oneshot(
