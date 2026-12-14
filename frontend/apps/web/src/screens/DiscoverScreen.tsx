@@ -10,7 +10,7 @@ type DiscoverAgent = {
   id: string; agent_id: string; title: string; provider: string;
   description: string; category: string; is_following: boolean;
 };
-type DiscoverProps = { request: ApiRequest; userId: string };
+type DiscoverProps = { request: ApiRequest; userId: string; initialQuery?: string };
 
 export default function DiscoverScreen({ request }: DiscoverProps) {
   const [query, setQuery] = useState("");
@@ -38,13 +38,9 @@ export default function DiscoverScreen({ request }: DiscoverProps) {
 
   useEffect(() => { void loadDiscover(); }, [loadDiscover]);
 
-  const runSearch = useCallback(async (event?: FormEvent) => {
-    event?.preventDefault();
-    const term = query.trim();
+  const searchFor = useCallback(async (term: string) => {
     if (!term) { setHasSearched(false); await loadDiscover(); return; }
-    setSearching(true);
-    setError("");
-    setHasSearched(true);
+    setSearching(true); setError(""); setHasSearched(true);
     const encoded = encodeURIComponent(term);
     const [peopleResult, agentsResult] = await Promise.allSettled([
       request<DiscoverPerson[]>(`/api/v1/explore/people/match?q=${encoded}&limit=20`),
@@ -52,11 +48,20 @@ export default function DiscoverScreen({ request }: DiscoverProps) {
     ]);
     if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
     if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
-    if (peopleResult.status === "rejected" && agentsResult.status === "rejected") {
-      setError("Search failed. Please try again.");
-    }
+    if (peopleResult.status === "rejected" && agentsResult.status === "rejected") setError("Search failed. Please try again.");
     setSearching(false);
-  }, [loadDiscover, query, request]);
+  }, [loadDiscover, request]);
+  const runSearch = useCallback((event?: FormEvent) => {
+    event?.preventDefault();
+    void searchFor(query.trim());
+  }, [query, searchFor]);
+  useEffect(() => {
+    const term = initialQuery.trim();
+    if (!term) return;
+    setQuery(initialQuery);
+    const timeout = setTimeout(() => { void searchFor(term); }, 280);
+    return () => clearTimeout(timeout);
+  }, [initialQuery, searchFor]);
 
   const togglePerson = useCallback(async (person: DiscoverPerson) => {
     const previous = person.is_following;
