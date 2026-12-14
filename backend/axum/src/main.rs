@@ -76,11 +76,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
     tracing::info!(event = "http.listener.bound", component = "http", operation = "bind", status = "completed", %address, "Future HTTP listener bound");
 
+    let firebase_started = Instant::now();
+    tracing::info!(event = "startup.stage", component = "startup", operation = "firebase_initialization", status = "started");
     let firebase_project_id =
         env::var("FIREBASE_PROJECT_ID").map_err(|_| "FIREBASE_PROJECT_ID must be configured")?;
     let verifier = future_api::firebase_auth::FirebaseVerifier::new(firebase_project_id.clone())?;
     let firebase_messaging =
         future_api::firebase_messaging::FirebaseMessagingSender::from_environment()?.map(Arc::new);
+    tracing::info!(event = "startup.stage", component = "startup", operation = "firebase_initialization", status = "completed", elapsed_ms = firebase_started.elapsed().as_millis() as u64, messaging_enabled = firebase_messaging.is_some());
     if let Some(sender) = &firebase_messaging {
         if sender.project_id() != firebase_project_id {
             return Err(
@@ -94,7 +97,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    let config_started = Instant::now();
+    tracing::info!(event = "startup.stage", component = "startup", operation = "backend_configuration", status = "started");
     let config = BackendConfig::from_env()?;
+    tracing::info!(event = "startup.stage", component = "startup", operation = "backend_configuration", status = "completed", elapsed_ms = config_started.elapsed().as_millis() as u64);
     let settings = config
         .mongo
         .as_ref()
@@ -118,9 +124,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let memory_epochs = MemoryEpochCoordinator::new(backend.clone())
         .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
     startup_stage(&bootstrap_state, "memory_epoch_indexes", memory_epochs.ensure_indexes()).await?;
+    tracing::info!(event = "worker.start", component = "memory_epoch", operation = "hourly_coordinator", status = "started");
     tokio::spawn(memory_epochs.clone().run_hourly());
     let chat_geometry = ChatGeometryWorker::from_environment(backend.clone());
     startup_stage(&bootstrap_state, "chat_geometry_indexes", chat_geometry.ensure_indexes()).await?;
+    tracing::info!(event = "worker.start", component = "chat_geometry", operation = "geometry_worker", status = "started");
     tokio::spawn(chat_geometry.clone().run());
     let task_graph_store = if backend.transactions_supported() {
         Some(Arc::new(startup_stage(&bootstrap_state, "task_graph_store_initialization", MongoTaskGraphStore::new(backend.clone())).await?))
@@ -225,6 +233,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Keep the registry's provider/model catalog fresh without relying on a
     // user message or an open browser tab. Newly discovered records remain
     // candidates until the existing approval, privacy and canary gates pass.
+    tracing::info!(event = "worker.start", component = "model_discovery", operation = "discovery_scheduler", status = "started");
     tokio::spawn(future_api::model_discovery::run_discovery_scheduler(
         state.clone(),
     ));
@@ -299,6 +308,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Reconcile durable user-message intake records before starting the
     // ordinary supervisor watchdog. This also recovers the narrow crash window
     // between accepting a chat message and creating its supervisor run.
+    tracing::info!(event = "worker.start", component = "chat_intake", operation = "recovery", status = "started");
     tokio::spawn(future_api::run_chat_intake_recovery(state.clone()));
 
     // Supervisor recovery is durable and idempotent. Run it after the API
