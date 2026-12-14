@@ -20,12 +20,16 @@ export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverP
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
+  const [pendingPeople, setPendingPeople] = useState<Set<string>>(() => new Set());
+  const [pendingAgents, setPendingAgents] = useState<Set<string>>(() => new Set());
   const requestSequence = useRef(0);
 
   const loadDiscover = useCallback(async () => {
     const sequence = ++requestSequence.current;
     setLoading(true);
     setError("");
+    setPeople([]);
+    setAgents([]);
     const [peopleResult, agentsResult] = await Promise.allSettled([
       request<DiscoverPerson[]>("/api/v1/explore/people?limit=20&offset=0"),
       request<DiscoverAgent[]>("/api/v1/explore/agents?sort=recent&limit=20&offset=0")
@@ -44,6 +48,8 @@ export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverP
     const sequence = ++requestSequence.current;
     if (!term) { setHasSearched(false); setSearching(false); await loadDiscover(); return; }
     setLoading(false);
+    setPeople([]);
+    setAgents([]);
     setSearching(true); setError(""); setHasSearched(true);
     const encoded = encodeURIComponent(term);
     const [peopleResult, agentsResult] = await Promise.allSettled([
@@ -69,23 +75,27 @@ export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverP
 
   const togglePerson = useCallback(async (person: DiscoverPerson) => {
     const previous = person.is_following;
+    setPendingPeople(items => new Set(items).add(person.id));
     setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: !previous, follower_count: Math.max(0, item.follower_count + (previous ? -1 : 1)) } : item));
     try {
       const result = await request<{ following: boolean }>(`/api/v1/explore/people/${person.id}/follow`, { method: "POST" });
       setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: result.following } : item));
     } catch { setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: previous, follower_count: Math.max(0, item.follower_count + (previous ? 1 : -1)) } : item)); setError("Could not update this connection. Please try again."); }
+    finally { setPendingPeople(items => { const next = new Set(items); next.delete(person.id); return next; }); }
   }, [request]);
 
   const toggleAgent = useCallback(async (agent: DiscoverAgent) => {
     const previous = agent.is_following;
+    setPendingAgents(items => new Set(items).add(agent.id));
     setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: !previous } : item));
     try {
       const result = await request<{ following: boolean }>(`/api/v1/explore/agents/${agent.id}/follow`, { method: "POST" });
       setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: result.following } : item));
     } catch { setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: previous } : item)); setError("Could not update this follow. Please try again."); }
+    finally { setPendingAgents(items => { const next = new Set(items); next.delete(agent.id); return next; }); }
   }, [request]);
 
-  const empty = !loading && !searching && people.length === 0 && agents.length === 0;
+  const empty = !error && !loading && !searching && people.length === 0 && agents.length === 0;
   const heading = useMemo(() => hasSearched ? `Results for “${query.trim()}”` : "Discover", [hasSearched, query]);
 
   return (
@@ -107,7 +117,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverP
               {person.avatar_url ? <img src={person.avatar_url} alt="" /> : <span className="future-discover-avatar">{person.display_name.slice(0,1).toUpperCase()}</span>}
               <div className="future-discover-card-copy"><strong className="future-discover-card-title">{person.display_name}</strong><span className="future-discover-card-description">{person.headline || [...person.services, ...person.skills].slice(0,4).join(" · ") || person.bio || "Future member"}{person.location ? ` · ${person.location}` : ""}</span><small className="future-discover-card-meta">{person.follower_count} followers</small></div>
             </div>
-            <button type="button" className="future-discover-follow" onClick={() => void togglePerson(person)}>{person.is_following ? "Following" : "Connect"}</button>
+            <button type="button" className="future-discover-follow" disabled={pendingPeople.has(person.id)} onClick={() => void togglePerson(person)}>{pendingPeople.has(person.id) ? "Saving…" : person.is_following ? "Following" : "Connect"}</button>
           </article>)}
         </section>
       ) : null}
@@ -116,7 +126,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverP
           {agents.map(agent => <article className="future-discover-card" key={agent.id}>
             <span className="future-discover-agent-icon" aria-hidden="true">AI</span>
             <div className="future-discover-card-copy"><strong className="future-discover-card-title">{agent.title}</strong><span className="future-discover-card-description">{agent.description}</span><small className="future-discover-card-meta">{agent.category} · {agent.provider}</small></div>
-            <button type="button" className="future-discover-follow" onClick={() => void toggleAgent(agent)}>{agent.is_following ? "Following" : "Follow"}</button>
+            <button type="button" className="future-discover-follow" disabled={pendingAgents.has(agent.id)} onClick={() => void toggleAgent(agent)}>{pendingAgents.has(agent.id) ? "Saving…" : agent.is_following ? "Following" : "Follow"}</button>
           </article>)}
         </section>
       ) : null}
