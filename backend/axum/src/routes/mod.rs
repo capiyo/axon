@@ -80,7 +80,8 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
     let base = CorsLayer::new()
         .allow_methods(ALLOWED_METHODS)
         .allow_headers(allowed_headers)
-        .expose_headers(exposed_headers);
+        .expose_headers(exposed_headers)
+        .max_age(std::time::Duration::from_secs(600));
 
     let origins = configured
         .split(',')
@@ -187,6 +188,10 @@ mod cors_tests {
         );
         assert!(response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_METHODS));
         assert!(response.headers().contains_key(header::ACCESS_CONTROL_ALLOW_HEADERS));
+        assert_eq!(
+            response.headers().get(header::ACCESS_CONTROL_MAX_AGE).unwrap(),
+            "600"
+        );
     }
 
     #[tokio::test]
