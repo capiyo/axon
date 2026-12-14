@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFutureTheme } from "../theme-provider";
 
@@ -21,39 +21,44 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
+  const requestSequence = useRef(0);
 
   const loadDiscover = useCallback(async () => {
+    const sequence = ++requestSequence.current;
     setLoading(true); setError("");
     const [peopleResult, agentsResult] = await Promise.allSettled([
       request<DiscoverPerson[]>("/api/v1/explore/people?limit=20&offset=0"),
       request<DiscoverAgent[]>("/api/v1/explore/agents?sort=recent&limit=20&offset=0")
     ]);
+    if (sequence !== requestSequence.current) return;
     if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
     if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
-    if (peopleResult.status === "rejected" && agentsResult.status === "rejected") setError("Discover could not load. Check your connection and retry.");
+    if (peopleResult.status === "rejected" || agentsResult.status === "rejected") setError("Some Discover results could not load. Check your connection and retry.");
     setLoading(false);
   }, [request]);
   useEffect(() => { void loadDiscover(); }, [loadDiscover]);
 
   const searchFor = useCallback(async (term: string) => {
-    if (!term) { setHasSearched(false); await loadDiscover(); return; }
+    const sequence = ++requestSequence.current;
+    if (!term) { setHasSearched(false); setSearching(false); await loadDiscover(); return; }
+    setLoading(false);
     setSearching(true); setError(""); setHasSearched(true);
     const encoded = encodeURIComponent(term);
     const [peopleResult, agentsResult] = await Promise.allSettled([
       request<DiscoverPerson[]>(`/api/v1/explore/people/match?q=${encoded}&limit=20`),
       request<DiscoverAgent[]>(`/api/v1/explore/agents/match?q=${encoded}&limit=20`)
     ]);
+    if (sequence !== requestSequence.current) return;
     if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
     if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
-    if (peopleResult.status === "rejected" && agentsResult.status === "rejected") setError("Search failed. Please try again.");
+    if (peopleResult.status === "rejected" || agentsResult.status === "rejected") setError("Some search results could not load. Please retry.");
     setSearching(false);
   }, [loadDiscover, request]);
   const runSearch = useCallback(() => { void searchFor(query.trim()); }, [query, searchFor]);
   useEffect(() => {
     const term = initialQuery.trim();
-    if (!term) return;
     setQuery(initialQuery);
-    const timeout = setTimeout(() => { void searchFor(term); }, 280);
+    const timeout = setTimeout(() => { void searchFor(term); }, term ? 280 : 0);
     return () => clearTimeout(timeout);
   }, [initialQuery, searchFor]);
 
