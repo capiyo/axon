@@ -31,7 +31,8 @@
     "expo-linear-gradient": "~14.0.2",
     "@react-native-firebase/app": "21.7.4",
     "@react-native-firebase/messaging": "21.7.4",
-    "expo-dev-client": "~5.0.20"
+    "expo-dev-client": "~5.0.20",
+    "expo-font": "~13.0.4"
   },
   "devDependencies": {
     "@types/node": "^20.14.10",
