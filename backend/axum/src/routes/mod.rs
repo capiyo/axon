@@ -18,12 +18,19 @@ use axum::{
     middleware, Router,
 };
 use tower_http::{
-    cors::{AllowOrigin, Any, CorsLayer},
+    cors::{AllowOrigin, CorsLayer},
     limit::RequestBodyLimitLayer,
     trace::TraceLayer,
 };
 
 const EXPOSED_HEADERS: &[&str] = &["x-request-id"];
+const ALLOWED_HEADERS: &[&str] = &[
+    "authorization",
+    "content-type",
+    "idempotency-key",
+    "x-image-prompt",
+    "x-request-id",
+];
 // Production browser origins. Keep this exact-origin allowlist aligned with
 // render.yaml; never default authenticated application routes to wildcard CORS.
 const DEFAULT_ALLOWED_ORIGINS: &str =
@@ -65,10 +72,14 @@ fn cors_layer_from_config(configured_origins: Option<&str>) -> CorsLayer {
         .iter()
         .filter_map(|name| header::HeaderName::from_bytes(name.as_bytes()).ok())
         .collect::<Vec<_>>();
+    let allowed_headers = ALLOWED_HEADERS
+        .iter()
+        .filter_map(|name| header::HeaderName::from_bytes(name.as_bytes()).ok())
+        .collect::<Vec<_>>();
 
     let base = CorsLayer::new()
         .allow_methods(ALLOWED_METHODS)
-        .allow_headers(Any)
+        .allow_headers(allowed_headers)
         .expose_headers(exposed_headers);
 
     if configured == "*" {
