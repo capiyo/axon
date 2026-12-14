@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useFutureTheme } from "../theme-provider";
 
 type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 type DiscoverPerson = {
@@ -13,7 +12,14 @@ type DiscoverAgent = {
   description: string; category: string; is_following: boolean;
 };
 export default function DiscoverScreen({ request, initialQuery = "" }: { request: ApiRequest; userId: string; initialQuery?: string }) {
-  const { theme } = useFutureTheme();
+  const palette = {
+    primary: "#EAECEF",
+    secondary: "#B7BDC6",
+    muted: "#848E9C",
+    accent: "#F0B90B",
+    danger: "#F6465D",
+    border: "#2B3139"
+  };
   const [query, setQuery] = useState(initialQuery);
   const [people, setPeople] = useState<DiscoverPerson[]>([]);
   const [agents, setAgents] = useState<DiscoverAgent[]>([]);
@@ -97,27 +103,27 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
 
   const styles = StyleSheet.create({
     page: { flex: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, backgroundColor: "transparent" },
-    heading: { color: theme.color.text, fontSize: 20, fontWeight: "700", fontFamily: "DMSans_700Bold", lineHeight: 25 },
-    eyebrow: { color: theme.color.textMuted, fontSize: 9, letterSpacing: 1.2, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 5 },
-    subheading: { color: theme.color.textMuted, fontSize: 11, fontFamily: "DMSans_400Regular", marginTop: 4, marginBottom: 14 },
-    search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.color.border, marginBottom: 20 },
-    searchIcon: { color: theme.color.textMuted, fontSize: 20, fontFamily: "DMSans_400Regular" },
-    input: { flex: 1, minWidth: 0, color: theme.color.text, fontSize: 12, fontFamily: "DMSans_400Regular", paddingVertical: 9 },
-    searchButton: { color: theme.color.accent, fontSize: 10, fontWeight: "700", fontFamily: "DMSans_700Bold", padding: 8 },
+    heading: { color: palette.primary, fontSize: 20, fontWeight: "700", fontFamily: "DMSans_700Bold", lineHeight: 25 },
+    eyebrow: { color: palette.muted, fontSize: 9, letterSpacing: 1.2, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 5 },
+    subheading: { color: palette.muted, fontSize: 11, fontFamily: "DMSans_400Regular", marginTop: 4, marginBottom: 14 },
+    search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border, marginBottom: 20 },
+    searchIcon: { color: palette.muted, fontSize: 20, fontFamily: "DMSans_400Regular" },
+    input: { flex: 1, minWidth: 0, color: palette.primary, fontSize: 12, fontFamily: "DMSans_400Regular", paddingVertical: 9 },
+    searchButton: { color: palette.accent, fontSize: 10, fontWeight: "700", fontFamily: "DMSans_700Bold", padding: 8 },
     section: { marginBottom: 22 },
-    sectionHeading: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 8 },
+    sectionHeading: { color: palette.primary, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 8 },
     card: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },
     avatar: { width: 34, height: 34, borderRadius: 17, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
     avatarImage: { width: 34, height: 34, borderRadius: 17 },
-    avatarText: { color: theme.color.accent, fontSize: 11, fontWeight: "700", fontFamily: "DMSans_700Bold" },
+    avatarText: { color: palette.accent, fontSize: 11, fontWeight: "700", fontFamily: "DMSans_700Bold" },
     copy: { flex: 1, minWidth: 0, gap: 2 },
-    title: { color: theme.color.text, fontSize: 14, fontWeight: "700", fontFamily: "DMSans_700Bold" },
-    description: { color: theme.color.textMuted, fontSize: 10, lineHeight: 14, fontFamily: "DMSans_400Regular" },
-    meta: { color: theme.color.textSubtle, fontSize: 8, fontFamily: "DMSans_400Regular" },
-    action: { color: theme.color.accent, fontSize: 9, fontWeight: "700", fontFamily: "DMSans_700Bold", paddingVertical: 7, paddingLeft: 4 },
-    state: { color: theme.color.textMuted, fontSize: 11, paddingVertical: 14, fontFamily: "DMSans_400Regular" },
-    emptyTitle: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold" },
-    error: { color: theme.color.danger, fontSize: 10, paddingVertical: 8, fontFamily: "DMSans_400Regular", flexShrink: 1 },
+    title: { color: palette.primary, fontSize: 14, fontWeight: "700", fontFamily: "DMSans_700Bold" },
+    description: { color: palette.muted, fontSize: 10, lineHeight: 14, fontFamily: "DMSans_400Regular" },
+    meta: { color: palette.muted, fontSize: 8, fontFamily: "DMSans_400Regular" },
+    action: { color: palette.accent, fontSize: 9, fontWeight: "700", fontFamily: "DMSans_700Bold", paddingVertical: 7, paddingLeft: 4 },
+    state: { color: palette.muted, fontSize: 11, paddingVertical: 14, fontFamily: "DMSans_400Regular" },
+    emptyTitle: { color: palette.primary, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold" },
+    error: { color: palette.danger, fontSize: 10, paddingVertical: 8, fontFamily: "DMSans_400Regular", flexShrink: 1 },
     errorRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }
   });
 
@@ -135,7 +141,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
           onSubmitEditing={() => void runSearch()}
           returnKeyType="search"
           placeholder="Search people, skills or agents"
-          placeholderTextColor={theme.color.textSubtle}
+          placeholderTextColor={palette.muted}
           style={styles.input}
         />
         <Pressable accessibilityRole="button" accessibilityLabel="Search Discover" disabled={searching || !query.trim()} onPress={() => void runSearch()}>
@@ -143,7 +149,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
         </Pressable>
       </View>
       {error ? <View style={styles.errorRow}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry Discover" onPress={() => void (hasSearched ? runSearch() : loadDiscover())}><Text style={styles.action}>Retry</Text></Pressable></View> : null}
-      {loading || searching ? <View style={{ paddingVertical: 18, alignItems: "center" }}><ActivityIndicator color={theme.color.accent} /><Text style={styles.state}>{searching ? "Searching Future…" : "Loading Discover…"}</Text></View> : null}
+      {loading || searching ? <View style={{ paddingVertical: 18, alignItems: "center" }}><ActivityIndicator color={palette.accent} /><Text style={styles.state}>{searching ? "Searching Future…" : "Loading Discover…"}</Text></View> : null}
       {!loading && !searching && people.length > 0 ? <View style={styles.section}>
         <Text style={styles.sectionHeading}>People · {people.length}</Text>
         {people.map(person => <View key={person.id} style={styles.card}>
