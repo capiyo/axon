@@ -119,7 +119,7 @@ const nativeCard = StyleSheet.create({
   agentStack: { flexDirection: "row", alignItems: "center" },
   agentAvatar: { width: 22, height: 22, overflow: "hidden", borderRadius: 11, borderWidth: 1, borderColor: palette.background },
   agentCopy: { flex: 1, minWidth: 0, gap: 1 },
-  agentName: { color: palette.primary, fontFamily: "DMSans_700Bold", fontSize: 9, fontWeight: "600" },
+  agentName: { color: palette.primary, fontFamily: "DMSans_500Medium", fontSize: 9, fontWeight: "600" },
   agentCaption: { color: palette.muted, fontFamily: "DMSans_400Regular", fontSize: 8 },
   footer: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 2, marginLeft: 43 },
   stats: { flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 },
@@ -128,5 +128,5 @@ const nativeCard = StyleSheet.create({
   unread: { color: palette.accent, fontFamily: "DMSans_700Bold", fontSize: 8, fontWeight: "700" },
   actions: { flexDirection: "row", alignItems: "center", gap: 10 },
   like: { color: palette.accent, fontFamily: "DMSans_700Bold", fontSize: 16, lineHeight: 18 },
-  archive: { color: palette.muted, fontFamily: "DMSans_700Bold", fontSize: 9, fontWeight: "600" }
+  archive: { color: palette.muted, fontFamily: "DMSans_500Medium", fontSize: 9, fontWeight: "600" }
 });
