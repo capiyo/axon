@@ -2061,7 +2061,7 @@ body {
   background-color: transparent !important;
   box-shadow: none !important;
 }
-.future-funspot-card:focus-visible,
+.future-funspot-card .session-card-open:focus-visible,
 .future-search-page .future-discover-card:focus-visible,
 .future-search-page .discover-result-card:focus-visible {
   outline: 2px solid #F0B90B;
@@ -2075,6 +2075,21 @@ body {
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
+}
+.future-funspot-card .session-card-open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .future-funspot-card .session-card-identity {
   display: flex;
