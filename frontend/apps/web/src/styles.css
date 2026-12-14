@@ -2300,7 +2300,7 @@ body {
   padding: 10px 0;
   border: 0 !important;
   border-radius: 0 !important;
-  border-bottom: 1px solid rgba(132,142,156,.13) !important;
+  border-bottom: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
   cursor: default;
