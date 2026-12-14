@@ -143,8 +143,12 @@ impl MemoryRepository {
             .database("admin")
             .run_command(doc! { "ping": 1 }, None)
             .await?;
+        Self::from_database(client.database(database_name)).await
+    }
 
-        let database = client.database(database_name);
+    /// Initialize capability-memory collections using the application's shared MongoDB database.
+    /// This avoids opening a second client and repeating connection establishment during startup.
+    pub async fn from_database(database: mongodb::Database) -> mongodb::error::Result<Self> {
         let memories = database.collection::<MemoryRecord>("memories");
         let imports = database.collection::<ConversationImport>("conversation_imports");
         let capability_polls = database.collection::<CapabilityPoll>("capability_polls");
