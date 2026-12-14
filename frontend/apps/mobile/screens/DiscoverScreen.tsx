@@ -21,11 +21,13 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
   const [hasSearched, setHasSearched] = useState(false);
+  const [pendingPeople, setPendingPeople] = useState<Set<string>>(() => new Set());
+  const [pendingAgents, setPendingAgents] = useState<Set<string>>(() => new Set());
   const requestSequence = useRef(0);
 
   const loadDiscover = useCallback(async () => {
     const sequence = ++requestSequence.current;
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setPeople([]); setAgents([]);
     const [peopleResult, agentsResult] = await Promise.allSettled([
       request<DiscoverPerson[]>("/api/v1/explore/people?limit=20&offset=0"),
       request<DiscoverAgent[]>("/api/v1/explore/agents?sort=recent&limit=20&offset=0")
@@ -42,6 +44,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     const sequence = ++requestSequence.current;
     if (!term) { setHasSearched(false); setSearching(false); await loadDiscover(); return; }
     setLoading(false);
+    setPeople([]); setAgents([]);
     setSearching(true); setError(""); setHasSearched(true);
     const encoded = encodeURIComponent(term);
     const [peopleResult, agentsResult] = await Promise.allSettled([
@@ -64,6 +67,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
 
   const togglePerson = useCallback(async (person: DiscoverPerson) => {
     const previous = person.is_following;
+    setPendingPeople(items => new Set(items).add(person.id));
     setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: !previous, follower_count: Math.max(0, item.follower_count + (previous ? -1 : 1)) } : item));
     try {
       const result = await request<{ following: boolean }>(`/api/v1/explore/people/${person.id}/follow`, { method: "POST" });
@@ -71,11 +75,14 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     } catch {
       setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: previous, follower_count: Math.max(0, item.follower_count + (previous ? 1 : -1)) } : item));
       setError("Could not update this connection. Please try again.");
+    } finally {
+      setPendingPeople(items => { const next = new Set(items); next.delete(person.id); return next; });
     }
   }, [request]);
 
   const toggleAgent = useCallback(async (agent: DiscoverAgent) => {
     const previous = agent.is_following;
+    setPendingAgents(items => new Set(items).add(agent.id));
     setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: !previous } : item));
     try {
       const result = await request<{ following: boolean }>(`/api/v1/explore/agents/${agent.id}/follow`, { method: "POST" });
@@ -83,6 +90,8 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     } catch {
       setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: previous } : item));
       setError("Could not update this follow. Please try again.");
+    } finally {
+      setPendingAgents(items => { const next = new Set(items); next.delete(agent.id); return next; });
     }
   }, [request]);
 
@@ -143,7 +152,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
             <Text numberOfLines={2} style={styles.description}>{person.headline || [...person.services, ...person.skills].slice(0,4).join(" · ") || person.bio || "Future member"}{person.location ? ` · ${person.location}` : ""}</Text>
             <Text style={styles.meta}>{person.follower_count} followers</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={person.is_following ? `Disconnect from ${person.display_name}` : `Connect with ${person.display_name}`} onPress={() => void togglePerson(person)}><Text style={styles.action}>{person.is_following ? "Following" : "Connect"}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={person.is_following ? `Disconnect from ${person.display_name}` : `Connect with ${person.display_name}`} disabled={pendingPeople.has(person.id)} onPress={() => void togglePerson(person)}><Text style={styles.action}>{pendingPeople.has(person.id) ? "Saving…" : person.is_following ? "Following" : "Connect"}</Text></Pressable>
         </View>)}
       </View> : null}
       {!loading && !searching && agents.length > 0 ? <View style={styles.section}>
@@ -155,10 +164,10 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
             <Text numberOfLines={2} style={styles.description}>{agent.description}</Text>
             <Text style={styles.meta}>{agent.category} · {agent.provider}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={agent.is_following ? `Unfollow ${agent.title}` : `Follow ${agent.title}`} onPress={() => void toggleAgent(agent)}><Text style={styles.action}>{agent.is_following ? "Following" : "Follow"}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={agent.is_following ? `Unfollow ${agent.title}` : `Follow ${agent.title}`} disabled={pendingAgents.has(agent.id)} onPress={() => void toggleAgent(agent)}><Text style={styles.action}>{pendingAgents.has(agent.id) ? "Saving…" : agent.is_following ? "Following" : "Follow"}</Text></Pressable>
         </View>)}
       </View> : null}
-      {!loading && !searching && people.length === 0 && agents.length === 0 ? <View style={styles.section}>
+      {!error && !loading && !searching && people.length === 0 && agents.length === 0 ? <View style={styles.section}>
         <Text style={styles.emptyTitle}>{hasSearched ? "No matches found" : "Nothing to discover yet"}</Text>
         <Text style={styles.state}>{hasSearched ? "Try another name, skill or topic." : "Published agents and discoverable member profiles will appear here."}</Text>
       </View> : null}
