@@ -118,7 +118,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     avatarText: { color: palette.accent, fontSize: 11, fontWeight: "700", fontFamily: "DMSans_700Bold" },
     copy: { flex: 1, minWidth: 0, gap: 2 },
     title: { color: palette.primary, fontSize: 14, fontWeight: "700", fontFamily: "DMSans_700Bold" },
-    description: { color: palette.muted, fontSize: 10, lineHeight: 14, fontFamily: "DMSans_400Regular" },
+    description: { color: palette.secondary, fontSize: 10, lineHeight: 14, fontFamily: "DMSans_400Regular" },
     meta: { color: palette.muted, fontSize: 8, fontFamily: "DMSans_400Regular" },
     action: { color: palette.accent, fontSize: 9, fontWeight: "700", fontFamily: "DMSans_700Bold", paddingVertical: 7, paddingLeft: 4 },
     state: { color: palette.muted, fontSize: 11, paddingVertical: 14, fontFamily: "DMSans_400Regular" },
