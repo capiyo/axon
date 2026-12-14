@@ -89,7 +89,7 @@ export default function DiscoverScreen({ request }: { request: ApiRequest; userI
     avatar: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: "transparent", borderWidth: 1, borderColor: theme.color.border },
     avatarText: { color: theme.color.accent, fontSize: 11, fontWeight: "700" },
     copy: { flex: 1, minWidth: 0, gap: 2 },
-    title: { color: theme.color.text, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold" },
+    title: { color: theme.color.text, fontSize: 14, fontWeight: "700", fontFamily: "DMSans_700Bold" },
     description: { color: theme.color.textMuted, fontSize: 10, lineHeight: 14, fontFamily: "DMSans_400Regular" },
     meta: { color: theme.color.textSubtle, fontSize: 8, fontFamily: "DMSans_400Regular" },
     action: { color: theme.color.accent, fontSize: 9, fontWeight: "700", paddingVertical: 7, paddingLeft: 4 },
