@@ -1026,7 +1026,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               </View> : null}
 
         <ScrollView contentContainerStyle={[styles.mobileContent, mobileChatOpen && chatDetail ? styles.chatScreenContent : null]} keyboardShouldPersistTaps="handled">
-            {mobileTab === "discover" ? <DiscoverScreen request={request} userId={user.uid} /> : !selected ? (
+            {mobileTab === "discover" ? <DiscoverScreen request={request} userId={user.uid} initialQuery={globalSearchQuery} /> : !selected ? (
             <View style={styles.loadingHome}><ActivityIndicator color={futureTheme.color.accent} /></View>
           ) : (
             <>
