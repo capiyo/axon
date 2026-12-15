@@ -37,9 +37,6 @@ export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverP
     if (sequence !== requestSequence.current) return;
     if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
     if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
-    if (peopleResult.status === "rejected" && agentsResult.status === "rejected") {
-      setError("Discover could not load right now. Check your connection and try again.");
-    }
     setLoading(false);
   }, [request]);
 
