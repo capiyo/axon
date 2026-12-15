@@ -305,7 +305,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.memory_store.clone(),
         state.memory_vector_provider.clone(),
     ) {
+        worker_health.register("vector_backfill", false);
         let memory_epochs = state.memory_epochs.clone();
+        let backfill_health = state.worker_health.clone();
         tokio::spawn(async move {
             loop {
                 let indexed_messages = future_api::memory_indexing::run_vector_backfill_pass(
@@ -313,6 +315,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     &memory_store,
                     vector_provider.as_ref(),
                     memory_epochs.clone(),
+                    Some(backfill_health.clone()),
                 )
                 .await;
                 tracing::info!(
