@@ -150,6 +150,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let agent_memory = MemoryStore::new(backend.clone());
     let semantic_embeddings = OpenAiCompatibleMemoryVectorProvider::from_environment()?;
     if let Some(provider) = semantic_embeddings.as_ref() {
+        worker_health.register_with_stale_after("embedding_model_discovery", false, 90_000);
         let provider = provider.clone();
         let geometry = chat_geometry.clone();
         tokio::spawn(async move {
@@ -163,6 +164,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         {
                             tracing::warn!(%error, "embedding model catalog persistence failed");
                         } else {
+                            worker_health.mark_success("embedding_model_discovery");
                             tracing::info!(
                                 discovered,
                                 "embedding model catalog discovery completed"
@@ -170,6 +172,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     Err(error) => {
+                        worker_health.mark_failure("embedding_model_discovery", error.to_string());
                         tracing::warn!(%error, "embedding model catalog discovery unavailable")
                     }
                 }
@@ -245,8 +248,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.clone(),
     ));
 
+    worker_health.register_with_stale_after("provider_refresh", false, 90_000);
     match reload_providers(&state).await {
         Ok(summary) => {
+            worker_health.mark_success("provider_refresh");
             tracing::info!(
                 configured_agents = summary.configured_agents,
                 active_runtimes = summary.active_runtimes,
@@ -255,6 +260,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         Err(error) => {
+            worker_health.mark_failure("provider_refresh", error.to_string());
             tracing::error!(%error, "provider configuration reload failed; API remains available without newly loaded provider runtimes");
         }
     }
@@ -271,13 +277,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             loop {
                 refresh.tick().await;
                 match reload_providers(&refresh_state).await {
-                    Ok(summary) => tracing::info!(
-                        configured_agents = summary.configured_agents,
-                        active_runtimes = summary.active_runtimes,
-                        warnings = ?summary.warnings,
-                        "scheduled provider runtime refresh completed"
-                    ),
+                    Ok(summary) => {
+                        refresh_state.worker_health.mark_success("provider_refresh");
+                        tracing::info!(
+                            configured_agents = summary.configured_agents,
+                            active_runtimes = summary.active_runtimes,
+                            warnings = ?summary.warnings,
+                            "scheduled provider runtime refresh completed"
+                        );
+                    }
                     Err(error) => {
+                        refresh_state.worker_health.mark_failure("provider_refresh", error.to_string());
                         tracing::warn!(%error, "scheduled provider runtime refresh failed; previous runtime snapshot retained")
                     }
                 }
