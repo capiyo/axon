@@ -186,9 +186,9 @@ where
     let handle = tokio::spawn(async move {
         let mut restart_delay = StdDuration::from_secs(1);
         loop {
-            let task = tokio::spawn(factory());
+            let mut task = tokio::spawn(factory());
             tokio::select! {
-                result = task => {
+                result = &mut task => {
                     match result {
                         Ok(()) => registry.mark_failure(name, "worker exited unexpectedly"),
                         Err(error) => registry.mark_failure(name, format!("worker task terminated: {error}")),
