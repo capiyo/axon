@@ -384,13 +384,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Records baseline evaluations for candidate models of human-reviewed
     // providers and, only when FUTURE_AUTO_APPROVE_QUALIFIED_MODELS=true,
     // promotes the ones that clear the admin approval gates.
-    {
-        let worker_state = state.clone();
-        spawn_supervised("model_qualification", worker_health.clone(), move || {
-            let state = worker_state.clone();
-            async move { future_api::model_qualification::run_qualification_loop(state).await }
-        });
-    }
+    // Qualification can be explicitly disabled by configuration; it is a
+    // managed optional loop and must not be restarted when intentionally disabled.
+    tokio::spawn(future_api::model_qualification::run_qualification_loop(state.clone()));
 
     startup_stage(&bootstrap_state, "final_mongodb_ping", backend.ping()).await?;
     {
