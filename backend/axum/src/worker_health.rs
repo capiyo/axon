@@ -156,11 +156,10 @@ pub async fn shutdown_workers(deadline: StdDuration) {
         std::mem::take(&mut *stored)
     };
     let mut handles = handles;
-    let joined = tokio::time::timeout(deadline, async {
-        for handle in &mut handles {
-            let _ = handle.await;
-        }
-    }).await;
+    let joined = tokio::time::timeout(
+        deadline,
+        futures_util::future::join_all(handles.iter_mut()),
+    ).await;
     if joined.is_err() {
         tracing::warn!("worker shutdown deadline elapsed; aborting remaining managed tasks");
         for handle in &handles {
