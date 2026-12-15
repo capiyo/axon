@@ -237,6 +237,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Keep the registry's provider/model catalog fresh without relying on a
     // user message or an open browser tab. Newly discovered records remain
     // candidates until the existing approval, privacy and canary gates pass.
+    worker_health.register("model_discovery", false);
+    worker_health.register("model_qualification", false);
     tracing::info!(event = "worker.start", component = "model_discovery", operation = "discovery_scheduler", status = "started");
     tokio::spawn(future_api::model_discovery::run_discovery_scheduler(
         state.clone(),
