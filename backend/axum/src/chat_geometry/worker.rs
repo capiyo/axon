@@ -380,10 +380,27 @@ impl ChatGeometryWorker {
     pub async fn run(self) {
         loop {
             match self.process_once().await {
-                Ok(partitions) => {
-                    tracing::info!(partitions, "chat geometry derivation pass completed")
-                }
+                Ok(partitions) => tracing::info!(partitions, "chat geometry derivation pass completed"),
                 Err(error) => tracing::error!(%error, "chat geometry derivation pass failed"),
+            }
+            tokio::time::sleep(Duration::from_secs(300)).await;
+        }
+    }
+
+    /// Run the same idempotent pass while reporting health only after the
+    /// MongoDB-backed derivation and pruning operation has completed.
+    pub async fn run_with_health(self, health: crate::worker_health::WorkerHealthRegistry) {
+        const NAME: &str = "chat_geometry";
+        loop {
+            match self.process_once().await {
+                Ok(partitions) => {
+                    health.mark_success(NAME);
+                    tracing::info!(partitions, "chat geometry derivation pass completed");
+                }
+                Err(error) => {
+                    health.mark_failure(NAME, error.to_string());
+                    tracing::error!(%error, "chat geometry derivation pass failed");
+                }
             }
             tokio::time::sleep(Duration::from_secs(300)).await;
         }
