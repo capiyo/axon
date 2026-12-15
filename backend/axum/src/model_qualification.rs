@@ -546,6 +546,7 @@ pub async fn qualify_candidates_once(state: &AppState) -> Result<QualificationSu
 pub async fn run_qualification_loop(state: AppState) {
     let interval = env_u64("FUTURE_QUALIFICATION_INTERVAL_SECS", 300);
     if interval == 0 {
+        state.worker_health.mark_disabled("model_qualification");
         tracing::info!("autonomous model qualification is disabled");
         return;
     }
