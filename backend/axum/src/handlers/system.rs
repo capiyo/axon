@@ -49,6 +49,7 @@ pub struct Readiness {
     pub ready: bool,
     pub mongodb_ready: bool,
     pub memory_documents_ready: bool,
+    pub background_workers: Vec<crate::worker_health::WorkerHealth>,
 }
 
 pub async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<Readiness>) {
@@ -69,6 +70,7 @@ pub async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<Readi
             ready,
             mongodb_ready,
             memory_documents_ready,
+            background_workers: state.worker_health.snapshot(),
         }),
     )
 }
