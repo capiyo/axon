@@ -397,9 +397,9 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   async function refreshWorkspaces() {
     const [items, status] = await Promise.all([
       queryClient.fetchQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => api<Workspace[]>("/api/v1/workspaces") }),
-      api<Health>("/health")
+      api<Health>("/health").catch(() => null)
     ]);
-    setHealth(status);
+    if (status) setHealth(status);
     let availableWorkspaces = items;
     if (availableWorkspaces.length === 0) {
       const personal = await api<Workspace>("/api/v1/workspaces", {
