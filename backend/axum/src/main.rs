@@ -21,7 +21,7 @@ use future_api::{
     storage::mongo_entities::MongoEntityRepository,
     task_graph_store::MongoTaskGraphStore,
     AppState,
-    worker_health::WorkerHealthRegistry,
+    worker_health::{spawn_supervised, WorkerHealthRegistry},
 };
 use axum::{
     body::Body,
@@ -129,11 +129,27 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     worker_health.register("memory_epochs", false);
     worker_health.register("chat_geometry", false);
     tracing::info!(event = "worker.start", component = "memory_epoch", operation = "hourly_coordinator", status = "started");
-    tokio::spawn(memory_epochs.clone().run_hourly_with_health(worker_health.clone()));
+    {
+        let worker = memory_epochs.clone();
+        let health = worker_health.clone();
+        spawn_supervised("memory_epochs", worker_health.clone(), move || {
+            let worker = worker.clone();
+            let health = health.clone();
+            async move { worker.run_hourly_with_health(health).await }
+        });
+    }
     let chat_geometry = ChatGeometryWorker::from_environment(backend.clone());
     startup_stage(&bootstrap_state, "chat_geometry_indexes", chat_geometry.ensure_indexes()).await?;
     tracing::info!(event = "worker.start", component = "chat_geometry", operation = "geometry_worker", status = "started");
-    tokio::spawn(chat_geometry.clone().run_with_health(worker_health.clone()));
+    {
+        let worker = chat_geometry.clone();
+        let health = worker_health.clone();
+        spawn_supervised("chat_geometry", worker_health.clone(), move || {
+            let worker = worker.clone();
+            let health = health.clone();
+            async move { worker.run_with_health(health).await }
+        });
+    }
     let task_graph_store = if backend.transactions_supported() {
         Some(Arc::new(startup_stage(&bootstrap_state, "task_graph_store_initialization", MongoTaskGraphStore::new(backend.clone())).await?))
     } else {
@@ -246,9 +262,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     worker_health.register_with_stale_after("model_discovery", false, 90_000);
     worker_health.register("model_qualification", false);
     tracing::info!(event = "worker.start", component = "model_discovery", operation = "discovery_scheduler", status = "started");
-    tokio::spawn(future_api::model_discovery::run_discovery_scheduler(
-        state.clone(),
-    ));
+    {
+        let worker_state = state.clone();
+        spawn_supervised("model_discovery", worker_health.clone(), move || {
+            let state = worker_state.clone();
+            async move { future_api::model_discovery::run_discovery_scheduler(state).await }
+        });
+    }
 
     worker_health.register_with_stale_after("provider_refresh", false, 90_000);
     match reload_providers(&state).await {
@@ -364,9 +384,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Records baseline evaluations for candidate models of human-reviewed
     // providers and, only when FUTURE_AUTO_APPROVE_QUALIFIED_MODELS=true,
     // promotes the ones that clear the admin approval gates.
-    tokio::spawn(future_api::model_qualification::run_qualification_loop(
-        state.clone(),
-    ));
+    {
+        let worker_state = state.clone();
+        spawn_supervised("model_qualification", worker_health.clone(), move || {
+            let state = worker_state.clone();
+            async move { future_api::model_qualification::run_qualification_loop(state).await }
+        });
+    }
 
     startup_stage(&bootstrap_state, "final_mongodb_ping", backend.ping()).await?;
     {
