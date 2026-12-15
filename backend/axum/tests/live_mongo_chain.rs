@@ -139,6 +139,7 @@ async fn create_fixture_chat(
                 role: "user".to_owned(),
                 content: label.to_owned(),
                 answered_by: None,
+            client_message_id: None,
             },
         )
         .await
