@@ -697,7 +697,12 @@ struct MongoChatCentroidScopeDocument {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct MongoSessionQoinMapDocument {
+    workspace_id: String,
+    owner_user_id: String,
+    model_version: String,
+    session_id: String,
     representation: crate::qoin_algorithm::SessionQoinRepresentation,
+    updated_at: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1414,6 +1419,83 @@ impl MongoMemoryRepository {
         ))
     }
 
+    /// Build and upsert a bounded, deterministic Qoin relationship map for
+    /// every candidate chat. Maps are isolated by workspace, owner and model.
+    async fn persist_session_qoin_maps(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        model_version: &str,
+        documents: &[MongoChatMessageVectorDocument],
+    ) -> Result<(), MemoryStoreError> {
+        const MAX_PROMPTS_PER_SESSION: usize = 256;
+        let mut sessions = std::collections::BTreeMap::<
+            String,
+            Vec<&MongoChatMessageVectorDocument>,
+        >::new();
+        for document in documents {
+            if document.model_version == model_version {
+                sessions.entry(document.chat_id.clone()).or_default().push(document);
+            }
+        }
+
+        let collection = self.backend
+            .collection::<MongoSessionQoinMapDocument>("qoin_session_maps");
+        for (session_id, mut messages) in sessions {
+            messages.sort_by(|left, right| {
+                left.created_at.cmp(&right.created_at)
+                    .then_with(|| left.message_id.cmp(&right.message_id))
+            });
+            let start = messages.len().saturating_sub(MAX_PROMPTS_PER_SESSION);
+            let prompts = messages[start..]
+                .iter()
+                .enumerate()
+                .map(|(sequence, message)| crate::qoin_algorithm::SessionPromptVector {
+                    prompt_id: message.message_id.clone(),
+                    sequence: sequence as u64,
+                    vector: message.values.clone(),
+                })
+                .collect::<Vec<_>>();
+            let representation = match crate::qoin_algorithm::map_session(
+                &session_id,
+                &prompts,
+                crate::qoin_algorithm::SessionQoinConfig::default(),
+            ) {
+                Ok(representation) => representation,
+                Err(error) => {
+                    tracing::warn!(
+                        %workspace_id,
+                        %owner_id,
+                        %session_id,
+                        %model_version,
+                        %error,
+                        "Qoin session map skipped because persisted prompt vectors are invalid"
+                    );
+                    continue;
+                }
+            };
+            let document = MongoSessionQoinMapDocument {
+                workspace_id: workspace_id.to_string(),
+                owner_user_id: owner_id.to_string(),
+                model_version: model_version.to_owned(),
+                session_id: session_id.clone(),
+                representation,
+                updated_at: Utc::now().to_rfc3339(),
+            };
+            collection.replace_one(
+                mongodb::bson::doc! {
+                    "workspace_id": workspace_id.to_string(),
+                    "owner_user_id": owner_id.to_string(),
+                    "model_version": model_version,
+                    "session_id": &session_id,
+                },
+                document,
+                mongodb::options::ReplaceOptions::builder().upsert(true).build(),
+            ).await.map_err(Self::db_error)?;
+        }
+        Ok(())
+    }
+
     async fn retrieve_chat_history(
         &self,
         workspace_id: Uuid,
@@ -1461,6 +1543,16 @@ impl MongoMemoryRepository {
         if documents.is_empty() {
             return Ok(Vec::new());
         }
+
+        // Persist the current prompt-to-prompt Qoin map before reading its
+        // influence back into the retrieval ranking. This keeps the session
+        // geometry operational rather than leaving the collection read-only.
+        self.persist_session_qoin_maps(
+            workspace_id,
+            owner_id,
+            provider.model_version(),
+            &documents,
+        ).await?;
 
         // Qoin's session map contributes prompt-level influence to retrieval.
         // Load only maps for candidate chats in this exact workspace, owner,
