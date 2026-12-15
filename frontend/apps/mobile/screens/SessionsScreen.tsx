@@ -59,7 +59,7 @@ import type { Agent, Artifact, Health, Workspace, Chat, ChatDetail, ChatMessage,
 
 WebBrowser.maybeCompleteAuthSession();
 
-const API_BASE_URL = process.env.EXPO_PUBLIC_FUTURE_API_URL ?? "http://127.0.0.1:8080";
+const API_BASE_URL = (process.env.EXPO_PUBLIC_FUTURE_API_URL ?? "https://axon-nyhf.onrender.com").replace(/\/$/, "");
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // Wait for native Firebase persistence to restore the signed-in user before
