@@ -237,8 +237,12 @@ pub async fn run_chat_intake_recovery(state: AppState) {
         let pass = std::panic::AssertUnwindSafe(resume_pending_chat_intakes(state.clone()))
             .catch_unwind()
             .await;
-        if pass.is_err() {
-            tracing::error!("durable chat intake recovery pass panicked; the worker will retry");
+        match pass {
+            Ok(()) => state.worker_health.mark_success("chat_intake_recovery"),
+            Err(_) => {
+                state.worker_health.mark_failure("chat_intake_recovery", "recovery pass panicked");
+                tracing::error!("durable chat intake recovery pass panicked; the worker will retry");
+            }
         }
         tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
     }
@@ -570,8 +574,12 @@ pub async fn run_supervisor_watchdog(state: AppState) {
         let pass = std::panic::AssertUnwindSafe(watchdog_sweep(&state))
             .catch_unwind()
             .await;
-        if pass.is_err() {
-            tracing::error!("supervisor watchdog pass panicked; the worker will retry");
+        match pass {
+            Ok(()) => state.worker_health.mark_success("supervisor_watchdog"),
+            Err(_) => {
+                state.worker_health.mark_failure("supervisor_watchdog", "watchdog pass panicked");
+                tracing::error!("supervisor watchdog pass panicked; the worker will retry");
+            }
         }
         tokio::time::sleep(std::time::Duration::from_secs(interval)).await;
     }
