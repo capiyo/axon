@@ -26,6 +26,7 @@ use crate::{
     },
     supervisor::SupervisorRun,
     task_graph_store::MongoTaskGraphStore,
+    worker_health::WorkerHealthRegistry,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -50,6 +51,8 @@ pub struct RealtimeTicket {
 
 #[derive(Clone, Default)]
 pub struct AppState {
+    /// Runtime status of long-lived background workers; never persisted as domain data.
+    pub worker_health: WorkerHealthRegistry,
     pub explore: Option<Arc<ExploreStore>>,
     /// Bounded process-local cache with expiring MongoDB backing.
     pub cache: Option<Arc<CacheLayer>>,
