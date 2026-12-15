@@ -1,7 +1,8 @@
 //! Chat-level geometric analysis built from versioned chat embeddings.
 //!
-//! Persistence and orchestration are intentionally added in later phases. The
-//! math layer is pure so it can be tested without MongoDB or provider services.
+//! The math layer is pure and independently testable; the worker persists
+//! derived projections in MongoDB, and the authenticated read API exposes only
+//! the requesting user's workspace/model-version partition.
 
 pub mod math;
 pub mod worker;
