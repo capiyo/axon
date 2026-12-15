@@ -26,27 +26,35 @@ pub async fn run_discovery_scheduler(state: AppState) {
                 _ => None,
             }).collect::<Vec<_>>(),
             Err(error) => {
+                state.worker_health.mark_failure("model_discovery", error.to_string());
                 tracing::warn!(%error, "scheduled provider discovery could not load registry providers");
                 continue;
             }
         };
 
         if providers.is_empty() {
+            state.worker_health.mark_success("model_discovery");
             tracing::debug!("scheduled provider discovery found no enabled, active registry providers");
             continue;
         }
 
         match crate::handlers::supervisor::discover_models_for_task(&state, &providers).await {
-            Ok(discovered) => tracing::info!(
-                provider_count = providers.len(),
-                discovered_candidates = discovered,
-                "scheduled provider model discovery completed"
-            ),
-            Err(error) => tracing::warn!(
-                %error,
-                provider_count = providers.len(),
-                "scheduled provider model discovery failed; existing registry snapshot retained"
-            ),
+            Ok(discovered) => {
+                state.worker_health.mark_success("model_discovery");
+                tracing::info!(
+                    provider_count = providers.len(),
+                    discovered_candidates = discovered,
+                    "scheduled provider model discovery completed"
+                );
+            }
+            Err(error) => {
+                state.worker_health.mark_failure("model_discovery", error.to_string());
+                tracing::warn!(
+                    %error,
+                    provider_count = providers.len(),
+                    "scheduled provider model discovery failed; existing registry snapshot retained"
+                );
+            }
         }
     }
 }
