@@ -2,6 +2,7 @@ pub(crate) mod agent_credentials;
 pub(crate) mod agent_memory;
 pub(crate) mod capabilities;
 pub(crate) mod chats;
+pub(crate) mod chat_geometry;
 pub(crate) mod memory;
 pub(crate) mod memory_documents;
 pub(crate) mod memory_imports;
