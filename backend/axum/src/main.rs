@@ -153,6 +153,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         worker_health.register_with_stale_after("embedding_model_discovery", false, 90_000);
         let provider = provider.clone();
         let geometry = chat_geometry.clone();
+        let embedding_health = worker_health.clone();
         tokio::spawn(async move {
             loop {
                 match provider.discover_models().await {
@@ -162,9 +163,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                             .register_discovered_models("openai-compatible", &models)
                             .await
                         {
+                            embedding_health.mark_failure("embedding_model_discovery", error.to_string());
                             tracing::warn!(%error, "embedding model catalog persistence failed");
                         } else {
-                            worker_health.mark_success("embedding_model_discovery");
+                            embedding_health.mark_success("embedding_model_discovery");
                             tracing::info!(
                                 discovered,
                                 "embedding model catalog discovery completed"
@@ -172,7 +174,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                     Err(error) => {
-                        worker_health.mark_failure("embedding_model_discovery", error.to_string());
+                        embedding_health.mark_failure("embedding_model_discovery", error.to_string());
                         tracing::warn!(%error, "embedding model catalog discovery unavailable")
                     }
                 }
