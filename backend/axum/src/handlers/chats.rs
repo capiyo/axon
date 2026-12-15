@@ -596,6 +596,12 @@ pub async fn append_message(
     if !created {
         // A replay is a successful idempotent read of the original write.
         // Do not repeat notifications, audit events, indexing, or supervisor intake.
+        if let Some(cache) = &state.cache {
+            let namespace = format!("chat-detail:{}:{}", workspace_id, user.user_id);
+            if let Err(cache_error) = cache.invalidate_namespace(&namespace).await {
+                tracing::warn!(%cache_error, "chat detail cache invalidation failed after message retry");
+            }
+        }
         return Ok((StatusCode::OK, Json(message)));
     }
     state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
