@@ -49,6 +49,7 @@ pub struct Readiness {
     pub ready: bool,
     pub mongodb_ready: bool,
     pub memory_documents_ready: bool,
+    pub critical_workers_ready: bool,
     pub background_workers: Vec<crate::worker_health::WorkerHealth>,
 }
 
@@ -58,7 +59,8 @@ pub async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<Readi
         Some(repository) => repository.ping().await.is_ok(),
         None => false,
     };
-    let ready = mongodb_ready && memory_documents_ready;
+    let critical_workers_ready = state.worker_health.required_workers_ready();
+    let ready = mongodb_ready && memory_documents_ready && critical_workers_ready;
     let status = if ready {
         StatusCode::OK
     } else {
@@ -70,6 +72,7 @@ pub async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<Readi
             ready,
             mongodb_ready,
             memory_documents_ready,
+            critical_workers_ready,
             background_workers: state.worker_health.snapshot(),
         }),
     )
