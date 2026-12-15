@@ -1100,8 +1100,28 @@ impl MemoryEpochCoordinator {
                     "published MongoDB memory epochs"
                 ),
                 Ok(_) => {}
+                Err(error) => tracing::error!(%error, "MongoDB memory epoch publication failed; will retry"),
+            }
+        }
+    }
+
+    /// Publish due epochs continuously and report only completed MongoDB
+    /// publication passes as successful worker heartbeats.
+    pub async fn run_hourly_with_health(self, health: crate::worker_health::WorkerHealthRegistry) {
+        const NAME: &str = "memory_epochs";
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            interval.tick().await;
+            match self.publish_due_epochs().await {
+                Ok(count) => {
+                    health.mark_success(NAME);
+                    if count > 0 {
+                        tracing::info!(published_workspaces = count, "published MongoDB memory epochs");
+                    }
+                }
                 Err(error) => {
-                    tracing::error!(%error, "MongoDB memory epoch publication failed; will retry")
+                    health.mark_failure(NAME, error.to_string());
+                    tracing::error!(%error, "MongoDB memory epoch publication failed; will retry");
                 }
             }
         }
