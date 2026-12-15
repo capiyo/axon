@@ -43,17 +43,19 @@ async fn retrying_a_client_message_id_returns_one_persisted_message() {
         client_message_id: Some(client_message_id),
     };
 
-    let first = store
-        .append_message(workspace_id, chat.id, &actor, input())
+    let (first, first_created) = store
+        .append_message_with_status(workspace_id, chat.id, &actor, input())
         .await
         .expect("first message write must succeed")
         .expect("first message must be returned");
-    let retry = store
+    let (retry, retry_created) = store
         .append_message(workspace_id, chat.id, &actor, input())
         .await
         .expect("message retry must be idempotent")
         .expect("retry must return the original message");
 
+    assert!(first_created);
+    assert!(!retry_created);
     assert_eq!(first.id, client_message_id);
     assert_eq!(retry.id, first.id);
     assert_eq!(retry.content, first.content);
