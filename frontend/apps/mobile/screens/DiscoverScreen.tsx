@@ -41,7 +41,6 @@ export default function DiscoverScreen({ request, initialQuery = "" }: { request
     if (sequence !== requestSequence.current) return;
     if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
     if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
-    if (peopleResult.status === "rejected" || agentsResult.status === "rejected") setError("Some Discover results could not load. Check your connection and retry.");
     setLoading(false);
   }, [request]);
   useEffect(() => { void loadDiscover(); }, [loadDiscover]);
