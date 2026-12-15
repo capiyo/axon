@@ -207,7 +207,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let chat_store = ChatMemoryStore::new(backend.clone());
     startup_stage(&bootstrap_state, "chat_supervisor_memory_indexes", chat_store.ensure_supervisor_memory_indexes()).await?;
 
-    let state = AppState { worker_health: worker_health.clone(), ..AppState::default() };
+    let state = AppState::default().with_worker_health(worker_health.clone());
     let state = if let Some(store) = task_graph_store.as_ref() {
         state.with_task_graph_store(store.clone())
     } else {
