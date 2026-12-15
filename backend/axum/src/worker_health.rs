@@ -58,6 +58,15 @@ impl WorkerHealthRegistry {
         }
     }
 
+    pub fn mark_disabled(&self, name: &str) {
+        if let Ok(mut workers) = self.workers.lock() {
+            if let Some(worker) = workers.get_mut(name) {
+                worker.status = "disabled".into();
+                worker.last_error = None;
+            }
+        }
+    }
+
     pub fn mark_failure(&self, name: &str, error: impl Into<String>) {
         if let Ok(mut workers) = self.workers.lock() {
             if let Some(worker) = workers.get_mut(name) {
@@ -76,7 +85,7 @@ impl WorkerHealthRegistry {
         let Ok(workers) = self.workers.lock() else { return Vec::new() };
         workers.values().cloned().map(|mut worker| {
             let reference_time = worker.last_success_at.unwrap_or(worker.started_at);
-            if now - reference_time > Duration::seconds(worker.stale_after_seconds) {
+            if worker.status != "disabled" && now - reference_time > Duration::seconds(worker.stale_after_seconds) {
                 worker.status = "stale".into();
             }
             // /ready is public; never serialize provider, database, or secret-bearing
