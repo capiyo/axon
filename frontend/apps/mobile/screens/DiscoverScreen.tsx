@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from "react-native";
 type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
+async function requestWithRetry<T>(request: ApiRequest, path: string): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try { return await request<T>(path); }
+    catch (error) {
+      lastError = error;
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
 type DiscoverPerson = { id: string; display_name: string; avatar_url?: string | null };
 type DiscoverAgent = { id: string; title: string };
 type Entry = { key: string; name: string; avatarUrl: string | null; kind: "person" | "agent" };
@@ -18,13 +29,16 @@ export default function DiscoverScreen({ request }: { request: ApiRequest }) {
   const [people, setPeople] = useState<DiscoverPerson[]>([]);
   const [agents, setAgents] = useState<DiscoverAgent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const loadDiscover = useCallback(async () => {
+    setLoading(true);
     const [p, a] = await Promise.allSettled([
-      request<DiscoverPerson[]>("/api/v1/explore/people?limit=20&offset=0"),
-      request<DiscoverAgent[]>("/api/v1/explore/agents?sort=recent&limit=20&offset=0")
+      requestWithRetry<DiscoverPerson[]>(request, "/api/v1/explore/people?limit=20&offset=0"),
+      requestWithRetry<DiscoverAgent[]>(request, "/api/v1/explore/agents?sort=recent&limit=20&offset=0")
     ]);
     setPeople(p.status === "fulfilled" ? p.value : []);
     setAgents(a.status === "fulfilled" ? a.value : []);
+    setLoadFailed(p.status === "rejected" || a.status === "rejected");
     setLoading(false);
   }, [request]);
   useEffect(() => { void loadDiscover(); }, [loadDiscover]);
@@ -42,6 +56,6 @@ export default function DiscoverScreen({ request }: { request: ApiRequest }) {
     {loading ? <View style={{ paddingVertical: 18, alignItems: "center" }}><ActivityIndicator color={palette.accent} /><Text style={styles.state}>Loading…</Text></View> : entries.length ? entries.map(entry => <View key={entry.key} style={styles.row}>
       <View style={styles.avatar}>{entry.avatarUrl ? <Image source={{ uri: entry.avatarUrl }} style={styles.avatarImage} /> : <Text style={styles.fallback}>{entry.kind === "agent" ? "AI" : entry.name.slice(0, 1).toUpperCase()}</Text>}</View>
       <Text numberOfLines={1} style={styles.name}>{entry.name}</Text>
-    </View>) : <Text style={styles.state}>Nothing to discover yet.</Text>}
+    </View>) : loadFailed ? null : <Text style={styles.state}>Nothing to discover yet.</Text>}
   </ScrollView>;
 }
