@@ -195,6 +195,7 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                             status.as_u16()
                         ),
                         answered_by: Some("Future".to_owned()),
+                        client_message_id: None,
                     };
                     match chat_store.append_message(
                         item.workspace_id,
