@@ -461,6 +461,7 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
             &memory_store,
             &neural_provider,
             Some(epoch_coordinator.clone()),
+            None,
         )
         .await;
         neural_indexed += pass_indexed;
@@ -483,6 +484,7 @@ async fn run_live_chain(backend: &MongoBackend) -> Result<(), String> {
             &memory_store,
             &lexical_provider,
             Some(epoch_coordinator.clone()),
+            None,
         )
         .await;
         lexical_indexed += pass_indexed;
