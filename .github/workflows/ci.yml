@@ -101,6 +101,40 @@ jobs:
       - run: npm install
       - run: npm run typecheck --workspace @future/mobile
 
+  mobile-export:
+    name: Expo Android and iOS bundle exports
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install frontend workspace dependencies
+        run: npm install
+      - name: Export Android JavaScript bundle and verify local DM Sans assets
+        working-directory: frontend/apps/mobile
+        run: |
+          npx expo export --platform android --output-dir /tmp/future-android-export --dump-assetmap
+          for font in DMSans_400Regular DMSans_500Medium DMSans_700Bold; do
+            grep -q "$font" /tmp/future-android-export/assetmap.json || {
+              echo "Android export is missing $font" >&2
+              exit 1
+            }
+          done
+      - name: Export iOS JavaScript bundle and verify local DM Sans assets
+        working-directory: frontend/apps/mobile
+        run: |
+          npx expo export --platform ios --output-dir /tmp/future-ios-export --dump-assetmap
+          for font in DMSans_400Regular DMSans_500Medium DMSans_700Bold; do
+            grep -q "$font" /tmp/future-ios-export/assetmap.json || {
+              echo "iOS export is missing $font" >&2
+              exit 1
+            }
+          done
+
   python-connector:
     name: Python connector tests
     runs-on: ubuntu-latest
