@@ -485,10 +485,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
 
   async function refreshHome() {
     const [status, items] = await Promise.all([
-      request<Health>("/health"),
+      request<Health>("/health").catch(() => null),
       queryClient.fetchQuery({ queryKey: queryKeys.workspaces(user.uid), queryFn: () => request<Workspace[]>("/api/v1/workspaces") })
     ]);
-    setHealth(status);
+    if (status) setHealth(status);
     let availableWorkspaces = items;
     if (availableWorkspaces.length === 0) {
       const personal = await request<Workspace>("/api/v1/workspaces", {
