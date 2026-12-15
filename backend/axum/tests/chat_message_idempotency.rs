@@ -49,7 +49,7 @@ async fn retrying_a_client_message_id_returns_one_persisted_message() {
         .expect("first message write must succeed")
         .expect("first message must be returned");
     let (retry, retry_created) = store
-        .append_message(workspace_id, chat.id, &actor, input())
+        .append_message_with_status(workspace_id, chat.id, &actor, input())
         .await
         .expect("message retry must be idempotent")
         .expect("retry must return the original message");
