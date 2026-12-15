@@ -15,6 +15,28 @@ import ChatMessageBubble from "../views/ChatMessageBubble";
 import { useFutureTheme } from "../theme-provider";
 type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
 type DiscoverAgentMatch = { id: string; agent_id: string; title: string; provider: string; description: string; category: string; is_following: boolean };
+const EMPTY_CHAT_TOPICS = [
+  "Plan my day and prioritize what matters",
+  "Help me build a weekly study plan",
+  "Explain a difficult topic step by step",
+  "Research an idea and summarize the evidence",
+  "Draft a clear professional email",
+  "Turn my notes into an organized document",
+  "Help me plan a small business",
+  "Compare options before I make a decision",
+  "Create a realistic fitness routine",
+  "Plan meals and a grocery list",
+  "Help me learn a new skill",
+  "Break a large project into manageable tasks",
+  "Review and improve my CV",
+  "Prepare me for a job interview",
+  "Help me troubleshoot a technical problem",
+  "Create a budget and savings plan",
+  "Plan a trip within my budget",
+  "Brainstorm ideas for a creative project",
+  "Summarize a document I provide",
+  "Help me prepare for an important meeting"
+];
 function extractProfessionalNeed(prompt: string): string | null {
   const normalized = prompt.toLowerCase();
   if (!/\b(?:need|looking for|find me|recommend|know|want|hire|book)\b/.test(normalized)) return null;
@@ -744,7 +766,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         />
                       );
                     })}
-                    {allChats.length === 0 && <p className="chat-list-empty">No conversations yet.</p>}
+                    {allChats.length === 0 && <div className="chat-list-empty"><p>No conversations yet.</p><div className="chat-empty-topics">{EMPTY_CHAT_TOPICS.map(topic => <button key={topic} type="button" onClick={() => { setChatTitle(topic); setNewChatOpen(true); }}>{topic}</button>)}</div></div>}
                   </div>
                 </aside>
                 <div className="chat-main">
