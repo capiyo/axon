@@ -987,7 +987,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     <WorkspaceView style={styles.safe}>
       <StatusBar style={resolvedMode === "dark" ? "light" : "dark"} />
       <View style={styles.mobileRoot}>
-        {!mobileChatOpen ? <View style={styles.mobileHeader}>
+        {!mobileChatOpen && mobileTab !== "discover" ? <View style={styles.mobileHeader}>
           <View style={styles.mobileHeaderCopy}>
             <Text style={styles.mobileBrand}>Future</Text>
             <Text style={styles.mobileHeaderEyebrow}>INTELLIGENCE SPACE</Text>
@@ -998,7 +998,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
             {profile.photoURL ? <Image source={{uri:profile.photoURL}} style={styles.mobileProfileImage}/> : <Text style={styles.mobileProfileInitial}>{(profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</Text>}
           </Pressable>
         </View> : null}
-        {!mobileChatOpen ? <View style={styles.mobileSearchEntry}>
+        {!mobileChatOpen && mobileTab !== "discover" ? <View style={styles.mobileSearchEntry}>
           <Text style={styles.mobileSearchIcon}>⌕</Text>
           <TextInput
             accessibilityLabel="Search Future"
@@ -1026,7 +1026,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
               </View> : null}
 
         <ScrollView contentContainerStyle={[styles.mobileContent, mobileChatOpen && chatDetail ? styles.chatScreenContent : null]} keyboardShouldPersistTaps="handled">
-            {mobileTab === "discover" ? <DiscoverScreen request={request} userId={user.uid} initialQuery={globalSearchQuery} /> : !selected ? (
+            {mobileTab === "discover" ? <DiscoverScreen request={request} /> : !selected ? (
             <View style={styles.loadingHome}><ActivityIndicator color={futureTheme.color.accent} /></View>
           ) : (
             <>
