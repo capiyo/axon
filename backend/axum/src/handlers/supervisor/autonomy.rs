@@ -566,6 +566,7 @@ pub async fn run_supervisor_watchdog(state: AppState) {
 
     let interval = autonomy_env_u64("FUTURE_SUPERVISOR_WATCHDOG_SECS", 30);
     if interval == 0 {
+        state.worker_health.mark_disabled("supervisor_watchdog");
         tracing::info!("supervisor autonomy watchdog is disabled");
         return;
     }
