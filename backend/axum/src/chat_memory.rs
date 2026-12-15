@@ -1058,7 +1058,7 @@ impl ChatMemoryStore {
                     )
                     .await?
                 {
-                    return Ok(message_from_document(existing));
+                    return Ok(message_from_document(existing).map(|message| (message, false)));
                 }
             }
             return Err(error.into());
@@ -1073,7 +1073,7 @@ impl ChatMemoryStore {
             doc! { "$set": { "updated_at": now.to_rfc3339() }, "$inc": { "message_count": 1_i64 } },
             false,
         ).await?;
-        Ok(Some(message))
+        Ok(Some((message, true)))
     }
 
     /// Return durable user-message intake work that is pending or due for retry.
