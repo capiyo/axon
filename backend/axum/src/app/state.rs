@@ -121,6 +121,11 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn with_worker_health(mut self, registry: WorkerHealthRegistry) -> Self {
+        self.worker_health = registry;
+        self
+    }
+
     /// Reserve one autonomous-run slot while the durable run record is being created.
     /// The persisted run count remains authoritative; reservations only close the
     /// short concurrent-intake window before create_run has written that record.
