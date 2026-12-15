@@ -48,6 +48,18 @@ async fn retrying_a_client_message_id_returns_one_persisted_message() {
         .await
         .expect("first message write must succeed")
         .expect("first message must be returned");
+    // Simulate a process crash after the message insert but before the
+    // denormalized chat counter update. A retry must reconcile that summary.
+    backend
+        .collection::<mongodb::bson::Document>("chats")
+        .update_one(
+            doc! { "id": chat.id.to_string(), "workspace_id": workspace_id.to_string() },
+            doc! { "$set": { "message_count": 0_i64 } },
+            None,
+        )
+        .await
+        .expect("test counter must be reset");
+
     let (retry, retry_created) = store
         .append_message_with_status(workspace_id, chat.id, &actor, input())
         .await
@@ -66,6 +78,18 @@ async fn retrying_a_client_message_id_returns_one_persisted_message() {
         .await
         .expect("message count must be readable");
     assert_eq!(count, 1, "a retried send must create only one transcript row");
+
+    let chat_document = backend
+        .collection::<mongodb::bson::Document>("chats")
+        .find_one(doc! { "id": chat.id.to_string() }, None)
+        .await
+        .expect("chat summary must be readable")
+        .expect("chat must still exist");
+    assert_eq!(
+        chat_document.get_i64("message_count").unwrap(),
+        1,
+        "retry must reconcile the denormalized chat message count"
+    );
 
     let other_chat = store
         .create_chat(workspace_id, owner_id, &actor, "Collision test".to_owned())
