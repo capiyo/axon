@@ -15,7 +15,7 @@ pub struct GeometryQuery {
 }
 
 #[derive(Debug, Serialize)]
-struct GeometryApiError {
+pub(crate) struct GeometryApiError {
     error: String,
 }
 
