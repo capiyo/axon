@@ -21,7 +21,7 @@ use future_api::{
     storage::mongo_entities::MongoEntityRepository,
     task_graph_store::MongoTaskGraphStore,
     AppState,
-    worker_health::{spawn_supervised, WorkerHealthRegistry},
+    worker_health::{shutdown_workers, spawn_managed, spawn_supervised, WorkerHealthRegistry},
 };
 use axum::{
     body::Body,
@@ -73,7 +73,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .fallback(any(dispatch_bootstrap_request))
         .with_state(bootstrap_state.clone());
     let server = tokio::spawn(async move {
-        axum::serve(listener, bootstrap_router).await
+        axum::serve(listener, bootstrap_router)
+            .with_graceful_shutdown(async {
+                shutdown_signal().await;
+                shutdown_workers(std::time::Duration::from_secs(20)).await;
+            })
+            .await
     });
     tracing::info!(event = "http.listener.bound", component = "http", operation = "bind", status = "completed", %address, "Future HTTP listener bound");
 
@@ -367,7 +372,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // between accepting a chat message and creating its supervisor run.
     worker_health.register("chat_intake_recovery", false);
     tracing::info!(event = "worker.start", component = "chat_intake", operation = "recovery", status = "started");
-    tokio::spawn(future_api::run_chat_intake_recovery(state.clone()));
+    spawn_managed(future_api::run_chat_intake_recovery(state.clone()));
 
     // Supervisor recovery is durable and idempotent. Run it after the API
     // becomes available so a large backlog cannot hold Render's readiness
@@ -375,7 +380,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(task_graph_store) = task_graph_store.clone() {
         worker_health.register("supervisor_watchdog", false);
         let recovery_state = state.clone();
-        tokio::spawn(async move {
+        spawn_managed(async move {
             match task_graph_store.recover_interrupted().await {
                 Ok(recovered_nodes) => tracing::info!(
                     recovered_nodes,
@@ -401,7 +406,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // promotes the ones that clear the admin approval gates.
     // Qualification can be explicitly disabled by configuration; it is a
     // managed optional loop and must not be restarted when intentionally disabled.
-    tokio::spawn(future_api::model_qualification::run_qualification_loop(state.clone()));
+    spawn_managed(future_api::model_qualification::run_qualification_loop(state.clone()));
 
     startup_stage(&bootstrap_state, "final_mongodb_ping", backend.ping()).await?;
     {
