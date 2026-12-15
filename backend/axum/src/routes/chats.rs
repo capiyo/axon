@@ -5,10 +5,6 @@ use axum::{routing, Router};
 pub(super) fn router() -> Router<AppState> {
     Router::new()
         .route(
-            "/api/v1/workspaces/:workspace_id/chats/geometry",
-            routing::get(handlers::chat_geometry::get),
-        )
-        .route(
             "/api/v1/workspaces/:workspace_id/chats",
             routing::get(handlers::chats::list_chats).post(handlers::chats::create_chat),
         )
