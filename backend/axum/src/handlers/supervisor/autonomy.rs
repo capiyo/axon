@@ -539,23 +539,42 @@ async fn assign_waiting_run(state: &AppState, workspace_id: Uuid, run_id: Uuid) 
 
 /// One watchdog pass over every persisted run.
 pub(crate) async fn watchdog_sweep(state: &AppState) {
+    const MAX_CONCURRENT_DRIVERS: usize = 8;
     let runs: Vec<SupervisorRun> = state.supervisor_runs.read().await.values().cloned().collect();
+    // JoinSet owns every driver. Dropping this sweep on shutdown aborts its
+    // children, while the durable MongoDB run/worker leases remain recoverable.
+    let mut drivers = tokio::task::JoinSet::new();
     for run in runs {
         if run.created_by == Uuid::nil() || run_is_terminal(&run) || is_driven(run.id) {
             continue;
         }
-        if run.assignment_level.is_some() {
-            if revival_allowed(run.id) {
-                let state = state.clone();
-                let user = recovery_user(&run);
-                tokio::spawn(drive_run_autonomously(state, user, run.workspace_id, run.id));
-            }
+        let should_drive = if run.assignment_level.is_some() {
+            revival_allowed(run.id)
         } else if awaiting_assignment(&run) && assignment_try_allowed(run.id) {
-            if assign_waiting_run(state, run.workspace_id, run.id).await {
-                let state = state.clone();
-                let user = recovery_user(&run);
-                tokio::spawn(drive_run_autonomously(state, user, run.workspace_id, run.id));
+            assign_waiting_run(state, run.workspace_id, run.id).await
+        } else {
+            false
+        };
+        if !should_drive {
+            continue;
+        }
+        while drivers.len() >= MAX_CONCURRENT_DRIVERS {
+            if let Some(Err(error)) = drivers.join_next().await {
+                tracing::warn!(%error, "supervisor recovery driver task failed");
             }
+        }
+        let recovery_state = state.clone();
+        let user = recovery_user(&run);
+        drivers.spawn(drive_run_autonomously(
+            recovery_state,
+            user,
+            run.workspace_id,
+            run.id,
+        ));
+    }
+    while let Some(result) = drivers.join_next().await {
+        if let Err(error) = result {
+            tracing::warn!(%error, "supervisor recovery driver task failed");
         }
     }
 }
