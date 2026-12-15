@@ -21,6 +21,7 @@ use future_api::{
     storage::mongo_entities::MongoEntityRepository,
     task_graph_store::MongoTaskGraphStore,
     AppState,
+    worker_health::WorkerHealthRegistry,
 };
 use axum::{
     body::Body,
@@ -124,12 +125,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let memory_epochs = MemoryEpochCoordinator::new(backend.clone())
         .with_qoin_scoring_version(config.qoin_memory_scoring.effective_version());
     startup_stage(&bootstrap_state, "memory_epoch_indexes", memory_epochs.ensure_indexes()).await?;
+    let worker_health = WorkerHealthRegistry::default();
+    worker_health.register("memory_epochs", false);
+    worker_health.register("chat_geometry", false);
     tracing::info!(event = "worker.start", component = "memory_epoch", operation = "hourly_coordinator", status = "started");
-    tokio::spawn(memory_epochs.clone().run_hourly());
+    tokio::spawn(memory_epochs.clone().run_hourly_with_health(worker_health.clone()));
     let chat_geometry = ChatGeometryWorker::from_environment(backend.clone());
     startup_stage(&bootstrap_state, "chat_geometry_indexes", chat_geometry.ensure_indexes()).await?;
     tracing::info!(event = "worker.start", component = "chat_geometry", operation = "geometry_worker", status = "started");
-    tokio::spawn(chat_geometry.clone().run());
+    tokio::spawn(chat_geometry.clone().run_with_health(worker_health.clone()));
     let task_graph_store = if backend.transactions_supported() {
         Some(Arc::new(startup_stage(&bootstrap_state, "task_graph_store_initialization", MongoTaskGraphStore::new(backend.clone())).await?))
     } else {
@@ -198,7 +202,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let chat_store = ChatMemoryStore::new(backend.clone());
     startup_stage(&bootstrap_state, "chat_supervisor_memory_indexes", chat_store.ensure_supervisor_memory_indexes()).await?;
 
-    let state = AppState::default();
+    let state = AppState { worker_health: worker_health.clone(), ..AppState::default() };
     let state = if let Some(store) = task_graph_store.as_ref() {
         state.with_task_graph_store(store.clone())
     } else {
