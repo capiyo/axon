@@ -155,15 +155,20 @@ pub async fn shutdown_workers(deadline: StdDuration) {
             .lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         std::mem::take(&mut *stored)
     };
-    let join_all = async {
+    let mut handles = handles;
+    let joined = tokio::time::timeout(deadline, async {
+        for handle in &mut handles {
+            let _ = handle.await;
+        }
+    }).await;
+    if joined.is_err() {
+        tracing::warn!("worker shutdown deadline elapsed; aborting remaining managed tasks");
+        for handle in &handles {
+            handle.abort();
+        }
         for handle in handles {
             let _ = handle.await;
         }
-    };
-    if tokio::time::timeout(deadline, join_all).await.is_err() {
-        tracing::warn!("worker shutdown deadline elapsed; aborting remaining managed tasks");
-        // Handles consumed by join_all are dropped on timeout, so Tokio detaches them.
-        // A separate abort-on-drop guard is required for strict cleanup.
     }
 }
 
