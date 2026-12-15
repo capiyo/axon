@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 type ApiRequest = <T,>(path: string, init?: RequestInit) => Promise<T>;
 type DiscoverPerson = {
@@ -34,6 +34,7 @@ export default function DiscoverScreen({ request, initialQuery = "" }: DiscoverP
       request<DiscoverPerson[]>("/api/v1/explore/people?limit=20&offset=0"),
       request<DiscoverAgent[]>("/api/v1/explore/agents?sort=recent&limit=20&offset=0")
     ]);
+    if (sequence !== requestSequence.current) return;
     if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
     if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
     if (peopleResult.status === "rejected" && agentsResult.status === "rejected") {
