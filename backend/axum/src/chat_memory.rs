@@ -955,6 +955,33 @@ impl ChatMemoryStore {
         }))
     }
 
+    async fn reconcile_chat_message_summary(
+        &self,
+        workspace_id: Uuid,
+        owner_id: Uuid,
+        chat_id: Uuid,
+        message: &ChatMessage,
+    ) -> Result<(), ChatMemoryError> {
+        let count = self.backend
+            .collection::<mongodb::bson::Document>("chat_messages")
+            .count_documents(doc! { "chat_id": chat_id.to_string() }, None)
+            .await?;
+        self.backend.update_one(
+            "chats",
+            doc! {
+                "id": chat_id.to_string(),
+                "workspace_id": workspace_id.to_string(),
+                "owner_id": owner_id.to_string(),
+            },
+            doc! {
+                "$set": { "message_count": count.min(i64::MAX as u64) as i64 },
+                "$max": { "updated_at": message.created_at.to_rfc3339() },
+            },
+            false,
+        ).await?;
+        Ok(())
+    }
+
     pub async fn append_message(
         &self,
         workspace_id: Uuid,
@@ -1002,7 +1029,12 @@ impl ChatMemoryStore {
                 )
                 .await?
             {
-                return Ok(message_from_document(existing).map(|message| (message, false)));
+                let Some(message) = message_from_document(existing) else {
+                    return Ok(None);
+                };
+                self.reconcile_chat_message_summary(workspace_id, owner_id, chat_id, &message)
+                    .await?;
+                return Ok(Some((message, false)));
             }
         }
 
@@ -1058,7 +1090,17 @@ impl ChatMemoryStore {
                     )
                     .await?
                 {
-                    return Ok(message_from_document(existing).map(|message| (message, false)));
+                    let Some(existing_message) = message_from_document(existing) else {
+                        return Ok(None);
+                    };
+                    self.reconcile_chat_message_summary(
+                        workspace_id,
+                        owner_id,
+                        chat_id,
+                        &existing_message,
+                    )
+                    .await?;
+                    return Ok(Some((existing_message, false)));
                 }
             }
             return Err(error.into());
