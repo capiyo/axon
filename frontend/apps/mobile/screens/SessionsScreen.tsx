@@ -404,6 +404,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"chats" | "discover">("chats");
   const [globalSearchQuery, setGlobalSearchQuery] = useState("");
+  const visibleChats = useMemo(() => {
+    const query = globalSearchQuery.trim().toLocaleLowerCase();
+    return query ? allChats.filter(chat => chat.title.toLocaleLowerCase().includes(query)) : allChats;
+  }, [allChats, globalSearchQuery]);
   const [serviceMatches, setServiceMatches] = useState<{ query: string; people: DiscoverServiceMatch[]; agents: DiscoverAgentMatch[] } | null>(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => request<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
@@ -1032,8 +1036,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <TextInput
             accessibilityLabel="Search Future"
             value={globalSearchQuery}
-            onFocus={() => setMobileTab("discover")}
-            onChangeText={value => { setGlobalSearchQuery(value); setMobileTab("discover"); }}
+            onChangeText={setGlobalSearchQuery}
             placeholder="Search"
             placeholderTextColor={futureTheme.color.textMuted}
             returnKeyType="search"
@@ -1140,7 +1143,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   <Text style={styles.newChatSubmitText}>➤</Text>
                 </Pressable>
               </View> : null}
-              {allChats.length > 0 ? allChats.map(chat => {
+              {visibleChats.length > 0 ? visibleChats.map(chat => {
                 const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id);
                 const involvedAgents = (chat.involved_agents ?? [])
                   .map(id => agents.find(agent => agent.id === id))
@@ -1158,7 +1161,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     onArchive={() => archiveChatById(chat.id)}
                   />
                 );
-              }) : <View style={{ gap: 10, paddingVertical: 12 }}><Text style={styles.muted}>Start with a topic</Text>{EMPTY_CHAT_TOPICS.map(topic => <Pressable key={topic} onPress={() => { setChatTitle(topic); setNewChatOpen(true); }}><Text style={{ color: futureTheme.color.text, fontSize: 13, paddingVertical: 5 }}>{topic}</Text></Pressable>)}</View>}
+              }) : allChats.length === 0 ? <View style={{ gap: 10, paddingVertical: 12 }}><Text style={styles.muted}>Start with a topic</Text>{EMPTY_CHAT_TOPICS.map(topic => <Pressable key={topic} onPress={() => { setChatTitle(topic); setNewChatOpen(true); }}><Text style={{ color: futureTheme.color.text, fontSize: 13, paddingVertical: 5 }}>{topic}</Text></Pressable>)}</View> : <Text style={styles.muted}>No matching conversations.</Text>}
             </SessionPanel>
             )}
             </>
