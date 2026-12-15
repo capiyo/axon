@@ -315,6 +315,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Reconcile durable user-message intake records before starting the
     // ordinary supervisor watchdog. This also recovers the narrow crash window
     // between accepting a chat message and creating its supervisor run.
+    worker_health.register("chat_intake_recovery", false);
     tracing::info!(event = "worker.start", component = "chat_intake", operation = "recovery", status = "started");
     tokio::spawn(future_api::run_chat_intake_recovery(state.clone()));
 
@@ -322,6 +323,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // becomes available so a large backlog cannot hold Render's readiness
     // endpoint closed or prevent the frontend from connecting after a deploy.
     if let Some(task_graph_store) = task_graph_store.clone() {
+        worker_health.register("supervisor_watchdog", false);
         let recovery_state = state.clone();
         tokio::spawn(async move {
             match task_graph_store.recover_interrupted().await {
