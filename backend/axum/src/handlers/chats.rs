@@ -581,8 +581,8 @@ pub async fn append_message(
         ));
     }
     input.content = input.content.trim().to_owned();
-    let message = store(&state)?
-        .append_message(workspace_id, chat_id, &actor(&user), input)
+    let result = store(&state)?
+        .append_message_with_status(workspace_id, chat_id, &actor(&user), input)
         .await
         .map_err(|cause| {
             internal_error(
@@ -591,7 +591,13 @@ pub async fn append_message(
                 "Future could not save your message.",
             )
         })?;
-    let message = message.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    let (message, created) =
+        result.ok_or_else(|| error(StatusCode::NOT_FOUND, "Chat not found."))?;
+    if !created {
+        // A replay is a successful idempotent read of the original write.
+        // Do not repeat notifications, audit events, indexing, or supervisor intake.
+        return Ok((StatusCode::OK, Json(message)));
+    }
     state.publish_realtime(crate::realtime::RealtimeEvent::new_for_user(
         workspace_id,
         Some(chat_id),
