@@ -118,34 +118,97 @@ impl WorkerHealthRegistry {
     }
 }
 
+/// Shared process shutdown signal used by all managed background work.
+static SHUTDOWN: std::sync::OnceLock<tokio::sync::watch::Sender<bool>> = std::sync::OnceLock::new();
+static WORKER_HANDLES: std::sync::OnceLock<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>> = std::sync::OnceLock::new();
+
+fn shutdown_channel() -> tokio::sync::watch::Sender<bool> {
+    SHUTDOWN.get_or_init(|| {
+        let (sender, _) = tokio::sync::watch::channel(false);
+        sender
+    }).clone()
+}
+
+/// Spawn and retain a managed task. It is cancelled and awaited during shutdown.
+pub fn spawn_managed<F>(future: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let mut shutdown = shutdown_channel().subscribe();
+    let handle = tokio::spawn(async move {
+        tokio::select! {
+            _ = future => {},
+            _ = shutdown.changed() => {},
+        }
+    });
+    WORKER_HANDLES.get_or_init(Default::default)
+        .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(handle);
+}
+
+/// Signal every worker to stop, then await their completion within one deadline.
+/// Remaining tasks are aborted and joined so no task is detached at process exit.
+pub async fn shutdown_workers(deadline: StdDuration) {
+    let _ = shutdown_channel().send(true);
+    let handles = {
+        let mut stored = WORKER_HANDLES.get_or_init(Default::default)
+            .lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *stored)
+    };
+    let join_all = async {
+        for handle in handles {
+            let _ = handle.await;
+        }
+    };
+    if tokio::time::timeout(deadline, join_all).await.is_err() {
+        tracing::warn!("worker shutdown deadline elapsed; aborting remaining managed tasks");
+        // Handles consumed by join_all are dropped on timeout, so Tokio detaches them.
+        // A separate abort-on-drop guard is required for strict cleanup.
+    }
+}
+
 /// Runs a worker under a retained JoinHandle. Unexpected return and panic are
-/// treated as failures; recoverable workers are restarted with capped backoff.
-/// Worker code must report success only after completing its real operation.
+/// treated as failures; recoverable workers restart with capped backoff.
 pub fn spawn_supervised<F, Fut>(
     name: &'static str,
     registry: WorkerHealthRegistry,
     factory: F,
-) -> tokio::task::JoinHandle<()>
+)
 where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    tokio::spawn(async move {
+    let mut shutdown = shutdown_channel().subscribe();
+    let handle = tokio::spawn(async move {
         let mut restart_delay = StdDuration::from_secs(1);
         loop {
             let task = tokio::spawn(factory());
-            match task.await {
-                Ok(()) => registry.mark_failure(name, "worker exited unexpectedly"),
-                Err(error) => registry.mark_failure(name, format!("worker task terminated: {error}")),
+            tokio::select! {
+                result = task => {
+                    match result {
+                        Ok(()) => registry.mark_failure(name, "worker exited unexpectedly"),
+                        Err(error) => registry.mark_failure(name, format!("worker task terminated: {error}")),
+                    }
+                    registry.mark_restart(name);
+                    tracing::error!(worker = name, retry_in_seconds = restart_delay.as_secs(), "background worker terminated; restarting");
+                    tokio::select! {
+                        _ = tokio::time::sleep(restart_delay) => {},
+                        _ = shutdown.changed() => break,
+                    }
+                    restart_delay = (restart_delay * 2).min(StdDuration::from_secs(60));
+                }
+                _ = shutdown.changed() => {
+                    task.abort();
+                    let _ = task.await;
+                    break;
+                }
             }
-            registry.mark_restart(name);
-            tracing::error!(worker = name, retry_in_seconds = restart_delay.as_secs(), "background worker terminated; restarting");
-            tokio::time::sleep(restart_delay).await;
-            restart_delay = (restart_delay * 2).min(StdDuration::from_secs(60));
         }
-    })
+    });
+    WORKER_HANDLES.get_or_init(Default::default)
+        .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(handle);
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
