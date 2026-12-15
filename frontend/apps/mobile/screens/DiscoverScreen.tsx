@@ -1,182 +1,83 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
-type DiscoverPerson = {
-  id: string; display_name: string; headline?: string | null; bio?: string | null;
-  avatar_url?: string | null; skills: string[]; services: string[];
-  location?: string | null; follower_count: number; is_following: boolean;
-};
-type DiscoverAgent = {
-  id: string; agent_id: string; title: string; provider: string;
-  description: string; category: string; is_following: boolean;
-};
+type DiscoverPerson = { id: string; display_name: string; avatar_url?: string | null };
+type DiscoverAgent = { id: string; title: string };
+type Entry = { key: string; name: string; avatarUrl: string | null; kind: "person" | "agent" };
+function mixEntries(people: DiscoverPerson[], agents: DiscoverAgent[]): Entry[] {
+  const rows: Entry[] = [];
+  for (let i = 0; i < Math.max(people.length, agents.length); i += 1) {
+    const person = people[i], agent = agents[i];
+    if (person) rows.push({ key: `person:${person.id}`, name: person.display_name, avatarUrl: person.avatar_url ?? null, kind: "person" });
+    if (agent) rows.push({ key: `agent:${agent.id}`, name: agent.title, avatarUrl: null, kind: "agent" });
+  }
+  return rows;
+}
 export default function DiscoverScreen({ request, initialQuery = "" }: { request: ApiRequest; userId: string; initialQuery?: string }) {
-  const palette = {
-    primary: "#EAECEF",
-    secondary: "#B7BDC6",
-    muted: "#848E9C",
-    accent: "#F0B90B",
-    danger: "#F6465D",
-    border: "#2B3139"
-  };
+  const palette = { primary: "#EAECEF", muted: "#848E9C", accent: "#F0B90B", border: "#2B3139" };
   const [query, setQuery] = useState(initialQuery);
   const [people, setPeople] = useState<DiscoverPerson[]>([]);
   const [agents, setAgents] = useState<DiscoverAgent[]>([]);
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
-  const [error, setError] = useState("");
-  const [hasSearched, setHasSearched] = useState(false);
-  const [pendingPeople, setPendingPeople] = useState<Set<string>>(() => new Set());
-  const [pendingAgents, setPendingAgents] = useState<Set<string>>(() => new Set());
-  const requestSequence = useRef(0);
-
+  const sequenceRef = useRef(0);
   const loadDiscover = useCallback(async () => {
-    const sequence = ++requestSequence.current;
-    setLoading(true); setError(""); setPeople([]); setAgents([]);
-    const [peopleResult, agentsResult] = await Promise.allSettled([
+    const sequence = ++sequenceRef.current;
+    setLoading(true);
+    const [p, a] = await Promise.allSettled([
       request<DiscoverPerson[]>("/api/v1/explore/people?limit=20&offset=0"),
       request<DiscoverAgent[]>("/api/v1/explore/agents?sort=recent&limit=20&offset=0")
     ]);
-    if (sequence !== requestSequence.current) return;
-    if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
-    if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
+    if (sequence !== sequenceRef.current) return;
+    setPeople(p.status === "fulfilled" ? p.value : []);
+    setAgents(a.status === "fulfilled" ? a.value : []);
     setLoading(false);
   }, [request]);
-  useEffect(() => { void loadDiscover(); }, [loadDiscover]);
-
   const searchFor = useCallback(async (term: string) => {
-    const sequence = ++requestSequence.current;
-    if (!term) { setHasSearched(false); setSearching(false); await loadDiscover(); return; }
-    setLoading(false);
-    setPeople([]); setAgents([]);
-    setSearching(true); setError(""); setHasSearched(true);
+    if (!term) { setSearching(false); await loadDiscover(); return; }
+    const sequence = ++sequenceRef.current;
+    setLoading(false); setSearching(true);
     const encoded = encodeURIComponent(term);
-    const [peopleResult, agentsResult] = await Promise.allSettled([
+    const [p, a] = await Promise.allSettled([
       request<DiscoverPerson[]>(`/api/v1/explore/people/match?q=${encoded}&limit=20`),
       request<DiscoverAgent[]>(`/api/v1/explore/agents/match?q=${encoded}&limit=20`)
     ]);
-    if (sequence !== requestSequence.current) return;
-    if (peopleResult.status === "fulfilled") setPeople(peopleResult.value);
-    if (agentsResult.status === "fulfilled") setAgents(agentsResult.value);
-    if (peopleResult.status === "rejected" || agentsResult.status === "rejected") setError("Some search results could not load. Please retry.");
+    if (sequence !== sequenceRef.current) return;
+    setPeople(p.status === "fulfilled" ? p.value : []);
+    setAgents(a.status === "fulfilled" ? a.value : []);
     setSearching(false);
   }, [loadDiscover, request]);
-  const runSearch = useCallback(() => { void searchFor(query.trim()); }, [query, searchFor]);
+  useEffect(() => { void loadDiscover(); }, [loadDiscover]);
   useEffect(() => {
-    const term = initialQuery.trim();
     setQuery(initialQuery);
-    const timeout = setTimeout(() => { void searchFor(term); }, term ? 280 : 0);
+    const timeout = setTimeout(() => { void searchFor(initialQuery.trim()); }, initialQuery.trim() ? 280 : 0);
     return () => clearTimeout(timeout);
   }, [initialQuery, searchFor]);
-
-  const togglePerson = useCallback(async (person: DiscoverPerson) => {
-    const previous = person.is_following;
-    setPendingPeople(items => new Set(items).add(person.id));
-    setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: !previous, follower_count: Math.max(0, item.follower_count + (previous ? -1 : 1)) } : item));
-    try {
-      const result = await request<{ following: boolean }>(`/api/v1/explore/people/${person.id}/follow`, { method: "POST" });
-      setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: result.following } : item));
-    } catch {
-      setPeople(items => items.map(item => item.id === person.id ? { ...item, is_following: previous, follower_count: Math.max(0, item.follower_count + (previous ? 1 : -1)) } : item));
-      setError("Could not update this connection. Please try again.");
-    } finally {
-      setPendingPeople(items => { const next = new Set(items); next.delete(person.id); return next; });
-    }
-  }, [request]);
-
-  const toggleAgent = useCallback(async (agent: DiscoverAgent) => {
-    const previous = agent.is_following;
-    setPendingAgents(items => new Set(items).add(agent.id));
-    setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: !previous } : item));
-    try {
-      const result = await request<{ following: boolean }>(`/api/v1/explore/agents/${agent.id}/follow`, { method: "POST" });
-      setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: result.following } : item));
-    } catch {
-      setAgents(items => items.map(item => item.id === agent.id ? { ...item, is_following: previous } : item));
-      setError("Could not update this follow. Please try again.");
-    } finally {
-      setPendingAgents(items => { const next = new Set(items); next.delete(agent.id); return next; });
-    }
-  }, [request]);
-
+  const entries = useMemo(() => mixEntries(people, agents), [people, agents]);
   const styles = StyleSheet.create({
-    page: { flex: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, backgroundColor: "transparent" },
-    heading: { color: palette.primary, fontSize: 20, fontWeight: "700", fontFamily: "DMSans_700Bold", lineHeight: 25 },
-    eyebrow: { color: palette.muted, fontSize: 9, letterSpacing: 1.2, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 5 },
-    subheading: { color: palette.muted, fontSize: 11, fontFamily: "DMSans_400Regular", marginTop: 4, marginBottom: 14 },
-    search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border, marginBottom: 20 },
-    searchIcon: { color: palette.muted, fontSize: 20, fontFamily: "DMSans_400Regular" },
-    input: { flex: 1, minWidth: 0, color: palette.primary, fontSize: 12, fontFamily: "DMSans_400Regular", paddingVertical: 9 },
-    searchButton: { color: palette.accent, fontSize: 10, fontWeight: "700", fontFamily: "DMSans_700Bold", padding: 8 },
-    section: { marginBottom: 22 },
-    sectionHeading: { color: palette.primary, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold", marginBottom: 8 },
-    card: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 9 },
-    avatar: { width: 34, height: 34, borderRadius: 17, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
-    avatarImage: { width: 34, height: 34, borderRadius: 17 },
-    avatarText: { color: palette.accent, fontSize: 11, fontWeight: "700", fontFamily: "DMSans_700Bold" },
-    copy: { flex: 1, minWidth: 0, gap: 2 },
-    title: { color: palette.primary, fontSize: 14, fontWeight: "700", fontFamily: "DMSans_700Bold" },
-    description: { color: palette.secondary, fontSize: 10, lineHeight: 14, fontFamily: "DMSans_400Regular" },
-    meta: { color: palette.muted, fontSize: 8, fontFamily: "DMSans_400Regular" },
-    action: { color: palette.accent, fontSize: 9, fontWeight: "700", fontFamily: "DMSans_700Bold", paddingVertical: 7, paddingLeft: 4 },
-    state: { color: palette.muted, fontSize: 11, paddingVertical: 14, fontFamily: "DMSans_400Regular" },
-    emptyTitle: { color: palette.primary, fontSize: 13, fontWeight: "700", fontFamily: "DMSans_700Bold" },
-    error: { color: palette.danger, fontSize: 10, paddingVertical: 8, fontFamily: "DMSans_400Regular", flexShrink: 1 },
-    errorRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6 }
+    page: { flex: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, backgroundColor: "transparent" },
+    search: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border, marginBottom: 8 },
+    searchIcon: { color: palette.muted, fontSize: 20 },
+    input: { flex: 1, minWidth: 0, color: palette.primary, fontSize: 13, paddingVertical: 9 },
+    searchButton: { color: palette.accent, fontSize: 10, fontWeight: "700", padding: 8 },
+    row: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 62, paddingVertical: 9 },
+    avatar: { width: 42, height: 42, borderRadius: 21, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "transparent" },
+    avatarImage: { width: 42, height: 42, borderRadius: 21 },
+    fallback: { color: palette.accent, fontSize: 12, fontWeight: "700" },
+    name: { flex: 1, minWidth: 0, color: palette.primary, fontSize: 14, fontWeight: "600" },
+    state: { color: palette.muted, fontSize: 11, paddingVertical: 14 }
   });
-
-  return (
-    <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
-      <Text style={styles.eyebrow}>EXPLORE FUTURE</Text>
-      <Text style={styles.heading}>{hasSearched ? `Results for “${query.trim()}”` : "Discover"}</Text>
-      <Text style={styles.subheading}>Find people, skills and published AI agents.</Text>
-      <View style={styles.search}>
-        <Text style={styles.searchIcon}>⌕</Text>
-        <TextInput
-          accessibilityLabel="Search people, skills and agents"
-          value={query}
-          onChangeText={setQuery}
-          onSubmitEditing={() => void runSearch()}
-          returnKeyType="search"
-          placeholder="Search people, skills or agents"
-          placeholderTextColor={palette.muted}
-          style={styles.input}
-        />
-        <Pressable accessibilityRole="button" accessibilityLabel="Search Discover" disabled={searching || !query.trim()} onPress={() => void runSearch()}>
-          <Text style={[styles.searchButton, (!query.trim() || searching) && { opacity: 0.4 }]}>{searching ? "…" : "Search"}</Text>
-        </Pressable>
-      </View>
-      {error ? <View style={styles.errorRow}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry Discover" onPress={() => void (hasSearched ? runSearch() : loadDiscover())}><Text style={styles.action}>Retry</Text></Pressable></View> : null}
-      {loading || searching ? <View style={{ paddingVertical: 18, alignItems: "center" }}><ActivityIndicator color={palette.accent} /><Text style={styles.state}>{searching ? "Searching Future…" : "Loading Discover…"}</Text></View> : null}
-      {!loading && !searching && people.length > 0 ? <View style={styles.section}>
-        <Text style={styles.sectionHeading}>People · {people.length}</Text>
-        {people.map(person => <View key={person.id} style={styles.card}>
-          <View style={styles.avatar}>{person.avatar_url ? <Image source={{ uri: person.avatar_url }} style={styles.avatarImage} /> : <Text style={styles.avatarText}>{person.display_name.slice(0,1).toUpperCase()}</Text>}</View>
-          <View style={styles.copy}>
-            <Text numberOfLines={1} style={styles.title}>{person.display_name}</Text>
-            <Text numberOfLines={2} style={styles.description}>{person.headline || [...person.services, ...person.skills].slice(0,4).join(" · ") || person.bio || "Future member"}{person.location ? ` · ${person.location}` : ""}</Text>
-            <Text style={styles.meta}>{person.follower_count} followers</Text>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={person.is_following ? `Disconnect from ${person.display_name}` : `Connect with ${person.display_name}`} disabled={pendingPeople.has(person.id)} onPress={() => void togglePerson(person)}><Text style={styles.action}>{pendingPeople.has(person.id) ? "Saving…" : person.is_following ? "Following" : "Connect"}</Text></Pressable>
-        </View>)}
-      </View> : null}
-      {!loading && !searching && agents.length > 0 ? <View style={styles.section}>
-        <Text style={styles.sectionHeading}>AI agents · {agents.length}</Text>
-        {agents.map(agent => <View key={agent.id} style={styles.card}>
-          <View style={styles.avatar}><Text style={styles.avatarText}>AI</Text></View>
-          <View style={styles.copy}>
-            <Text numberOfLines={1} style={styles.title}>{agent.title}</Text>
-            <Text numberOfLines={2} style={styles.description}>{agent.description}</Text>
-            <Text style={styles.meta}>{agent.category} · {agent.provider}</Text>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={agent.is_following ? `Unfollow ${agent.title}` : `Follow ${agent.title}`} disabled={pendingAgents.has(agent.id)} onPress={() => void toggleAgent(agent)}><Text style={styles.action}>{pendingAgents.has(agent.id) ? "Saving…" : agent.is_following ? "Following" : "Follow"}</Text></Pressable>
-        </View>)}
-      </View> : null}
-      {!error && !loading && !searching && people.length === 0 && agents.length === 0 ? <View style={styles.section}>
-        <Text style={styles.emptyTitle}>{hasSearched ? "No matches found" : "Nothing to discover yet"}</Text>
-        <Text style={styles.state}>{hasSearched ? "Try another name, skill or topic." : "Published agents and discoverable member profiles will appear here."}</Text>
-      </View> : null}
-    </ScrollView>
-  );
+  return <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
+    <View style={styles.search}>
+      <Text style={styles.searchIcon}>⌕</Text>
+      <TextInput accessibilityLabel="Search people and agents" value={query} onChangeText={setQuery}
+        onSubmitEditing={() => void searchFor(query.trim())} returnKeyType="search" placeholder="Search"
+        placeholderTextColor={palette.muted} style={styles.input} />
+      <Text onPress={() => void searchFor(query.trim())} style={[styles.searchButton, (!query.trim() || searching) && { opacity: 0.4 }]}>Search</Text>
+    </View>
+    {loading || searching ? <View style={{ paddingVertical: 18, alignItems: "center" }}><ActivityIndicator color={palette.accent} /><Text style={styles.state}>{searching ? "Searching…" : "Loading…"}</Text></View> : entries.length ? entries.map(entry => <View key={entry.key} style={styles.row}>
+      <View style={styles.avatar}>{entry.avatarUrl ? <Image source={{ uri: entry.avatarUrl }} style={styles.avatarImage} /> : <Text style={styles.fallback}>{entry.kind === "agent" ? "AI" : entry.name.slice(0, 1).toUpperCase()}</Text>}</View>
+      <Text numberOfLines={1} style={styles.name}>{entry.name}</Text>
+    </View>) : <Text style={styles.state}>{query.trim() ? "No matches found." : "Nothing to discover yet."}</Text>}
+  </ScrollView>;
 }
