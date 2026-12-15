@@ -499,6 +499,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
             role: "user".into(),
             content: "Build a deterministic recovery test for this Session".into(),
             answered_by: None,
+            client_message_id: None,
         },
     ).await.expect("user message must persist").expect("owner must access the Session");
     let pending = chat_store.list_pending_supervisor_intakes(10).await
@@ -533,6 +534,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
             role: "user".into(),
             content: "A request requiring a revoked workspace permission".into(),
             answered_by: None,
+            client_message_id: None,
         },
     ).await.expect("second user message must persist").expect("owner must access the Session");
     backend.update_one(
