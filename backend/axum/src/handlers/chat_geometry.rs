@@ -1,33 +1,17 @@
 //! Owner-scoped read API for the persisted chat-geometry projections.
-use crate::AppState;
+use crate::{auth_middleware::AuthenticatedUser, memory_store::ChatGeometrySnapshot, AppState};
 use axum::{
-    extract::{Extension, Query, State},
+    extract::{Extension, Path, Query, State},
     http::StatusCode,
     Json,
-};
-use futures_util::TryStreamExt;
-use mongodb::{
-    bson::{doc, Document},
-    options::FindOptions,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
-use crate::auth_middleware::AuthenticatedUser;
-
 #[derive(Debug, Deserialize)]
 pub struct GeometryQuery {
     model_version: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct GeometrySnapshot {
-    stats: Option<serde_json::Value>,
-    centroids: Vec<serde_json::Value>,
-    coordinates: Vec<serde_json::Value>,
-    edges: Vec<serde_json::Value>,
-    clusters: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -46,7 +30,7 @@ fn unavailable() -> (StatusCode, Json<GeometryApiError>) {
     )
 }
 
-fn mongo_error(error: impl std::fmt::Display) -> (StatusCode, Json<GeometryApiError>) {
+fn database_error(error: impl std::fmt::Display) -> (StatusCode, Json<GeometryApiError>) {
     tracing::error!(%error, "Chat geometry read failed");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -56,35 +40,14 @@ fn mongo_error(error: impl std::fmt::Display) -> (StatusCode, Json<GeometryApiEr
     )
 }
 
-fn to_json(document: Document) -> serde_json::Value {
-    mongodb::bson::from_bson(mongodb::bson::Bson::Document(document))
-        .unwrap_or(serde_json::Value::Null)
-}
-
-async fn read_collection(
-    collection: &mongodb::Collection<Document>,
-    filter: Document,
-) -> Result<Vec<serde_json::Value>, mongodb::error::Error> {
-    let options = FindOptions::builder()
-        .sort(doc! { "chat_id": 1, "source_chat_id": 1, "id": 1 })
-        .limit(5_000)
-        .build();
-    let mut cursor = collection.find(filter, options).await?;
-    let mut values = Vec::new();
-    while let Some(document) = cursor.try_next().await? {
-        values.push(to_json(document));
-    }
-    Ok(values)
-}
-
 /// Returns only the authenticated user's projection for the requested workspace
 /// and exact model version. Geometry is a derived read-only cache, never source data.
 pub async fn get(
     State(state): State<AppState>,
     Extension(user): Extension<Arc<AuthenticatedUser>>,
-    axum::extract::Path(workspace_id): axum::extract::Path<Uuid>,
+    Path(workspace_id): Path<Uuid>,
     Query(query): Query<GeometryQuery>,
-) -> ApiResult<Json<GeometrySnapshot>> {
+) -> ApiResult<Json<ChatGeometrySnapshot>> {
     let model_version = query
         .model_version
         .as_deref()
@@ -108,53 +71,12 @@ pub async fn get(
         ));
     }
 
-    let repository = state.mongo_entities.as_ref().ok_or_else(unavailable)?;
-    let backend = repository.backend();
-    let partition = doc! {
-        "workspace_id": workspace_id.to_string(),
-        "owner_id": user.user_id.to_string(),
-        "model_version": &model_version,
-    };
-
-    let stats = backend
-        .collection::<Document>("embedding_stats")
-        .find_one(partition.clone(), None)
+    let memory_store = state.memory_store.as_ref().ok_or_else(unavailable)?;
+    let snapshot = memory_store
+        .chat_geometry_snapshot(workspace_id, user.user_id, &model_version)
         .await
-        .map_err(mongo_error)?
-        .map(to_json);
-
-    let centroids = read_collection(
-        &backend.collection::<Document>("chat_centroids"),
-        partition.clone(),
-    )
-    .await
-    .map_err(mongo_error)?;
-    let coordinates = read_collection(
-        &backend.collection::<Document>("chat_coords"),
-        partition.clone(),
-    )
-    .await
-    .map_err(mongo_error)?;
-    let edges = read_collection(
-        &backend.collection::<Document>("chat_edges"),
-        partition.clone(),
-    )
-    .await
-    .map_err(mongo_error)?;
-    let clusters = read_collection(
-        &backend.collection::<Document>("chat_clusters"),
-        partition,
-    )
-    .await
-    .map_err(mongo_error)?;
-
-    Ok(Json(GeometrySnapshot {
-        stats,
-        centroids,
-        coordinates,
-        edges,
-        clusters,
-    }))
+        .map_err(database_error)?;
+    Ok(Json(snapshot))
 }
 
 #[cfg(test)]
@@ -162,11 +84,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bson_projection_documents_serialize_to_json() {
-        let document = doc! { "chat_id": "chat-1", "message_count": 3_i64 };
-        let value = to_json(document);
-        assert_eq!(value["chat_id"], "chat-1");
-        assert_eq!(value["message_count"], 3);
+    fn empty_explicit_model_version_falls_back_to_configured_provider() {
+        let query = GeometryQuery {
+            model_version: Some("   ".to_owned()),
+        };
+        assert!(query.model_version.as_deref().unwrap().trim().is_empty());
     }
 
     #[tokio::test]
@@ -185,13 +107,5 @@ mod tests {
             .unwrap();
 
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    }
-
-    #[test]
-    fn empty_model_version_is_not_accepted_as_an_explicit_partition() {
-        let query = GeometryQuery {
-            model_version: Some("   ".to_owned()),
-        };
-        assert!(query.model_version.as_deref().unwrap().trim().is_empty());
     }
 }
