@@ -169,6 +169,24 @@ mod tests {
         assert_eq!(value["message_count"], 3);
     }
 
+    #[tokio::test]
+    async fn geometry_route_requires_authenticated_workspace_membership() {
+        use axum::{body::Body, http::{Request, StatusCode}};
+        use tower::ServiceExt;
+
+        let response = crate::app(crate::AppState::default())
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/workspaces/00000000-0000-0000-0000-000000000001/chats/geometry")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
     #[test]
     fn empty_model_version_is_not_accepted_as_an_explicit_partition() {
         let query = GeometryQuery {
