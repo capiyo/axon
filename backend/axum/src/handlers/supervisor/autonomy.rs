@@ -110,16 +110,15 @@ fn recovery_user(run: &SupervisorRun) -> Arc<AuthenticatedUser> {
 /// Reconcile the durable user-message outbox into supervisor runs. The outbox
 /// state lives on the original MongoDB chat_messages row, so a crash between
 /// message persistence and task scheduling cannot discard accepted work.
-pub async fn resume_pending_chat_intakes(state: AppState) {
+pub async fn resume_pending_chat_intakes(state: AppState) -> Result<(), String> {
     let Some(chat_store) = state.chat_memory.clone() else {
-        tracing::warn!("autonomous chat intake recovery skipped: MongoDB chat store unavailable");
-        return;
+        return Err("MongoDB chat store unavailable".to_owned());
     };
     let pending = match chat_store.list_pending_supervisor_intakes(250).await {
         Ok(items) => items,
         Err(error) => {
             tracing::error!(%error, "durable autonomous chat intake scan failed");
-            return;
+            return Err(error.to_string());
         }
     };
     for item in pending {
@@ -129,6 +128,7 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                 item.message_id, true, false, None, attempts,
             ).await {
                 tracing::error!(%error, message_id = %item.message_id, "trivial chat intake could not be acknowledged");
+                return Err(error.to_string());
             }
             continue;
         }
@@ -166,6 +166,7 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                     // Reconciliation will safely call create_run again; the
                     // deterministic source-message run ID makes this idempotent.
                     tracing::error!(%error, message_id = %item.message_id, "supervisor run started but intake acknowledgement failed");
+                    return Err(error.to_string());
                 }
             }
             Err((status, _)) => {
@@ -186,6 +187,7 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                     attempts,
                 ).await {
                     tracing::error!(%error, message_id = %item.message_id, "failed to record autonomous intake failure");
+                    return Err(error.to_string());
                 }
                 if !retryable {
                     let notice = crate::chat_memory::CreateMessage {
@@ -219,12 +221,16 @@ pub async fn resume_pending_chat_intakes(state: AppState) {
                             }
                         }
                         Ok(None) => tracing::warn!(message_id = %item.message_id, "permanent intake failure notice could not find its Session"),
-                        Err(error) => tracing::error!(%error, message_id = %item.message_id, "permanent intake failure notice could not be saved"),
+                        Err(error) => {
+                            tracing::error!(%error, message_id = %item.message_id, "permanent intake failure notice could not be saved");
+                            return Err(error.to_string());
+                        },
                     }
                 }
             }
         }
     }
+    Ok(())
 }
 
 /// Continuously reconcile messages whose supervisor intake was interrupted or
@@ -238,7 +244,11 @@ pub async fn run_chat_intake_recovery(state: AppState) {
             .catch_unwind()
             .await;
         match pass {
-            Ok(()) => state.worker_health.mark_success("chat_intake_recovery"),
+            Ok(Ok(())) => state.worker_health.mark_success("chat_intake_recovery"),
+            Ok(Err(error)) => {
+                state.worker_health.mark_failure("chat_intake_recovery", error);
+                tracing::warn!("durable chat intake recovery did not complete; the worker will retry");
+            }
             Err(_) => {
                 state.worker_health.mark_failure("chat_intake_recovery", "recovery pass panicked");
                 tracing::error!("durable chat intake recovery pass panicked; the worker will retry");
