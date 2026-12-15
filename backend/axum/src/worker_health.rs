@@ -64,7 +64,8 @@ impl WorkerHealthRegistry {
     fn snapshot_at(&self, now: DateTime<Utc>) -> Vec<WorkerHealth> {
         let Ok(workers) = self.workers.lock() else { return Vec::new() };
         workers.values().cloned().map(|mut worker| {
-            if worker.last_success_at.is_some_and(|last| now - last > Duration::minutes(15)) {
+            let reference_time = worker.last_success_at.unwrap_or(worker.started_at);
+            if now - reference_time > Duration::minutes(15) {
                 worker.status = "stale".into();
             }
             worker
@@ -95,6 +96,14 @@ mod tests {
         let worker = &registry.snapshot()[0];
         assert_eq!(worker.status, "degraded");
         assert_eq!(worker.consecutive_failures, 1);
+    }
+
+    #[test]
+    fn workers_that_never_complete_a_pass_become_stale() {
+        let registry = WorkerHealthRegistry::default();
+        registry.register("geometry", false);
+        let now = Utc::now() + Duration::minutes(16);
+        assert_eq!(registry.snapshot_at(now)[0].status, "stale");
     }
 
     #[test]
