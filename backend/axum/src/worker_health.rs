@@ -13,6 +13,7 @@ pub struct WorkerHealth {
     pub last_success_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub consecutive_failures: u64,
+    pub stale_after_seconds: i64,
 }
 
 #[derive(Clone, Default)]
@@ -22,6 +23,15 @@ pub struct WorkerHealthRegistry {
 
 impl WorkerHealthRegistry {
     pub fn register(&self, name: impl Into<String>, required_for_readiness: bool) {
+        self.register_with_stale_after(name, required_for_readiness, 900);
+    }
+
+    pub fn register_with_stale_after(
+        &self,
+        name: impl Into<String>,
+        required_for_readiness: bool,
+        stale_after_seconds: i64,
+    ) {
         let name = name.into();
         if let Ok(mut workers) = self.workers.lock() {
             workers.entry(name.clone()).or_insert_with(|| WorkerHealth {
@@ -32,6 +42,7 @@ impl WorkerHealthRegistry {
                 last_success_at: None,
                 last_error: None,
                 consecutive_failures: 0,
+                stale_after_seconds: stale_after_seconds.max(60),
             });
         }
     }
@@ -65,7 +76,7 @@ impl WorkerHealthRegistry {
         let Ok(workers) = self.workers.lock() else { return Vec::new() };
         workers.values().cloned().map(|mut worker| {
             let reference_time = worker.last_success_at.unwrap_or(worker.started_at);
-            if now - reference_time > Duration::minutes(15) {
+            if now - reference_time > Duration::seconds(worker.stale_after_seconds) {
                 worker.status = "stale".into();
             }
             worker
