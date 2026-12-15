@@ -522,10 +522,13 @@ mod bootstrap_dispatch_tests {
 
     #[tokio::test]
     async fn liveness_is_available_while_readiness_fails_closed() {
-        let active_router: Arc<RwLock<Option<Router>>> = Arc::new(RwLock::new(None));
+        let bootstrap_state = Arc::new(RwLock::new(BootstrapState {
+            stage: "listener_bound".to_owned(),
+            router: None,
+        }));
         let bootstrap = Router::new()
             .fallback(any(dispatch_bootstrap_request))
-            .with_state(active_router);
+            .with_state(bootstrap_state);
 
         let health = bootstrap
             .clone()
@@ -546,13 +549,18 @@ mod bootstrap_dispatch_tests {
 
     #[tokio::test]
     async fn bootstrap_dispatch_switches_to_the_fully_configured_router() {
-        let active_router: Arc<RwLock<Option<Router>>> = Arc::new(RwLock::new(None));
+        let bootstrap_state = Arc::new(RwLock::new(BootstrapState {
+            stage: "listener_bound".to_owned(),
+            router: None,
+        }));
         let bootstrap = Router::new()
             .fallback(any(dispatch_bootstrap_request))
-            .with_state(active_router.clone());
-        *active_router.write().await = Some(
-            Router::new().route("/ready", get(|| async { "ready" })),
-        );
+            .with_state(bootstrap_state.clone());
+        {
+            let mut state = bootstrap_state.write().await;
+            state.stage = "ready".to_owned();
+            state.router = Some(Router::new().route("/ready", get(|| async { "ready" })));
+        }
 
         let response = bootstrap
             .oneshot(Request::builder().uri("/ready").body(Body::empty()).unwrap())
