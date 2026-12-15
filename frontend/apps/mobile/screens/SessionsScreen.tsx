@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
+import * as Crypto from "expo-crypto";
 import NetInfo from "@react-native-community/netinfo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../../packages/cache/src/queryKeys";
@@ -470,6 +471,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     }
   };
   const [messageDraft, setMessageDraft] = useState("");
+  const pendingMessageIdsRef = useRef(new Map<string, string>());
   const [expandedMessages, setExpandedMessages] = useState<Record<string, boolean>>({});
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryType, setMemoryType] = useState<ProjectMemoryEntry["type"]>("note");
@@ -705,7 +707,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       setMobileChatOpen(true);
       await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${chat.id}/messages`, {
         method: "POST",
-        body: JSON.stringify({ role: "user", content: initialPrompt })
+        body: JSON.stringify({ role: "user", content: initialPrompt, client_message_id: Crypto.randomUUID() })
       });
       if (serviceNeed) {
         const [peopleResult, agentsResult] = await Promise.allSettled([
@@ -743,10 +745,14 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   function sendChatMessage() {
     if (!selected || !activeChat || !messageDraft.trim()) return;
     const prompt = messageDraft.trim();
+    const pendingKey = `${activeChat}:${prompt}`;
+    const pendingMessageIds = pendingMessageIdsRef.current;
+    const clientMessageId = pendingMessageIds.get(pendingKey) ?? Crypto.randomUUID();
+    pendingMessageIds.set(pendingKey, clientMessageId);
     const serviceNeed = extractProfessionalNeed(prompt);
     setServiceMatches(null);
     const optimistic: ChatMessage = {
-      id: `optimistic-${Date.now()}`, chat_id: activeChat, role: "user", content: prompt,
+      id: `optimistic-${clientMessageId}`, chat_id: activeChat, role: "user", content: prompt,
       created_at: new Date().toISOString(), answered_by: null, index_status: "pending",
     };
     setSendingChats(current => ({ ...current, [activeChat]: true }));
@@ -755,10 +761,11 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     void perform(async () => {
       try {
         const saved = await request<ChatMessage>(`/api/v1/workspaces/${selected.id}/chats/${activeChat}/messages`, {
-          method: "POST", body: JSON.stringify({ role: "user", content: prompt })
+          method: "POST", body: JSON.stringify({ role: "user", content: prompt, client_message_id: clientMessageId })
         });
         queryClient.setQueryData<ChatMessage[]>(queryKeys.chatMessages(user.uid, selected.id, activeChat), (current: ChatMessage[] | undefined) => (current ?? []).map((message: ChatMessage) => message.id === optimistic.id ? saved : message));
         setMessageDraft("");
+        pendingMessageIdsRef.current.delete(pendingKey);
         if (serviceNeed) {
           const [peopleResult, agentsResult] = await Promise.allSettled([
             request<DiscoverServiceMatch[]>(`/api/v1/explore/people/match?q=${encodeURIComponent(serviceNeed)}&limit=8`),
