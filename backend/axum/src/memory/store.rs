@@ -2812,6 +2812,72 @@ mod memory_link_tests {
                     .len(),
                 1
             );
+
+            // Chat-history retrieval must derive and persist a session map,
+            // then keep it scoped to this exact workspace, owner and model.
+            let second_message = Uuid::new_v4();
+            memory
+                .index_chat_message(
+                    workspace,
+                    owner,
+                    chat_a,
+                    second_message,
+                    "assistant",
+                    "same semantic fixture follow-up",
+                    created_at + chrono::Duration::seconds(1),
+                    &provider,
+                )
+                .await
+                .unwrap();
+            let history = memory
+                .retrieve_chat_history(
+                    workspace,
+                    owner,
+                    "same semantic fixture",
+                    4_000,
+                    &provider,
+                    Some(chat_a),
+                    2,
+                )
+                .await
+                .unwrap();
+            assert!(!history.is_empty());
+
+            let maps = backend.collection::<MongoSessionQoinMapDocument>("qoin_session_maps");
+            let session_map = maps
+                .find_one(
+                    mongodb::bson::doc! {
+                        "workspace_id": workspace.to_string(),
+                        "owner_user_id": owner.to_string(),
+                        "model_version": provider.model_version(),
+                        "session_id": chat_a.to_string(),
+                    },
+                    None,
+                )
+                .await
+                .unwrap()
+                .expect("retrieval must persist the Qoin session map");
+            assert_eq!(session_map.representation.prompt_count, 2);
+            assert_eq!(session_map.representation.relationships.len(), 2);
+
+            assert!(maps.find_one(
+                mongodb::bson::doc! {
+                    "workspace_id": other_workspace.to_string(),
+                    "owner_user_id": owner.to_string(),
+                    "model_version": provider.model_version(),
+                    "session_id": chat_a.to_string(),
+                },
+                None,
+            ).await.unwrap().is_none());
+            assert!(maps.find_one(
+                mongodb::bson::doc! {
+                    "workspace_id": workspace.to_string(),
+                    "owner_user_id": other_owner.to_string(),
+                    "model_version": provider.model_version(),
+                    "session_id": chat_a.to_string(),
+                },
+                None,
+            ).await.unwrap().is_none());
         }
         .await;
         // The memory store may never create its legacy `entities` collection;
