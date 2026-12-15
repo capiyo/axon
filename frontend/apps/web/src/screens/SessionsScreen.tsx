@@ -317,10 +317,6 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: workspacesQuery.isSuccess,
   });
   const allChats = allChatsQuery.data ?? chats;
-  const visibleChats = useMemo(() => {
-    const query = globalSearchQuery.trim().toLocaleLowerCase();
-    return query ? allChats.filter(chat => chat.title.toLocaleLowerCase().includes(query)) : allChats;
-  }, [allChats, globalSearchQuery]);
   useEffect(() => {
     const workspaceId = selected?.id;
     const workspaceChats = chatsQuery.data;
@@ -352,6 +348,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
   const [mobileConversationOpen, setMobileConversationOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"chats" | "discover">("chats");
   const [globalSearchQuery, setGlobalSearchQuery] = useState("");
+  const visibleChats = useMemo(() => {
+    const query = globalSearchQuery.trim().toLocaleLowerCase();
+    return query ? allChats.filter(chat => chat.title.toLocaleLowerCase().includes(query)) : allChats;
+  }, [allChats, globalSearchQuery]);
   const [serviceMatches, setServiceMatches] = useState<{ query: string; people: DiscoverServiceMatch[]; agents: DiscoverAgentMatch[] } | null>(null);
   const notificationsQuery = useQuery({ queryKey: queryKeys.notifications(user.uid), queryFn: () => api<NotificationPage>("/api/v1/notifications?limit=30&offset=0") });
   const notifications = notificationsQuery.data?.items ?? [];
