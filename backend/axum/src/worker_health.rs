@@ -281,4 +281,60 @@ mod tests {
         registry.register("geometry", false);
         assert!(registry.required_workers_ready());
     }
+    #[tokio::test]
+    async fn supervised_workers_restart_after_panic_and_shutdown_joins_tasks() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::Duration as TestDuration;
+
+        struct DropSignal(Arc<AtomicBool>);
+        impl Drop for DropSignal {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let registry = WorkerHealthRegistry::default();
+        registry.register("managed_test", false);
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let worker_dropped = Arc::new(AtomicBool::new(false));
+        let attempts_for_factory = attempts.clone();
+        let dropped_for_factory = worker_dropped.clone();
+
+        spawn_supervised("managed_test", registry.clone(), move || {
+            let attempt = attempts_for_factory.fetch_add(1, Ordering::SeqCst);
+            let dropped = dropped_for_factory.clone();
+            async move {
+                if attempt == 0 {
+                    panic!("exercise supervisor panic recovery");
+                }
+                let _drop_signal = DropSignal(dropped);
+                std::future::pending::<()>().await;
+            }
+        });
+
+        tokio::time::timeout(TestDuration::from_secs(5), async {
+            loop {
+                if registry.snapshot()[0].restart_count > 0
+                    && attempts.load(Ordering::SeqCst) >= 2
+                {
+                    break;
+                }
+                tokio::time::sleep(TestDuration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("supervisor should restart after a panic");
+
+        let managed_dropped = Arc::new(AtomicBool::new(false));
+        let managed_signal = managed_dropped.clone();
+        spawn_managed(async move {
+            let _drop_signal = DropSignal(managed_signal);
+            std::future::pending::<()>().await;
+        });
+
+        shutdown_workers(TestDuration::from_secs(2)).await;
+        assert!(worker_dropped.load(Ordering::SeqCst));
+        assert!(managed_dropped.load(Ordering::SeqCst));
+    }
+
 }
