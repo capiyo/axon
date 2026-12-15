@@ -170,7 +170,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         let provider = provider.clone();
         let geometry = chat_geometry.clone();
         let embedding_health = worker_health.clone();
-        tokio::spawn(async move {
+        spawn_supervised("embedding_model_discovery", worker_health.clone(), move || {
+            let provider = provider.clone();
+            let geometry = geometry.clone();
+            let embedding_health = embedding_health.clone();
+            async move {
             loop {
                 match provider.discover_models().await {
                     Ok(models) => {
@@ -195,6 +199,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
+            }
             }
         });
     }
