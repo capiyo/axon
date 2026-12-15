@@ -2,7 +2,7 @@
 //! after the worker's real unit of work completes successfully.
 use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
-use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+use std::{collections::BTreeMap, future::Future, sync::{Arc, Mutex}, time::Duration as StdDuration};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct WorkerHealth {
@@ -13,6 +13,7 @@ pub struct WorkerHealth {
     pub last_success_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub consecutive_failures: u64,
+    pub restart_count: u64,
     pub stale_after_seconds: i64,
 }
 
@@ -42,6 +43,7 @@ impl WorkerHealthRegistry {
                 last_success_at: None,
                 last_error: None,
                 consecutive_failures: 0,
+                restart_count: 0,
                 stale_after_seconds: stale_after_seconds.max(60),
             });
         }
@@ -54,6 +56,15 @@ impl WorkerHealthRegistry {
                 worker.last_success_at = Some(Utc::now());
                 worker.last_error = None;
                 worker.consecutive_failures = 0;
+            }
+        }
+    }
+
+    pub fn mark_restart(&self, name: &str) {
+        if let Ok(mut workers) = self.workers.lock() {
+            if let Some(worker) = workers.get_mut(name) {
+                worker.restart_count = worker.restart_count.saturating_add(1);
+                worker.status = "restarting".into();
             }
         }
     }
@@ -105,6 +116,34 @@ impl WorkerHealthRegistry {
         self.snapshot_at(now).iter().filter(|worker| worker.required_for_readiness)
             .all(|worker| worker.status == "healthy")
     }
+}
+
+/// Runs a worker under a retained JoinHandle. Unexpected return and panic are
+/// treated as failures; recoverable workers are restarted with capped backoff.
+/// Worker code must report success only after completing its real operation.
+pub fn spawn_supervised<F, Fut>(
+    name: &'static str,
+    registry: WorkerHealthRegistry,
+    factory: F,
+) -> tokio::task::JoinHandle<()>
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    tokio::spawn(async move {
+        let mut restart_delay = StdDuration::from_secs(1);
+        loop {
+            let task = tokio::spawn(factory());
+            match task.await {
+                Ok(()) => registry.mark_failure(name, "worker exited unexpectedly"),
+                Err(error) => registry.mark_failure(name, format!("worker task terminated: {error}")),
+            }
+            registry.mark_restart(name);
+            tracing::error!(worker = name, retry_in_seconds = restart_delay.as_secs(), "background worker terminated; restarting");
+            tokio::time::sleep(restart_delay).await;
+            restart_delay = (restart_delay * 2).min(StdDuration::from_secs(60));
+        }
+    })
 }
 
 #[cfg(test)]
