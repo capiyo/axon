@@ -2,9 +2,7 @@
   "name": "future-frontend",
   "private": true,
   "workspaces": [
-    "apps/web",
-    "apps/mobile",
-    "apps/desktop",
-    "packages/cache"
+    "apps/*",
+    "packages/*"
   ]
 }
