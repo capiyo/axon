@@ -13,7 +13,7 @@ function mixEntries(people: DiscoverPerson[], agents: DiscoverAgent[]): Entry[] 
   }
   return rows;
 }
-export default function DiscoverScreen({ request }: { request: ApiRequest; userId: string }) {
+export default function DiscoverScreen({ request }: { request: ApiRequest }) {
   const palette = { primary: "#EAECEF", muted: "#848E9C", accent: "#F0B90B" };
   const [people, setPeople] = useState<DiscoverPerson[]>([]);
   const [agents, setAgents] = useState<DiscoverAgent[]>([]);
