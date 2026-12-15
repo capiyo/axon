@@ -553,10 +553,14 @@ pub async fn run_qualification_loop(state: AppState) {
     loop {
         match qualify_candidates_once(&state).await {
             Ok(summary) if summary != QualificationSummary::default() => {
+                state.worker_health.mark_success("model_qualification");
                 tracing::info!(?summary, "model qualification pass completed");
             }
-            Ok(_) => {}
-            Err(error) => tracing::warn!(%error, "model qualification pass failed"),
+            Ok(_) => state.worker_health.mark_success("model_qualification"),
+            Err(error) => {
+                state.worker_health.mark_failure("model_qualification", error.clone());
+                tracing::warn!(%error, "model qualification pass failed");
+            }
         }
         tokio::time::sleep(Duration::from_secs(interval)).await;
     }
