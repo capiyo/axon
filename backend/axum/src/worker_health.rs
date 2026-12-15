@@ -72,8 +72,11 @@ impl WorkerHealthRegistry {
     }
 
     pub fn required_workers_ready(&self) -> bool {
-        let workers = self.snapshot();
-        workers.iter().filter(|worker| worker.required_for_readiness)
+        self.required_workers_ready_at(Utc::now())
+    }
+
+    fn required_workers_ready_at(&self, now: DateTime<Utc>) -> bool {
+        self.snapshot_at(now).iter().filter(|worker| worker.required_for_readiness)
             .all(|worker| worker.status == "healthy")
     }
 }
@@ -101,7 +104,7 @@ mod tests {
         registry.mark_success("geometry");
         let now = Utc::now() + Duration::minutes(16);
         assert_eq!(registry.snapshot_at(now)[0].status, "stale");
-        assert!(!registry.required_workers_ready());
+        assert!(!registry.required_workers_ready_at(now));
     }
 
     #[test]
