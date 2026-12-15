@@ -142,6 +142,15 @@ mod tests {
     }
 
     #[test]
+    fn intentionally_disabled_workers_do_not_become_stale() {
+        let registry = WorkerHealthRegistry::default();
+        registry.register("qualification", false);
+        registry.mark_disabled("qualification");
+        let now = Utc::now() + Duration::days(2);
+        assert_eq!(registry.snapshot_at(now)[0].status, "disabled");
+    }
+
+    #[test]
     fn optional_starting_workers_do_not_block_readiness() {
         let registry = WorkerHealthRegistry::default();
         registry.register("geometry", false);
