@@ -458,6 +458,17 @@ impl MongoBackend {
             false,
         )
         .await?;
+        self.ensure_index(
+            "qoin_session_maps",
+            doc! {
+                "workspace_id": 1,
+                "owner_user_id": 1,
+                "model_version": 1,
+                "session_id": 1
+            },
+            false,
+        )
+        .await?;
         self.ensure_index("memory_events", doc! { "event_id": 1 }, true)
             .await?;
         self.ensure_index("memory_event_sequences", doc! { "workspace_id": 1 }, true)
