@@ -317,6 +317,10 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: workspacesQuery.isSuccess,
   });
   const allChats = allChatsQuery.data ?? chats;
+  const visibleChats = useMemo(() => {
+    const query = globalSearchQuery.trim().toLocaleLowerCase();
+    return query ? allChats.filter(chat => chat.title.toLocaleLowerCase().includes(query)) : allChats;
+  }, [allChats, globalSearchQuery]);
   useEffect(() => {
     const workspaceId = selected?.id;
     const workspaceChats = chatsQuery.data;
@@ -735,7 +739,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
       <section className="content">
         {activeTab !== "discover" ? <header className={`topbar${mobileConversationOpen ? " mobile-conversation-topbar-hidden" : ""}`}>
           <div className="topbar-brand"><div><h1>Future</h1><p className="topbar-eyebrow">INTELLIGENCE SPACE</p></div></div>
-          <input type="search" className="topbar-search-input" aria-label="Search Future" placeholder="Search" value={globalSearchQuery} onFocus={() => { setActiveTab("discover"); setMobileConversationOpen(false); }} onChange={event => { setGlobalSearchQuery(event.target.value); setActiveTab("discover"); setMobileConversationOpen(false); }} autoComplete="off" />
+          <input type="search" className="topbar-search-input" aria-label="Search Future" placeholder="Search" value={globalSearchQuery} onChange={event => setGlobalSearchQuery(event.target.value)} autoComplete="off" />
           <div className="topbar-actions">{activeTab === "chats" && !mobileConversationOpen ? <button type="button" className="chat-new-button topbar-new-chat" aria-label="New chat" title="New chat" onClick={() => setNewChatOpen(value => !value)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button> : null}<div className="notification-anchor"><button type="button" className="notification-bell" onClick={() => {setNotificationOpen(value => !value);void refreshNotifications();}} aria-label="Notifications">🔔{notificationUnread > 0 && <span>{notificationUnread}</span>}</button>{notificationOpen && <div className="notification-panel"><div className="notification-panel-header"><strong>Notifications</strong><button type="button" onClick={() => void markAllNotificationsRead()}>Mark all read</button></div>{notifications.map(item => <button type="button" className={item.read_at ? "notification-item read" : "notification-item"} key={item.id} onClick={() => void openNotification(item)}><strong>{item.title}</strong><span>{item.body}</span><small>{new Date(item.created_at).toLocaleString()}</small></button>)}{notifications.length === 0 && <p className="notification-empty">You are all caught up.</p>}</div>}</div><div className="app-menu-anchor"><button type="button" className="topbar-profile" onClick={() => setMenuOpen(value => !value)} aria-label="Open profile menu" aria-expanded={menuOpen}>{profile.photoURL ? <img src={profile.photoURL} alt="" /> : (profile.displayName || profile.email || "A").slice(0,1).toUpperCase()}</button>{menuOpen && <div className="app-menu"><button type="button" disabled className="menu-item-disabled" title="Agent management is not available to ordinary users">Add agent</button><button type="button" onClick={() => { setThemeMode(nextThemeMode); setMenuOpen(false); }}>Appearance: {themeModeLabel}</button><button type="button" onClick={() => {setProfileOpen(true);setMenuOpen(false);}}>Profile & settings</button><button type="button" onClick={() => {setMenuOpen(false);onSignOut();}}>Sign out</button></div>}</div></div>
         </header> : null}
 
@@ -754,7 +758,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     </button>
                   </form>}
                   <div className="chat-list">
-                    {allChats.map(chat => {
+                    {visibleChats.map(chat => {
                       const targetWorkspace = workspaces.find(workspace => workspace.id === chat.workspace_id);
                       const involvedAgents = (chat.involved_agents ?? [])
                         .map(id => agents.find(agent => agent.id === id))
@@ -772,7 +776,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         />
                       );
                     })}
-                    {allChats.length === 0 && <div className="chat-list-empty"><p>No conversations yet.</p><div className="chat-empty-topics">{EMPTY_CHAT_TOPICS.map(topic => <button key={topic} type="button" onClick={() => { setChatTitle(topic); setNewChatOpen(true); }}>{topic}</button>)}</div></div>}
+                    {allChats.length === 0 ? <div className="chat-list-empty"><p>No conversations yet.</p><div className="chat-empty-topics">{EMPTY_CHAT_TOPICS.map(topic => <button key={topic} type="button" onClick={() => { setChatTitle(topic); setNewChatOpen(true); }}>{topic}</button>)}</div></div> : visibleChats.length === 0 ? <div className="chat-list-empty"><p>No matching conversations.</p></div> : null}
                   </div>
                 </aside>
                 <div className="chat-main">
