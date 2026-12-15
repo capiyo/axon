@@ -47,9 +47,11 @@ pub async fn run_vector_backfill_pass(
     memory_store: &MemoryStore,
     provider: &dyn MemoryVectorProvider,
     epoch_coordinator: Option<MemoryEpochCoordinator>,
+    health: Option<crate::worker_health::WorkerHealthRegistry>,
 ) -> usize {
     let mut offset = 0u64;
     let mut indexed_messages = 0usize;
+    let mut had_failures = false;
     loop {
         let chats = match chat_store
             .list_chats_for_embedding_backfill_page(offset, 500)
@@ -57,6 +59,7 @@ pub async fn run_vector_backfill_pass(
         {
             Ok(chats) => chats,
             Err(error) => {
+                had_failures = true;
                 tracing::error!(%error, offset, "historical chat embedding retry page failed");
                 break;
             }
@@ -73,6 +76,7 @@ pub async fn run_vector_backfill_pass(
                 Ok(Some(detail)) => detail,
                 Ok(None) => continue,
                 Err(error) => {
+                    had_failures = true;
                     tracing::warn!(%error, chat_id = %chat.id, "historical chat could not be loaded for embedding");
                     continue;
                 }
@@ -106,6 +110,7 @@ pub async fn run_vector_backfill_pass(
                             "indexed"
                         }
                         Err(error) => {
+                            had_failures = true;
                             tracing::warn!(
                                 %error,
                                 chat_id = %detail.chat.id,
@@ -116,6 +121,7 @@ pub async fn run_vector_backfill_pass(
                         }
                     },
                     Err(error) => {
+                        had_failures = true;
                         tracing::warn!(
                             %error,
                             chat_id = %detail.chat.id,
@@ -135,6 +141,7 @@ pub async fn run_vector_backfill_pass(
                     )
                     .await
                 {
+                    had_failures = true;
                     tracing::warn!(%status_error, message_id = %message.id, "chat index status update failed");
                 }
             }
@@ -180,6 +187,7 @@ pub async fn run_vector_backfill_pass(
                 )
                 .await
             {
+                had_failures = true;
                 tracing::warn!(%error, chat_id = %detail.chat.id, "historical chat summary embedding failed");
             }
         }
@@ -192,6 +200,7 @@ pub async fn run_vector_backfill_pass(
         {
             Ok(items) => items,
             Err(error) => {
+                had_failures = true;
                 tracing::error!(%error, memory_offset, "supervisor memory vector retry page failed");
                 break;
             }
@@ -229,6 +238,7 @@ pub async fn run_vector_backfill_pass(
                         "indexed"
                     }
                     Err(error) => {
+                        had_failures = true;
                         tracing::warn!(
                             %error,
                             run_id = %item.run_id,
@@ -239,6 +249,7 @@ pub async fn run_vector_backfill_pass(
                     }
                 },
                 Err(error) => {
+                    had_failures = true;
                     tracing::warn!(
                         %error,
                         run_id = %item.run_id,
@@ -259,8 +270,16 @@ pub async fn run_vector_backfill_pass(
                 )
                 .await
             {
+                had_failures = true;
                 tracing::warn!(%status_error, item_id = %item.id, "supervisor memory index status update failed");
             }
+        }
+    }
+    if let Some(health) = health {
+        if had_failures {
+            health.mark_failure("vector_backfill", "one or more vector backfill operations failed");
+        } else {
+            health.mark_success("vector_backfill");
         }
     }
     indexed_messages
