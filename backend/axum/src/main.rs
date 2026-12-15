@@ -336,7 +336,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         worker_health.register("vector_backfill", false);
         let memory_epochs = state.memory_epochs.clone();
         let backfill_health = state.worker_health.clone();
-        tokio::spawn(async move {
+        spawn_supervised("vector_backfill", worker_health.clone(), move || {
+            let chat_store = chat_store.clone();
+            let memory_store = memory_store.clone();
+            let vector_provider = vector_provider.clone();
+            let memory_epochs = memory_epochs.clone();
+            let backfill_health = backfill_health.clone();
+            async move {
             loop {
                 let indexed_messages = future_api::memory_indexing::run_vector_backfill_pass(
                     &chat_store,
@@ -351,6 +357,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "chat and supervisor memory vector retry/backfill pass completed"
                 );
                 tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            }
             }
         });
     }
