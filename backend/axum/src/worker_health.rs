@@ -190,6 +190,25 @@ mod tests {
     }
 
     #[test]
+    fn restart_attempts_are_counted_and_not_reported_healthy() {
+        let registry = WorkerHealthRegistry::default();
+        registry.register("geometry", false);
+        registry.mark_restart("geometry");
+        let worker = &registry.snapshot()[0];
+        assert_eq!(worker.restart_count, 1);
+        assert_eq!(worker.status, "restarting");
+    }
+
+    #[test]
+    fn required_workers_must_complete_a_real_pass_before_readiness() {
+        let registry = WorkerHealthRegistry::default();
+        registry.register("memory_epochs", true);
+        assert!(!registry.required_workers_ready());
+        registry.mark_success("memory_epochs");
+        assert!(registry.required_workers_ready());
+    }
+
+    #[test]
     fn optional_starting_workers_do_not_block_readiness() {
         let registry = WorkerHealthRegistry::default();
         registry.register("geometry", false);
