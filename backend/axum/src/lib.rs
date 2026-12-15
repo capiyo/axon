@@ -72,6 +72,7 @@ pub mod tool_execution;
 pub mod task_graph_store;
 #[path = "vectors/decision.rs"]
 pub mod vector_decision;
+pub mod worker_health;
 
 #[cfg(test)]
 #[path = "supervisor/run_tests.rs"]
