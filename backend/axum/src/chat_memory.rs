@@ -272,6 +272,8 @@ pub struct CreateMessage {
     pub role: String,
     pub content: String,
     pub answered_by: Option<String>,
+    #[serde(default)]
+    pub client_message_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -970,9 +972,28 @@ impl ChatMemoryStore {
         {
             return Ok(None);
         }
+        let message_id = input.client_message_id.unwrap_or_else(Uuid::new_v4);
+        let messages = self.backend.collection::<ChatMessageDocument>("chat_messages");
+        // A client keeps the same UUID when retrying a send. Return the first
+        // persisted message instead of creating a duplicate transcript row.
+        if input.client_message_id.is_some() {
+            if let Some(existing) = messages
+                .find_one(
+                    doc! {
+                        "id": message_id.to_string(),
+                        "chat_id": chat_id.to_string(),
+                    },
+                    None,
+                )
+                .await?
+            {
+                return Ok(message_from_document(existing));
+            }
+        }
+
         let now = Utc::now();
         let message = ChatMessage {
-            id: Uuid::new_v4(),
+            id: message_id,
             chat_id,
             role: input.role,
             content: input.content,
@@ -982,7 +1003,7 @@ impl ChatMemoryStore {
             index_status: default_index_status(),
             author: None,
         };
-        self.backend
+        let insert = self.backend
             .insert_one(
                 "chat_messages",
                 ChatMessageDocument {
@@ -1006,7 +1027,27 @@ impl ChatMemoryStore {
                     supervisor_intake_last_error: None,
                 },
             )
-            .await?;
+            .await;
+        if let Err(error) = insert {
+            // Two identical requests can race after both observe no existing
+            // row. The unique message-id index elects one writer; the loser
+            // reads and returns the winning persisted message.
+            if input.client_message_id.is_some() {
+                if let Some(existing) = messages
+                    .find_one(
+                        doc! {
+                            "id": message.id.to_string(),
+                            "chat_id": chat_id.to_string(),
+                        },
+                        None,
+                    )
+                    .await?
+                {
+                    return Ok(message_from_document(existing));
+                }
+            }
+            return Err(error.into());
+        }
         self.backend.update_one(
             "chats",
             doc! {
