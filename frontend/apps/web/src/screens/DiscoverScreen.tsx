@@ -3,7 +3,7 @@ type ApiRequest = <T,>(path: string, init?: RequestInit) => Promise<T>;
 type DiscoverPerson = { id: string; display_name: string; avatar_url?: string | null };
 type DiscoverAgent = { id: string; title: string };
 type Entry = { key: string; name: string; avatarUrl: string | null; kind: "person" | "agent" };
-type Props = { request: ApiRequest; userId: string };
+type Props = { request: ApiRequest };
 function mixEntries(people: DiscoverPerson[], agents: DiscoverAgent[]): Entry[] {
   const rows: Entry[] = [];
   for (let i = 0; i < Math.max(people.length, agents.length); i += 1) {
