@@ -79,6 +79,11 @@ impl WorkerHealthRegistry {
             if now - reference_time > Duration::seconds(worker.stale_after_seconds) {
                 worker.status = "stale".into();
             }
+            // /ready is public; never serialize provider, database, or secret-bearing
+            // error strings. Detailed causes remain in structured server logs.
+            if worker.last_error.is_some() {
+                worker.last_error = Some("worker operation failed; details are in server logs".into());
+            }
             worker
         }).collect()
     }
