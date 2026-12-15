@@ -297,7 +297,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // candidate, privacy, approval and canary gates before they can execute.
     {
         let refresh_state = state.clone();
-        tokio::spawn(async move {
+        spawn_supervised("provider_refresh", worker_health.clone(), move || {
+            let refresh_state = refresh_state.clone();
+            async move {
             let mut refresh = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
             refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             refresh.tick().await;
@@ -318,6 +320,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
                         tracing::warn!(%error, "scheduled provider runtime refresh failed; previous runtime snapshot retained")
                     }
                 }
+            }
             }
         });
     }
