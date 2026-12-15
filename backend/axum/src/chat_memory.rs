@@ -962,6 +962,21 @@ impl ChatMemoryStore {
         actor: &str,
         input: CreateMessage,
     ) -> Result<Option<ChatMessage>, ChatMemoryError> {
+        self.append_message_with_status(workspace_id, chat_id, actor, input)
+            .await
+            .map(|result| result.map(|(message, _created)| message))
+    }
+
+    /// Returns whether this call inserted the message. Replayed client IDs
+    /// return the original message with created = false, so handlers do not
+    /// repeat notifications, audit events, or autonomous intake side effects.
+    pub async fn append_message_with_status(
+        &self,
+        workspace_id: Uuid,
+        chat_id: Uuid,
+        actor: &str,
+        input: CreateMessage,
+    ) -> Result<Option<(ChatMessage, bool)>, ChatMemoryError> {
         let Some(owner_id) = actor_id(actor) else {
             return Ok(None);
         };
@@ -987,7 +1002,7 @@ impl ChatMemoryStore {
                 )
                 .await?
             {
-                return Ok(message_from_document(existing));
+                return Ok(message_from_document(existing).map(|message| (message, false)));
             }
         }
 
