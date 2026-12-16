@@ -293,6 +293,55 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     assert!(graph_store.release_run_lease(fence_run_id, second_owner, second_token)
         .await.expect("replacement lease release must succeed"));
 
+    // Expiry, not only explicit release, must make an interrupted MongoDB
+    // graph recoverable after process loss. Recovery requeues running nodes,
+    // preserves the fencing sequence, and rejects the expired owner.
+    let expired_run_id = Uuid::new_v4();
+    let expired_node = PlannerTaskNode::new("expired-lease", "Recover an expired worker lease");
+    let mut expired_graph = future_api::task_graph::TaskGraph::from_planner(
+        expired_run_id, vec![expired_node.clone()],
+    ).expect("expired lease graph must validate");
+    expired_graph.mark_running(expired_node.id)
+        .expect("test worker node must enter the running state");
+    graph_store.save(&expired_graph).await
+        .expect("running graph must persist before simulated process loss");
+    let expired_owner = Uuid::new_v4();
+    let expired_token = graph_store.claim_run_lease(
+        expired_run_id, expired_owner, Duration::from_millis(250),
+    ).await.expect("short lease must be claimable")
+        .expect("first owner must acquire the short lease");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(!graph_store.renew_run_lease(
+        expired_run_id, expired_owner, expired_token, Duration::from_secs(30),
+    ).await.expect("expired lease renewal must be evaluated"),
+        "an expired owner must not renew its lease");
+    assert_eq!(
+        graph_store.recover_interrupted().await
+            .expect("expired graph recovery must complete"),
+        1,
+        "recovery must requeue the interrupted running node"
+    );
+    let recovered_graph = graph_store.load(expired_run_id).await
+        .expect("recovered graph must be readable")
+        .expect("recovered graph must remain durable");
+    assert_eq!(
+        recovered_graph.nodes.get(&expired_node.id).expect("recovered node must exist").state,
+        future_api::task_graph::NodeState::Pending,
+        "expired running work must be requeued without losing the graph"
+    );
+    let recovered_owner = Uuid::new_v4();
+    let recovered_token = graph_store.claim_run_lease(
+        expired_run_id, recovered_owner, Duration::from_secs(30),
+    ).await.expect("replacement owner must claim the recovered graph")
+        .expect("expired graph must be claimable by a replacement owner");
+    assert!(recovered_token > expired_token,
+        "lease expiry and recovery must preserve monotonically increasing fencing tokens");
+    assert!(!graph_store.save_fenced(&expired_graph, expired_owner, expired_token).await
+        .expect("stale graph checkpoint must be evaluated"),
+        "the expired process must not overwrite the recovered graph after takeover");
+    assert!(graph_store.release_run_lease(expired_run_id, recovered_owner, recovered_token).await
+        .expect("replacement recovery lease must release"));
+
     let mut run = SupervisorRun::new(
         workspace_id,
         "Mongo-backed lifecycle".into(),
