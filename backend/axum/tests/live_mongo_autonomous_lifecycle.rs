@@ -305,11 +305,27 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         .expect("test worker node must enter the running state");
     graph_store.save(&expired_graph).await
         .expect("running graph must persist before simulated process loss");
-    let expired_owner = Uuid::new_v4();
-    let expired_token = graph_store.claim_run_lease(
-        expired_run_id, expired_owner, Duration::from_millis(250),
-    ).await.expect("short lease must be claimable")
-        .expect("first owner must acquire the short lease");
+    let first_expired_owner = Uuid::new_v4();
+    let second_expired_owner = Uuid::new_v4();
+    let (first_claim, second_claim) = tokio::join!(
+        graph_store.claim_run_lease(
+            expired_run_id, first_expired_owner, Duration::from_millis(250),
+        ),
+        graph_store.claim_run_lease(
+            expired_run_id, second_expired_owner, Duration::from_millis(250),
+        ),
+    );
+    let (expired_owner, expired_token) = match (
+        first_claim.expect("first concurrent lease claim must complete"),
+        second_claim.expect("second concurrent lease claim must complete"),
+    ) {
+        (Some(token), None) => (first_expired_owner, token),
+        (None, Some(token)) => (second_expired_owner, token),
+        (first, second) => panic!(
+            "exactly one concurrent worker may claim a run lease; got {first:?} and {second:?}"
+        ),
+    };
+    assert_eq!(expired_token, 1, "only one fencing-token increment may win the concurrent claim");
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(!graph_store.renew_run_lease(
         expired_run_id, expired_owner, expired_token, Duration::from_secs(30),
