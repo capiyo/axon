@@ -346,11 +346,22 @@ mod tests {
 
         let managed_dropped = Arc::new(AtomicBool::new(false));
         let managed_signal = managed_dropped.clone();
+        let nested_dropped = Arc::new(AtomicBool::new(false));
+        let nested_signal = nested_dropped.clone();
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         spawn_managed(async move {
-            let _drop_signal = DropSignal(managed_signal);
+            let _managed_drop_signal = DropSignal(managed_signal);
+            let mut nested_tasks = tokio::task::JoinSet::new();
+            let child_started = Arc::new(tokio::sync::Notify::new());
+            let child_started_signal = child_started.clone();
+            nested_tasks.spawn(async move {
+                let _nested_drop_signal = DropSignal(nested_signal);
+                child_started_signal.notify_one();
+                std::future::pending::<()>().await;
+            });
+            child_started.notified().await;
             let _ = started_tx.send(());
-            std::future::pending::<()>().await;
+            while nested_tasks.join_next().await.is_some() {}
         });
         // Ensure the managed future has been polled and its drop guard exists
         // before signalling shutdown; otherwise shutdown may legitimately win
@@ -363,6 +374,7 @@ mod tests {
         shutdown_workers(TestDuration::from_secs(2)).await;
         assert!(worker_dropped.load(Ordering::SeqCst));
         assert!(managed_dropped.load(Ordering::SeqCst));
+        assert!(nested_dropped.load(Ordering::SeqCst));
     }
 
 }
