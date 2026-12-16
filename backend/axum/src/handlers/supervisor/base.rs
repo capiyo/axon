@@ -644,7 +644,10 @@ async fn persist_terminal_run_memory_fenced(state: &AppState, run: &SupervisorRu
 
     let heartbeat_store = Arc::clone(store);
     let run_id = run.id;
-    let heartbeat = tokio::spawn(async move {
+    // Keep lease renewal scoped to this persistence operation. JoinSet drop
+    // aborts the heartbeat if the parent request is cancelled.
+    let mut heartbeat_tasks = tokio::task::JoinSet::new();
+    heartbeat_tasks.spawn(async move {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(40)).await;
             match heartbeat_store.renew_run_lease(run_id, owner_id, fencing_token, lease_duration).await {
@@ -658,8 +661,8 @@ async fn persist_terminal_run_memory_fenced(state: &AppState, run: &SupervisorRu
         }
     });
     let result = persist_terminal_run_memory(state, run, Some(fencing_token)).await;
-    heartbeat.abort();
-    let _ = heartbeat.await;
+    heartbeat_tasks.abort_all();
+    while heartbeat_tasks.join_next().await.is_some() {}
     if let Err(error) = store.release_run_lease(run.id, owner_id, fencing_token).await {
         tracing::warn!(%error, run_id = %run.id, "terminal deliverable lease release failed");
     }
