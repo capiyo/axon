@@ -511,7 +511,11 @@ async fn execute_structured_with_retry(
             let state = state_for_stream.clone();
             (chat_id, state)
         });
-        let stream_task = if let Some((chat_id, stream_state)) = stream_context {
+        // JoinSet owns the request-scoped realtime forwarder. If this
+        // provider call is cancelled, dropping the parent future aborts the
+        // child instead of leaving a detached task draining the bounded channel.
+        let mut stream_tasks = tokio::task::JoinSet::new();
+        if let Some((chat_id, stream_state)) = stream_context {
             let workspace_id = run.workspace_id;
             let recipient_user_id = run.created_by;
             let run_id = run.id;
@@ -526,7 +530,7 @@ async fn execute_structured_with_retry(
                 .find(|agent| agent.registry_model_id == Some(model_id))
                 .map(|agent| agent.id)
                 .unwrap_or(model_id);
-            Some(tokio::spawn(async move {
+            stream_tasks.spawn(async move {
                 while let Some(delta) = delta_rx.recv().await {
                     stream_state.publish_realtime_ephemeral(
                         crate::realtime::RealtimeEvent::new_for_user(
@@ -545,14 +549,17 @@ async fn execute_structured_with_retry(
                         ),
                     ).await;
                 }
-            }))
+            });
         } else {
             drop(delta_rx);
-            None
-        };
+        }
         match runtime.generate_stream(request, delta_tx).await {
             Ok(response) => {
-                if let Some(task) = stream_task { let _ = task.await; }
+                while let Some(task_result) = stream_tasks.join_next().await {
+                    if let Err(join_error) = task_result {
+                        tracing::warn!(%join_error, "realtime delta forwarder terminated unexpectedly");
+                    }
+                }
                 return Ok(crate::agent_runtime::AgentExecutionResult {
                     content: response.content,
                     input_tokens: response.usage.input_tokens,
@@ -563,7 +570,11 @@ async fn execute_structured_with_retry(
                 });
             }
             Err(error) => {
-                if let Some(task) = stream_task { let _ = task.await; }
+                while let Some(task_result) = stream_tasks.join_next().await {
+                    if let Err(join_error) = task_result {
+                        tracing::warn!(%join_error, "realtime delta forwarder terminated unexpectedly");
+                    }
+                }
                 if let Some(chat_id) = run.source_chat_id {
                     let stage_name = match stage {
                         crate::supervisor::ProviderCallStage::Planner => "planner",
