@@ -305,12 +305,15 @@ mod tests {
         registry.register("managed_test", false);
         let attempts = Arc::new(AtomicUsize::new(0));
         let worker_dropped = Arc::new(AtomicBool::new(false));
+        let worker_started = Arc::new(tokio::sync::Notify::new());
         let attempts_for_factory = attempts.clone();
         let dropped_for_factory = worker_dropped.clone();
+        let started_for_factory = worker_started.clone();
 
         spawn_supervised("managed_test", registry.clone(), move || {
             let attempt = attempts_for_factory.fetch_add(1, Ordering::SeqCst);
             let dropped = dropped_for_factory.clone();
+            let started = started_for_factory.clone();
             async move {
                 if attempt == 0 {
                     panic!("exercise supervisor panic recovery");
@@ -320,6 +323,7 @@ mod tests {
                     return;
                 }
                 let _drop_signal = DropSignal(dropped);
+                started.notify_one();
                 std::future::pending::<()>().await;
             }
         });
@@ -335,7 +339,10 @@ mod tests {
             }
         })
         .await
-        .expect("supervisor should restart after a panic");
+        .expect("supervisor should restart after a panic and unexpected exit");
+        tokio::time::timeout(TestDuration::from_secs(2), worker_started.notified())
+            .await
+            .expect("restarted worker should enter its body before shutdown");
 
         let managed_dropped = Arc::new(AtomicBool::new(false));
         let managed_signal = managed_dropped.clone();
