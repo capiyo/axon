@@ -74,10 +74,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(bootstrap_state.clone());
     let server = tokio::spawn(async move {
         axum::serve(listener, bootstrap_router)
-            .with_graceful_shutdown(async {
-                shutdown_signal().await;
-                shutdown_workers(std::time::Duration::from_secs(20)).await;
-            })
+            .with_graceful_shutdown(shutdown_signal())
             .await
     });
     tracing::info!(event = "http.listener.bound", component = "http", operation = "bind", status = "completed", %address, "Future HTTP listener bound");
@@ -429,7 +426,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "Future API ready with MongoDB as the authoritative persistence backend"
     );
 
+    // Let Axum stop accepting requests and drain in-flight HTTP work first.
+    // Only then stop background workers, with one bounded process-wide deadline.
     server.await??;
+    shutdown_workers(std::time::Duration::from_secs(20)).await;
     Ok(())
 }
 
