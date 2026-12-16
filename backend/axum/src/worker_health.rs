@@ -327,10 +327,19 @@ mod tests {
 
         let managed_dropped = Arc::new(AtomicBool::new(false));
         let managed_signal = managed_dropped.clone();
+        let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         spawn_managed(async move {
             let _drop_signal = DropSignal(managed_signal);
+            let _ = started_tx.send(());
             std::future::pending::<()>().await;
         });
+        // Ensure the managed future has been polled and its drop guard exists
+        // before signalling shutdown; otherwise shutdown may legitimately win
+        // the select before the future is first polled.
+        tokio::time::timeout(TestDuration::from_secs(2), started_rx)
+            .await
+            .expect("managed task should start before shutdown")
+            .expect("managed task should signal startup");
 
         shutdown_workers(TestDuration::from_secs(2)).await;
         assert!(worker_dropped.load(Ordering::SeqCst));
