@@ -270,7 +270,7 @@ M7MTM1CoTaRdBEceuqcqtZwecPnuyaEU3tmra1yLtfv295NK9KeM
 
         let project_id = "future-auth-test";
         let now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
+            .duration_since(std::time::UNIX_EPOCH)
             .expect("system clock must be after the Unix epoch")
             .as_secs();
         let key = Jwk {
