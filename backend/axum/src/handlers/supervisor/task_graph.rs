@@ -245,7 +245,7 @@ pub async fn create_task_graph(
     let background_store = store.clone();
     let background_state = state.clone();
     let owner_id = user.user_id;
-    tokio::spawn(async move {
+    crate::worker_health::spawn_managed(async move {
         let executor = Arc::new(crate::task_graph_executor::ProviderTaskNodeExecutor::new(background_state.clone(), workspace_id, owner_id));
         match background_store.execute_ready(
             run_id,
