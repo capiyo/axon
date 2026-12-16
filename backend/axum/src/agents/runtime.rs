@@ -989,6 +989,7 @@ mod tests {
         ).await.unwrap();
         let chunks = collector.await.unwrap();
         server.abort();
+        let _ = server.await;
 
         assert_eq!(result.content, "Hello world");
         assert_eq!(chunks, vec!["Hello ", "world"]);
@@ -1141,6 +1142,7 @@ mod tests {
         ).await;
         env::remove_var("FUTURE_TOOL_TAVILY_API_KEY");
         server.abort();
+        let _ = server.await;
 
         let result = result.expect("tool-enabled provider round trip must succeed");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
@@ -1194,6 +1196,7 @@ mod tests {
             Duration::from_secs(5),
         ).await.unwrap();
         server.abort();
+        let _ = server.await;
 
         assert_eq!(result.content, "deterministic provider output");
         assert_eq!(result.input_tokens, 17);
