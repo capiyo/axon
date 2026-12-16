@@ -315,15 +315,19 @@ mod tests {
                 if attempt == 0 {
                     panic!("exercise supervisor panic recovery");
                 }
+                if attempt == 1 {
+                    // A clean but unexpected return must also restart.
+                    return;
+                }
                 let _drop_signal = DropSignal(dropped);
                 std::future::pending::<()>().await;
             }
         });
 
-        tokio::time::timeout(TestDuration::from_secs(5), async {
+        tokio::time::timeout(TestDuration::from_secs(8), async {
             loop {
-                if registry.snapshot()[0].restart_count > 0
-                    && attempts.load(Ordering::SeqCst) >= 2
+                if registry.snapshot()[0].restart_count >= 2
+                    && attempts.load(Ordering::SeqCst) >= 3
                 {
                     break;
                 }
