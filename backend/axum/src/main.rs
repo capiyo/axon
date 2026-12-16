@@ -439,8 +439,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Let Axum stop accepting requests and drain in-flight HTTP work first.
     // Only then stop background workers, with one bounded process-wide deadline.
-    server.await??;
+    let server_result = server.await;
     shutdown_workers(std::time::Duration::from_secs(20)).await;
+    server_result??;
     Ok(())
 }
 
