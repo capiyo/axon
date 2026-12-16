@@ -1988,7 +1988,10 @@ async fn execute_specialist_workers(
         .ok_or_else(|| api_error(StatusCode::CONFLICT, "Another worker currently owns the specialist execution lease."))?;
 
     let heartbeat_store = std::sync::Arc::clone(store);
-    let heartbeat = tokio::spawn(async move {
+    // A local JoinSet guarantees cancellation of the lease-renewal task if
+    // this execution future is dropped during process shutdown.
+    let mut heartbeat_tasks = tokio::task::JoinSet::new();
+    heartbeat_tasks.spawn(async move {
         loop {
             tokio::time::sleep((lease_duration / 3).max(std::time::Duration::from_secs(1))).await;
             match heartbeat_store.renew_run_lease(run_id, owner_id, fencing_token, lease_duration).await {
@@ -2005,8 +2008,8 @@ async fn execute_specialist_workers(
     let result = execute_specialist_workers_fenced_v2(
         state, user, run, providers, models, prior_work_context, store.as_ref(), owner_id, fencing_token,
     ).await;
-    heartbeat.abort();
-    let _ = heartbeat.await;
+    heartbeat_tasks.abort_all();
+    while heartbeat_tasks.join_next().await.is_some() {}
     if let Err(error) = store.release_run_lease(run_id, owner_id, fencing_token).await {
         tracing::warn!(%error, %run_id, "specialist execution lease release failed");
     }
