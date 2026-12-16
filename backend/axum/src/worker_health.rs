@@ -374,7 +374,13 @@ mod tests {
         shutdown_workers(TestDuration::from_secs(2)).await;
         assert!(worker_dropped.load(Ordering::SeqCst));
         assert!(managed_dropped.load(Ordering::SeqCst));
-        assert!(nested_dropped.load(Ordering::SeqCst));
+        tokio::time::timeout(TestDuration::from_secs(2), async {
+            while !nested_dropped.load(Ordering::SeqCst) {
+                tokio::time::sleep(TestDuration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("nested JoinSet child should be aborted and dropped");
     }
 
 }
