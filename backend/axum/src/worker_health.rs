@@ -141,9 +141,13 @@ where
             _ = shutdown.changed() => {},
         }
     });
-    WORKER_HANDLES.get_or_init(Default::default)
-        .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(handle);
+    let mut handles = WORKER_HANDLES.get_or_init(Default::default)
+        .lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Finite managed jobs may complete long before shutdown. Reap their
+    // finished JoinHandles on each registration instead of retaining an
+    // ever-growing list for the lifetime of the API process.
+    handles.retain(|task| !task.is_finished());
+    handles.push(handle);
 }
 
 /// Signal every worker to stop, then await their completion within one deadline.
@@ -209,9 +213,13 @@ where
             }
         }
     });
-    WORKER_HANDLES.get_or_init(Default::default)
-        .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(handle);
+    let mut handles = WORKER_HANDLES.get_or_init(Default::default)
+        .lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // Finite managed jobs may complete long before shutdown. Reap their
+    // finished JoinHandles on each registration instead of retaining an
+    // ever-growing list for the lifetime of the API process.
+    handles.retain(|task| !task.is_finished());
+    handles.push(handle);
 }
 #[cfg(test)]
 mod tests {
