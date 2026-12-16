@@ -105,6 +105,8 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                         .collect::<std::collections::BTreeMap<_, _>>(),
                 )
             };
+            let mut recovery_tasks = tokio::task::JoinSet::new();
+            const MAX_RECOVERY_TASKS: usize = 8;
             for graph in graphs {
                 if registry_supervisor_runs.contains(&graph.run_id) {
                     continue;
@@ -113,10 +115,15 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                     tracing::warn!(run_id = %graph.run_id, "legacy task graph has no persisted owning workspace; refusing cross-workspace provider execution");
                     continue;
                 };
+                while recovery_tasks.len() >= MAX_RECOVERY_TASKS {
+                    if let Some(Err(error)) = recovery_tasks.join_next().await {
+                        tracing::warn!(%error, "legacy task graph recovery task failed");
+                    }
+                }
                 let state = state.clone();
                 let store = store.clone();
                 let run_id = graph.run_id;
-                tokio::spawn(async move {
+                recovery_tasks.spawn(async move {
                     let executor = std::sync::Arc::new(
                         crate::task_graph_executor::ProviderTaskNodeExecutor::new(state.clone(), workspace_id, user_id),
                     );
@@ -149,6 +156,11 @@ pub async fn resume_pending_task_graphs(state: AppState) {
                         Err(error) => tracing::warn!(%error, %run_id, "persisted provider task graph could not resume"),
                     }
                 });
+            }
+            while let Some(result) = recovery_tasks.join_next().await {
+                if let Err(error) = result {
+                    tracing::warn!(%error, "legacy task graph recovery task failed");
+                }
             }
         }
         Err(error) => {
