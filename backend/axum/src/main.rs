@@ -376,21 +376,32 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // endpoint closed or prevent the frontend from connecting after a deploy.
     if let Some(task_graph_store) = task_graph_store.clone() {
         worker_health.register("supervisor_watchdog", false);
-        let recovery_state = state.clone();
-        spawn_managed(async move {
-            match task_graph_store.recover_interrupted().await {
-                Ok(recovered_nodes) => tracing::info!(
-                    recovered_nodes,
-                    "interrupted supervisor DAG nodes recovered from MongoDB"
-                ),
-                Err(error) => tracing::error!(
-                    %error,
-                    "interrupted supervisor recovery failed; continuing with durable run reconciliation"
-                ),
-            }
-            future_api::resume_pending_supervisor_runs(recovery_state.clone()).await;
-            future_api::run_supervisor_watchdog(recovery_state).await;
-        });
+        let watchdog_interval = env::var("FUTURE_SUPERVISOR_WATCHDOG_SECS")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .unwrap_or(30);
+        if watchdog_interval == 0 {
+            // Disabling the watchdog also disables its startup recovery pass;
+            // do not launch drivers or task-graph recovery as a side effect.
+            worker_health.mark_disabled("supervisor_watchdog");
+            tracing::info!("supervisor watchdog and its recovery pass are disabled");
+        } else {
+            let recovery_state = state.clone();
+            spawn_managed(async move {
+                match task_graph_store.recover_interrupted().await {
+                    Ok(recovered_nodes) => tracing::info!(
+                        recovered_nodes,
+                        "interrupted supervisor DAG nodes recovered from MongoDB"
+                    ),
+                    Err(error) => tracing::error!(
+                        %error,
+                        "interrupted supervisor recovery failed; continuing with durable run reconciliation"
+                    ),
+                }
+                future_api::resume_pending_supervisor_runs(recovery_state.clone()).await;
+                future_api::run_supervisor_watchdog(recovery_state).await;
+            });
+        }
     } else {
         tracing::warn!(
             reason = "mongodb_not_replica_set",
