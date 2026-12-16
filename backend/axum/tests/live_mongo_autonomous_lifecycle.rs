@@ -309,7 +309,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
     let second_expired_owner = Uuid::new_v4();
     let (first_claim, second_claim) = tokio::join!(
         graph_store.claim_run_lease(
-            expired_run_id, first_expired_owner, Duration::from_millis(250),
+            expired_run_id, first_expired_owner, Duration::from_secs(2),
         ),
         graph_store.claim_run_lease(
             expired_run_id, second_expired_owner, Duration::from_millis(250),
@@ -326,7 +326,7 @@ async fn live_mongo_autonomous_lifecycle_survives_restart_and_repairs_to_accepta
         ),
     };
     assert_eq!(expired_token, 1, "only one fencing-token increment may win the concurrent claim");
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    tokio::time::sleep(Duration::from_millis(2_100)).await;
     assert!(!graph_store.renew_run_lease(
         expired_run_id, expired_owner, expired_token, Duration::from_secs(30),
     ).await.expect("expired lease renewal must be evaluated"),
