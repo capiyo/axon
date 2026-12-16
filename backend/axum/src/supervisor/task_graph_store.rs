@@ -523,7 +523,10 @@ impl MongoTaskGraphStore {
                 TaskGraphStoreError::Executor("supervisor run is leased by another worker".into())
             })?;
         let heartbeat_store = self.clone();
-        let heartbeat = tokio::spawn(async move {
+        // JoinSet aborts its children when this future is cancelled, so a
+        // dropped request cannot leave a detached lease-renewal task behind.
+        let mut heartbeat_tasks = tokio::task::JoinSet::new();
+        heartbeat_tasks.spawn(async move {
             loop {
                 tokio::time::sleep((duration / 3).max(Duration::from_secs(1))).await;
                 match heartbeat_store
@@ -542,7 +545,8 @@ impl MongoTaskGraphStore {
         let result = self
             .execute_ready_fenced(run_id, owner_id, fencing_token, concurrency_limit, executor)
             .await;
-        heartbeat.abort();
+        heartbeat_tasks.abort_all();
+        while heartbeat_tasks.join_next().await.is_some() {}
         if let Err(error) = self
             .release_run_lease(run_id, owner_id, fencing_token)
             .await
