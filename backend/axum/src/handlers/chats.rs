@@ -706,7 +706,7 @@ pub async fn append_message(
             title
         };
         let reservation_user_id = supervisor_user.user_id;
-        tokio::spawn(async move {
+        crate::worker_health::spawn_managed(async move {
             let request = crate::handlers::supervisor::CreateSupervisorRun {
                 title,
                 objective,
