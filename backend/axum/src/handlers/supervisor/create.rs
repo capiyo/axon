@@ -181,7 +181,7 @@ async fn recover_existing_source_run(
             }
         }
     }
-    tokio::spawn(drive_run_autonomously(
+    crate::worker_health::spawn_managed(drive_run_autonomously(
         state.clone(), user, run.workspace_id, run.id,
     ));
 }
@@ -624,7 +624,7 @@ pub async fn create_run(
         // Every meaningful request enters the durable autonomous pipeline. Initial
         // assignment hints are advisory; runtime discovery and retry/recovery
         // determine actual eligibility.
-        tokio::spawn(drive_run_autonomously(
+        crate::worker_health::spawn_managed(drive_run_autonomously(
             state.clone(),
             user.clone(),
             workspace_id,
