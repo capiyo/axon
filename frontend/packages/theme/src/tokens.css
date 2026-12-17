@@ -1,4 +1,4 @@
-/* Funspot stadium palette — shared source for Future web and Tauri. */
+/* Funspot Binance Midnight palette — shared source for Future web, mobile and Tauri. */
 :root {
   --future-brand-cyan: #22D3EE;
   --future-brand-sky: #38A8F8;
@@ -7,9 +7,9 @@
   --future-brand-violet: #8B5CF6;
   --future-brand-purple: #A855F7;
   --future-brand-gradient: linear-gradient(135deg, #22D3EE, #38A8F8 22%, #2F6BFF 44%, #4338CA 64%, #8B5CF6 82%, #A855F7);
-  --future-color-success: #7DF162;
-  --future-color-warning: #F9AD26;
-  --future-color-error: #FF3D42;
+  --future-color-success: #0ECB81;
+  --future-color-warning: #F0A23B;
+  --future-color-error: #F6465D;
   --future-color-danger: var(--future-color-error);
   --future-radius-small: 8px;
   --future-radius-medium: 12px;
@@ -77,58 +77,58 @@
   --future-surface-tint-12: rgba(22,43,22,.12);
 }
 
-/* Funspot GreenPesa Night palette — intentionally blended, borderless surfaces. */
+/* Funspot Binance Midnight palette — shared across Future web, native and Tauri. */
 :root:not([data-theme="light"]), :root[data-theme="dark"] {
   color-scheme: dark;
-  --future-color-bg: #0E1612;
-  --future-color-canvas: #0E1612;
-  --future-color-canvas-glow: #0E1612;
-  --future-color-surface: #0E1612;
-  --future-color-surface-raised: #0E1612;
-  --future-color-surface-input: #161F1A;
-  --future-color-border: rgba(255,255,255,0.045);
-  --future-color-border-strong: rgba(255,255,255,0.12);
-  --future-color-text: #EDF4EE;
-  --future-color-text-muted: #E0E6E1;
-  --future-color-text-subtle: #89968D;
-  --future-color-primary: #7DF162;
-  --future-color-primary-text: #061308;
-  --future-color-link: #7DF162;
-  --future-color-accent: #7DF162;
-  --future-color-accent-text: #061308;
-  --future-color-selected: #1A3218;
-  --future-color-floating: #0E1612;
-  --future-color-assistant: #89968D;
-  --future-color-memory: #F9AD26;
-  --future-color-info: #89968D;
-  --future-color-success-text: #7DF162;
-  --future-color-warning-text: #F9AD26;
-  --future-color-error-text: #FF3D42;
-  --future-color-info-text: #89968D;
-  --future-color-memory-text: #F9AD26;
-  --future-role-frontend-accent: #7DF162;
-  --future-role-supervisor: #7DF162;
-  --future-role-assistant: #89968D;
-  --future-role-memory: #F9AD26;
-  --future-role-context: #89968D;
-  --future-role-frontend: #7DF162;
-  --future-role-design: #89968D;
-  --future-role-backend: #89968D;
-  --future-role-architecture: #F9AD26;
-  --future-role-qa-passing: #7DF162;
-  --future-role-qa-failing: #FF3D42;
-  --future-focus-ring: 0 0 0 3px rgba(125,241,98,.25);
-  --future-shadow-soft: rgba(0,0,0,.20);
-  --future-glow-soft: rgba(125,241,98,.25);
-  --future-glow-subtle: rgba(125,241,98,.10);
-  --future-glow-strong: rgba(125,241,98,.25);
-  --future-shadow-black-soft: rgba(0,0,0,.20);
-  --future-shadow-black-medium: rgba(0,0,0,.25);
-  --future-shadow-black-strong: rgba(0,0,0,.35);
-  --future-surface-tint-4: rgba(237,244,238,.04);
-  --future-surface-tint-6: rgba(237,244,238,.06);
-  --future-surface-tint-8: rgba(237,244,238,.08);
-  --future-surface-tint-12: rgba(237,244,238,.12);
+  --future-color-bg: #0B0E11;
+  --future-color-canvas: #0B0E11;
+  --future-color-canvas-glow: #0B0E11;
+  --future-color-surface: #181A20;
+  --future-color-surface-raised: #1E2329;
+  --future-color-surface-input: #0E1116;
+  --future-color-border: #2B3139;
+  --future-color-border-strong: #2B3139;
+  --future-color-text: #EAECEF;
+  --future-color-text-muted: #B7BDC6;
+  --future-color-text-subtle: #848E9C;
+  --future-color-primary: #F0B90B;
+  --future-color-primary-text: #0B0E11;
+  --future-color-link: #F0B90B;
+  --future-color-accent: #F0B90B;
+  --future-color-accent-text: #0B0E11;
+  --future-color-selected: rgba(240,185,11,0.12);
+  --future-color-floating: #181A20;
+  --future-color-assistant: #B7BDC6;
+  --future-color-memory: #F0A23B;
+  --future-color-info: #848E9C;
+  --future-color-success-text: #0ECB81;
+  --future-color-warning-text: #F0A23B;
+  --future-color-error-text: #F6465D;
+  --future-color-info-text: #848E9C;
+  --future-color-memory-text: #F0A23B;
+  --future-role-frontend-accent: #0ECB81;
+  --future-role-supervisor: #F0B90B;
+  --future-role-assistant: #B7BDC6;
+  --future-role-memory: #F0A23B;
+  --future-role-context: #848E9C;
+  --future-role-frontend: #0ECB81;
+  --future-role-design: #B7BDC6;
+  --future-role-backend: #848E9C;
+  --future-role-architecture: #F0A23B;
+  --future-role-qa-passing: #0ECB81;
+  --future-role-qa-failing: #F6465D;
+  --future-focus-ring: 0 0 0 3px rgba(240,185,11,.25);
+  --future-shadow-soft: rgba(0,0,0,.25);
+  --future-glow-soft: rgba(240,185,11,.20);
+  --future-glow-subtle: rgba(240,185,11,.10);
+  --future-glow-strong: rgba(240,185,11,.25);
+  --future-shadow-black-soft: rgba(0,0,0,.25);
+  --future-shadow-black-medium: rgba(0,0,0,.35);
+  --future-shadow-black-strong: rgba(0,0,0,.45);
+  --future-surface-tint-4: rgba(234,236,239,.04);
+  --future-surface-tint-6: rgba(234,236,239,.06);
+  --future-surface-tint-8: rgba(234,236,239,.08);
+  --future-surface-tint-12: rgba(234,236,239,.12);
 }
 
 /* Shared aliases consumed by older Future components. */
