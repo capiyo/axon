@@ -32,7 +32,7 @@ From the Future repository root in PowerShell:
 .\build-future-exe.ps1
 ```
 
-The script verifies that the checkout is on `master` and has no uncommitted changes, fast-forwards from `origin/master`, installs the frontend workspace from the committed `frontend/package-lock.json` with `npm ci`, regenerates the Future desktop icons, and creates the Windows NSIS installer. It does not change dependency versions or rewrite the lockfile. The installer is written to `frontend/apps/desktop/src-tauri/target/release/bundle/nsis/`.
+The script requires drive `D:`, verifies that the checkout is on `master` and has no uncommitted changes, fast-forwards from `origin/master`, installs the frontend workspace from the committed `frontend/package-lock.json` with `npm ci`, regenerates the Future desktop icons, and creates the Windows NSIS installer. npm downloads/cache, Cargo registry and Git downloads/cache, and temporary build files are redirected to `D:\\Future-build-cache\\`. The repository, `node_modules`, and installer output are also on `D:` when the repository is checked out at `D:\\Projects\\Future`. It does not change dependency versions or rewrite the lockfile. The installer is written to `frontend/apps/desktop/src-tauri/target/release/bundle/nsis/`.
 
 Manual commands, from the Future repository root:
 
