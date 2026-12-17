@@ -35,7 +35,7 @@ export function FutureQueryProvider({
 
     void (async () => {
       try {
-        const { nativeCacheReady } = await import("./persistence/nativePersister");
+        const { nativeCacheReady } = await import(/* @vite-ignore */ "./persistence/nativePersister");
         await nativeCacheReady;
         const persisted = await persister.restoreClient();
         if (persisted
@@ -60,7 +60,7 @@ export function FutureQueryProvider({
       setNativeReady(true);
     })();
 
-    void import("react-native").then(({ AppState }) => {
+    void import(/* @vite-ignore */ "react-native").then(({ AppState }) => {
       if (!active) return;
       appStateSubscription = AppState.addEventListener("change", state => {
         if (state === "background" || state === "inactive") {
