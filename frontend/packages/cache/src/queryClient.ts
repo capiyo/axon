@@ -2,6 +2,10 @@ import { QueryClient } from "@tanstack/react-query";
 import type { DehydrateOptions } from "@tanstack/react-query";
 
 const DAY = 24 * 60 * 60 * 1000;
+
+function keepPreviousData<T>(previousData: T | undefined): T | undefined {
+  return previousData;
+}
 const PERSISTED_DOMAINS = new Set([
   "account", "profile", "preferences", "workspaces", "workspace", "agents", "agent",
   "artifacts", "tasks", "taskGraph", "chats", "chat", "chatMessages", "exploreAgents",
@@ -49,6 +53,7 @@ export function createFutureQueryClient(): QueryClient {
         retryDelay: attempt => Math.min(1000 * 2 ** attempt, 3000),
         refetchOnWindowFocus: false,
         refetchOnReconnect: true,
+        placeholderData: keepPreviousData,
       },
       mutations: { networkMode: "offlineFirst" },
     },
