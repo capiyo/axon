@@ -15,6 +15,37 @@ permissions:
   contents: read
 
 jobs:
+  frontend-lockfile:
+    name: Generate and verify frontend workspace lockfile
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Generate npm workspace lockfile
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Verify clean installation from generated lockfile
+        run: npm ci --ignore-scripts
+      - name: Commit generated workspace lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Lock frontend workspace dependencies"
+            git push origin HEAD:master
+          else
+            echo "Frontend workspace lockfile is already current"
+          fi
+
   rust:
     name: Rust checks
     runs-on: ubuntu-latest
