@@ -32,17 +32,12 @@ From the Future repository root in PowerShell:
 .\build-future-exe.ps1
 ```
 
-To fast-forward the current `master` checkout before building:
-
-```powershell
-.\build-future-exe.ps1 -PullLatest
-```
-
-The script installs the frontend workspace from the committed `frontend/package-lock.json` with `npm ci`, regenerates the Future desktop icons, and creates the Windows NSIS installer. It does not change dependency versions or rewrite the lockfile. The installer is written to `frontend/apps/desktop/src-tauri/target/release/bundle/nsis/`.
+The script verifies that the checkout is on `master` and has no uncommitted changes, fast-forwards from `origin/master`, installs the frontend workspace from the committed `frontend/package-lock.json` with `npm ci`, regenerates the Future desktop icons, and creates the Windows NSIS installer. It does not change dependency versions or rewrite the lockfile. The installer is written to `frontend/apps/desktop/src-tauri/target/release/bundle/nsis/`.
 
 Manual commands, from the Future repository root:
 
 ```powershell
+git pull --ff-only origin master
 npm.cmd --prefix frontend ci
 npm.cmd --prefix frontend/apps/desktop run icons
 npm.cmd --prefix frontend/apps/desktop exec -- tauri build --bundles nsis
