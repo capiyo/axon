@@ -32,7 +32,27 @@ async function initialize(): Promise<MMKVStore | undefined> {
       await SecureStore.setItemAsync(ENCRYPTION_KEY_ID, key, KEY_OPTIONS);
     }
     const { MMKV } = require("react-native-mmkv") as typeof import("react-native-mmkv");
-    store = new MMKV({ id: "future-query-cache-v1", encryptionKey: key });
+    const nextStore = new MMKV({ id: "app-cache-v2", encryptionKey: key });
+    const migrationMarker = "storage.migration.encrypted-cache-v2";
+    if (nextStore.getBoolean(migrationMarker) !== true) {
+      // Import the previous encrypted app snapshot and the historical shared
+      // plaintext MMKV snapshot into the encrypted destination. Delete only
+      // the migrated cache key; other legacy values (including auth state)
+      // remain untouched for their owning migration.
+      const previousEncrypted = new MMKV({ id: "future-query-cache-v1", encryptionKey: key });
+      const previousPlain = new MMKV({ id: "app-cache" });
+      const existing = nextStore.getString(SNAPSHOT_KEY);
+      const legacySnapshot = previousEncrypted.getString(SNAPSHOT_KEY)
+        ?? previousPlain.getString(SNAPSHOT_KEY);
+      if (!existing && legacySnapshot) nextStore.set(SNAPSHOT_KEY, legacySnapshot);
+      if (legacySnapshot || existing) {
+        previousEncrypted.delete(SNAPSHOT_KEY);
+        previousPlain.delete(SNAPSHOT_KEY);
+      }
+      // The marker is written last so interrupted migrations retry safely.
+      nextStore.set(migrationMarker, true);
+    }
+    store = nextStore;
     return store;
   } catch (error) {
     startupFailure = error;
