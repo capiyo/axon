@@ -43,11 +43,13 @@ async function initialize(): Promise<MMKVStore | undefined> {
       const previousPlain = new MMKV({ id: "app-cache" });
       const existing = nextStore.getString(SNAPSHOT_KEY);
       const legacySnapshot = previousEncrypted.getString(SNAPSHOT_KEY)
-        ?? previousPlain.getString(SNAPSHOT_KEY);
+        ?? previousPlain.getString(SNAPSHOT_KEY)
+        ?? previousPlain.getString("FUNSPOT_QUERY_CACHE");
       if (!existing && legacySnapshot) nextStore.set(SNAPSHOT_KEY, legacySnapshot);
       if (legacySnapshot || existing) {
         previousEncrypted.delete(SNAPSHOT_KEY);
         previousPlain.delete(SNAPSHOT_KEY);
+        previousPlain.delete("FUNSPOT_QUERY_CACHE");
       }
       // The marker is written last so interrupted migrations retry safely.
       nextStore.set(migrationMarker, true);
