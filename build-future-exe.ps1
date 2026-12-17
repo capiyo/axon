@@ -1,0 +1,106 @@
+[CmdletBinding()]
+param(
+    [switch]$PullLatest
+)
+
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+
+function Stop-Build([string]$Message) {
+    Write-Host "`nERROR: $Message" -ForegroundColor Red
+    exit 1
+}
+
+$RepoRoot = $PSScriptRoot
+$FrontendRoot = Join-Path $RepoRoot "frontend"
+$DesktopDir = Join-Path $FrontendRoot "apps\desktop"
+$InstallerDir = Join-Path $DesktopDir "src-tauri\target\release\bundle\nsis"
+$LockFile = Join-Path $FrontendRoot "package-lock.json"
+
+Write-Host "========================================" -ForegroundColor Cyan
+Write-Host "          FUTURE WINDOWS INSTALLER" -ForegroundColor Cyan
+Write-Host "========================================" -ForegroundColor Cyan
+Write-Host "Repository: $RepoRoot"
+
+if (-not (Test-Path (Join-Path $FrontendRoot "package.json"))) {
+    Stop-Build "Future frontend workspace was not found at $FrontendRoot"
+}
+if (-not (Test-Path $LockFile)) {
+    Stop-Build "The committed frontend/package-lock.json was not found."
+}
+if (-not (Test-Path $DesktopDir)) {
+    Stop-Build "Tauri desktop project was not found at $DesktopDir"
+}
+if (-not (Test-Path (Join-Path $DesktopDir "assets\future-mark.svg"))) {
+    Stop-Build "The Future desktop source icon was not found."
+}
+
+$Branch = (& git -C $RepoRoot branch --show-current 2>$null)
+if ($LASTEXITCODE -ne 0) {
+    Stop-Build "Git is required, and this folder must be a Git checkout."
+}
+if ($Branch.Trim() -ne "master") {
+    Stop-Build "This build script only builds master. Current branch: $Branch"
+}
+
+if ($PullLatest) {
+    Write-Host "`nUpdating master..." -ForegroundColor Yellow
+    & git -C $RepoRoot pull --ff-only origin master
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Build "Could not fast-forward master. Resolve the Git state, then run the script again."
+    }
+}
+
+foreach ($Command in @("node", "npm.cmd", "cargo", "rustc")) {
+    if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) {
+        Stop-Build "$Command is not installed or is not available on PATH."
+    }
+}
+
+Write-Host "`nChecking toolchain..." -ForegroundColor Yellow
+node --version
+& npm.cmd --version
+rustc --version
+cargo --version
+
+# Keep Rust compilation memory predictable on Windows build machines.
+$env:CARGO_BUILD_JOBS = "1"
+$env:CARGO_INCREMENTAL = "0"
+
+Write-Host "`nInstalling the exact locked frontend workspace dependencies..." -ForegroundColor Yellow
+Push-Location $FrontendRoot
+try {
+    & npm.cmd ci
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Build "npm ci failed. The committed package-lock.json was not changed."
+    }
+
+    Write-Host "`nGenerating Future desktop installer icons..." -ForegroundColor Yellow
+    & npm.cmd --prefix $DesktopDir run icons
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Build "Tauri icon generation failed."
+    }
+
+    Write-Host "`nBuilding the Windows NSIS installer..." -ForegroundColor Yellow
+    & npm.cmd --prefix $DesktopDir run build -- --bundles nsis
+    if ($LASTEXITCODE -ne 0) {
+        Stop-Build "Tauri build failed. Review the build output above."
+    }
+}
+finally {
+    Pop-Location
+}
+
+$Installer = Get-ChildItem -Path $InstallerDir -Filter "*.exe" -File -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+
+if (-not $Installer) {
+    Stop-Build "Build command completed, but no installer .exe was found in $InstallerDir"
+}
+
+Write-Host "`nSUCCESS: Future installer created." -ForegroundColor Green
+Write-Host $Installer.FullName -ForegroundColor Green
+Write-Host ("Size: {0:N1} MB" -f ($Installer.Length / 1MB))
+Write-Host "`nOpening the installer folder..."
+Start-Process explorer.exe -ArgumentList "`"$InstallerDir`""
