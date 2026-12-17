@@ -109,7 +109,7 @@ const nativeCard = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   identity: { flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 },
   titleGroup: { flex: 1, minWidth: 0, gap: 2 },
-  title: { color: palette.primary, fontFamily: "DMSans_700Bold", fontSize: 14, fontWeight: "700", lineHeight: 17 },
+  title: { color: palette.primary, fontFamily: "DMSans_700Bold", fontSize: 15, fontWeight: "700", lineHeight: 18 },
   workspace: { color: palette.muted, fontFamily: "DMSans_400Regular", fontSize: 10, lineHeight: 13 },
   time: { color: palette.muted, fontFamily: "DMSans_400Regular", fontSize: 10, textAlign: "right" },
   lastLabel: { marginLeft: 43, color: palette.muted, fontFamily: "DMSans_700Bold", fontSize: 8, fontWeight: "700", lineHeight: 11 },
