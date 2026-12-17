@@ -14,7 +14,6 @@ $InstallerDir = Join-Path $DesktopDir "src-tauri\target\release\bundle\nsis"
 $LockFile = Join-Path $FrontendRoot "package-lock.json"
 $BuildStorageRoot = "D:\Future-build-cache"
 $NpmCacheDir = Join-Path $BuildStorageRoot "npm"
-$NpmTempDir = Join-Path $BuildStorageRoot "npm-temp"
 $CargoHomeDir = Join-Path $BuildStorageRoot "cargo"
 $BuildTempDir = Join-Path $BuildStorageRoot "temp"
 
@@ -24,16 +23,15 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "Repository: $RepoRoot"
 Write-Host "Downloads/cache: $BuildStorageRoot"
 
-if (-not (Test-Path "D:\")) {
+if (-not (Test-Path "D:\\")) {
     Stop-Build "Drive D: is required. No build downloads will be redirected to C:."
 }
-foreach ($Directory in @($BuildStorageRoot, $NpmCacheDir, $NpmTempDir, $CargoHomeDir, $BuildTempDir)) {
+foreach ($Directory in @($BuildStorageRoot, $NpmCacheDir, $CargoHomeDir, $BuildTempDir)) {
     New-Item -ItemType Directory -Force -Path $Directory | Out-Null
 }
 
 # Keep package downloads, Cargo registry/git downloads, and temporary build files on D:.
 $env:npm_config_cache = $NpmCacheDir
-$env:npm_config_tmp = $NpmTempDir
 $env:CARGO_HOME = $CargoHomeDir
 $env:TEMP = $BuildTempDir
 $env:TMP = $BuildTempDir
