@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "co.future.desktop",
   "build": {
-    "beforeDevCommand": "npm --prefix ../web run dev -- --mode desktop",
+    "beforeDevCommand": "npm --prefix frontend/apps/web run dev -- --mode desktop",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "npm --prefix ../web run build -- --mode desktop",
+    "beforeBuildCommand": "npm --prefix frontend/apps/web run build -- --mode desktop",
     "frontendDist": "../../web/dist"
   },
   "app": {
