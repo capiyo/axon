@@ -4,6 +4,9 @@
   "private": true,
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "dependencies": {
+    "@tanstack/query-sync-storage-persister": "5.104.0"
+  },
   "peerDependencies": {
     "@tanstack/query-persist-client-core": "5.104.0",
     "@tanstack/react-query": "5.104.0",
