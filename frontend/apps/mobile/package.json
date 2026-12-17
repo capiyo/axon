@@ -33,7 +33,8 @@
     "@react-native-firebase/messaging": "21.7.4",
     "expo-dev-client": "4.0.29",
     "expo-font": "12.0.0",
-    "expo-asset": "~10.0.10"
+    "expo-asset": "~10.0.10",
+    "@expo/config-plugins": "~8.0.11"
   },
   "devDependencies": {
     "@types/node": "^20.14.10",
