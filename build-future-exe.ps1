@@ -24,7 +24,7 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "Repository: $RepoRoot"
 Write-Host "Downloads/cache: $BuildStorageRoot"
 
-if (-not (Test-Path "D:\\")) {
+if (-not (Test-Path "D:\")) {
     Stop-Build "Drive D: is required. No build downloads will be redirected to C:."
 }
 foreach ($Directory in @($BuildStorageRoot, $NpmCacheDir, $NpmTempDir, $CargoHomeDir, $BuildTempDir)) {
