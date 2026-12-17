@@ -24,6 +24,30 @@ npm run build
 
 Tauri produces native bundles for the build host. Windows builds require the Microsoft C++ Build Tools and WebView2; macOS builds require Xcode command-line tools; Linux builds require the Tauri WebKitGTK system dependencies.
 
+## Windows installer build (repository workflow)
+
+From the Future repository root in PowerShell:
+
+```powershell
+.\build-future-exe.ps1
+```
+
+To fast-forward the current `master` checkout before building:
+
+```powershell
+.\build-future-exe.ps1 -PullLatest
+```
+
+The script installs the frontend workspace from the committed `frontend/package-lock.json` with `npm ci`, regenerates the Future desktop icons, and creates the Windows NSIS installer. It does not change dependency versions or rewrite the lockfile. The installer is written to `frontend/apps/desktop/src-tauri/target/release/bundle/nsis/`.
+
+Manual commands, from the Future repository root:
+
+```powershell
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend/apps/desktop run icons
+npm.cmd --prefix frontend/apps/desktop exec -- tauri build --bundles nsis
+```
+
 ## Security and data
 
 The client sends Firebase ID tokens to the hosted Future API, where Firebase token verification and MongoDB-backed workspace membership authorization are enforced. The desktop cache encryption key is held by the operating system credential store and is not exposed to the webview's local storage or IndexedDB.
