@@ -43,8 +43,7 @@ async function initialize(): Promise<MMKVStore | undefined> {
       const previousPlain = new MMKV({ id: "app-cache" });
       const existing = nextStore.getString(SNAPSHOT_KEY);
       const legacySnapshot = previousEncrypted.getString(SNAPSHOT_KEY)
-        ?? previousPlain.getString(SNAPSHOT_KEY)
-;
+        ?? previousPlain.getString(SNAPSHOT_KEY);
       if (!existing && legacySnapshot) nextStore.set(SNAPSHOT_KEY, legacySnapshot);
       if (legacySnapshot || existing) {
         previousEncrypted.delete(SNAPSHOT_KEY);
