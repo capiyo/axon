@@ -149,12 +149,10 @@ if ([string]::IsNullOrWhiteSpace($env:FUTURE_ANDROID_KEYSTORE_PASSWORD)) {
             $securePassword = ConvertTo-SecureString -String $encryptedPassword -ErrorAction Stop
             $env:FUTURE_ANDROID_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
         } catch {
-            Write-Step "Upload-key cache unavailable; building with standard Android debug signing."
-            $UseDebugSigning = $true
+            throw "Could not decrypt the existing upload-key credential cache for the current Windows user. Refusing to create a debug-signed release artifact. Restore the original DPAPI cache or provide FUTURE_ANDROID_KEYSTORE_PASSWORD for this process. Details: $($_.Exception.Message)"
         }
     } else {
-        Write-Step "No upload-key cache; building with standard Android debug signing."
-        $UseDebugSigning = $true
+        throw "No Android upload-key password is available. Refusing to create a debug-signed release artifact. Restore the original DPAPI cache or provide FUTURE_ANDROID_KEYSTORE_PASSWORD for this process."
     }
 } else {
     # Use explicitly supplied credentials for this process only. Do not serialize
