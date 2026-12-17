@@ -14,6 +14,7 @@ import NotificationsModal from "../modals/NotificationsModal";
 import ProfileModal from "../modals/ProfileModal";
 import AgentAvatar from "../views/AgentAvatar";
 import SessionCard from "../views/SessionCard";
+import { GuestArchivePreview, GuestProfilePreview } from "../components/GuestPreview";
 import {
   ActivityIndicator,
   Image,
@@ -374,6 +375,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: workspacesQuery.isSuccess,
   });
   const allChats = allChatsQuery.data ?? chats;
+  const isNewUser = workspacesQuery.isSuccess && allChatsQuery.isSuccess && allChats.length === 0;
   useEffect(() => {
     const workspaceId = selected?.id;
     const workspaceChats = chatsQuery.data;
@@ -1012,6 +1014,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                   <View style={{flex:1}}><Text style={styles.rowTitle}>{profile.displayName || profile.email || "Future user"}</Text></View>
                 </View>
                 <ActionButton label={avatarBusy ? "Uploading photo…" : "Change profile photo"} onPress={changeProfilePhoto} disabled={avatarBusy || busy}/>
+                {isNewUser ? <GuestProfilePreview /> : null}
               </View>
             </>
   );
@@ -1161,7 +1164,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                     onArchive={() => archiveChatById(chat.id)}
                   />
                 );
-              }) : allChats.length === 0 ? <View style={{ gap: 10, paddingVertical: 12 }}><Text style={styles.muted}>Start with a topic</Text>{EMPTY_CHAT_TOPICS.map(topic => <Pressable key={topic} onPress={() => { setChatTitle(topic); setNewChatOpen(true); }}><Text style={{ color: futureTheme.color.text, fontSize: 13, paddingVertical: 5 }}>{topic}</Text></Pressable>)}</View> : <Text style={styles.muted}>No matching conversations.</Text>}
+              }) : allChats.length === 0 ? <View style={{ gap: 10, paddingVertical: 12 }}><Text style={styles.muted}>No conversations yet.</Text>{isNewUser ? <GuestArchivePreview onUse={topic => { setChatTitle(topic); setNewChatOpen(true); }} /> : null}<Text style={styles.muted}>Start with a topic</Text>{EMPTY_CHAT_TOPICS.map(topic => <Pressable key={topic} onPress={() => { setChatTitle(topic); setNewChatOpen(true); }}><Text style={{ color: futureTheme.color.text, fontSize: 13, paddingVertical: 5 }}>{topic}</Text></Pressable>)}</View> : <Text style={styles.muted}>No matching conversations.</Text>}
             </SessionPanel>
             )}
             </>
