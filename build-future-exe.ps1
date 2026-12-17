@@ -1,8 +1,4 @@
 [CmdletBinding()]
-param(
-    [switch]$PullLatest
-)
-
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
@@ -43,12 +39,18 @@ if ($Branch.Trim() -ne "master") {
     Stop-Build "This build script only builds master. Current branch: $Branch"
 }
 
-if ($PullLatest) {
-    Write-Host "`nUpdating master..." -ForegroundColor Yellow
-    & git -C $RepoRoot pull --ff-only origin master
-    if ($LASTEXITCODE -ne 0) {
-        Stop-Build "Could not fast-forward master. Resolve the Git state, then run the script again."
-    }
+$GitChanges = (& git -C $RepoRoot status --porcelain)
+if ($LASTEXITCODE -ne 0) {
+    Stop-Build "Could not inspect the Git working tree."
+}
+if ($GitChanges) {
+    Stop-Build "Your working tree has local changes. Commit or stash them first; this script will not overwrite local work."
+}
+
+Write-Host "`nPulling the latest master with fast-forward only..." -ForegroundColor Yellow
+& git -C $RepoRoot pull --ff-only origin master
+if ($LASTEXITCODE -ne 0) {
+    Stop-Build "Could not fast-forward master. Check your network and Git state, then rerun this script."
 }
 
 foreach ($Command in @("node", "npm.cmd", "cargo", "rustc")) {
