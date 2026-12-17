@@ -1,41 +1,49 @@
 import type { Persister } from "@tanstack/query-persist-client-core";
 import * as SecureStore from "expo-secure-store";
 import * as Crypto from "expo-crypto";
-import { MMKV } from "react-native-mmkv";
 import { compactPersistedClient, deserializePersistedClient, serializePersistedClient } from "../serialization";
+
+// Avoid a static native import: a missing/unlinked MMKV module must be caught
+// during initialization rather than crashing the app while loading its JS bundle.
+type MMKVStore = import("react-native-mmkv").MMKV;
+declare const __DEV__: boolean;
 
 const ENCRYPTION_KEY_ID = "future.query-cache.encryption-key";
 const SNAPSHOT_KEY = "FUTURE_QUERY_CACHE_V1";
 const KEY_OPTIONS = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY } as const;
 
-let store: MMKV | undefined;
+let store: MMKVStore | undefined;
 let startupFailure: unknown;
 let memorySnapshot: string | undefined;
 let persistenceGeneration = 0;
 
-async function initialize(): Promise<MMKV | undefined> {
+async function initialize(): Promise<MMKVStore | undefined> {
   try {
     let key = await SecureStore.getItemAsync(ENCRYPTION_KEY_ID);
-    if (key && !/^[\x21-\x7e]{16}$/.test(key)) {
+    // MMKV 2.12.x AES-128 requires a key of at most 16 UTF-8 bytes.
+    if (key && !/^[\x21-\x7E]{16}$/.test(key)) {
       await SecureStore.deleteItemAsync(ENCRYPTION_KEY_ID);
       key = null;
     }
     if (!key) {
-      const random = await Crypto.getRandomBytesAsync(16);
-      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-      key = Array.from(random, byte => alphabet[byte % alphabet.length]).join("");
+      const bytes = await Crypto.getRandomBytesAsync(16);
+      const alphabet = Array.from({ length: 94 }, (_, index) => String.fromCharCode(33 + index)).join("");
+      key = Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
       await SecureStore.setItemAsync(ENCRYPTION_KEY_ID, key, KEY_OPTIONS);
     }
+    const { MMKV } = require("react-native-mmkv") as typeof import("react-native-mmkv");
     store = new MMKV({ id: "future-query-cache-v1", encryptionKey: key });
     return store;
   } catch (error) {
     startupFailure = error;
     store = undefined;
+    if (typeof __DEV__ !== "undefined" && __DEV__) console.warn("[future-cache] encrypted MMKV unavailable; using memory-only cache", error);
     return undefined;
   }
 }
 
-export const nativeCacheReady = initialize();
+/** Resolve before the persistence provider mounts; never use plaintext disk fallback. */
+export const nativeCacheReady: Promise<MMKVStore | undefined> = initialize();
 
 export const nativeQueryPersister: Persister = {
   persistClient: async client => {
@@ -45,17 +53,24 @@ export const nativeQueryPersister: Persister = {
     if (generation !== persistenceGeneration) return;
     if (!active) { memorySnapshot = serialized; return; }
     try { active.set(SNAPSHOT_KEY, serialized); }
-    catch (error) { startupFailure = error; memorySnapshot = serialized; }
+    catch (error) {
+      startupFailure = error;
+      memorySnapshot = serialized;
+      if (typeof __DEV__ !== "undefined" && __DEV__) console.warn("[future-cache] encrypted MMKV write failed", error);
+    }
   },
   restoreClient: async () => {
     const active = await nativeCacheReady;
     let serialized: string | undefined;
     try { serialized = active?.getString(SNAPSHOT_KEY) ?? memorySnapshot; }
-    catch { serialized = memorySnapshot; }
+    catch (error) {
+      if (typeof __DEV__ !== "undefined" && __DEV__) console.warn("[future-cache] encrypted MMKV read failed", error);
+      serialized = memorySnapshot;
+    }
     if (!serialized) return undefined;
     try { return deserializePersistedClient(serialized); }
     catch {
-      try { active?.delete(SNAPSHOT_KEY); } catch { /* retain memory-only fallback */ }
+      try { active?.delete(SNAPSHOT_KEY); } catch { /* memory-only fallback */ }
       memorySnapshot = undefined;
       return undefined;
     }
@@ -63,7 +78,11 @@ export const nativeQueryPersister: Persister = {
   removeClient: async () => {
     persistenceGeneration += 1;
     const active = await nativeCacheReady;
-    try { active?.delete(SNAPSHOT_KEY); } catch (error) { startupFailure = error; }
+    try { active?.delete(SNAPSHOT_KEY); }
+    catch (error) {
+      startupFailure = error;
+      if (typeof __DEV__ !== "undefined" && __DEV__) console.warn("[future-cache] encrypted MMKV delete failed", error);
+    }
     memorySnapshot = undefined;
   },
 };

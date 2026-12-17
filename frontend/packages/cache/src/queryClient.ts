@@ -46,11 +46,11 @@ export function createFutureQueryClient(): QueryClient {
         gcTime: DAY,
         networkMode: "offlineFirst",
         retry: 2,
-        retryDelay: attempt => Math.min(1000 * 2 ** attempt, 8000),
-        refetchOnWindowFocus: true,
+        retryDelay: attempt => Math.min(1000 * 2 ** attempt, 3000),
+        refetchOnWindowFocus: false,
         refetchOnReconnect: true,
       },
-      mutations: { networkMode: "online", retry: 0 },
+      mutations: { networkMode: "offlineFirst" },
     },
   });
 }
