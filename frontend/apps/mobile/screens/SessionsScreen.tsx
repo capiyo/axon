@@ -23,9 +23,10 @@ import {
   SafeAreaView,
   ScrollView,
   StyleSheet,
-  Text,
+  Text as NativeText,
   TextInput,
-  View
+  View,
+  type TextProps
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
@@ -36,6 +37,16 @@ import { auth } from "../firebase";
 import { getCurrentDevicePushToken, onFcmNotificationOpened, onFcmTokenRefresh, onForegroundFcmMessage, registerForPushNotifications } from "../push-notifications";
 import { uploadProfilePhoto } from "../firebase-storage";
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
+
+function Text({ style, ...props }: TextProps) {
+  const weight = String(StyleSheet.flatten(style)?.fontWeight ?? "");
+  const fontFamily = weight === "500" || weight === "600"
+    ? "DMSans_500Medium"
+    : ["700", "800", "900", "bold"].includes(weight)
+      ? "DMSans_700Bold"
+      : "DMSans_400Regular";
+  return <NativeText {...props} style={[{ fontFamily }, style]} />;
+}
 type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
 type DiscoverAgentMatch = { id: string; agent_id: string; title: string; provider: string; description: string; category: string; is_following: boolean };
 const EMPTY_CHAT_TOPICS = [
@@ -1235,9 +1246,9 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   versionText: { color: futureTheme.color.accent, fontSize: 10, fontWeight: "700" },
   eyebrow: { color: futureTheme.color.accent, fontSize: 10, letterSpacing: 1.5, fontWeight: "700" },
   title: { color: futureTheme.color.text, fontSize: 34, fontWeight: "800", letterSpacing: -1.2, marginTop: 12 },
-  description: { color: futureTheme.color.textMuted, fontSize: 14, lineHeight: 22, marginTop: 12, marginBottom: 22 },
+  description: { color: futureTheme.color.textMuted, fontSize: 12, lineHeight: 18, marginTop: 10, marginBottom: 18 },
   panel: { backgroundColor: futureTheme.color.surface, borderRadius: 17, padding: 17, marginTop: 14, borderWidth: 1, borderColor: futureTheme.color.border },
-  panelTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "800", marginBottom: 13 },
+  panelTitle: { color: futureTheme.color.text, fontSize: 12, fontWeight: "700", marginBottom: 13 },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 9, marginBottom: 8 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: futureTheme.color.warning },
   online: { backgroundColor: futureTheme.color.success },
@@ -1252,10 +1263,10 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   listRow: { borderTopWidth: 1, borderTopColor: futureTheme.color.border, paddingVertical: 11, marginTop: 7 },
   contextChoice: { paddingVertical: 7, paddingHorizontal: 9, borderRadius: 9, backgroundColor: futureTheme.color.surfaceRaised, marginBottom: 5 },
   responseNote: { color: futureTheme.color.accent, fontSize: 10, marginTop: 8 },
-  rowTitle: { color: futureTheme.color.text, fontSize: 12, fontWeight: "700" },
+  rowTitle: { color: futureTheme.color.text, fontSize: 14, fontWeight: "600" },
   rowMeta: { color: futureTheme.color.textMuted, fontSize: 10, lineHeight: 15, marginTop: 4 },
   muted: { color: futureTheme.color.textSubtle, fontSize: 11, lineHeight: 17, marginTop: 10 },
-  fieldLabel: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "800", letterSpacing: 1, marginBottom: 8 },
+  fieldLabel: { color: futureTheme.color.textMuted, fontSize: 11, fontWeight: "700", letterSpacing: 0, marginBottom: 8 },
   agentChoice: { borderWidth: 1, borderColor: futureTheme.color.border, borderRadius: 10, padding: 10, marginBottom: 7 },
   agentChoiceActive: { borderColor: futureTheme.color.accent, backgroundColor: futureTheme.color.surfaceRaised },
   workspaceRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderTopWidth: 1, borderTopColor: futureTheme.color.border, marginTop: 8 },
@@ -1292,7 +1303,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileHomeHeading: { paddingHorizontal: 3, paddingTop: 18, paddingBottom: 13, gap: 5 },
   mobileHomeEyebrow: { color: futureTheme.color.accent, fontSize: 10, fontWeight: "900", letterSpacing: 2 },
   mobileHomeTitle: { color: futureTheme.color.text, fontSize: 21, fontWeight: "800", letterSpacing: -0.5 },
-  mobileBrand: { color: futureTheme.color.accent, fontSize: 11, fontWeight: "800", letterSpacing: 0 },
+  mobileBrand: { color: futureTheme.color.accent, fontSize: 11, fontWeight: "700", letterSpacing: 0 },
    mobileProfileButton: { width: 34, height: 34, borderRadius: 19, backgroundColor: "transparent", alignItems: "center", justifyContent: "center", overflow: "hidden" },
   mobileNotificationButton: { width: 32, height: 32, borderRadius: 18, backgroundColor: "transparent", alignItems: "center", justifyContent: "center" },
   mobileNotificationIcon: { color: futureTheme.color.link, fontSize: 14 },
@@ -1301,7 +1312,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   mobileProfileInitial: { color: futureTheme.color.accent, fontSize: 14, fontWeight: "800" },
   mobileContent: { paddingHorizontal: 13, paddingTop: 10, paddingBottom: 112 },
   screenHeading: { marginBottom: 15, gap: 6 },
-  screenTitle: { color: futureTheme.color.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.6 },
+  screenTitle: { color: futureTheme.color.text, fontSize: 23, fontWeight: "700", letterSpacing: -0.4 },
   profileIdentityMobile: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 18 },
   profileMetricsMobile: { gap: 8, paddingVertical: 14, marginBottom: 14, borderTopWidth: 1, borderTopColor: futureTheme.color.border, borderBottomWidth: 1, borderBottomColor: futureTheme.color.border },
   profileAvatarMobile: { width: 48, height: 48, borderRadius: 24 },
@@ -1315,10 +1326,10 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatCardMobileHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   chatCardMobileAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center" },
   chatCardMobileAvatarText: { color: futureTheme.color.primaryText, fontSize: 15, fontWeight: "800" },
-  chatCardMobileTitle: { color: futureTheme.color.text, fontSize: 13, fontWeight: "800" },
+  chatCardMobileTitle: { color: futureTheme.color.text, fontSize: 15, fontWeight: "700" },
   chatCardMobileAgent: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 4 },
-  chatCardMobileTime: { color: futureTheme.color.textSubtle, fontSize: 9, maxWidth: 86, textAlign: "right" },
-  chatCardMobilePreview: { color: futureTheme.color.text, fontSize: 12, lineHeight: 19 },
+  chatCardMobileTime: { color: futureTheme.color.textSubtle, fontSize: 10, maxWidth: 86, textAlign: "right" },
+  chatCardMobilePreview: { color: futureTheme.color.textMuted, fontSize: 10, lineHeight: 14 },
   chatCardMobileProgress: { width: "100%", height: 4, overflow: "hidden", borderRadius: 999, backgroundColor: futureTheme.color.borderStrong },
   chatCardMobileProgressFill: { height: 4, borderRadius: 999, backgroundColor: futureTheme.color.primary },
   chatCardMobileFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
@@ -1326,8 +1337,8 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatUnreadCount: { minWidth: 19, height: 19, overflow: "hidden", borderRadius: 10, textAlign: "center", textAlignVertical: "center", paddingHorizontal: 5, backgroundColor: futureTheme.color.primary, color: futureTheme.color.primaryText, fontSize: 9, fontWeight: "900" },
   chatCardMobileLike: { color: futureTheme.color.link, fontSize: 16, fontWeight: "800" },
   chatCardMobileArchive: { color: futureTheme.color.textMuted, fontSize: 9, fontWeight: "700" },
-  chatCardMobileMeta: { color: futureTheme.color.textMuted, fontSize: 9, flex: 1 },
-  chatCardMobileOpen: { color: futureTheme.color.link, fontSize: 9, fontWeight: "800" },
+  chatCardMobileMeta: { color: futureTheme.color.textMuted, fontSize: 8, flex: 1 },
+  chatCardMobileOpen: { color: futureTheme.color.link, fontSize: 11, fontWeight: "700" },
   homeFab: { position: "absolute", right: 22, bottom: 88, width: 58, height: 58, borderRadius: 29, backgroundColor: futureTheme.color.primary, alignItems: "center", justifyContent: "center", elevation: 16, shadowColor: futureTheme.effects.shadow, shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
   homeFabText: { color: futureTheme.color.primaryText, fontSize: 32, fontWeight: "400", lineHeight: 36 },
   quickChatComposer: { position: "absolute", zIndex: 30, left: 14, right: 14, bottom: 162, padding: 15, borderRadius: 18, backgroundColor: futureTheme.color.surfaceRaised, gap: 10, elevation: 18 },
@@ -1353,9 +1364,9 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatRowAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: futureTheme.color.surfaceRaised, overflow: "hidden" },
   chatRowAvatarText: { color: futureTheme.color.primary, fontSize: 16, fontWeight: "800" },
   chatRowCopy: { flex: 1, minWidth: 0, gap: 4 },
-  chatRowTitle: { color: futureTheme.color.text, fontSize: 14, fontWeight: "700", lineHeight: 20 },
-  chatRowPreview: { color: futureTheme.color.textMuted, fontSize: 11, lineHeight: 17 },
-  chatRowTime: { color: futureTheme.color.textSubtle, fontSize: 9 },
+  chatRowTitle: { color: futureTheme.color.text, fontSize: 15, fontWeight: "700", lineHeight: 19 },
+  chatRowPreview: { color: futureTheme.color.textMuted, fontSize: 10, lineHeight: 14 },
+  chatRowTime: { color: futureTheme.color.textSubtle, fontSize: 10 },
   chatCardAgentCount: { color: futureTheme.color.textMuted, fontSize: 10, marginTop: 3 },
   chatCardProgress: { width: "100%", height: 3, borderRadius: 999, overflow: "hidden", backgroundColor: futureTheme.color.surfaceRaised },
   chatCardProgressFill: { width: "0%", height: 3, borderRadius: 999, backgroundColor: futureTheme.color.textSubtle, opacity: 0.45 },
@@ -1366,7 +1377,7 @@ function createStyles(futureTheme: FutureTheme) { return StyleSheet.create({
   chatTopBar: { minHeight: 66, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: futureTheme.color.canvas, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: futureTheme.color.border },
   chatBackButton: { width: 38, height: 42, justifyContent: "center", alignItems: "flex-start" },
   chatBackText: { color: futureTheme.color.text, fontSize: 34, lineHeight: 38 },
-  chatTopTitle: { color: futureTheme.color.text, fontSize: 17, fontWeight: "800", letterSpacing: -0.25 },
+  chatTopTitle: { color: futureTheme.color.text, fontSize: 14, fontWeight: "700", letterSpacing: 0 },
    chatTranscript: { flexGrow: 1, paddingHorizontal: 15, paddingTop: 18, paddingBottom: 132, gap: 20 },
   chatMessageRow: { flexDirection: "row", alignItems: "flex-start", gap: 10, width: "100%" },
   chatUserRow: { justifyContent: "flex-end" },
