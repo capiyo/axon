@@ -82,7 +82,7 @@ try {
     }
 
     Write-Host "`nBuilding the Windows NSIS installer..." -ForegroundColor Yellow
-    & npm.cmd --prefix $DesktopDir run build -- --bundles nsis
+    & npm.cmd --prefix $DesktopDir exec -- tauri build --bundles nsis
     if ($LASTEXITCODE -ne 0) {
         Stop-Build "Tauri build failed. Review the build output above."
     }
