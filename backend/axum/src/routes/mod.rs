@@ -34,7 +34,7 @@ const ALLOWED_HEADERS: &[&str] = &[
 // Production browser origins. Keep this exact-origin allowlist aligned with
 // render.yaml; never default authenticated application routes to wildcard CORS.
 const DEFAULT_ALLOWED_ORIGINS: &str =
-    "https://futureap.netlify.app,https://future.co.ke,https://www.future.co.ke";
+    "https://futureap.netlify.app,https://future.co.ke,https://www.future.co.ke,http://tauri.localhost,tauri://localhost";
 const ALLOWED_METHODS: [Method; 6] = [
     Method::GET,
     Method::HEAD,
@@ -45,6 +45,11 @@ const ALLOWED_METHODS: [Method; 6] = [
 ];
 
 fn parse_allowed_origin(origin: &str) -> Option<HeaderValue> {
+    // Tauri v2 uses this exact custom origin on macOS. It is a fixed local
+    // application origin, not a wildcard or a reflected caller-supplied host.
+    if origin == "tauri://localhost" {
+        return HeaderValue::from_str(origin).ok();
+    }
     let parsed = reqwest::Url::parse(origin).ok()?;
     if !matches!(parsed.scheme(), "http" | "https")
         || parsed.origin().ascii_serialization() == "null"
@@ -200,6 +205,8 @@ mod cors_tests {
             "https://futureap.netlify.app",
             "https://future.co.ke",
             "https://www.future.co.ke",
+            "http://tauri.localhost",
+            "tauri://localhost",
         ] {
             let response = test_router(Some(DEFAULT_ALLOWED_ORIGINS))
                 .oneshot(
