@@ -54,7 +54,7 @@ export default function App() {
   }, []);
 
   return (
-    <FutureQueryProvider persister={nativeQueryPersister}>
+    <FutureQueryProvider persister={nativeQueryPersister} synchronousHydration>
       <ThemeProvider><SessionsScreen /></ThemeProvider>
     </FutureQueryProvider>
   );
