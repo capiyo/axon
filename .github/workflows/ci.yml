@@ -155,8 +155,9 @@ jobs:
         working-directory: frontend/apps/mobile/android
         run: |
           grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties
-          grep -q "com.android.tools.build:gradle:8.2.1" build.gradle
-          grep -q "kotlin-gradle-plugin:1.9.23" build.gradle
+          RN_VERSIONS="$(node -e "process.stdout.write(require.resolve('react-native/package.json').replace(/package\\.json$/, 'gradle/libs.versions.toml'))")"
+          grep -q 'agp = "8.2.1"' "$RN_VERSIONS"
+          grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"
       - name: Build and launch Future on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
