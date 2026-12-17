@@ -237,11 +237,16 @@ jobs:
       - run: pytest
 
   desktop:
-    name: Tauri desktop build
-    runs-on: ubuntu-22.04
+    name: Tauri desktop build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install Tauri system dependencies
+      - name: Install Linux Tauri system dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -258,6 +263,12 @@ jobs:
       - name: Build native desktop bundle
         working-directory: frontend
         run: npm run build --workspace @future/desktop
+      - name: Upload desktop installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: future-desktop-${{ matrix.os }}
+          path: frontend/apps/desktop/src-tauri/target/release/bundle/**
+          if-no-files-found: error
 
   container:
     name: Production container build
