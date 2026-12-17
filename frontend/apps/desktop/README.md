@@ -1,6 +1,6 @@
 # Future Desktop
 
-Future Desktop is the native desktop client, built with Tauri 2 (Rust host) and the shared React/Vite workspace.
+Future Desktop is the native desktop client, built with Tauri 2 (Rust host) and the shared React/Vite workspace. It uses the same authenticated Future API and Firebase identity as Future Web; it does not start a second in-memory backend.
 
 ## Development
 
@@ -12,7 +12,7 @@ npm install
 npm run dev
 ```
 
-Tauri starts the shared web application and embeds the Future Axum API in the desktop process. The local API binds to `127.0.0.1:8080`; it is started before the webview loads and shut down gracefully when the desktop application exits.
+The desktop Vite mode loads `.env.desktop` and targets the hosted Future API. Firebase web configuration must also be supplied through the normal `VITE_FIREBASE_*` build environment.
 
 ## Build installers
 
@@ -24,8 +24,8 @@ npm run build
 
 Tauri produces native bundles for the build host. Windows builds require the Microsoft C++ Build Tools and WebView2; macOS builds require Xcode command-line tools; Linux builds require the Tauri WebKitGTK system dependencies.
 
-## Security boundary
+## Security and data
 
-The embedded API binds only to loopback and allows browser requests only from the Tauri application origins and local Vite development origins. A second process already using port 8080 causes a clear startup error rather than silently connecting to an unrelated service.
+The client sends Firebase ID tokens to the hosted Future API, where Firebase token verification and MongoDB-backed workspace membership authorization are enforced. The desktop cache encryption key is held by the operating system credential store and is not exposed to the webview's local storage or IndexedDB.
 
-The current API still uses process-local development storage and has no authentication or workspace authorization. No filesystem, shell, process, or credential-vault capability is exposed to the webview. Do not use this build with sensitive or production data. Durable storage, verified identity, route-level authorization, approved local file access, credential storage, tray integration, notifications, and signed updates remain explicit follow-on milestones.
+The desktop package does not embed a local API with process-local storage. It therefore cannot silently create a separate, non-durable desktop data store. Network access to the hosted API and Firebase is required for sign-in and workspace operations.
