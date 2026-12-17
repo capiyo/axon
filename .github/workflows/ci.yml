@@ -155,7 +155,7 @@ jobs:
         working-directory: frontend/apps/mobile/android
         run: |
           grep -q 'gradle-8.6-all.zip' gradle/wrapper/gradle-wrapper.properties
-          RN_VERSIONS="$(node -e "process.stdout.write(require.resolve('react-native/package.json').replace(/package\\.json$/, 'gradle/libs.versions.toml'))")"
+          RN_VERSIONS="$(node -e "const path=require('path'); process.stdout.write(path.resolve(require.resolve('react-native/package.json'), '../gradle/libs.versions.toml'))")"
           grep -q 'agp = "8.2.1"' "$RN_VERSIONS"
           grep -q 'kotlin = "1.9.23"' "$RN_VERSIONS"
       - name: Build and launch Future on Android emulator
