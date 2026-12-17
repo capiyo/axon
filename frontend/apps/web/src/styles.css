@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
 
 :root { font-family: "DM Sans", sans-serif; color: var(--future-color-text); background: var(--future-color-bg); font-synthesis: none; text-rendering: optimizeLegibility; }
 * { box-sizing: border-box; }
@@ -2124,9 +2123,9 @@ body {
   overflow: hidden;
   color: #EAECEF;
   font-family: "DM Sans", sans-serif;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
-  letter-spacing: -.01em;
+  letter-spacing: -.02em;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2380,4 +2379,105 @@ body {
 .future-discover-list-row strong {
   overflow: hidden; min-width: 0; color: #EAECEF;
   font: 600 14px/1.35 "DM Sans", sans-serif; text-overflow: ellipsis; white-space: nowrap;
+}
+
+
+/* Funspot / Qoin typography contract — shared by Navbar, Profile, Chats and Session. */
+html, body, #root, #root * {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+}
+
+/* Navbar labels match Funspot's Archive SAMPLE label exactly. */
+.content > .topbar .topbar-brand h1,
+.content > .topbar .topbar-search-input,
+.content > .topbar .topbar-search-input::placeholder {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: normal !important;
+}
+.content > .topbar .topbar-eyebrow {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 8px !important;
+  font-weight: 800 !important;
+  letter-spacing: .22em !important;
+  line-height: normal !important;
+}
+
+/* Profile identity, field keys and values follow Funspot's compact hierarchy. */
+.profile-overlay-header strong,
+.profile-overlay-header button,
+.profile-section-label {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0 !important;
+  line-height: normal !important;
+}
+.profile-identity-copy strong {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+}
+.profile-identity-copy small,
+.profile-overlay-email {
+  font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif !important;
+  font-size: 10px !important;
+  font-weight: 400 !important;
+}
+.profile-stat-grid strong {
+  font: 700 19px/1.2 "DM Sans", sans-serif !important;
+}
+.profile-metric strong {
+  font: 700 12px/1.3 "DM Sans", sans-serif !important;
+}
+
+/* Future Session cards use Funspot Archive's title / secondary / metadata scale. */
+.future-funspot-card .session-card-title-group strong,
+.future-search-page .future-discover-card .discover-card-title,
+.future-search-page .discover-result-card .discover-card-title {
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: -.02em !important;
+  line-height: 1.2 !important;
+}
+.future-funspot-card .session-card-title-group small,
+.future-funspot-card .session-card-heading time {
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 10px !important;
+  font-weight: 400 !important;
+  letter-spacing: .04em !important;
+}
+.future-funspot-card .session-card-last-label {
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 8px !important;
+  font-weight: 800 !important;
+  letter-spacing: .12em !important;
+}
+.future-funspot-card .session-card-preview,
+.future-search-page .future-discover-card .discover-card-description,
+.future-search-page .discover-result-card .discover-card-description {
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 10px !important;
+  font-weight: 400 !important;
+  line-height: 1.45 !important;
+}
+.future-funspot-card .session-card-agent-copy strong {
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 9px !important;
+  font-weight: 600 !important;
+}
+.future-funspot-card .session-card-agent-copy small,
+.future-funspot-card .session-card-stats {
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 8px !important;
+  font-weight: 400 !important;
+}
+.future-funspot-card .session-card-archive {
+  font-family: "DM Sans", sans-serif !important;
+  font-size: 9px !important;
+  font-weight: 700 !important;
 }
