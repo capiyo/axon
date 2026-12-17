@@ -32,7 +32,7 @@ async function initialize(): Promise<MMKVStore | undefined> {
       await SecureStore.setItemAsync(ENCRYPTION_KEY_ID, key, KEY_OPTIONS);
     }
     const { MMKV } = require("react-native-mmkv") as typeof import("react-native-mmkv");
-    const nextStore = new MMKV({ id: "app-cache-v2", encryptionKey: key });
+    const nextStore = new MMKV({ id: "future-query-cache-v2", encryptionKey: key });
     const migrationMarker = "storage.migration.encrypted-cache-v2";
     if (nextStore.getBoolean(migrationMarker) !== true) {
       // Import the previous encrypted app snapshot and the historical shared
