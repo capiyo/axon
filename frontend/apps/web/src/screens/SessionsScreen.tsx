@@ -11,6 +11,7 @@ import DiscoverScreen from "./DiscoverScreen";
 import ProfileModal from "../modals/ProfileModal";
 import AgentAvatar from "../views/AgentAvatar";
 import SessionCard from "../views/SessionCard";
+import { GuestArchivePreview } from "../components/GuestPreview";
 import ChatMessageBubble from "../views/ChatMessageBubble";
 import { useFutureTheme } from "../theme-provider";
 type DiscoverServiceMatch = { id: string; display_name: string; headline?: string | null; bio?: string | null; avatar_url?: string | null; skills: string[]; services: string[]; location?: string | null; follower_count: number; is_following: boolean };
@@ -317,6 +318,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
     enabled: workspacesQuery.isSuccess,
   });
   const allChats = allChatsQuery.data ?? chats;
+  const isNewUser = workspacesQuery.isSuccess && allChatsQuery.isSuccess && allChats.length === 0;
   useEffect(() => {
     const workspaceId = selected?.id;
     const workspaceChats = chatsQuery.data;
@@ -776,7 +778,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
                         />
                       );
                     })}
-                    {allChats.length === 0 ? <div className="chat-list-empty"><p>No conversations yet.</p><div className="chat-empty-topics">{EMPTY_CHAT_TOPICS.map(topic => <button key={topic} type="button" onClick={() => { setChatTitle(topic); setNewChatOpen(true); }}>{topic}</button>)}</div></div> : visibleChats.length === 0 ? <div className="chat-list-empty"><p>No matching conversations.</p></div> : null}
+                    {allChats.length === 0 ? <div className="chat-list-empty"><p>No conversations yet.</p>{isNewUser ? <GuestArchivePreview onUse={topic => { setChatTitle(topic); setNewChatOpen(true); }} /> : null}<div className="chat-empty-topics">{EMPTY_CHAT_TOPICS.map(topic => <button key={topic} type="button" onClick={() => { setChatTitle(topic); setNewChatOpen(true); }}>{topic}</button>)}</div></div> : visibleChats.length === 0 ? <div className="chat-list-empty"><p>No matching conversations.</p></div> : null}
                   </div>
                 </aside>
                 <div className="chat-main">
@@ -844,7 +846,7 @@ function WorkspaceApp({ user, onSignOut, onProfileUpdated }: { user: GoogleUser;
           <button type="button" aria-label="Discover" aria-current={activeTab === "discover" ? "page" : undefined} className={activeTab === "discover" ? "active" : ""} onClick={() => { setActiveTab("discover"); setMobileConversationOpen(false); }}><span aria-hidden="true">⌕</span></button>
         </nav> : null}
         {error && <div className="error" role="alert">{error} <button className="retry" onClick={() => selected ? void refreshWorkspace(selected) : void refreshWorkspaces()}>Retry</button></div>}
-        {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} /> }
+        {profileOpen && <ProfileModal user={user} onClose={() => setProfileOpen(false)} onSignOut={onSignOut} onAvatarChange={changeProfilePhoto} avatarBusy={avatarBusy} showGuestPreview={isNewUser} /> }
         {health && health.storage !== "mongodb" && (
           <p className="dev-warning">MongoDB persistence is unavailable. Changes may not be retained; check the API connection before continuing.</p>
         )}
