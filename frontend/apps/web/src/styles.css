@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Saira+Condensed:wght@500;600;700;800&display=swap");
 
 :root { font-family: "DM Sans", sans-serif; color: var(--future-color-text); background: var(--future-color-bg); font-synthesis: none; text-rendering: optimizeLegibility; }
 * { box-sizing: border-box; }
@@ -2380,4 +2380,129 @@ body {
 .future-discover-list-row strong {
   overflow: hidden; min-width: 0; color: #EAECEF;
   font: 600 14px/1.35 "DM Sans", sans-serif; text-overflow: ellipsis; white-space: nowrap;
+}
+
+
+/* Funspot reference-system port: shared Navbar / Profile / Chats / Session.
+   Source: capiyo/funspotfuta web navbar, shared FAN_TYPOGRAPHY and flat feed cards. */
+:root {
+  --future-funspot-bg: #0e1612;
+  --future-funspot-raised: #161f1a;
+  --future-funspot-green: #7df162;
+  --future-funspot-gold: #f9ad26;
+  --future-funspot-red: #ff3d42;
+  --future-funspot-text: #edf4ee;
+  --future-funspot-secondary: #e0e6e1;
+  --future-funspot-muted: #89968d;
+  --future-funspot-border: rgba(255,255,255,.045);
+}
+html, body, #root { min-height: 100%; background: var(--future-funspot-bg); }
+body { color: var(--future-funspot-text); background: var(--future-funspot-bg); font-family: "DM Sans",system-ui,sans-serif; }
+h1, h2, h3, .chat-session-title { font-family: "Saira Condensed","DM Sans",sans-serif; }
+.shell:has(.chat-panel) { min-height: 100dvh; background: var(--future-funspot-bg); }
+.shell:has(.chat-panel) > .profile-sidebar {
+  position: sticky; top: 0; align-self: flex-start; width: 224px; min-width: 224px;
+  height: 100dvh; min-height: 100dvh; max-height: 100dvh; overflow: hidden;
+  padding: 16px 14px; gap: 16px; background: var(--future-funspot-bg);
+  border-right: 1px solid var(--future-funspot-border);
+}
+.profile-sidebar .profile-identity { gap: 9px; padding: 4px 2px 14px; border-bottom: 1px solid var(--future-funspot-border); }
+.profile-sidebar .profile-avatar, .topbar-profile {
+  width: 34px; height: 34px; border-radius: 50%; padding: 1.5px;
+  color: var(--future-funspot-green); background: linear-gradient(135deg,#6ee7b7,#ffd166);
+  box-shadow: 0 0 8px rgba(255,209,102,.22);
+}
+.profile-sidebar .profile-avatar img, .topbar-profile img { width:100%;height:100%;border-radius:50%;object-fit:cover; }
+.profile-identity-copy strong { color:var(--future-funspot-text);font:700 12px/1.25 "DM Sans",sans-serif; }
+.profile-identity-copy small { color:var(--future-funspot-muted);font:400 10px/1.35 "DM Sans",sans-serif; }
+.desktop-primary-nav { display:flex;flex-direction:column;gap:3px; }
+.desktop-primary-nav button {
+  display:flex;align-items:center;gap:11px;min-height:38px;padding:0 10px;
+  border:0;border-radius:0;background:transparent;color:var(--future-funspot-muted);
+  font:500 12px/1.2 "DM Sans",sans-serif;text-align:left;cursor:pointer;
+}
+.desktop-primary-nav button span { width:17px;color:inherit;font-size:16px;text-align:center; }
+.desktop-primary-nav button.active { color:var(--future-funspot-green);background:transparent;font-weight:700; }
+.profile-sidebar-action {
+  width:100%;min-height:36px;margin:0;padding:8px 10px;border:0;border-radius:0;
+  background:transparent;color:var(--future-funspot-secondary);font:500 11px "DM Sans",sans-serif;text-align:left;
+}
+.profile-sidebar-action.signout { margin-top:auto;color:var(--future-funspot-muted); }
+.shell:has(.chat-panel) > .content {
+  display:flex;flex-direction:column;flex:1 1 auto;width:auto;max-width:none;min-width:0;
+  height:100dvh;min-height:100dvh;padding:0 20px 0 22px;overflow:hidden;background:var(--future-funspot-bg);
+}
+.shell:has(.chat-panel) > .content > .topbar {
+  display:grid !important;grid-template-columns:auto minmax(160px,1fr) auto;align-items:center;
+  gap:18px;min-height:48px;margin:0;padding:0 2px;
+  border-bottom:1px solid var(--future-funspot-border);background:var(--future-funspot-bg);
+}
+.topbar-brand h1 { margin:0;color:var(--future-funspot-text);font:800 16px/1 "DM Sans",sans-serif;letter-spacing:-.02em; }
+.topbar-eyebrow { margin-top:3px;color:var(--future-funspot-muted);font:600 7px/1 "DM Sans",sans-serif;letter-spacing:1.1px; }
+.topbar-search-input {
+  width:100%;min-height:30px;padding:0 2px;border:0;border-bottom:1px solid rgba(137,150,141,.35);
+  border-radius:0;background:transparent;color:var(--future-funspot-text);
+  font:500 12px "DM Sans",sans-serif;box-shadow:none;
+}
+.topbar-search-input:focus { border-bottom-color:var(--future-funspot-green);box-shadow:none; }
+.topbar-search-input::placeholder { color:var(--future-funspot-muted); }
+.topbar-actions { gap:12px; }
+.notification-bell { color:var(--future-funspot-muted);background:transparent;border:0;font-size:17px; }
+.notification-bell span { background:linear-gradient(135deg,#ff6b6b,#e0303a);color:#fff; }
+.shell:has(.chat-panel) .chat-panel {
+  display:flex;flex:1 1 auto;flex-direction:column;min-height:0;height:100%;margin:0;padding:0;
+  border:0;border-radius:0;background:var(--future-funspot-bg);box-shadow:none;
+}
+.shell:has(.chat-panel) .chat-panel > .panel-heading { min-height:42px;margin:0;padding:9px 0;border:0;background:transparent; }
+.shell:has(.chat-panel) .chat-panel > .panel-heading h3 { color:var(--future-funspot-text);font:700 20px/1.1 "Saira Condensed","DM Sans",sans-serif; }
+.shell:has(.chat-panel) .chat-layout {
+  display:grid;flex:1 1 auto;grid-template-columns:minmax(250px,310px) minmax(0,1fr);
+  min-height:0;height:0;gap:0;overflow:hidden;background:var(--future-funspot-bg);
+}
+.shell:has(.chat-panel) .chat-sidebar {
+  display:flex;flex-direction:column;min-height:0;max-height:none;padding:8px 14px 8px 0;
+  overflow:hidden;border-right:1px solid var(--future-funspot-border);background:var(--future-funspot-bg);
+}
+.shell:has(.chat-panel) .chat-list { display:flex;flex-direction:column;gap:0;margin:0;overflow-y:auto;overscroll-behavior:contain; }
+.shell:has(.chat-panel) .chat-list::-webkit-scrollbar,
+.shell:has(.chat-panel) .chat-sidebar::-webkit-scrollbar,
+.shell:has(.chat-panel) .profile-sidebar::-webkit-scrollbar { display:none; }
+.shell:has(.chat-panel) .chat-list { scrollbar-width:none; }
+.shell:has(.chat-panel) .chat-main { display:flex;flex-direction:column;min-height:0;padding:0 0 0 20px;background:var(--future-funspot-bg); }
+.future-funspot-card {
+  max-width:none;margin:0;padding:11px 0 12px;border-bottom:1px solid var(--future-funspot-border);
+  color:var(--future-funspot-text);font-family:"DM Sans",sans-serif;
+}
+.future-funspot-card .session-card-title-group strong { color:var(--future-funspot-text);font:700 13px/1.25 "DM Sans",sans-serif; }
+.future-funspot-card .session-card-title-group small,
+.future-funspot-card .session-card-heading time { color:var(--future-funspot-muted);font:400 9px/1.3 "DM Sans",sans-serif; }
+.future-funspot-card .session-card-last-label { color:var(--future-funspot-muted);font:600 8px/1.3 "DM Sans",sans-serif; }
+.future-funspot-card .session-card-preview { color:var(--future-funspot-secondary);font:400 10px/1.45 "DM Sans",sans-serif; }
+.future-funspot-card .session-card-agent-copy strong { color:var(--future-funspot-text);font:600 9px "DM Sans",sans-serif; }
+.future-funspot-card .session-card-agent-copy small { color:var(--future-funspot-muted);font:400 8px "DM Sans",sans-serif; }
+.future-funspot-card .session-card-like { color:var(--future-funspot-gold); }
+.future-funspot-card .session-card-archive { color:var(--future-funspot-muted); }
+.chat-session-menu { border-bottom:1px solid var(--future-funspot-border);background:transparent; }
+.chat-session-title { color:var(--future-funspot-text);font:700 23px/1.1 "Saira Condensed","DM Sans",sans-serif; }
+.chat-messages { flex:1;max-height:none;padding:18px 2px;overflow:auto; }
+.chat-message { border-radius:8px;background:var(--future-funspot-raised);color:var(--future-funspot-secondary); }
+.chat-message.message-user { background:rgba(125,241,98,.07); }
+.chat-compose textarea { background:var(--future-funspot-raised);border:1px solid var(--future-funspot-border);border-radius:10px;color:var(--future-funspot-text);font:400 12px "DM Sans",sans-serif; }
+@media (max-width:760px) {
+  .shell:has(.chat-panel) > .profile-sidebar { display:none; }
+  .shell:has(.chat-panel) > .content { height:100dvh;min-height:100dvh;padding:0 14px 0; }
+  .shell:has(.chat-panel) > .content > .topbar {
+    display:grid !important;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;
+    gap:7px 9px;min-height:0;padding:8px 0 9px;
+  }
+  .shell:has(.chat-panel) > .content > .topbar .topbar-brand { grid-column:1;grid-row:1; }
+  .shell:has(.chat-panel) > .content > .topbar .topbar-actions { grid-column:2;grid-row:1; }
+  .shell:has(.chat-panel) .topbar-search-input {
+    grid-column:1/-1;grid-row:2;min-height:29px;padding:0 1px;border-bottom:1px solid rgba(137,150,141,.35);
+  }
+  .shell:has(.chat-panel) .chat-layout { grid-template-columns:1fr; }
+  .shell:has(.chat-panel) .chat-sidebar { border:0;padding:0; }
+  .shell:has(.chat-panel) .chat-main { padding:0; }
+  .shell:has(.chat-panel) .chat-layout.mobile-conversation-open .chat-sidebar { display:none; }
+  .shell:has(.chat-panel) .chat-layout.mobile-conversation-open .chat-main { display:flex; }
 }
