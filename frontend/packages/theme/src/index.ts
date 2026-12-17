@@ -1,8 +1,8 @@
-/** Funspot stadium palette, shared across Future web, mobile, and Tauri. */
+/** Funspot Binance Midnight palette, shared across Future web, mobile, and Tauri. */
 export type ThemeMode = "light" | "dark" | "system";
 
 const brand = {
-  // Retain Future's logo gradient as brand artwork only; interface actions use Funspot green.
+  // Retain Future's logo gradient as brand artwork only; interface actions use Funspot yellow.
   cyan: "#22D3EE",
   sky: "#38A8F8",
   blue: "#2F6BFF",
@@ -118,5 +118,5 @@ export const futureThemes = {
 
 export type FutureTheme = typeof futureThemes.light | typeof futureThemes.dark;
 export type FuturePalette = FutureTheme["color"];
-export const futureTheme = futureThemes.light;
+export const futureTheme = futureThemes.dark;
 export const getFutureTheme = (mode: Exclude<ThemeMode, "system">): FutureTheme => futureThemes[mode];
