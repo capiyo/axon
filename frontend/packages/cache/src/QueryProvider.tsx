@@ -53,8 +53,7 @@ export function FutureQueryProvider({
       if (!active) return;
       unsubscribe = persistQueryClientSubscribe({
         queryClient: futureQueryClient,
-        persister
-
+        persister,
         buster: BUSTER,
         dehydrateOptions: futureDehydrateOptions,
       });
@@ -67,8 +66,7 @@ export function FutureQueryProvider({
         if (state === "background" || state === "inactive") {
           void persistQueryClientSave({
             queryClient: futureQueryClient,
-            persister
-
+            persister,
             buster: BUSTER,
             dehydrateOptions: futureDehydrateOptions,
           });
@@ -94,8 +92,8 @@ export function FutureQueryProvider({
     <PersistQueryClientProvider
       client={futureQueryClient}
       persistOptions={{
-        persister
-
+        persister,
+        maxAge: DAY,
         buster: BUSTER,
         dehydrateOptions: futureDehydrateOptions,
       }}
