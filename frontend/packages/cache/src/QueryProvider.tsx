@@ -5,6 +5,8 @@ import type { Persister } from "@tanstack/query-persist-client-core";
 import { hydrate } from "@tanstack/react-query";
 import { futureQueryClient, futureDehydrateOptions, subscribeToCacheBoundary } from "./queryClient";
 
+declare const __DEV__: boolean;
+
 const DAY = 24 * 60 * 60 * 1000;
 const BUSTER = "future-cache-v1";
 
