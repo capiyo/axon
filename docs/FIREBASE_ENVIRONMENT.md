@@ -15,7 +15,7 @@ VITE_FIREBASE_VAPID_KEY=BIvcsdfnoQ07A2PAEiXvHfjLPOfyga-fiPB-JLJfdr7NbXxwWJMr6fNT
 VITE_FUTURE_API_URL=<deployed Future API URL>
 ```
 
-The browser app uses Firebase `GoogleAuthProvider` and does not need a separate Vite OAuth client ID. Expo's native Google auth flow uses `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` as its web client and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` for iOS; both are blank in the current mobile environment template and must be obtained from Google Cloud Console.
+The browser app uses Firebase `GoogleAuthProvider` and does not need a separate Vite OAuth client ID. The Tauri desktop app uses Google's installed-app OAuth flow (system browser, loopback callback, PKCE) and requires `VITE_GOOGLE_DESKTOP_CLIENT_ID`, set to a Google Cloud OAuth 2.0 client ID whose application type is **Desktop app** in the desktop build environment (or `frontend/apps/web/.env` for local builds). Do not use the Web, Android, or iOS client ID here; no client secret is required or should be shipped. The returned Google ID token is exchanged with Firebase using `signInWithCredential`, so Future API requests continue to use Firebase ID tokens. Expo's native Google auth flow uses `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` as its web client and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` for iOS; both are blank in the current mobile environment template and must be obtained from Google Cloud Console.
 
 ## Android app (`frontend/apps/mobile/.env`)
 

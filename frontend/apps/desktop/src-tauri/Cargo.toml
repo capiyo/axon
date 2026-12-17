@@ -12,5 +12,10 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service"] }
 rand = "0.8"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde_json = "1"
+sha2 = "0.10"
+url = "2.5"
 
 [workspace]

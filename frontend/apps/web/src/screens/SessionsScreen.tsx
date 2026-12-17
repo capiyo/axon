@@ -53,7 +53,8 @@ type LiveAgentDelta = { id: string; chat_id: string; run_id: string; agent_id: s
 import { auth } from "../firebase";
 import { getRegisteredBrowserPushToken, registerForBrowserPush } from "../firebase-messaging";
 import { uploadProfilePhoto } from "../firebase-storage";
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signInWithPopup, signOut as firebaseSignOut, updateProfile } from "firebase/auth";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 declare global { interface Window { google?: any } }
 
 
@@ -912,14 +913,25 @@ function AuthGate() {
     setWorking(true);
     setAuthError("");
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      const result = await signInWithPopup(firebaseAuth, provider);
+      let signedInUser;
+      if (isTauri()) {
+        const desktopClientId = import.meta.env.VITE_GOOGLE_DESKTOP_CLIENT_ID?.trim();
+        if (!desktopClientId) {
+          throw new Error("Desktop Google sign-in is not configured. Set VITE_GOOGLE_DESKTOP_CLIENT_ID to a Google OAuth client ID of type Desktop app, then rebuild Future.");
+        }
+        const googleIdToken = await invoke<string>("google_desktop_sign_in", { clientId: desktopClientId });
+        const credential = GoogleAuthProvider.credential(googleIdToken);
+        signedInUser = (await signInWithCredential(firebaseAuth, credential)).user;
+      } else {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        signedInUser = (await signInWithPopup(firebaseAuth, provider)).user;
+      }
       setUser({
-        uid: result.user.uid,
-        displayName: result.user.displayName,
-        email: result.user.email,
-        photoURL: result.user.photoURL
+        uid: signedInUser.uid,
+        displayName: signedInUser.displayName,
+        email: signedInUser.email,
+        photoURL: signedInUser.photoURL
       });
     } catch (cause) {
       setAuthError(cause instanceof Error ? cause.message : "Firebase sign-in failed.");
